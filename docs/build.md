@@ -23,7 +23,7 @@ The stage is not in the repository. From a fresh clone `offline.toml` runs. `syn
 | `track` † | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` → `poses` |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
-| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit` †: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
+| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; public `layers()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
@@ -31,7 +31,7 @@ The stage is not in the repository. From a fresh clone `offline.toml` runs. `syn
 | `judge` † | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.owner_video`: ten numbered pairs in two minutes |
 | `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
 | `intake` † | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet; the agent's page `docs/new-clip.md` |
-| `bench` † | `bench.score`: real trials measured by motion capture (GAUGE), `rollout` → `report`; our engines beside the published simulators |
+| `bench` | `bench.score`: real trials measured by motion capture (GAUGE), `rollout` → `report`; our engines beside the published simulators |
 | `parents` † | the technologies we build on, on the same test |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
