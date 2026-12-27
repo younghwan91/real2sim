@@ -87,7 +87,7 @@ def film(source: Rollout | Poses, assets: Assets, camera: Camera, frame: np.ndar
     """The motion as the camera sees it in the frames taken at the clip times t."""
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "places in the picture can only be compared through a camera that stands still")
-    ids = tuple(a.id for a in assets.items if a.role == "dynamic")
+    ids = tuple(a.id for a in assets.items if a.role == "dynamic" and not a.soft)  # a soft thing has no pose
     missing = sorted(set(ids) - set(source.pos))
     if missing or not ids:
         raise Refused("missing_body", f"no motion for {', '.join(missing) or 'anything: no body is dynamic'}")
@@ -136,6 +136,12 @@ def _form(assets: Assets, asset: Asset, corners: np.ndarray) -> Form:
 def solids(assets: Assets, asset: Asset) -> list[np.ndarray]:
     """(P, 3) m for each collision shape, in the body's frame: points whose hull it is."""
     return [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
+
+
+def soft_tables(rollout: Rollout) -> list[tuple[str, str, np.ndarray]]:
+    """Everything that moves of the soft things: id, name of the table in the rollout, and places (S, N, 3). A filling, the cloth of a
+    loose cover, and the drawn vertices of an engine that solves them one by one."""
+    return [(i, name, x) for name in ("soft", "cover", "drawn") for i, x in getattr(rollout, name).items()]
 
 
 def _points(assets: Assets, shape: Shape) -> np.ndarray:

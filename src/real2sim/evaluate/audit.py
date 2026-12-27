@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import fields, replace
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -35,6 +35,7 @@ from ..contract import (
 from ..contract.look import Layers, finish
 from . import motion as see
 from . import physics as score
+from .audit_finding import Finding
 from .motion import Motion
 
 SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
@@ -49,13 +50,6 @@ EXAMS = 3
 Film = Callable[[Rollout | Poses], Motion]
 
 
-@dataclass
-class Finding:
-    kept: bool | None  # None: these inputs cannot tell
-    said: str
-    numbers: dict[str, float] = field(default_factory=dict)
-
-
 # --- the motion ------------------------------------------------------------------------------------
 
 
@@ -67,7 +61,12 @@ def run_again(rollout: Rollout, made: Rollout | None, engine: str) -> Finding:
         return Finding(False, f"{engine} blows up on this scene with these params, so the rollout is not theirs")
     if set(made.pos) != set(rollout.pos) or len(made.t) != len(rollout.t) or np.abs(made.t - rollout.t).max() > 1e-6:
         return Finding(False, "the engine run again has other bodies or another clock")
-    mm = max(1e3 * float(np.linalg.norm(made.pos[i] - rollout.pos[i], axis=-1).max()) for i in made.pos)
+    # Places in m of everything that moves: bodies, nodes, loose covers, a skin solved by itself, both ends of the ropes
+    moving = ("pos", "soft", "cover", "drawn", "rope_top", "rope_low")
+    tables = [(getattr(made, name), getattr(rollout, name)) for name in moving]
+    if any({i: x.shape for i, x in a.items()} != {i: x.shape for i, x in b.items()} for a, b in tables):
+        return Finding(False, "the engine run again has other soft things, nodes or ropes")
+    mm = max(1e3 * float(np.linalg.norm(a[i] - b[i], axis=-1).max()) for a, b in tables for i in a)
     deg = max(float(np.degrees(geom.quat_angle(made.quat[i], rollout.quat[i]).max())) for i in made.pos)
     said = f"run again, {made.engine} is at most {mm:.3g} mm and {deg:.3g} deg away"
     if made.settings != rollout.settings:
@@ -104,9 +103,12 @@ def only_geometry(scene: Scene) -> Finding:
 
 
 def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film: Film, real: Motion | None) -> Finding:
-    """A lean or a speed at the start, used as a timer. With its drivers parked, a scene at rest has to stay at rest."""
-    moves = {i for i in scene.pos0 if np.any(scene.linvel0[i]) or np.any(scene.angvel0[i])}
-    measured = {body for body, row in zip(real.ids, see.starts(real)) if row <= 2} if real else set()
+    """A lean or a speed at the start, used as a timer. With its drivers and hands parked, a scene at rest has to stay at rest.
+
+    What hangs on a rope may move at the start: `audit_bends.built_from_the_start` looks at its speed."""
+    hangs = {r.body for r in scene.ropes}
+    moves = {i for i in scene.pos0 if np.any(scene.linvel0[i]) or np.any(scene.angvel0[i])} - hangs
+    measured = {body for body, row in zip(real.ids, see.starts(real)) if row <= 2} - hangs if real else set()
     if moves - measured:
         return Finding(False, f"{', '.join(sorted(moves - measured))} starts with a speed that nobody measured")
     if measured:
@@ -118,13 +120,22 @@ def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film:
         scene,
         driver_pos={i: np.repeat(p[at[i]][None], len(p), 0) for i, p in scene.driver_pos.items()},
         driver_quat={i: np.repeat(q[at[i]][None], len(q), 0) for i, q in scene.driver_quat.items()},
+        linvel0={i: v * (i not in hangs) for i, v in scene.linvel0.items()},
+        angvel0={i: v * (i not in hangs) for i, v in scene.angvel0.items()},
+        ropes=[
+            replace(r, top=r.upper(scene.t0).tolist(), start=scene.t0, speed=0.0, drift=[0.0, 0.0], path=[])
+            for r in scene.ropes
+        ],
     )
     made = run(parked)
     if made is None:
         return Finding(False, "the engine blows up on the scene with its drivers parked")
     motion = film(made)
     px, deg = score.moved(motion, np.ones(len(motion.t), bool), np.ones(len(motion.ids), bool))
-    said = f"with {'the driver parked' if at else 'no driver'}, things move by up to {px:.2g} px and {deg:.2g} deg"
+    for _, _, places in see.soft_tables(made):
+        px = max(px, float(np.linalg.norm(motion.seen(places) - motion.seen(places[0]), axis=-1).max()))
+    without = " and ".join(["the driver parked"] * bool(at) + ["the hand parked"] * bool(hangs)) or "no driver"
+    said = f"with {without}, things move by up to {px:.2g} px and {deg:.2g} deg"
     if still := px <= score.MOVED[0] and deg <= score.MOVED[1]:
         return Finding(still, said, {"parked_px": px, "parked_deg": deg})
     return Finding(
@@ -286,7 +297,7 @@ def _silhouette(motion: Motion, row: int, shape: tuple[int, int]) -> np.ndarray:
 def _empty(look: Appearance) -> np.ndarray:
     """(H, W, 3) uint8: the picture with every simulated thing hidden, through the function that makes all pictures."""
     flat, one = np.zeros_like(look.plate, dtype=np.float32), np.ones_like(look.plate, dtype=np.float32)
-    quiet = replace(look, camera=replace(look.camera, noise=[0.0, 0.0]))
+    quiet = replace(look, camera=replace(look.camera, noise=[0.0, 0.0], gain_t=[]))
     return np.round(finish(Layers(flat, flat[..., 0], one, one, flat, flat), quiet, 0) * 255).astype(np.uint8)
 
 
@@ -352,12 +363,12 @@ def same_path(look: Appearance, clip: Clip) -> Finding:
 
 
 def only_gains(before: Appearance, after: Appearance) -> Finding:
-    """More than three colour gains taken from the take that is to be predicted."""
+    """More than three colour gains, and the curve of the camera's exposure, taken from the take that is to be predicted."""
     gains = np.array(after.camera.gain) / np.array(before.camera.gain)
     wrong = []
     if before.materials != after.materials or before.lights != after.lights:
         wrong.append("materials or lights")
-    if replace(before.camera, gain=[]) != replace(after.camera, gain=[]):
+    if replace(before.camera, gain=[], gain_t=[]) != replace(after.camera, gain=[], gain_t=[]):
         wrong.append("the camera beside its gain")
     if not np.array_equal(before.plate_count, after.plate_count) or not np.allclose(
         before.plate * gains, after.plate, rtol=2e-3, atol=1e-5
@@ -366,6 +377,12 @@ def only_gains(before: Appearance, after: Appearance) -> Finding:
     if _bytes(before.textures) != _bytes(after.textures):
         wrong.append("textures")
     said = f"changed: {', '.join(wrong)}" if wrong else f"three gains and nothing else: {np.round(gains, 4).tolist()}"
+    if after.camera.gain_t and after.camera.gain_t != before.camera.gain_t:
+        curve = np.array(after.camera.gain_t).mean(1)
+        said += (
+            f"; the camera's exposure over time is this take's own, {curve.min():.3f} to {curve.max():.3f}, read from places where nothing "
+            "simulated is"
+        )
     return Finding(not wrong, said)
 
 
@@ -391,6 +408,10 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
         names = [
             f.name for f in fields(Asset) if f.name not in LOOKS and getattr(ours, f.name) != getattr(theirs, f.name)
         ]
+        if ours.soft:
+            tables = ("nodes", "cells", "cover_nodes", "cover_faces", "cover_flat", "follow_nodes", "follow_weights")
+            of = [[getattr(its, t).get(body, []) for t in tables] for its in (assets, dressed)]
+            names += [t for t, a, b in zip(tables, *of) if not np.array_equal(a, b)]
         for shape in ours.collision:
             if shape.mesh and _hash(assets, shape.mesh) != _hash(dressed, shape.mesh):
                 names.append(f"collision mesh {shape.mesh}")

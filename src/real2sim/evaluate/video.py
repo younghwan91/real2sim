@@ -15,6 +15,29 @@ COLUMNS, COLUMN = 4, 480  # of the sheet: pictures beside each other, and the wi
 AT_ONCE = 64  # frames of the clip in memory
 
 
+class Cut:
+    """A film, or drawn frames, of which only a part of every picture is shown: `box` is x, y, width and height."""
+
+    def __init__(self, source: Clip | Frames, box: list[int]) -> None:
+        x, y, width, height = box
+        if (
+            not (0 <= x and 0 <= y and x + width <= source.size[0] and y + height <= source.size[1])
+            or width % 2
+            or height % 2
+        ):
+            raise Refused("bad_crop", f"{box} is no part of a picture of {source.size}, with an even width and height")
+        self._source, self._part, self.size = source, np.s_[:, y : y + height, x : x + width], (width, height)
+
+    def __getattr__(self, name: str):
+        return getattr(self._source, name)
+
+    def __len__(self) -> int:
+        return len(self._source)
+
+    def read(self, *args: int, **more: int) -> np.ndarray:
+        return self._source.read(*args, **more)[self._part]
+
+
 def same_moments(clip: Clip, frames: Frames) -> np.ndarray:
     """The clip frame that belongs to each rendered frame. A render may cover a part of the clip."""
     if tuple(frames.size) != tuple(clip.size):

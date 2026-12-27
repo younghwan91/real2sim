@@ -1,0 +1,14 @@
+# What has been frozen, and when, by the clock of the computer that sealed a copy. A gate file named here may grow at its end and nowhere else:
+# its first `bytes` keep this sha256 for ever, so a line that somebody has seen a result of cannot be changed, moved or taken out.
+# `gates.read` refuses the file otherwise.
+
+[["gates-weight-on-pillow.toml"]]
+when = "2026-12-28 02:49"
+bytes = 26453
+sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354"
+
+# The second version stands beside the first and does not replace it. Its head says 02:51 for the first one, which was a guess.
+[["gates-weight-on-pillow-2.toml"]]
+when = "2026-12-28 03:10"
+bytes = 30499
+sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b"
