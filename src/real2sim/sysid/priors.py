@@ -94,7 +94,7 @@ def table(masks: Masks, assets: Assets, materials: Mapping[str, str]) -> Params:
     if unknown:
         raise Refused("unknown_material", f"{', '.join(sorted(unknown))}; there are {', '.join(DENSITY)}")
     labels = {o.id: o.label for o in masks.objects}
-    touched = [a for a in assets.items if a.role != "background"]
+    touched = [a for a in assets.items if a.role not in ("background", "drawn")]
     surface = {a.id: a.surface or a.id for a in touched}
     made_of = {surface[a.id]: material(labels.get(a.id, "")) for a in touched}
     made_of |= {"support": "unknown"} | dict(materials)
