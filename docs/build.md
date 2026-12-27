@@ -68,6 +68,8 @@ track, and a look put together by a script. It was not drawn again.
   fitted with it. A later run of `register.solve` gave +0.49 ± 0.18°, and friction fitted with that one came out at 0.090 and 0.191. The new checks
   trace this roll to the outline of the turntable's lid, which is rounded; the right value is about 0 ± 0.2°. Neither that camera nor its friction
   is in any film. With the new checks `register.solve` has not run on this clip as a whole.
+- **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
+  `sysid.fit` has not fitted this clip again.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
