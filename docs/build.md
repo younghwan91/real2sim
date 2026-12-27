@@ -32,7 +32,7 @@ on results in the stage, which is not in the repository.
 | `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
-| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
+| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
@@ -211,6 +211,20 @@ rented computer, without loading.
   of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
   touch (`start_beside_mm` in the settings of the rollout). A body whose hidden corner is crushed does not start at all: no triangle of the cover should have less
   than 40 % of the area of its cut, and the body that `softshape.build` makes of the clip today has 37 below 20 %.
+- **`sysid.soft` fits a pillow to one weight that sinks into it**, frames up to 130 only: a few hundred runs with the weight led along its measured way, a fast stand-in
+  learnt from them, and draws that keep the doubt. What it says holds for one engine, one library and one mesh. `young` is known to about 25 % inside of
+  the law; another law moves it by a third. The film prefers a pillow whose top is still loose, by 10 to 20 to 1, and that hangs on the law of the cover. **How high the seam rises is not explained**: the
+  size of the cloth's movement is a free factor in the fit and comes out at 0.45. As a step the module has run with a stand-in for the engine only.
+- **`exponent` of a fibre filling is 3** (van Wyk). Four real pillows pressed by a plate up to 100 N lean to it and never against it, without the film. Logarithm of the
+  evidence against exponent 3, all four together, range of three seeds:
+
+  | How far the small model is trusted | exponent 0 | 1 | 3 |
+  |---|---|---|---|
+  | 5 % of the force | −4.0 to −4.7 | −1.8 to −2.7 | 0 |
+  | 10 % | −0.5 | −0.2 | 0 |
+
+  The strength hangs on the round model of the pillow with which the curves were read. A prediction therefore carries 0, 1 and 3 with the weights 0.1, 0.25 and
+  0.65.
 - **The library is pinned and not proven to be the same file.** Sources, compiler and packages are fixed by commit, version and date, and its sha256 stands in
   `image.py`; nobody has built it twice, so another file only prints a line. The runs above were made with a library from the same sources and another compiler.
 - On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by

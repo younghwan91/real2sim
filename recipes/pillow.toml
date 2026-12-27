@@ -116,11 +116,20 @@ params = { t0 = 1.5, rope_frames = [60, 84], rope_m = 0.66, rope_stretch = 1.34,
 [steps.prior] # `measured`: what the band says about the hand, read off its width
 use = "sysid.priors"
 inputs = { masks = "masks", assets = "shape" }
-params = { materials = { support = "wood" }, measured = { "/ropes/strap:let_go" = [0.68, 0.06] } }
+params = { materials = { support = "wood" }, fluffed = ["pillow"], measured = { "/ropes/strap:let_go" = [0.64, 0.085] } }
 
-[steps.fit]
+[steps.fit] # some 180 runs side by side with the kettlebell led along its measured way: about 25 minutes of 16 cores, by estimate
 use = "sysid.soft"
 inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape" }
+
+[steps.fit.params]
+settings = { push = 2.5 } # s, how long the push of this take lasts, of which `loss` speaks
+touch = 88.5
+last = 130 # nothing after it is looked at: what comes later is for the scores
+held = ["exponent", "loss", "bending"]
+lag = 13.0
+# The strap is a rubber band whose width says what it carries: first frame, last frame, newtons that the pillow carries, sigma
+scale = [[89, 91, 3.6, 2.5], [92, 96, 6.8, 2.7], [97, 99, 3.4, 3.5], [100, 106, 2.8, 2.4], [107, 111, 6.7, 2.5], [112, 117, 11.4, 2.7], [118, 123, 20.6, 2.1], [124, 130, 25.8, 1.9]]
 
 [steps.roll] # a filling under a loose woven cover, which MuJoCo refuses. With edges of 13 mm one run takes nine minutes of one core
 use = "engines.superdex.rollout"

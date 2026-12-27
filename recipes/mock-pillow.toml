@@ -41,8 +41,8 @@ runtime = { where = "modal", cpu = 2 }
 [steps.scene] # the weight bounces on its band: these frames hold half a bounce
 params = { t0 = 0.0, rope_frames = [18, 30], rope_m = 0.7, rope_stretch = 1.3, rope_width = 0.0 } # the drawn band lets things turn freely
 
-[steps.prior]
-params = { measured = { "/ropes/strap:let_go" = [0.35, 0.05] } }
+[steps.prior] # nobody shook this one up
+params = { fluffed = [], measured = { "/ropes/strap:let_go" = [0.35, 0.05] } }
 
 [steps.roll] # its cover is tied to the filling, which MuJoCo can do
 use = "engines.mujoco.rollout"
