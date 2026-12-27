@@ -1037,8 +1037,9 @@ PARAMETERS = {
     "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
     "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
     "thickness; absent = 0, no cover",
-    "/materials/<material>:cover_shear": "N/m; a loose cover that is woven pulls along its two yarns, x and y of `cover_flat`, "
-    "and resists with this when they leave the right angle, see docs/contract.md; absent: it is alike in all directions",
+    "/materials/<material>:cover_shear": "N/m; a loose cover that is woven answers along its two yarns, x and y of `cover_flat`, "
+    "pulled and pressed alike, and resists with this when they leave the right angle, see docs/contract.md; absent: it pulls "
+    "alike in all directions and never pushes",
     "/materials/<material>:slack": "1; share by which a solid's cover is larger than what it is compared with, see "
     "docs/contract.md; below 0 it is tight; absent = 0",
     "/materials/<material>:rub": "1; friction between a loose cover and its filling; must be given for one",
