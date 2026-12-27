@@ -73,7 +73,7 @@ def test_a_loose_cover_is_woven() -> None:
         np.array([0.45, 0.52, 1.75, 2.65]) * 9.80665 * np.degrees(1) / 100 * 10
     )  # four plain weaves, gf/(cm deg) -> N/m
     assert q.log and q.value == pytest.approx(np.exp(np.log(cotton).mean()), rel=0.02)
-    assert np.abs(np.log(cotton / q.value) / q.sigma).max() < 2.1, "every one that was measured is likely"
+    assert q.sigma == pytest.approx(np.log(cotton).std(ddof=1), rel=0.12), "no narrower than the four are apart"
 
 
 def test_a_pillow_that_only_stands_there_needs_friction_and_no_mass() -> None:
