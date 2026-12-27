@@ -88,6 +88,26 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
 - In our own test (20 boxes, 2 ms step, one core, our settings; the script is not in this repository) MuJoCo 4.2.0 ran 60–90 times faster than real
   time and Bullet 4 1.2–1.4 times faster than that. With MuJoCo's pyramidal friction cone sliding depends on the direction, so our adapter uses the
   elliptic one. Bullet 4 takes friction, mass and restitution only through its body records.
+- MuJoCo's own solver lifts everything that slides, by friction times slip. Our adapter solves each step until that lift is gone
+  (`engines/mujoco/contact.py`) and is then twice as slow: about 12 times faster than real time for the domino.
+
+## The engine beside measured motion
+
+GAUGE recorded 27 events by motion capture, about 20 times each: cubes, wedges and a ball that slide, tip and fall. `python -m real2sim.bench` repeats
+them with the measured mass, friction and restitution, nothing fitted. The number is the error over the spread of the recordings, as a geometric
+mean; the other three columns are the ones printed in the paper (arXiv 2608.05948).
+
+| | our MuJoCo adapter | Isaac Sim | Genesis | Newton |
+|---|---|---|---|---|
+| all 27 events | 0.84 | 1.06 | 1.27 | 4.47 |
+| without the three in which a cube only has to stay where it is | 1.36 | 1.68 | 1.95 | 3.90 |
+
+- The second line is the one that speaks of motion: in the three events it leaves out, hundredths of a millimetre decide. It is above 1, so nothing here
+  is closer to the recordings than they are to each other.
+- The table says who is close, not who is right. The paper does not name the friction rule or the motor's motion that its simulators were given, so
+  they may have had another start than ours.
+- The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
+  it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before.
 
 ## Public functions between areas
 

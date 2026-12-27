@@ -84,7 +84,7 @@ def test_friction_and_restitution_are_in_the_motion(truth_slide_bounce):
     top = np.flatnonzero((height[1:-1] > height[:-2]) & (height[1:-1] >= height[2:])) + 1
     speeds = np.sqrt([height[0], *height[top[:2]]])  # at the table they are as the roots of the heights
     true = params.get("/pairs/ball__support:restitution")
-    # A contact lasts about 12 steps, so each bounce is a little off, by where in a step it begins.
+    # The surfaces meet somewhere within a step, so each bounce is a little off.
     assert speeds[1:] / speeds[:-1] == pytest.approx([true, true], rel=0.03)
 
 

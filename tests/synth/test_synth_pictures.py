@@ -23,7 +23,7 @@ def agreement(truth: Truth, view: str, frame: int, cuts: int = 0) -> dict[str, t
     drawn = draw(camera, assets, truth.load("rollout"), clip.t[frame], clip.readout_s, cuts)
     out = {}
     for index, asset in enumerate(assets.items):
-        if asset.role == "background" or (drawn == index).sum() < 100:
+        if asset.role == "background" or (drawn == index).sum() < 150:  # below that a single pixel is almost 0.01
             continue
         mine, true = drawn == index, masks.mask(asset.id)[frame]
         shift = [np.mean(a) - np.mean(b) for a, b in zip(np.nonzero(mine), np.nonzero(true))]

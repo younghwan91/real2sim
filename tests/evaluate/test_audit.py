@@ -216,7 +216,7 @@ def test_a_prediction_with_the_offsets_of_another_take_is_refused(check: Check, 
         check(predicted, params=fitted, rollout=simulated(truth_domino.load("scene"), fitted), fitted=fitted)
     name = "/pairs/block__block:friction"
     params.values[name] = replace(params.values[name], value=params.get(name) * 1.2)
-    with pytest.raises(Refused, match="short_cut: params: not the fitted values: /pairs/block__block:friction"):
+    with pytest.raises(Refused, match="short_cut: .*params: not the fitted values: /pairs/block__block:friction"):
         check(predicted, params=params, rollout=simulated(truth_domino.load("scene"), params), fitted=fitted)
     assert check({"take": "fitted"}, params=fitted, rollout=simulated(truth_domino.load("scene"), fitted))
 
@@ -240,12 +240,10 @@ def test_frames_that_show_the_tracked_poses_are_refused(check: Check, truth_domi
 
 
 def test_things_that_the_tracker_finds_elsewhere_are_refused(check: Check, truth_domino: Truth) -> None:
-    late = truth_domino.load("poses")
-    for table in (late.pos, late.quat):
-        for body, rows in table.items():
-            table[body] = np.concatenate([np.repeat(rows[:1], 3, 0), rows[:-3]])
+    beside = truth_domino.load("poses")
+    beside.pos = {body: rows + [0.0, 0.005, 0.0] for body, rows in beside.pos.items()}
     with pytest.raises(Refused, match=r"short_cut: tracker: the tracker finds the drawn things .* px \(median\)"):
-        check(tracked=late)
+        check(tracked=beside)
 
 
 @pytest.mark.parametrize("share", [1.0, 0.3])

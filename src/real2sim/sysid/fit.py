@@ -2,11 +2,11 @@
 
     check       what no friction explains is refused: a body beside its place, a first contact at another time
     explore     look wide, then closer
-    conclude    one more round in the box that is left, and the same again with a softer contact
+    conclude    one more round in the box that is left, and the same again with twice the time step
     start       with the numbers settled, the start of this take
 
 The variance of a number adds up what the runs leave open (`Bench.update`), how much separate shares of them disagree,
-and how far the number moves when the engine's contacts are twice as soft: a value that needs one solver setting belongs
+and how far the number moves when the engine takes twice the step: a value that needs one solver setting belongs
 to the solver and not to the video. It is identified when that sigma is less than half of what was known before. If not,
 the clip cannot tell: the first guess stands, and the other numbers are the ones that go with that guess.
 """
@@ -22,7 +22,7 @@ from ..contract import Assets, Camera, Params, Poses, Quantity, Refused, Scene, 
 from .motion import Motion
 from .search import Bench, unknowns
 
-SOFTER = {"mujoco": {"contact_s": 0.006}}  # settings of the second opinion, per engine
+COARSER = {"mujoco": {"dt": 1 / 480}}  # settings of the second opinion, per engine: twice the step, so twice its error
 QUIET = 0.2  # s before the first motion that are simulated too
 OFF_PLACE, OFF_TIME = 3.0, 2.0  # px at 640 width, frames: beyond these it is no matter of friction
 TRIED = 16  # runs for the check
@@ -55,13 +55,13 @@ def fit(
 ) -> Params:
     if not (scene.metric and poses.metric and camera.metric and assets.metric):
         raise Refused("not_metric", "without a known length nothing that falls gives a friction")
-    if engine not in SOFTER:
-        raise Refused("no_second_setting", f"{engine}: fit.SOFTER needs contact settings twice as soft as its own")
+    if engine not in COARSER:
+        raise Refused("no_second_setting", f"{engine}: fit.COARSER needs a setting with twice its own error")
     motion = Motion(scene, poses, camera, assets)
     scene = quiet(scene, motion)
     names = unknowns(scene, params, motion)
     bench = Bench(motion, names, load_engine(engine, scene, params).run)
-    softer = Bench(motion, names, load_engine(engine, scene, params, **SOFTER[engine]).run)
+    softer = Bench(motion, names, load_engine(engine, scene, params, **COARSER[engine]).run)
     rng = np.random.default_rng(seed)
     check(bench, rng)
 
