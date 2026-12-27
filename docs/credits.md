@@ -2,8 +2,9 @@
 
 Which papers the code follows, and what it took from each of them.
 
-**Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1 and the scorer of Physics-IQ
-are their authors' own code, fetched into containers. `bench/published.py` and `iq/published.py` repeat numbers from tables of others.
+**Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1, CoWTracker2, RoboTracker and
+the scorer of Physics-IQ are their authors' own code, fetched into containers. Tracks of points are made with CoWTracker2 (Lai, Monnier and Vedaldi, arXiv
+2612.37752) where no other tracker is named. `bench/published.py` and `iq/published.py` repeat numbers from tables of others.
 
 A line means that the method is in the code today, not that the film on the front page used it. Where a method is older than the paper it was taken
 from, the older work stands beside it. Paths are below `src/real2sim/`. Titles, authors, years and licences were looked up at the source (arXiv,
@@ -38,6 +39,11 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | `track/film.py` (`draw`), `track/shot.py` (`Shot`) | Draws the moving bodies as the open shutter sees them, each row at its own time, and fits their poses and speeds to the frame. The derivative comes from the edges alone. | [Motion-from-Blur](https://arxiv.org/abs/2111.14465), Rozumnyi et al. 2021; [OpenDR](https://doi.org/10.1007/978-3-319-10584-0_11), Loper and Black 2014 | Idea |
 | `track/chain.py` (`expect`) | Says from the frames before and after a frame where a body should be in it. | [Rauch, Tung and Striebel 1965](https://doi.org/10.2514/3.3166) | Idea. Solved here as one least-squares problem in which a blow or a misread frame costs little |
 | `track/series.py` (`paths`) | Takes, out of several fits per frame, the run of fits that together cost least. | [Viterbi 1967](https://doi.org/10.1109/TIT.1967.1054010) | Idea |
+| `points/cowtracker2/` | Follows marked places on the surface of things through a clip, also behind what passes in front. | [CoWTracker2](https://arxiv.org/abs/2612.37752), Lai, Monnier and Vedaldi 2026 | **Code and weights**, FAIR Noncommercial Research License, fetched into a container. **Noncommercial research only, its results included**: tracks made with it and whatever is made from them. Changed: nothing in it; our module cuts the picture, chooses which points go through its head together, and takes 100 pictures at a time |
+| `points/robotracker/` | The same, free for any use. | [RoboTrack](https://arxiv.org/abs/2611.35306), Shao et al. 2026; its network is [AllTracker](https://arxiv.org/abs/2506.07310), Harley et al. 2025 | **Code and weights** (Apache-2.0; the network MIT), fetched into a container. Changed: its map is read between the pixels |
+| `points/lucas_kanade.py` (`follow`) | The same without a network: from picture to picture, and one step back must end where it began. | [Lucas and Kanade 1981](https://ijcai.org/Proceedings/81-2/Papers/017.pdf); [Kalal, Mikolajczyk and Matas 2010](https://doi.org/10.1109/ICPR.2010.675) | Idea; the step itself is OpenCV's |
+| `points/match.py` (`sharpen`) | Puts a followed place right by the picture in which it was chosen: the window around it is laid over the new picture and moved until they agree. | Lucas and Kanade 1981; [Baker and Matthews 2004](https://doi.org/10.1023/B:VISI.0000011205.11775.fd) | Formula. That the window stretches and bends as the places around it have moved was added here |
+| `points/choose.py` (`blur`) | Says before anything is followed how well a place can be held. | [Shi and Tomasi 1994](https://doi.org/10.1109/CVPR.1994.323794) | Formula. Taking out an even slope of light first was added here |
 | `shapes/turn.py` (`refine`) | Finds the axis and the speed of a turntable from the pattern on its disc. The pattern is eliminated exactly, so only the turn is left to find. | Variable projection: [Golub and Pereyra 1973](https://doi.org/10.1137/0710036) | Idea |
 | `sysid/search.py` (`Bench`) | Reads friction and its uncertainty off thousands of runs: a linear regression of the numbers on how far each run is from the video, read where that is zero. | [Beaumont, Zhang and Balding 2002](https://doi.org/10.1093/genetics/162.4.2025) | Formula |
 | `sysid/search.py` (`verdict`), `contract/artifacts.py` (`Quantity`) | Says so when the clip cannot tell a number: it ends at a bound, is tied to another one, or is hardly known better than before. | SceneRuler, appendix A.5; [newton-calibration](https://github.com/newton-physics/newton-calibration), The Newton Developers 2026 | Idea |
@@ -74,3 +80,6 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | [Physics-IQ benchmark](https://github.com/google-deepmind/physics-IQ-benchmark), © 2024 DeepMind Technologies Limited | Videos CC BY 4.0, software Apache-2.0 | The first clips; none is in this repository, only frames of one in `docs/media/` |
 | [GAUGE dataset](https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset) | MIT | Motion-capture recordings for `recipes/bench.toml`; fetched, not part of this repository |
 | [Laplace's films for Physics-IQ Verified](https://huggingface.co/datasets/ziming-qiu/laplace-physics-iq-verified) | CC BY 4.0 | Show that our copy of the scorer gives the published scores; fetched into a container, not part of this repository |
+| [CoWTracker2](https://github.com/facebookresearch/cowtracker2) of Meta and the University of Oxford, whose weights hold a frozen DINOv3 image model of Meta | FAIR Noncommercial Research License, results included | Follows places, see above; `use = "points.robotracker"` does without it |
+| [RoboTracker](https://github.com/allenai/robotrack) of the Allen Institute for AI | Apache-2.0, the network MIT | Follows places, see above |
+| [timm](https://github.com/huggingface/pytorch-image-models), [einops](https://github.com/arogozhnikov/einops) | Apache-2.0; MIT | What the two networks need |
