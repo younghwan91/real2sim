@@ -107,13 +107,18 @@ def film(source: Rollout | Poses, assets: Assets, camera: Camera, frame: np.ndar
 
 def _form(assets: Assets, asset: Asset, corners: np.ndarray) -> Form:
     """From the collision shapes: a pattern on a ball changes how it looks and not how it lies."""
-    pieces = [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
+    pieces = solids(assets, asset)
     only = asset.collision[0] if len(asset.collision) == 1 else None
     if asset.symmetry == "sphere" or only and only.kind == "sphere":
         return Form(tuple(pieces) or (corners,), ball=True)
     axis = geom.quat_to_mat(np.array(only.quat))[:, 2] if only and only.kind in ("cylinder", "capsule") else None
     axis = np.array([0.0, 0, 1]) if axis is None and asset.symmetry == "axis_z" else axis
     return Form(tuple(pieces) or (corners,), axis)
+
+
+def solids(assets: Assets, asset: Asset) -> list[np.ndarray]:
+    """(P, 3) m for each collision shape, in the body's frame: points whose hull it is."""
+    return [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
 
 
 def _points(assets: Assets, shape: Shape) -> np.ndarray:

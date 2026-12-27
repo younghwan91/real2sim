@@ -1,0 +1,36 @@
+# The physical numbers of the first real clip, take 1: first guesses from tables, then the fit in MuJoCo, and how close its motion is.
+# One minute on 16 cores.
+#
+#     r2s run recipes/sysid.toml
+#
+# Camera, sizes and poses are one solution, with the numbers of domino.toml. `fit.params` holds for this take; `fit.shared`, without
+# the start offsets and the delay, is what another take of the same things is predicted with.
+
+[inputs]
+masks = "stage:domino/masks/003"
+camera = "stage:domino/camera/001"
+assets = "stage:domino/assets/005"
+still = "stage:domino/poses/004" # the row standing: the start comes from here
+track = "stage:domino/poses/005" # the whole motion: what the fit compares with
+
+[steps.scene]
+use = "scene.build"
+inputs = { camera = "camera", assets = "assets", poses = "still" }
+params = { driver_frames = [4, 80] } # the stick arrives at frame 88
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "assets" }
+params = { materials = { support = "laminate" } } # what the table is made of, seen by eye
+
+[steps.fit]
+use = "sysid.fit"
+inputs = { scene = "scene", params = "prior", poses = "track", camera = "camera", assets = "assets" }
+
+[steps.roll]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+
+[steps.physics]
+use = "evaluate.physics"
+inputs = { rollout = "roll", poses = "track", camera = "camera", assets = "assets", scene = "scene", params = "fit.params", prior = "prior", other_poses = false, other_camera = false }

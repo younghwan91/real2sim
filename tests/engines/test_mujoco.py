@@ -86,7 +86,7 @@ def test_what_the_adapter_refuses(tmp_path: Path) -> None:
             load_engine("mujoco", made, whole).run([{name: 1.0}])
     impossible = {
         "/pairs/support__wood:friction": (-0.1, np.nan),
-        "/pairs/support__wood:restitution": (-0.2, 1.5),
+        "/pairs/support__wood:restitution": (-0.2, 1.0),
         "/objects/fast:density": (0.0, -5.0),
         "/objects/fast:dx": (np.inf,),
     }
@@ -122,9 +122,13 @@ def test_contacts_name_the_first_touch(tmp_path: Path) -> None:
     assert first["fast", "still"] == pytest.approx(0.18, abs=0.003)  # 20 cm apart, 2 cm thick, 1 m/s
 
 
+@pytest.mark.parametrize("bounce", (0.0, 0.3), ids=("plain", "bouncing"))
 @pytest.mark.parametrize("check", checks.CHECKS, ids=lambda c: c.__name__)
-def test_closed_form(check) -> None:
-    checks.demand(check, "mujoco")
+def test_closed_form(check, bounce: float, request: pytest.FixtureRequest) -> None:
+    if check is checks.turn_and_slide and bounce:
+        why = "the second contact model lets things that slide hop: 4.9 % and 1.8 mm off"
+        request.applymarker(pytest.mark.xfail(reason=why, raises=AssertionError, strict=True))
+    checks.demand(check, "mujoco", (bounce,))
 
 
 def lean(quat: np.ndarray) -> np.ndarray:

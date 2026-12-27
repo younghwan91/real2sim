@@ -15,6 +15,8 @@ What `scene.xml` leaves open and this adapter decides:
 - Friction always has the time constant `contact_s`. As stiff as the contact with restitution it would throw sliding things
   up (MuJoCo's cone couples the two: a leaning block slides 6 % off); softer it cannot stop a slide within an impact, and
   the domino's last blocks come to rest 2-10 mm away from a converged solution.
+- Known limit: a glancing blow is about 40 % too strong. The solver lets a contact that slides part with friction x sliding
+  speed, and a blow pays for that at once. No setting of MuJoCo changes it, nor does a smaller step.
 
 One rollout per candidate, all candidates at once on `threads` threads, none inside a rollout: the same inputs give the
 same bytes, alone or among others.
@@ -39,7 +41,8 @@ from ...contract.artifacts import PARAM_NAME
 NAME = "mujoco"
 DENSITY = 1000.0  # what the masses in scene.xml stand for
 DRIVER_MASS = 1000.0  # kg; a contact changes its speed by less than a ten-thousandth of the other body's
-POSSIBLE = {"friction": (0.0, math.inf), "restitution": (0.0, 1.0), "density": (1e-3, math.inf)}  # by the end of a name
+# By the end of a name. With a restitution of 1 a block that lands flat would gain speed at every bounce.
+POSSIBLE = {"friction": (0.0, math.inf), "restitution": (0.0, 0.95), "density": (1e-3, math.inf)}
 
 
 @dataclasses.dataclass(frozen=True)

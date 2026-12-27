@@ -95,7 +95,7 @@ def film(job: Job) -> None:
     },
     optional=("other_poses", "other_camera", "scene", "params", "prior"),
     outputs={"report": Report},
-    params={"engine": "mujoco", "scattered_runs": 32, "floor_mm": 0.1, "floor_deg": 0.1},
+    params={"engine": "mujoco", "scattered_runs": 32, "floor_mm": 0.1, "floor_deg": 0.1, "rest_limit": 0.04},
     runtime=Runtime(cpu=4),
     uses=("engines.{engine}",),
 )
@@ -106,7 +106,8 @@ def physics(job: Job) -> None:
     `wrong_friction`, the fitted `params` with every friction times 1.5.
 
     `scattered` says whether a pass was luck: the share of `scattered_runs` with the fitted `params` that end right when every body
-    starts elsewhere by its measuring error and no less than the floor."""
+    starts elsewhere by its measuring error and no less than the floor. Right is the same arrangement, and resting places within
+    `rest_limit`, the limit of the clip's gate file."""
     import numpy as np
 
     from ..contract import load_engine
@@ -147,9 +148,10 @@ def physics(job: Job) -> None:
         floor = job.params["floor_mm"] * 1e-3, np.radians(job.params["floor_deg"])
         starts, sigma = score.scattered_starts(poses, real, params, job.params["scattered_runs"], floor, job.seed)
         runs = load_engine(engine, score.until_rest(scene, real), params).run(starts)
-        ends = [run is not None and score.ends_right(real, film(run)) for run in runs]
+        limit = job.params["rest_limit"]
+        ends = [run is not None and score.ends_right(real, film(run), limit) for run in runs]
         metrics["scattered/ends_right_share"] = float(np.mean(ends))
-        notes.insert(0, score.luck(score.ends_right(real, sim), ends, sigma, floor))
+        notes.insert(0, score.luck(score.ends_right(real, sim, limit), ends, sigma, floor))
 
     drivers = [a.id for a in assets.items if a.role == "driver"]
     metrics |= score.compare(real, sim) | score.alone(rollout, sim, drivers, see.starts(real) > 2)
@@ -297,7 +299,7 @@ def audit(job: Job) -> None:
             have["frames"], video.same_moments(have["clip"], have["frames"]), drawn_with, film(rollout), real)),
         "plate": (("appearance", "clip", "masks"), lambda: look_for.nothing_left(drawn_with, have["clip"], have["masks"])),
         "picture path": (("appearance", "clip"), lambda: look_for.same_path(drawn_with, have["clip"])),
-        "things": (("dressed",), lambda: look_for.only_looks(assets, have["dressed"])),
+        "things": (("dressed",), lambda: look_for.only_looks(assets, have["dressed"], rollout)),
     }  # fmt: skip
     if p["take"] == "predicted":
         checks["params"] = ((), lambda: look_for.shared_only(params, have.get("fitted")))
@@ -315,8 +317,8 @@ def audit(job: Job) -> None:
             continue
         found = check()
         metrics |= found.numbers
-        notes.append(f"kept  {name}: {found.said}")
-        if not found.kept:
+        notes.append(f"{'left out' if found.kept is None else 'kept'}  {name}: {found.said}")
+        if found.kept is False:
             broken.append(f"{name}: {found.said}")
     if broken:
         raise Refused("short_cut", "; ".join(broken))
@@ -332,17 +334,18 @@ PARTS = ("physics", "look", "speed", "audit", "compare")
     inputs={name: Report for name in PARTS},
     optional=PARTS,
     outputs={"report": Report},
-    params={"gates": ["physics", "speed", "look"], "sha256": "", "take": "fitted"},
+    params={"file": "gates.toml", "gates": ["physics", "speed", "look"], "sha256": "", "take": "fitted"},
 )
 def summary(job: Job) -> None:
-    """All reports in one, with the lines of `gates.toml` that `gates` names and the video of `compare`.
+    """All reports in one, with the lines of the gate `file` that `gates` names and the video of `compare`.
 
     `sha256` is that file's; `take` says whether the numbers of physics were `fitted` on this take or `predicted` it."""
     from . import gates
 
     if job.params["take"] not in ("fitted", "predicted"):
         raise Refused("unknown_take", f"take is fitted or predicted, not {job.params['take']!r}")
-    lines = gates.read(job.params["sha256"], job.params["gates"])
+    file, sha256 = job.params["file"], job.params["sha256"]
+    lines = gates.read(file, sha256, job.params["gates"])
     reports = {name: job.load(name) for name in PARTS if name in job.inputs}
     metrics = {f"{name}/{key}": value for name, report in reports.items() for key, value in report.metrics.items()}
     lines, idle = gates.that_apply(lines, metrics)
@@ -353,9 +356,9 @@ def summary(job: Job) -> None:
     kept = sum(gate["passed"] for gate in made.gates)
     made.notes = [
         f"{kept} of {len(lines)} lines kept; this take was {job.params['take']}",
-        *gates.table(lines, made),
+        *gates.table(lines, made, file),
         *idle,
-        f"gates.toml sha256 {job.params['sha256']}",
+        f"{file} sha256 {sha256}",
         "checked for short cuts by evaluate.audit" if "audit" in reports else "not checked for short cuts: no audit",
         *(f"{name}: {note}" for name, report in reports.items() for note in report.notes),
     ]

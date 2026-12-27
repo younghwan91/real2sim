@@ -15,7 +15,14 @@ from real2sim.evaluate import physics as score
 from real2sim.evaluate.modules import physics, summary
 from real2sim.synth.truth import Truth
 
-SHA = hashlib.sha256(gates.FILE.read_bytes()).hexdigest()
+FILES = sorted(file.name for file in gates.FOLDER.glob("gates*.toml"))
+
+
+def sha256(file: str = "gates.toml") -> str:
+    return hashlib.sha256((gates.FOLDER / file).read_bytes()).hexdigest()
+
+
+SHA = sha256()
 GOOD = {
     "before_contact_px": 0.1,
     "before_contact_deg": 0.1,
@@ -60,7 +67,7 @@ def test_each_line_is_broken_alone(tmp_path: Path, name: str, value: float | Non
 
 
 def test_what_was_not_measured_passes_nothing(tmp_path: Path) -> None:
-    assert len(failed(judged(tmp_path, {}))) == len(gates.read(SHA, ["physics"]))
+    assert len(failed(judged(tmp_path, {}))) == len(gates.read("gates.toml", SHA, ["physics"]))
 
 
 def test_only_the_named_gates_are_applied(tmp_path: Path) -> None:
@@ -74,12 +81,39 @@ def test_only_the_named_gates_are_applied(tmp_path: Path) -> None:
         judged(tmp_path, GOOD, take="guessed")
 
 
+def test_a_recipe_may_name_the_gates_of_another_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    own = (gates.FOLDER / "gates.toml").read_text()
+    places = 'metric = "physics/rest_rms_share"\nop = "<="\nlimit = 0.04\nreal = 0.029\n'
+    assert places in own
+    folder = tmp_path / "gates"
+    folder.mkdir()
+    (folder / "gates.toml").write_text(own)
+    (folder / "gates-cups.toml").write_text(
+        own.replace(places, places.replace("0.04", "0.035").replace("0.029", "0.024"))
+    )
+    monkeypatch.setattr(gates, "FOLDER", folder)
+
+    metrics = GOOD | CONTROL | {"wrong_friction/same_arrangement": 0.0}
+    other = {"file": "gates-cups.toml", "sha256": sha256("gates-cups.toml")}
+    report = judged(tmp_path, metrics, **other)
+    assert failed(report) == ["rest_rms_share"]  # its limit is tighter
+    said = " ".join(report.notes)
+    assert "two real takes of cups 0.024" in said and other["sha256"] in said
+    assert "two real takes of the domino 0.029" in " ".join(judged(tmp_path, metrics).notes)
+    with pytest.raises(Refused, match="other_gates"):
+        judged(tmp_path, metrics, file=other["file"])
+    for name in ("../evaluate/gates.toml", "modules.py", "gates-nobody.toml"):
+        with pytest.raises(Refused, match="no_such_gates"):
+            judged(tmp_path, metrics, file=name)
+
+
+@pytest.mark.parametrize("file", FILES)
 def test_every_line_says_where_it_comes_from_and_names_a_number_that_exists(
-    truth_domino: Truth, tmp_path: Path
+    file: str, truth_domino: Truth, tmp_path: Path
 ) -> None:
     inputs = {name: truth_domino.dir(name) for name in ("rollout", "poses", "camera", "assets")}
     exists = Report.load(call(physics, inputs, tmp_path).outputs["report"]).metrics
-    for name, lines in tomllib.loads(gates.FILE.read_text()).items():
+    for name, lines in tomllib.loads((gates.FOLDER / file).read_text()).items():
         for line in lines:
             assert line["op"] in gates.KEPT and line["source"], line
             area, _, metric = line["metric"].partition("/")
@@ -88,14 +122,23 @@ def test_every_line_says_where_it_comes_from_and_names_a_number_that_exists(
                 assert metric in exists, line
 
 
-def test_the_limits_written_in_the_code_are_those_of_the_gates() -> None:
-    limits = {line["metric"]: line["limit"] for line in gates.read(SHA, ["physics"])}
-    assert limits["physics/rest_rms_share"] == score.REST
+@pytest.mark.parametrize("file", FILES)
+def test_the_limits_written_in_the_code_are_those_of_the_gates(file: str) -> None:
+    limits = {line["metric"]: line["limit"] for line in gates.read(file, sha256(file), ["physics"])}
     assert (limits["physics/before_contact_px"], limits["physics/before_contact_deg"]) == score.MOVED
+    if file == "gates.toml":
+        assert limits["physics/rest_rms_share"] == physics.params["rest_limit"]
 
 
-def test_every_recipe_names_this_very_file() -> None:
+def test_every_recipe_names_the_gates_as_they_are() -> None:
+    """Their sha256, and for the runs with scattered starts the same limit of the resting places."""
     for recipe in (PROJECT / "recipes").glob("*.toml"):
-        for name, step in tomllib.loads(recipe.read_text()).get("steps", {}).items():
+        steps = tomllib.loads(recipe.read_text()).get("steps", {})
+        for name, step in steps.items():
             if isinstance(step, dict) and step.get("use") == "evaluate.summary":
-                assert step["params"]["sha256"] == SHA, f"{recipe.name}, step {name}: the gates changed"
+                file = step["params"].get("file", "gates.toml")
+                assert step["params"]["sha256"] == sha256(file), f"{recipe.name}, step {name}: the gates changed"
+                limits = {line["metric"]: line["limit"] for line in gates.read(file, sha256(file), ["physics"])}
+                for used in (s for s in steps.values() if s.get("use") == "evaluate.physics"):
+                    asked = used.get("params", {}).get("rest_limit", physics.params["rest_limit"])
+                    assert asked == limits["physics/rest_rms_share"], f"{recipe.name}: rest_limit is not that of {file}"
