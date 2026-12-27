@@ -54,6 +54,8 @@ def test_the_recipe_names_what_no_label_says(truth_domino: Truth, tmp_path: Path
         ("pointed wooden stick, held by black tape on a turning black disc", "wood"),
         ("glass", "glass"),
         ("old tennis ball", "tennis ball"),
+        ("left white pillow with dark piping", "pillow"),
+        ("black kettlebell, 30 LB", "metal"),
         ("thing", "unknown"),
     ],
 )

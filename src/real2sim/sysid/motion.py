@@ -13,6 +13,7 @@ friction open, resting places pin it. A thing that has left the picture has to b
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -67,10 +68,10 @@ class Motion:
         lead = min(moving, key=moving.get)
         self.lead = lead if moving[lead] else None  # moves first; None: something moves from the first frame on
         self.leaves = _crossing(poses.t, pictures[lead], self.places[lead]) if self.lead else None  # s
-        rest = max((n for n in self.last.values() if n is not None), default=len(poses.t) - 1)
+        rest = max((n for n in self.last.values() if n is not None), default=len(poses.t))
         end = min(rest + AFTER, len(poses.t))
         self.frames, self.t = poses.frames[start:end], poses.t[start:end]
-        self.rest = rest - start  # row from which on nothing moves
+        self.rest = rest - start  # row from which on nothing moves; behind the last one when the video ends before that
         self.bodies = []
         for i in self.ids:
             seen = np.isfinite(pictures[i][start:end]).all((1, 2))
@@ -87,6 +88,10 @@ class Motion:
         self.lasting = np.concatenate(
             self._groups(lambda b, rows: np.full(b.pixels[rows].size, 1 / b.pixels[0].size), lambda n: 1 / n)
         )
+        at_rest = self._groups(lambda b, rows: np.repeat(b.rows[rows] >= self.rest, b.pixels[0].size), lambda n: 1)
+        self.parts = {"moving": np.concatenate(at_rest) == 0}  # which residuals of a row say what
+        if any(part.any() for part in at_rest):
+            self.parts["rest"] = ~self.parts["moving"]
 
     def project(self, points: np.ndarray, pos: np.ndarray, quat: np.ndarray, frames: np.ndarray) -> np.ndarray:
         """(N, K, 2) pixels."""
@@ -159,8 +164,7 @@ class Motion:
         white = {}
         for b, error in zip(self.bodies, self.errors(rollouts)):
             r = np.einsum("nij,rnj->rni", b.white, error.reshape(*error.shape[:2], -1))
-            size = (r**2).mean(-1, keepdims=True) / ROBUST**2
-            white[b.id] = r * np.sqrt(2 / (1 + np.sqrt(1 + size)))  # squared: Charbonnier's 2 c^2 (sqrt(1 + s) - 1)
+            white[b.id] = softened(r, (r**2).mean(-1, keepdims=True))
         parts = self._groups(
             lambda b, rows: white[b.id][:, rows].reshape(len(rollouts), -1) / np.sqrt(b.pixels[rows].size),
             lambda n: n**-0.5,
@@ -200,6 +204,23 @@ class Motion:
                     table.setdefault(b.id, {})[name] = _rms(d)
                     every[name].append(d)
         return table | {"all": {name: _rms(np.concatenate(d)) for name, d in every.items() if d}}
+
+    def misses(self, rollouts: Sequence[Rollout | None], windows: int = 8) -> dict[str, list]:
+        """Px at 640 width to the right and down that each body is off by, the mean over its corners, in equal parts of the
+        motion and last at rest; None where it was not measured."""
+        edges = [*np.linspace(0, self.rest, windows + 1).round().astype(int), len(self.frames)]
+        parts = [(a, z) for a, z in itertools.pairwise(edges) if z > a]
+        found: dict[str, list] = {"frames": [[int(self.frames[a]), int(self.frames[z - 1])] for a, z in parts]}
+        for b, error in zip(self.bodies, self.errors(rollouts)):
+            seen = [(b.rows >= a) & (b.rows < z) & ~b.gone for a, z in parts]
+            found[b.id] = [error[:, rows].mean((0, 1, 2)).round(1).tolist() if rows.any() else None for rows in seen]
+        return found
+
+
+def softened(r: np.ndarray, square: np.ndarray) -> np.ndarray:
+    """`r` in sigmas, less where the mean square of its sample is large: its own square is then Charbonnier's
+    2 c^2 (sqrt(1 + square / c^2) - 1)."""
+    return r * np.sqrt(2 / (1 + np.sqrt(1 + square / ROBUST**2)))
 
 
 def points(asset: Asset, assets: Assets) -> np.ndarray:
