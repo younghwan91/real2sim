@@ -28,8 +28,9 @@ none yet.
   Your area's own image is not used, and there is no `nvcc`.
 - **Exit status:** pytest's own; 70 no verdict, the run broke; 75 refused, it does not fit the cap; 124 stopped at
   `--timeout`.
-- **Slow tests.** Those marked `slow` run nowhere by themselves, GitHub leaves them out too: `register` and `track` on whole synthetic clips, the
-  spread of the fit in `sysid`. Run them when you change one of these areas, about 0.03 USD each:
+- **Slow tests.** Those marked `slow` do not run by themselves: `register` and `track` on whole synthetic clips, the spread of the fit in `sysid`. Run them
+  when you change one of these areas. On GitHub they cost nothing: `git push origin HEAD:slow/register` runs all of them on that commit
+  (`.github/workflows/slow.yml`); delete the branch afterwards. In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
 - **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release
