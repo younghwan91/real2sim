@@ -197,8 +197,9 @@ def test_the_film_is_read_as_it_was_made(made: Made) -> None:
 def test_a_right_result_keeps_every_line_of_both_versions(made: Made, engine: str, tmp_path: Path) -> None:
     windows = {"left_window": [150, 330, 800, 520], "right_window": [0, 330, 420, 520]}
     reports: dict[str, Path] = {}
-    for file in (FIRST, SECOND):
-        out = call(bends, made.dirs, tmp_path / file, {"file": file, "engine": engine, **windows}).outputs["report"]
+    for file, controls in ((FIRST, "enough"), (SECOND, "all")):
+        asked = {"file": file, "engine": engine, "controls": controls, **windows}
+        out = call(bends, made.dirs, tmp_path / file, asked).outputs["report"]
         earlier = {"earlier": reports[FIRST]} if reports else {}
         asked = {"file": file, "sha256": _sha(file), "gates": ["physics", "fitted", "inside"]}
         reports[file] = call(summary, {"bends": out, **earlier}, tmp_path / f"{file}-sum", asked).outputs["report"]
@@ -212,6 +213,9 @@ def test_a_right_result_keeps_every_line_of_both_versions(made: Made, engine: st
     first = Report.load(reports[FIRST])
     assert not [g for g in first.gates if not g["passed"]], [g for g in first.gates if not g["passed"]]
     assert first.metrics["bends/strap_share_needed"] > 0.75
+    # One run each is enough for the controls: a wrong stiffness shows on the way down
+    assert all(first.metrics[f"bends/{name}_breaks_of_the_kept"] >= 1 for name in ("stiffer", "softer", "no_cover"))
+    assert "bends/stiffer/strap_share_needed" not in first.metrics
     said = "\n".join(second.notes)
     assert (
         "bends/force_curve_off | no such line | 0 (<= 0) kept" in said and _sha(FIRST) in said and _sha(SECOND) in said
@@ -312,6 +316,43 @@ def test_a_run_that_never_gets_so_deep_is_not_measured(made: Made) -> None:
     assert shallow["piping_median_px_25%"] is not None  # so far it can be compared
     never = made.world.run(late=1000)
     assert not never.contacts and made.score(never, sound=False)["way_rms_share"] is None
+
+
+def test_the_frames_that_a_fit_may_see_answer_for_themselves(made: Made) -> None:
+    """What goes wrong only later must not look as if a fit could have known it."""
+    film, lines = made.scorer.film, [line for name in ("physics", "inside") for line in gates.lines(SECOND, name)]
+
+    def told(rollout: Rollout) -> tuple[at.Numbers, str]:
+        run = at.Run(rollout, film, made.scorer.look, mock.MASS * mock.G)
+        found = made.score(rollout, sound=False) | {f"fit/{k}": v for k, v in made.scorer.early(run).items()}
+        return found, at.who_may_know(lines, found, film.rules.fit_until)
+
+    found, said = told(made.world.run())
+    asked = {line["metric"].partition("/")[2] for line in lines}
+    early = {name.partition("/")[2]: value for name, value in found.items() if name.startswith("fit/")}
+    assert not broken({name: value for name, value in early.items() if name in asked}), early
+    assert said.count("none") == 3
+    turned = made.world.run()
+    share = np.clip((turned.t - 5.0) / 1.5, 0, 1)  # from frame 150 on
+    late = replace(
+        turned, quat={"kettlebell": geom.rotvec_to_quat(np.radians(37) * share[:, None] * np.array([0, 1, 0]))}
+    )
+    found, said = told(late)
+    assert "lean_off_deg" in broken(found) and "are kept in them: lean_off_deg" in said, said
+    found, said = told(made.world.run(Law(late=1.0), let_go=0.3))
+    first, _, last = said.partition("need the end: ")
+    assert "piping_median_px" in first and "strap_share_end" in last and "ahead_rise_off" in last, said
+
+
+def test_the_search_for_the_hand_follows_the_bend_of_the_curve() -> None:
+    def depth(share: float) -> float:
+        return 101 - 40 * share**2.2
+
+    tried = {s: depth(s) for s in (0.5, 0.65, 0.8)}
+    found = at._guess(tried, 78.0)
+    assert depth(found) == pytest.approx(78.0, rel=at.SAME_DEPTH)
+    outside = at._guess(tried, 95.0)
+    assert 0 < outside < 0.5 and at._guess({0.1: 5.0, 0.2: 5.0}, 4.0) is None
 
 
 def test_few_points_are_no_front(made: Made) -> None:

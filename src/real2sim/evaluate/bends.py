@@ -218,8 +218,12 @@ class Run:
     def start(self) -> State:
         return self.look.state(self.rollout, float(self.rollout.t[0]))
 
+    def mean(self, values: np.ndarray, t: np.ndarray) -> float:
+        """Of a table with a row for every sample, over some clip times."""
+        return float(np.interp(t, self.rollout.t, values).mean())
+
     def at_end(self, values: np.ndarray) -> float:
-        return float(np.interp(self.film.t[self.film.last], self.rollout.t, values).mean())
+        return self.mean(values, self.film.t[self.film.last])
 
 
 class Look:
@@ -334,9 +338,11 @@ class Squares:
         return np.stack([np.median(moved[m], 0) for m in self.member]) if len(self) else np.empty((0, 2))
 
 
-def front(film: Film, run: Run, use: np.ndarray, least: int, name: str) -> tuple[Numbers, Squares]:
+def front(
+    film: Film, run: Run, use: np.ndarray, least: int, name: str, names: list[str] | None = None
+) -> tuple[Numbers, Squares]:
     """The movement of the pillow's front since the start, simulation against film, over all moments together and at each."""
-    names = [n for n in film.moments if n != "fit"]
+    names = names or [n for n in film.moments if n != "fit"]
     start = film.start.points
     for n in names:
         use = use & np.isfinite(film.moments[n][1].points).all(1)
@@ -361,12 +367,13 @@ def _rms(moved: np.ndarray) -> float:
     return float(np.sqrt((moved**2).sum(-1).mean())) if len(moved) else np.nan
 
 
-def lines(film: Film, run: Run) -> Numbers:
-    """Cord and outline at equal depth: the worst of the moments, and each by itself."""
+def lines(film: Film, run: Run, names: list[str] | None = None) -> Numbers:
+    """Cord and outline at equal depth: the worst of the moments, and each by itself. The kink is that of the last of them."""
     out: Numbers = {}
+    names = names or [n for n in film.moments if n != "fit"]
     for what in ("piping", "outline"):
         found = {}
-        for n in (n for n in film.moments if n != "fit"):
+        for n in names:
             real, made = film.moments[n][1], run.moments[n]
             if made is None:
                 continue
@@ -378,11 +385,11 @@ def lines(film: Film, run: Run) -> Numbers:
                 continue
             found[n] = _px(np.percentile(far, [50, 95]), film.camera)
             out |= {f"{what}_median_px_{n}": float(found[n][0]), f"{what}_p95_px_{n}": float(found[n][1])}
-        whole = len(found) == len(film.moments) - 1
+        whole = len(found) == len(names)
         for k, kind in enumerate(("median", "p95")):
             out[f"{what}_{kind}_px"] = float(max(f[k] for f in found.values())) if whole else None
-    end = run.moments["end"]
-    left = np.nan if end is None else seam.kink(end.cord, film.moments["end"][1].cord)
+    last = run.moments[names[-1]]
+    left = np.nan if last is None else seam.kink(last.cord, film.moments[names[-1]][1].cord)
     out["piping_kink_px"] = float(_px(left, film.camera)) if np.isfinite(left) else None
     return out
 
@@ -478,6 +485,11 @@ def _nan(x: float) -> float | None:
 # --- the weight ------------------------------------------------------------------------------------
 
 
+def way(film: Film, run: Run, frames: np.ndarray) -> np.ndarray:
+    """(F,) px that the run is deeper than the film in these frames, on the film's clock."""
+    return np.interp(film.t[frames], run.rollout.t, run.sunk) - film.sunk[frames]
+
+
 def judged(film: Film, run: Run, scene: Scene | None) -> Numbers:
     """What the drawn run does at the film's own clock."""
     out: Numbers = dict.fromkeys(
@@ -488,8 +500,7 @@ def judged(film: Film, run: Run, scene: Scene | None) -> Numbers:
     frames = np.arange(len(film.t))
     out["contact_frame"] = float(np.interp(run.touch, film.t, frames))
     out["contact_off_frames"] = abs(out["contact_frame"] - film.contact)
-    after = frames >= film.contact
-    late = np.interp(film.t[after], run.rollout.t, run.sunk) - film.sunk[after]
+    late = way(film, run, frames[frames >= film.contact])
     out["way_rms_share"] = float(np.sqrt(np.mean(late**2)) / film.depth)
     out["way_max_share"] = float(np.abs(late).max() / film.depth)
     out["sinking_px"], out["sinking_film_px"] = run.depth, film.depth
@@ -497,29 +508,35 @@ def judged(film: Film, run: Run, scene: Scene | None) -> Numbers:
     sunk = run.sunk[run.rollout.t >= run.touch]
     out["climb_px"] = float((np.maximum.accumulate(sunk) - sunk).max())
     if scene is not None:
-        moved = [0.0]
+        moved: dict[str, float] = {}
         early = run.rollout.soft_t < run.touch
         for i, name, places in soft_tables(run.rollout):
             begin = {"soft": scene.soft0, "cover": scene.cover0}.get(name, {i: places[0]})[i]
             first = film.camera.project(begin)[0]
             for x in places[early]:
-                moved.append(float(np.linalg.norm(film.camera.project(x)[0] - first, axis=-1).max()))
-        out["before_contact_px"] = float(_px(np.array(max(moved)), film.camera))
+                far = float(np.linalg.norm(film.camera.project(x)[0] - first, axis=-1).max())
+                moved[name] = max(moved.get(name, 0.0), far)
+        out["before_contact_px"] = float(_px(np.array(max(moved.values(), default=0.0)), film.camera))
+        # A filling may creep inside of a loose cover: the line counts it, nobody sees it. The last table is what is seen
+        out["before_contact_seen_px"] = float(
+            _px(np.array([*moved.values(), 0.0][max(len(moved) - 1, 0)]), film.camera)
+        )
     return out
 
 
-def stands(film: Film, run: Run) -> Numbers:
-    """How the weight stands at the end against the film."""
-    rows, since = film.last, film.rules.before[0]
+def stands(film: Film, run: Run, rows: np.ndarray | None = None, t: np.ndarray | None = None) -> Numbers:
+    """How the weight stands against the film: at the end, or the film in the frames `rows` and the run at the clip times `t`."""
+    rows, since = film.last if rows is None else rows, film.rules.before[0]
+    t = film.t[rows] if t is None else t
     out: Numbers = {}
     for name in ("lean", "nod"):
         real = float(getattr(film.stand, name)[rows].mean())
-        made = run.at_end(getattr(run.stand, name))
+        made = run.mean(getattr(run.stand, name), t)
         out |= {f"{name}_deg": made, f"{name}_film_deg": real, f"{name}_off_deg": abs(made - real)}
     real = float(film.stand.turn[rows].mean() - film.stand.turn[since])
-    made = run.at_end(run.stand.turn) - float(np.interp(film.t[since], run.rollout.t, run.stand.turn))
+    made = run.mean(run.stand.turn, t) - run.mean(run.stand.turn, film.t[[since]])
     out |= {"turn_deg": made, "turn_film_deg": real, "turn_off_deg": abs(made - real)}
-    out["aside_px"] = abs(run.at_end(run.stand.place[:, 0]) - float(film.stand.place[rows, 0].mean()))
+    out["aside_px"] = abs(run.mean(run.stand.place[:, 0], t) - float(film.stand.place[rows, 0].mean()))
     return out
 
 
@@ -697,16 +714,25 @@ def longest_ms(deep: np.ndarray, limit: float, t: np.ndarray) -> float:
     return float(runs.max(initial=0) * (t[1] - t[0]) * 1e3)
 
 
-def sound(rollout: Rollout, assets: Assets, scene: Scene, rules: Rules) -> Numbers:
-    """What needs no film: nothing lies in another thing, and no cell is turned inside out."""
+def sound(rollout: Rollout, assets: Assets, scene: Scene, rules: Rules, until: float | None = None) -> Numbers:
+    """What needs no film: nothing lies in another thing, and no cell is turned inside out. With `until`, a clip time, also what had
+    happened by then, as `fit/...`."""
     deep = overlap(rollout, assets, scene.cells, scene.support, scene.cover_faces)
-    turned = sum(int((mesh.sizes(x, scene.cells[i]).min(0) <= 0).sum()) for i, x in rollout.soft.items())
-    return {
-        "overlap_above_2mm_ms": longest_ms(deep, rules.overlap_m, rollout.soft_t),
+    small = np.concatenate([mesh.sizes(x, scene.cells[i]) for i, x in rollout.soft.items()], axis=-1)
+
+    def by(end: float) -> Numbers:
+        shapes, steps = rollout.soft_t <= end, rollout.t <= end
+        turned = int((small[shapes].min(0) <= 0).sum()) + (rollout.squeeze[steps].min() <= 0)
+        return {
+            "overlap_above_2mm_ms": longest_ms(deep[shapes], rules.overlap_m, rollout.soft_t),
+            "cells_inside_out": float(turned),
+        }
+
+    out = by(np.inf) | {
         "overlap_max_mm": 1e3 * float(deep.max()),
-        "cells_inside_out": float(turned + (rollout.squeeze.min() <= 0)),
         "smallest_cell_share": float(rollout.squeeze.min()),
     }
+    return out | ({} if until is None else {f"fit/{name}": value for name, value in by(until).items()})
 
 
 # --- everything together ---------------------------------------------------------------------------
@@ -745,6 +771,25 @@ class Scorer:
             out |= found | front(self.film, run, self.far_from(run), 20, "front_far")[0]
         return out | rim(self.film, run) | ahead(self.film, run, squares) | stands(self.film, run)
 
+    def early(self, run: Run) -> Numbers:
+        """The lines as far as the frames up to `fit_until` answer them, which are those that somebody may choose by: shapes and
+        stand at the depth that the film has in them, the way on the film's clock. What needs the end is not here."""
+        film, last = self.film, self.film.rules.fit_until
+        names = [n for n, (frames, _, _) in film.moments.items() if frames.max() <= last]
+        rows = np.arange(last - len(film.last) + 1, last + 1)
+        out, t = lines(film, run, names), run.when("fit")
+        for name, use, least in (("front", self.use, film.rules.squares_least), ("front_far", None, 20)):
+            if self.use is not None:
+                out |= front(film, run, self.far_from(run) if use is None else use, least, name, names)[0]
+        if t is not None:
+            out |= stands(film, run, rows, t + film.t[rows] - film.t[last])
+        after = np.arange(int(np.ceil(film.contact)), last + 1)
+        out["way_rms_share"] = float(np.sqrt(np.mean(way(film, run, after) ** 2)) / film.sunk[last])
+        out["sinking_off_share"] = abs(
+            float((way(film, run, rows) + film.sunk[rows]).mean() / film.sunk[rows].mean()) - 1
+        )
+        return {name: value for name, value in out.items() if name.count("_px_") + name.count("_share_") == 0}
+
 
 def who(rollout: Rollout, scene: Scene | None, thing: str) -> tuple[str, str, str | None]:
     """The weight, the soft thing under it, and the rope that holds the weight."""
@@ -763,32 +808,48 @@ def who(rollout: Rollout, scene: Scene | None, thing: str) -> tuple[str, str, st
 
 
 def with_hand(
-    film: Film, runs: Callable[[list[float]], list[Run]], let_go: list[float]
+    film: Film, runs: Callable[[list[float]], list[Run | None]], let_go: list[float], further: list[float] | None = None
 ) -> tuple[float | None, Run | None, list[Run]]:
     """The share that the strap has to carry at the end, the run in which it does, and the runs in between: `runs` simulates with
-    these shares below which the hand stops."""
+    these shares below which the hand stops. The needed share is read off the runs with `let_go`; `further` ones only shorten the
+    search for the run."""
     tried = {s: r for s, r in zip(let_go, runs(let_go)) if r is not None}
     share = needed_share(film, list(tried.values()))
     if share is None:
         return None, None, list(tried.values())
+    if further:
+        tried |= {s: r for s, r in zip(further, runs(further)) if r is not None}
     for _ in range(3):
         best = min(tried.values(), key=lambda r: abs(r.depth - film.depth))
         if abs(best.depth / film.depth - 1) <= SAME_DEPTH:
             break
-        order = sorted((r.depth, s) for s, r in tried.items())
-        depths, shares = (np.array(x) for x in zip(*order))
-        if len(np.unique(depths)) < 2:
-            break
-        k = int(np.clip(np.searchsorted(depths, film.depth) - 1, 0, len(depths) - 2))
-        slope = (shares[k + 1] - shares[k]) / (depths[k + 1] - depths[k])
-        again = float(np.clip(shares[k] + slope * (film.depth - depths[k]), 0, film.rules.let_go_most))
-        if any(abs(again - s) < 1e-4 for s in tried):
+        again = _guess({s: r.depth for s, r in tried.items()}, film.depth)
+        again = None if again is None else float(np.clip(again, 0, film.rules.let_go_most))
+        if again is None or any(abs(again - s) < 1e-4 for s in tried):
             break
         made = runs([again])[0]
         if made is None:
             break
         tried[again] = made
     return share, min(tried.values(), key=lambda r: abs(r.depth - film.depth)), list(tried.values())
+
+
+def _guess(tried: dict[float, float], wanted: float) -> float | None:
+    """share -> depth: the share that should give the wanted depth. Between two runs that enclose it by a parabola through the three
+    nearest, because the depth falls faster the more the strap carries; otherwise by a straight line."""
+    depths, shares = (np.array(x) for x in zip(*sorted((d, s) for s, d in tried.items())))
+    if len(np.unique(depths)) < 2:
+        return None
+    k = int(np.clip(np.searchsorted(depths, wanted) - 1, 0, len(depths) - 2))
+    if len(depths) > 2 and depths[k] < wanted < depths[k + 1]:
+        near = np.argsort(np.abs(depths - wanted))[:3]
+        low, high = np.sort(shares[k : k + 2])
+        found = np.roots(np.polyfit(shares[near], depths[near] - wanted, 2))
+        found = found[np.isreal(found)].real
+        found = found[(found > low) & (found < high)]
+        if len(found) == 1:
+            return float(found[0])
+    return float(shares[k] + (shares[k + 1] - shares[k]) / (depths[k + 1] - depths[k]) * (wanted - depths[k]))
 
 
 def breaks(lines_: list[dict], numbers: Numbers) -> list[str]:
@@ -801,11 +862,33 @@ def breaks(lines_: list[dict], numbers: Numbers) -> list[str]:
     return out
 
 
+def who_may_know(lines_: list[dict], numbers: Numbers, until: int) -> str:
+    """Which of the broken lines the frames that a fit may see show already (`fit/...`), because only those may lead to a change."""
+    before = {"before_contact_px", "contact_off_frames"}  # they look at nothing later
+    shown: dict[str, list[str]] = {"break in them too": [], "are kept in them": [], "need the end": []}
+    for line in lines_:
+        name = line["metric"].partition("/")[2]
+        if not breaks([line], numbers) or numbers[name] is None:
+            continue
+        value = numbers.get(name if name in before else f"fit/{name}")
+        kind = (
+            "need the end"
+            if value is None
+            else "break in them too"
+            if breaks([line], {name: value})
+            else "are kept in them"
+        )
+        shown[kind].append(name if value is None else f"{name} {value:.3g} ({line['op']} {line['limit']:g})")
+    return f"broken lines, asked of the frames up to {until} alone: " + "; ".join(
+        f"{kind}: {', '.join(names) or 'none'}" for kind, names in shown.items()
+    )
+
+
 def scaled(scene: Scene, values: dict[str, float], stiffness: float = 1.0, cover: float = 1.0) -> dict[str, float]:
     """A candidate for the engine with other stiffness of filling and cover, for every material of the scene's soft things."""
     out = {}
     for material in {s.material for s in scene.soft.values()}:
-        for what, factor in (("young", stiffness), ("cover", stiffness * cover)):
+        for what, factor in (("young", stiffness), ("cover", stiffness * cover), ("cover_shear", stiffness * cover)):
             name = f"/materials/{material}:{what}"
             if name in values:
                 out[name] = values[name] * factor
@@ -845,7 +928,9 @@ def said(film: Film, drawn_run: Run, matched: Run, metrics: Numbers) -> list[str
         f"the film's weight touches in frame {film.contact:.1f} and sinks by {film.depth:.1f} px of a picture 640 wide",
         f"the drawn run sinks by {drawn_run.depth:.1f} px. The strap carries a share at the end that nobody measured: this is "
         + "no prediction, and neither depth nor strap count as checked",
-        f"shapes are compared in a run that sinks by {matched.depth:.1f} px, at equal depth",
+        f"shapes are compared in a run that sinks by {matched.depth:.1f} px, at equal depth"
+        if matched is not drawn_run
+        else "shapes are read in the drawn run itself, whenever it is as deep as the film. When it ends deeper, its end is one on the way down",
     ]
     for name in (n for n in film.moments if n != "fit"):
         frames, _, depth = film.moments[name]
