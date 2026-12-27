@@ -28,6 +28,7 @@ on results in the stage, which is not in the repository.
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
+| `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
@@ -187,6 +188,9 @@ rented computer, without loading.
 - SuperDex is the pick for a pillow, MuJoCo for a single sheet or a rope, because only it was measured there. A stiffness belongs to the mesh it was fitted on.
 - On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
   their ends, so this tests the shape and hardly the stiffness.
+- `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a
+  tiny pillow. It refuses a `tension` other than 1. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
+  `squeeze` and the force.
 - Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
   run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same
   pillow, depending on whether the weight slides 14 mm towards the camera or 7 mm away. So the seam tells as much about that way as about the pillow.
