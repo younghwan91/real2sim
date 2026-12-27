@@ -4,12 +4,14 @@ about it, followed places on the cloth included.
     truth = make("out/pillow")
     truth.load("tracks"), truth.load("rollout").nodes("pillow", 1.0)
 
-What moves is one run of an engine, kept in the folder `pillow_run` as a few modes of the nodes. So making the clip needs no
-engine for soft things, and a fit of one is compared with numbers that it did not make itself.
+What moves is one run of an engine, kept as a few modes of the nodes in a file that `scripts/dev/fetch_clip.py mock-pillow`
+brings. So making the clip needs no engine for soft things, and a fit of one is compared with numbers that it did not make itself.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -28,6 +30,7 @@ from ..contract import (
     Params,
     Poses,
     Quantity,
+    Refused,
     Rollout,
     Rope,
     Shape,
@@ -42,8 +45,11 @@ from .render import Eye, Renderer
 from .stage import Body, Stage, View, body
 from .truth import Truth
 
-RUN = Path(__file__).resolve().parent / "pillow_run"
+RUN = Path(__file__).resolve().parents[3] / "data" / "clips" / "mock-pillow" / "run-1.npz"
+# Not only in its source.json: a new run has to count as new code, or what was made from the old one would be used again.
+RUN_SHA256 = "4b11908b6e02dd51dfd682393abf27cf0eadda3522c1cce7a1a9118e845f8a01"
 CLOTH, PIPING, RUBBER = 0.62, 0.03, (0.02, 0.02, 0.022)  # linear
+RINGS, CORD = 40, 0.975  # of the drawn cloth from its middle to the seam; the last one is the piping, 14 mm wide
 PLACES = {"pillow": 60, "kettlebell": 20}  # followed on each
 
 
@@ -51,13 +57,20 @@ def run() -> dict[str, Any]:
     """The kept run in the frame of the table, the pillow's middle above its origin: `t` (T,), `pos`, `quat`, `top` of the
     weight and its strap, `pull`, `squeeze`, `overlap`; `soft_t` (S,), `soft` (S, N, 3), `unloaded` (N, 3); and `about`, the
     numbers it was made with."""
-    about = json.loads((RUN / "about.json").read_text())
-    rigid, course, modes, unloaded = (np.load(RUN / f"{name}.npy") for name in ("rigid", "course", "modes", "unloaded"))
+    if not RUN.is_file():
+        raise Refused("no_run", f"{RUN.name} is not here: uv run python scripts/dev/fetch_clip.py {RUN.parent.name}")
+    if hashlib.sha256(held := RUN.read_bytes()).hexdigest() != RUN_SHA256:
+        raise Refused("other_run", f"{RUN} is another run than the one that belongs to this code: move it away")
+    kept = np.load(io.BytesIO(held))
+    about = json.loads(str(kept["about"]))
+    rigid, first, course, modes, unloaded = (kept[name] for name in ("rigid", "first", "course", "modes", "unloaded"))
     columns = np.split(rigid.astype(float), np.cumsum([3, 4, 3, 1, 1]), axis=1)
     made = dict(zip(("pos", "quat", "top", "pull", "squeeze", "overlap"), columns))
     made["quat"] /= np.linalg.norm(made["quat"], axis=1, keepdims=True)
     made |= {name: made[name][:, 0] for name in ("pull", "squeeze", "overlap")}
-    soft = np.einsum("sk,knj->snj", course, modes) + unloaded
+    soft = first + np.einsum(
+        "sk,knj->snj", course, modes
+    )  # `course` begins with zeros: the nodes that carry lie on the table
     clocks = {"t": np.arange(len(rigid)) / about["record_hz"], "soft_t": np.arange(len(soft)) / about["soft_hz"]}
     return made | clocks | {"soft": soft, "unloaded": unloaded, "about": about}
 
@@ -152,12 +165,12 @@ def _stage(kept: dict[str, Any], rng: np.random.Generator) -> Stage:
                   surface="iron", color=RUBBER)  # fmt: skip
     com = mesh.solid(solid)[1]
     weight = replace(weight, mesh=mesh.join(weight.mesh, bar.moved(-com)), pos=kept["pos"][0], quat=kept["quat"][0],
-                     density=kept["about"]["weight_kg"] / weight.volume)  # fmt: skip
+                     angvel=np.array(kept["about"]["angvel"]), density=kept["about"]["weight_kg"] / weight.volume)  # fmt: skip
     long = kept["about"]["strap_m"]
     none = {"shapes": [], "hulls": {}, "volume": 0.0, "inertia": np.zeros(3), "inertia_quat": np.array([1.0, 0, 0, 0])}
     strap = Body("strap", "black strap", "drawn", "strap", mesh.box((0.04, 0.002, long)).moved((0, 0, long / 2)),
                  color=RUBBER, **none)  # fmt: skip
-    skin = pillow.skin(24, 96)
+    skin = pillow.skin(RINGS, 96)
     skin.vertices = mesh.carry(kept["soft"][0], *mesh.hang(skin.vertices, _middled(kept["unloaded"])))
     cloth = Body("pillow", "white pillow with dark piping", "dynamic", "cotton", skin, color=(1, 1, 1),
                  texture=_cloth(rng), soft=True, **none)  # fmt: skip
@@ -188,8 +201,23 @@ def _cloth(rng: np.random.Generator, size: int = 1024) -> np.ndarray:
         for n in (24, 90)
     )
     y, x = (np.mgrid[:size, : 2 * size] + 0.5) / size
-    image = np.where(pillow.rim(np.stack([x % 1, y], -1)) > 0.975, PIPING, CLOTH * np.exp(noise))
+    image = np.where(_piping(np.stack([x % 1, y], -1)), PIPING, CLOTH * np.exp(noise))
     return np.round(255 * np.clip(geom.linear_to_srgb(image), 0, 1)).astype(np.uint8)[..., None].repeat(3, -1)
+
+
+def _piping(image: np.ndarray) -> np.ndarray:
+    """(...,) whether places (..., 2) in one half of the cloth's image lie on the piping."""
+    return pillow.rim(image) > CORD
+
+
+def _grouped(path: Path, cord: np.ndarray) -> None:
+    """Puts the faces of an OBJ file, `cord` (F,) says which ones are piping, under a `usemtl` of their own, in their order."""
+    lines = path.read_text().splitlines()
+    rest = [line for line in lines if not line.startswith("f ")]
+    names = np.where(cord, "piping", "cloth")
+    for n, line in enumerate(line for line in lines if line.startswith("f ")):
+        rest += [f"usemtl {names[n]}"] * (n == 0 or names[n] != names[n - 1]) + [line]
+    path.write_text("\n".join(rest) + "\n")
 
 
 def _assets(stage: Stage, kept: dict[str, Any], folder: Path) -> Assets:
@@ -203,6 +231,7 @@ def _assets(stage: Stage, kept: dict[str, Any], folder: Path) -> Assets:
     follow, shares = mesh.hang(skin.vertices, nodes - middle)
     for name, shape in {"pillow": skin, "kettlebell": weight.mesh, "strap": strap.mesh, **weight.hulls}.items():
         mesh.write_obj(meshes / f"{Path(name).stem}.obj", shape)
+    _grouped(meshes / "pillow.obj", _piping(skin.uv.mean(1) * [2, 1] % 1))
     for b in stage.bodies:
         media.write_image(meshes / f"{b.id}.png", generate._paint(b.color) if b.texture is None else b.texture)
     wall, color = stage.background["wall"]
@@ -242,7 +271,6 @@ def _params(stage: Stage, kept: dict[str, Any]) -> Params:
     def true(value: float, unit: str, low: float, high: float) -> Quantity:
         return Quantity(float(value), unit, 0.0, low, high, "truth", "synth.pillow")
 
-    pairs = ("cotton__iron", "cotton__support", "iron__support")
     return Params(
         {
             "/objects/pillow:density": true(about["pillow_kg"] / volume, "kg/m^3", 1, 1000),
@@ -251,7 +279,8 @@ def _params(stage: Stage, kept: dict[str, Any]) -> Params:
             "/materials/pillow:poisson": true(about["poisson"], "1", 0, 0.49),
             "/materials/pillow:exponent": true(about["exponent"], "1", -1, 6),
             "/materials/pillow:loss": true(about["loss"], "1", 0, 1),
-            **{f"/pairs/{pair}:friction": true(about["friction"], "1", 0, 2) for pair in pairs},
+            "/materials/pillow:cover": true(about["cover"], "N/m", 0, 1e5),
+            **{f"/pairs/{pair}:friction": true(mu, "1", 0, 2) for pair, mu in about["friction"].items()},
             "/ropes/strap:let_go": true(about["let_go"], "1", 0, 0.9),
         },
         fit={"cells": {"pillow": mesh.digest(pillow.body()[1])}},
@@ -284,7 +313,10 @@ def _scene(stage: Stage, kept: dict[str, Any], assets: Assets, rollout: Rollout,
     """The first state of the run. The rigid part is written as for the rigid clips."""
     about, weight = kept["about"], stage.bodies[1]
     rigid = physics.write_scene(replace(stage, bodies=[weight]), folder, seconds)
-    top = rollout.rope_top["strap"][0].tolist()
+    turn = stage.T_world_table[:2, :2]
+    path = [[t, *_in_world(stage, np.array(place)).tolist()] for t, *place in about["path"]]
+    band = Rope("strap", "kettlebell", about["held"], path[-1][1:], about["speed"], about["start"], about["let_go"],
+                drift=(turn @ about["drift"]).tolist(), path=path, stretch=about["stretch"], length=about["strap_m"])  # fmt: skip
     replace(
         rigid,
         roles={"pillow": "dynamic", **rigid.roles},
@@ -294,7 +326,7 @@ def _scene(stage: Stage, kept: dict[str, Any], assets: Assets, rollout: Rollout,
         soft={"pillow": assets.get("pillow").soft},
         soft0={"pillow": rollout.soft["pillow"][0].astype(float)},
         cells=dict(assets.cells),
-        ropes=[Rope("strap", "kettlebell", about["held"], top, about["speed"], about["start"], about["let_go"])],
+        ropes=[band],
         support=assets.support,
     ).save(folder)
 

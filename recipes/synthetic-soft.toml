@@ -3,7 +3,7 @@
 # Each step here is one that works on soft things today. The scene is built from what a perfect tracker would say about the frames before
 # the contact; the engine gets the true numbers, so what it does differently from the film is its own error.
 #
-# The true motion is a kept run of an engine, src/real2sim/synth/pillow_run, which is not in the repository yet.
+# The true motion is a kept run of an engine: `uv run python scripts/dev/fetch_clip.py mock-pillow` brings it.
 
 [steps.film]
 use = "synth.pillow"
@@ -12,7 +12,7 @@ params = { size = [640, 360] }
 [steps.scene]
 use = "scene.build"
 inputs = { camera = "film", assets = "film", poses = "film" }
-params = { rope_frames = [4, 14], rope_m = 0.6 } # the hand begins in frame 2, the weight touches in frame 17
+params = { rope_frames = [18, 30], rope_m = 0.7, rope_stretch = 1.3 } # the hand moves evenly from frame 15 on, the weight touches in frame 32
 
 [steps.roll]
 use = "engines.mujoco.rollout"

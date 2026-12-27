@@ -68,11 +68,11 @@ def film(job: Job) -> None:
         "seed": 0,  # light, table, pattern of the cloth, followed places
         "size": (640, 360),
         "fps": 30.0,
-        "frames": None,  # None: all of the kept run, 4 s
+        "frames": None,  # None: all of the kept run, 4.4 s
         "samples": 8,
         "look": {"shutter_s": 0.011, "readout_s": 0.0},  # fields of the camera profile that differ from `generate.LOOK`
     },
-    runtime=Runtime(cpu=2),
+    runtime=Runtime(image="synth", cpu=2),
 )
 def pillow(job: Job) -> None:
     """A weight let down on a pillow, with its truth and followed places on the cloth."""
@@ -118,7 +118,7 @@ def fit(job: Job) -> None:
     optional=("assets",),
     outputs={"frames": Frames},
     params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film` or `synth.pillow`
-    runtime=Runtime(cpu=2),
+    runtime=Runtime(image="synth", cpu=2),
 )
 def draw(job: Job) -> None:
     """For `render.frames`, without a graphics card: the scene of `synth.film`, with its true look, moved by any rollout. The

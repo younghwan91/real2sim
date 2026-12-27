@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
 import cv2
 import numpy as np
 import pytest
 from synth_raster import draw
 
-from real2sim.contract import Scene, call, geom, mesh
+from real2sim.contract import Refused, Scene, call, geom, mesh
 from real2sim.scene.modules import build
 from real2sim.synth import bending
 from real2sim.synth.generate import make
@@ -52,7 +54,7 @@ def test_the_weight_comes_down_and_the_pillow_gives_way(truth_pillow) -> None:
 def test_the_pictures_show_the_artifacts(truth_pillow) -> None:
     """Outlines from the drawn meshes, the nodes and the camera alone, by a rasteriser that shares no code with the renderer."""
     camera, assets, rollout, masks = (truth_pillow.load(k) for k in ("camera", "assets", "rollout", "masks"))
-    for f in (0, 30, 59):
+    for f in (0, 40, 74):
         seen = draw(camera, assets, rollout, float(camera.t[f]))
         for i in masks.ids():
             mine, its = masks.mask(i)[f], seen == [a.id for a in assets.items].index(i)
@@ -77,11 +79,11 @@ def test_tracks_sit_on_the_nodes(truth_pillow) -> None:
 
 
 def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
-    """A tracker that knows nothing of the scene finds the same movement from one picture to the next."""
+    """A tracker that knows nothing of the scene finds the same movement between two pictures."""
     film, tracks = truth_pillow.load("frames").read(), truth_pillow.load("tracks")
-    grey = [cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY) for f in (30, 32)]
-    use = (tracks.object == 0) & tracks.visible[30] & tracks.visible[32]
-    start, end = (tracks.uv[f, use].astype(np.float32) - 0.5 for f in (30, 32))  # OpenCV has pixel centres at 0
+    grey = [cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY) for f in (70, 74)]
+    use = (tracks.object == 0) & tracks.visible[70] & tracks.visible[74]
+    start, end = (tracks.uv[f, use].astype(np.float32) - 0.5 for f in (70, 74))  # OpenCV has pixel centres at 0
     found, ok, _ = cv2.calcOpticalFlowPyrLK(*grey, start[:, None], None, winSize=(15, 15), maxLevel=2)
     off = (found[:, 0] - end)[ok[:, 0] > 0]
     assert len(off) > 25 and np.linalg.norm(end - start, axis=1).max() > 1
@@ -91,7 +93,7 @@ def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
 
 def test_scene_build_finds_the_scene_from_the_poses(truth_pillow, tmp_path) -> None:
     inputs = {name: truth_pillow.dir(name) for name in ("camera", "assets", "poses")}
-    call(build, inputs, tmp_path, {"rope_frames": [4, 14], "rope_m": 0.6})
+    call(build, inputs, tmp_path, {"rope_frames": [18, 30], "rope_m": 0.7, "rope_stretch": 1.3})
     made, true = Scene.load(tmp_path / "scene"), truth_pillow.load("scene")
     np.testing.assert_allclose(made.soft0["pillow"], true.soft0["pillow"], atol=1e-4)
     assert np.linalg.norm(made.pos0["kettlebell"] - true.pos0["kettlebell"]) < 2e-3
@@ -100,6 +102,21 @@ def test_scene_build_finds_the_scene_from_the_poses(truth_pillow, tmp_path) -> N
     assert mine.speed == pytest.approx(its.speed, rel=0.03)
     np.testing.assert_allclose(mine.point, its.point, atol=2e-3)
     np.testing.assert_allclose(mine.upper(0.5), its.upper(0.5), atol=5e-3)
+
+
+def test_the_file_that_can_be_fetched_is_the_one_the_code_wants() -> None:
+    listed = json.loads((bending.RUN.parent / "source.json").read_text())["files"]
+    assert [(f["path"], f["sha256"]) for f in listed] == [(bending.RUN.name, bending.RUN_SHA256)]
+
+
+def test_without_its_run_or_with_another_one_it_refuses(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(bending, "RUN", tmp_path / "mock-pillow" / "run-1.npz")
+    with pytest.raises(Refused, match="fetch_clip.py mock-pillow"):
+        bending.run()
+    bending.RUN.parent.mkdir()
+    bending.RUN.write_bytes(b"another run")
+    with pytest.raises(Refused, match="another run"):
+        bending.run()
 
 
 def test_there_is_one_take(tmp_path) -> None:
