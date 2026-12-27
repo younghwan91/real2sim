@@ -24,6 +24,7 @@ runtime = { where = "modal", cpu = 4 }
 
 [steps.masks] # needs no weights that are given out by hand
 use = "segment.track"
+inputs = { clip = "film" }
 
 [steps.film]
 inputs = { clip = "truth" }
