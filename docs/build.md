@@ -200,6 +200,11 @@ rented computer, without loading.
 - Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
   run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same
   pillow, depending on whether the weight slides 14 mm towards the camera or 7 mm away. So the seam tells as much about that way as about the pillow.
+- **What that cloth taught.** Start it from the lengths of the seen cloth (`sewn --slack 0`) and not from the flat cut: the flat cut is 3 to 4 % longer, this solver's
+  cloth pushes its rim outwards with the surplus, and the seam sank by 15 to 35 px before the touch instead of 4 to 8. The second pillow has to be there as an
+  obstacle: the cloth leans on it. Numbers do not travel between engines: those that were fitted with SuperDex lift the left end of the seam to 28 px here in
+  frame 129, unfitted ones to 20, the film shows 18. In the best run so far six places on the seam are 2.8 px rms off from frame 96 on, and its right end
+  still rises too far, 13 px against 6.
 
 ## What the benchmark of our clips says
 

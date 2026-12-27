@@ -301,6 +301,22 @@ def test_the_broad_part_of_a_motion() -> None:
         assert soft[:, 2] == pytest.approx(np.ones(len(flat)))
 
 
+def test_a_torn_spot_takes_the_computed_places() -> None:
+    flat, _ = flat_cloth(31, 0.02)
+    flat = flat - 0.3  # the panel's middle is the origin, y leads away from the camera
+    drawn, back, front = np.column_stack([flat, np.zeros(len(flat))]), 30, 0
+    cover = drawn.copy()
+    cover[[back, front], 2] = 0.02
+    pillow = {"flat": flat, "drawn": drawn, "cover": cover, "slack": np.array(0.0)}
+    share = fine_cloth.torn(pillow)
+    assert flat[back, 1] > 0 > flat[front, 1] and share[back] == 1
+    assert (
+        share[np.linalg.norm(flat - flat[back], axis=1) > fine_cloth.TORN] == 0
+    ).all()  # the one in front is seen: it stays
+    assert not fine_cloth.torn(pillow | {"slack": np.array(np.nan)}).any()  # the flat cut's surplus stands up there
+    assert not fine_cloth.torn(pillow | {"cover": drawn}).any()
+
+
 def test_cloth_is_put_back_onto_the_iron() -> None:
     x, cells = lump(9, (0.05, 0.05, 0.05))
     used, faces = np.unique(surface(cells), return_inverse=True)

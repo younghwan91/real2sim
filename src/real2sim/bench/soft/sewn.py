@@ -25,6 +25,7 @@ from ...contract import Assets
 from ...contract.mesh import read_obj
 
 GAP = 0.0012  # m between cloth and filling at the start, a little more than where the contact begins
+CRUSHED = 0.35  # no edge of the cloth without load is shorter than this share of its length in the flat cut
 PAIRS = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
 SIDES = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2))  # the faces of a cell, seen from outside
 
@@ -167,7 +168,9 @@ def laid_out(x: np.ndarray, edges: np.ndarray, lengths: np.ndarray, rounds: int)
     return place
 
 
-def cover_of(meshes: Path, coarse: bool) -> dict[str, np.ndarray]:
+def cover_of(meshes: Path, coarse: bool, slack: float | None = None) -> dict[str, np.ndarray]:
+    """`slack`: None for the flat cut; else the cloth's lengths are those of the seen shape and this share more. The flat cut is longer than its
+    seen place. Real cloth keeps that surplus in folds too small for the mesh, but a cover of this solver pushes its rim outwards with it."""
     m = np.load(meshes / "pillow_panels.npz")
     names = ("side", "flat", "faces", "seam") if coarse else ("drawn_side", "drawn_flat", "drawn_faces", "drawn_seam")
     side, flat, faces, seam = (m[name] for name in names)
@@ -189,7 +192,16 @@ def cover_of(meshes: Path, coarse: bool) -> dict[str, np.ndarray]:
     on_seam = (edges < rim).all(1) & np.isin(edges[:, 1] - edges[:, 0], (1, rim - 1))
     lengths[on_seam] *= 1 - float(m["gathered"])
     start = untangled(x, faces, 2 if coarse else 6, 4 if coarse else 12)
-    cut = laid_out(start, edges, lengths, 1500 if coarse else 1200)
+    if slack is None:
+        cut = laid_out(start, edges, lengths, 1500 if coarse else 1200)
+    else:
+        cut, flat_lengths = (1 + slack) * start, lengths
+        lengths = np.linalg.norm(cut[edges[:, 0]] - cut[edges[:, 1]], axis=1)
+        if (
+            lengths < CRUSHED * flat_lengths
+        ).any():  # where the cloth was taken out of itself nothing may stay crushed for good
+            lengths = np.maximum(lengths, CRUSHED * flat_lengths)
+            cut = laid_out(cut, edges, lengths, 1500 if coarse else 1200)
     off = np.linalg.norm(cut[edges[:, 0]] - cut[edges[:, 1]], axis=1) / lengths - 1
     print(f"cover: {len(x)} nodes, {len(faces)} faces, lengths off by {100 * off.std():.2f} % rms")
     return {
@@ -421,9 +433,9 @@ def looseness(x: np.ndarray, upper: np.ndarray, depth: float) -> np.ndarray:
     return 1 - t * t * (3 - 2 * t)
 
 
-def sag(x: np.ndarray, cells: np.ndarray, poisson: float, stiffness: np.ndarray) -> np.ndarray:
+def sag(x: np.ndarray, cells: np.ndarray, poisson: float, stiffness: np.ndarray, cloth: float = 0.0) -> np.ndarray:
     """(N, 3) m by which the filling sinks under its own weight where density * gravity = Young's modulus * 1/m. `stiffness` (cells,): share of
-    that modulus. Small strains; what lies on the table stays."""
+    that modulus. `cloth`: weight of the cover on its skin, as metres of filling. Small strains; what lies on the table stays."""
     n, corners = len(x), x[cells]
     edges = corners[:, 1:] - corners[:, :1]
     volume = np.abs(np.linalg.det(edges)) / 6
@@ -439,6 +451,9 @@ def sag(x: np.ndarray, cells: np.ndarray, poisson: float, stiffness: np.ndarray)
     matrix = coo_matrix((k.reshape(len(cells), 144).ravel(), (rows, cols)), shape=(3 * n, 3 * n)).tocsr()
     load = np.zeros(3 * n)
     load[2::3] = -np.bincount(cells.ravel(), np.repeat(volume / 4, 4), n)
+    skin = skin_of(cells)
+    area = np.linalg.norm(np.cross(x[skin[:, 1]] - x[skin[:, 0]], x[skin[:, 2]] - x[skin[:, 0]]), axis=1) / 2
+    load[2::3] -= cloth * np.bincount(skin.ravel(), np.repeat(area / 3, 3), n)
     free = np.repeat(x[:, 2] > 0.0025, 3)
     matrix, u = matrix[free][:, free], np.zeros(3 * n)
     u[free], failed = cg(matrix, load[free], M=diags(1 / matrix.diagonal()), rtol=1e-7, maxiter=12000)
@@ -471,24 +486,34 @@ def moved_aside(
     raise RuntimeError("the neighbour still touches the cloth")
 
 
-def prepare(assets: Path, poses: Path, coarse: bool = False, loose_depth: float = 0.045) -> dict[str, np.ndarray]:
-    """All that `zozo_press` reads. The upper layer is a tenth as stiff in `sag_loose`."""
+def prepare(
+    assets: Path,
+    poses: Path,
+    coarse: bool = False,
+    slack: float | None = None,
+    layer: tuple[float, float] = (0.045, 0.1),
+    poisson: float = 0.05,
+    cloth: float = 0.0,
+) -> dict[str, np.ndarray]:
+    """All that `zozo_press` reads. `layer`: how deep the filling is loose below its upper surface, m, and its share of the stiffness; `poisson`
+    and `cloth` are for the `sag`, by which the filling's shape without load lies higher than the seen one."""
     given, pose = Assets.load(assets), np.load(Path(poses) / "arrays.npz")
     meshes = Path(given.meshes)
     origin = np.array([*pose["pos/pillow"][0][:2], 0.0])
     lift = np.array([0, 0, pose["pos/pillow"][0][2]])
-    out = cover_of(meshes, coarse)
+    out = cover_of(meshes, coarse, slack)
     for name in ("cover", "drawn", "cut"):
         out[name] = out[name] + lift
     x, cells = np.asarray(given.nodes["pillow"], float) + lift, np.asarray(given.cells["pillow"])
     x, cells = filled(*((x, cells) if coarse else cut_in_eight(x, cells)), Closed(out["cover"], out["faces"]))
-    loose = looseness(x, out["cover"][out["side"] >= 0], loose_depth)
-    share = 1 - 0.9 * loose[cells].mean(1)
+    loose = looseness(x, out["cover"][out["side"] >= 0], layer[0])
+    share = 1 - (1 - layer[1]) * loose[cells].mean(1)
     print(
         f"filling: {len(x)} nodes, {len(cells)} cells, {1e3 * volumes(x, cells).sum():.2f} l, worst {quality(x, cells).min():.2f}"
     )
-    out |= {"filling": x, "cells": cells, "loose": loose}
-    out |= {"sag": sag(x, cells, 0.05, np.ones(len(cells))), "sag_loose": sag(x, cells, 0.05, share)}
+    out |= {"filling": x, "cells": cells, "loose": loose, "sag": sag(x, cells, poisson, np.ones(len(cells)), cloth)}
+    out |= {"sag_loose": sag(x, cells, poisson, share, cloth), "layer": np.array(layer)}
+    out["slack"] = np.array(np.nan if slack is None else slack)
     other = np.load(meshes / "pillow_right_panels.npz")
     place = other["vertices"] + pose["pos/pillow_right"][0] - origin
     out |= {
@@ -511,9 +536,16 @@ def main() -> None:
     parser.add_argument("poses", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--coarse", action="store_true")
+    parser.add_argument(
+        "--slack", type=float, help="lengths of the seen cloth and this share more, instead of the flat cut"
+    )
+    parser.add_argument("--layer", type=float, nargs=2, default=(0.045, 0.1), metavar=("M", "SHARE"))
+    parser.add_argument("--poisson", type=float, default=0.05)
+    parser.add_argument("--cloth", type=float, default=0.0, help="weight of the cover as metres of filling")
     given = parser.parse_args()
-    begun = time.time()
-    np.savez_compressed(given.out, **prepare(given.assets, given.poses, given.coarse))
+    begun, layer = time.time(), (given.layer[0], given.layer[1])
+    pillow = prepare(given.assets, given.poses, given.coarse, given.slack, layer, given.poisson, given.cloth)
+    np.savez_compressed(given.out, **pillow)
     print(f"{given.out}, {time.time() - begun:.0f} s")
 
 
