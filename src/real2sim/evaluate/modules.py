@@ -282,6 +282,9 @@ def bends(job: Job) -> None:
         raise Refused("no_scale", "camera, assets and poses must be in metres: a weight means nothing without")
     if scene is not None and not (honest := is_result(scene, rollout, assets)).kept:
         raise Refused("no_result", honest.said)
+    if scene is not None and (strange := sorted(set(rollout.soft) - set(scene.soft))):
+        said = f"the scene does not know {', '.join(strange)}: of a run that was joined from two parts, score each part"
+        raise Refused("other_scene", said)
     weight, thing, rope = at.who(rollout, scene, p["thing"])
     film = at.Film(rules, clip, given["masks"], given["poses"], camera, thing, weight, given.get("tracks"))
     look = at.Look(assets, camera, film.columns, thing, weight, rope)

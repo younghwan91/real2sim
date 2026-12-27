@@ -36,6 +36,7 @@ AS_A_WHOLE = 0.6  # share of a thing that must have changed for it to be what mo
     params={"objects": None},
     runtime=Runtime(where="modal", image="strong.sam31", gpu="L40S", cpu=8, memory_gb=48, timeout_s=600),
     uses=("segment", "strong"),
+    reads=("id", "label", "role", "prompt"),
 )
 def track(job: Job) -> None:
     clip, objects = job.load("clip"), job.params["objects"]

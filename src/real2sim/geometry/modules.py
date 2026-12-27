@@ -54,6 +54,7 @@ START = {
         "frame": 0,  # the picture that is looked at: one in which everything stands still
         "focal_px": None,  # [value, sigma] on the working grid, when the lens is known
     },
+    "reads": ("id", "kind", "size_m", "size_sigma"),
 }
 
 
@@ -137,6 +138,7 @@ def guess(
     },
     runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
     uses=("register",),
+    reads=START["reads"],
 )
 def refined(job: Job) -> None:
     """`camera` is that of `geometry.start` with its points; the new one has the same depths on its own lines of sight.

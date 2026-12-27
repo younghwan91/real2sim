@@ -19,6 +19,7 @@ from ..contract import Clip, Job, Masks, ObjectInfo, Runtime, module
     outputs={"masks": Masks},
     params={"objects": None},  # the recipe's list; an entry may have `prompt = {frame = 0, box = [x0, y0, x1, y1]}`
     runtime=Runtime(where="modal", image="segment", gpu="T4", cpu=4, memory_gb=16, timeout_s=600),
+    reads=("id", "label", "role", "prompt"),
 )
 def track(job: Job) -> None:
     from . import prompts, sam

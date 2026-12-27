@@ -168,6 +168,15 @@ def test_seeds_objects_and_runtime(write: Callable[..., Path]) -> None:
     assert make.runtime == make.module.runtime
 
 
+def test_a_step_is_handed_only_what_it_reads_of_the_objects(write: Callable[..., Path]) -> None:
+    """Or a number for one step, how a pillow is sewn, would make the one that looks for things on a GPU run again."""
+    thing = 'id = "red", label = "", role = "dynamic", prompt = { frame = 3 }'
+    text = "objects = [{ %s, sewn = { lower_m = %g } }]\n[steps.a]\nuse = 'toy.look'\n[steps.b]\nuse = 'toy.make'\n"
+    one, other = (load(write(text % (thing, lower))).steps for lower in (0.007, 0.01))
+    assert one["a"].params == other["a"].params == {"objects": [{"id": "red", "prompt": {"frame": 3}}]}
+    assert one["b"].params != other["b"].params
+
+
 def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path) -> None:
     write(
         f'seed = 1\n[inputs]\nclip = "{video.name}"\n{MAKE}params = {{ x = 2, samples = 5 }}\n{TWINS}[results]\nfirst = "make"\nlast = "make"',

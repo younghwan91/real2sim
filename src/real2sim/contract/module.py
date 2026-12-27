@@ -54,6 +54,7 @@ class Module:
     uses: tuple[str, ...]  # other areas whose code decides the result, e.g. "engines.{engine}", filled from the params
     fn: Callable[[Job], None]
     items: Runtime | None = None  # what a call of `Job.map` gets on Modal, when that is not `runtime`
+    reads: tuple[str, ...] = ()  # the keys of the recipe's `objects` that it looks at; it is handed no others. (): all
 
 
 REGISTRY: dict[str, Module] = {}
@@ -69,6 +70,7 @@ def module(
     runtime: Runtime = Runtime(),
     items: Runtime | None = None,
     uses: tuple[str, ...] = (),
+    reads: tuple[str, ...] = (),
 ) -> Callable[[Callable[[Job], None]], Module]:
     def register(fn: Callable[[Job], None]) -> Module:
         where = (fn.__module__, fn.__qualname__)
@@ -77,7 +79,20 @@ def module(
         unknown = set(optional) - set(inputs)
         if unknown:
             raise ValueError(f"{name}: optional inputs {unknown} are not inputs")
-        made = Module(name, inputs, outputs, frozenset(optional), dict(params or {}), runtime, tuple(uses), fn, items)
+        if reads and "objects" not in (params or {}):
+            raise ValueError(f"{name}: reads {reads} of the objects and has no param `objects`")
+        made = Module(
+            name,
+            inputs,
+            outputs,
+            frozenset(optional),
+            dict(params or {}),
+            runtime,
+            tuple(uses),
+            fn,
+            items,
+            tuple(reads),
+        )
         REGISTRY[name] = made
         return made
 

@@ -275,6 +275,8 @@ def _step(
 ) -> Step:
     objects = {"objects": raw["objects"]} if raw["objects"] and "objects" in mod.params else {}
     params = _values("param", mod.params, objects | table["params"], problems)
+    if mod.reads and params.get("objects"):  # a key that it does not look at must not make it run again
+        params["objects"] = [{k: v for k, v in thing.items() if k in mod.reads} for thing in params["objects"]]
     runtime = dataclasses.replace(mod.runtime, **_values("runtime", vars(Runtime()), table["runtime"], problems))
     try:
         json.dumps({**mod.params, **params})
