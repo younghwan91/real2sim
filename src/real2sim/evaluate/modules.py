@@ -17,6 +17,7 @@ from ..contract import (
     Rollout,
     Runtime,
     Scene,
+    Tracks,
     media,
     module,
 )
@@ -26,12 +27,13 @@ from ..contract import (
     "evaluate.compare",
     inputs={"clip": Clip, "frames": Frames},
     outputs={"report": Report},
-    params={"swap": False, "debug": False, "crf": 14, "sheet": [], "show": True, "event": [], "credit": ""},
+    params={"crop": [], "swap": False, "debug": False, "crf": 14, "sheet": [], "show": True, "event": [], "credit": ""},
     runtime=Runtime(cpu=4),
 )
 def compare(job: Job) -> None:
     """Real on the left, simulated on the right (`swap` turns them), each on the clip's own grid, one encoder for both.
 
+    `crop` is x, y, width and height of the part of the picture that is shown, the same on both sides; empty: all of it.
     `debug` writes the clip's frame number into the corner of both panes. `sheet` lists frames of the clip: `sheet.png`
     in the report's folder shows them, real above simulated.
 
@@ -43,6 +45,8 @@ def compare(job: Job) -> None:
     from . import show, video
 
     clip, frames = job.load("clip"), job.load("frames")
+    if crop := job.params["crop"]:
+        clip, frames = video.Cut(clip, crop), video.Cut(frames, crop)
     path = job.scratch / "compare.mp4"
     pictures = video.side_by_side(clip, frames, job.params["swap"], job.params["debug"])
     media.write_video(path, pictures, clip.fps, job.params["crf"])
@@ -51,11 +55,15 @@ def compare(job: Job) -> None:
         "plate_share": frames.plate_share,
         "relit_share": frames.relit_share,
         "render_seconds_per_frame": frames.seconds_per_frame,
-    }
+    } | dict(zip(("crop_x", "crop_y", "crop_width", "crop_height"), map(float, crop)))
     order = ("simulated", "real") if job.params["swap"] else ("real", "simulated")
     notes = [
         f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})"
     ]
+    if crop:
+        notes.append(
+            f"both sides show columns {crop[0]} to {crop[0] + crop[2] - 1} and rows {crop[1]} to {crop[1] + crop[3] - 1}, and nothing else"
+        )
     if job.params["show"]:
         for_people, rate, said = show.film(clip, frames, job.params["event"], job.params["credit"])
         notes.append(f"show.mp4: {said}")
@@ -212,6 +220,134 @@ def preflight(job: Job) -> None:
 
 
 @module(
+    "evaluate.bends",
+    inputs={
+        "rollout": Rollout,
+        "clip": Clip,
+        "masks": Masks,
+        "poses": Poses,
+        "camera": Camera,
+        "assets": Assets,
+        "tracks": Tracks,
+        "scene": Scene,
+        "params": Params,
+        "left_clip": Clip,
+        "left_camera": Camera,
+        "right_clip": Clip,
+        "right_camera": Camera,
+    },
+    optional=("tracks", "scene", "params", "left_clip", "left_camera", "right_clip", "right_camera"),
+    outputs={"report": Report},
+    params={
+        "file": "gates-weight-on-pillow.toml",
+        "engine": "mujoco",
+        "thing": "",
+        "again": True,
+        "controls": True,
+        "force_film": [0.46, 0.66, 0.75],
+        "left_window": [125, 470, 870, 700],
+        "right_window": [0, 560, 300, 716],
+    },
+    runtime=Runtime(cpu=8, timeout_s=1800),
+    uses=("engines.{engine}",),
+)
+def bends(job: Job) -> None:
+    """A soft thing under a weight that a hand lets down, against the film: `rollout` is the run that is drawn, `poses` and `tracks` are
+    what a tracker found in the film. The numbers are those of the gate `file`, and what they mean stands there.
+
+    With `scene` and `params` the engine runs `again`: with other shares in the strap, because nobody knows what the hand carries
+    at the end, until the weight is as deep as in the film; and, with `controls`, with twice and half the stiffness and
+    without a cover, each of which has to break a line. Without them the drawn run is compared as far as it goes.
+
+    `force_film` is a second reading of the film, made after the bands of `force_curve_off` were frozen: the pillow's force over the one at
+    the end at the same three heights. It decides nothing and stands beside the line.
+
+    `thing` names the soft thing; empty: the one that the weight touches first. The windows are x0, y0, x1, y1 around its front
+    cord in the two side views."""
+    from ..contract import load_engine
+    from . import bends as at
+    from . import gates
+    from .audit_bends import is_result
+
+    given, p = {name: job.load(name) for name in job.inputs}, job.params
+    rollout, clip, camera, assets, scene = (given.get(n) for n in ("rollout", "clip", "camera", "assets", "scene"))
+    rules, notes = at.Rules.read(p["file"]), []
+    if not (camera.metric and assets.metric and given["poses"].metric):
+        raise Refused("no_scale", "camera, assets and poses must be in metres: a weight means nothing without")
+    if scene is not None and not (honest := is_result(scene, rollout, assets)).kept:
+        raise Refused("no_result", honest.said)
+    weight, thing, rope = at.who(rollout, scene, p["thing"])
+    film = at.Film(rules, clip, given["masks"], given["poses"], camera, thing, weight, given.get("tracks"))
+    look = at.Look(assets, camera, film.columns, thing, weight, rope)
+    scorer = at.Scorer(film, look, given.get("tracks"), rollout.nodes(thing, float(rollout.t[0])))
+    params = given.get("params")
+    load = None
+    if params is not None:
+        load = params.get(f"/objects/{weight}:density") * assets.get(weight).volume * at.G
+
+    def seen(made: Rollout | None) -> at.Run | None:
+        return None if made is None else at.Run(made, film, look, load)
+
+    drawn_run = seen(rollout)
+    metrics = at.judged(film, drawn_run, scene)
+    metrics["strap_share_end"] = drawn_run.share
+    matched, share = drawn_run, None
+    again = p["again"] and scene is not None and params is not None and rope is not None
+    if again:
+        engine = load_engine(p["engine"], scene, params)
+
+        def hands(change: dict[str, float]):
+            return lambda let_go: [seen(r) for r in engine.run([change | {f"/ropes/{rope}:let_go": s} for s in let_go])]
+
+        share, best, tried = at.with_hand(film, hands({}), rules.let_go)
+        matched = best or drawn_run
+        notes += [
+            f"strap below {r.share:.2f} of the weight at the end: {r.depth / film.depth:.0%} of the film's depth"
+            for r in tried
+            if r.share is not None
+        ]
+    else:
+        notes.append("the engine did not run again: the drawn run stands in for the one that is as deep as the film")
+    metrics["strap_share_needed"] = share
+    if share is not None and not min(rules.let_go) <= share <= max(rules.let_go):
+        notes.append(
+            f"the needed share, {share:.2f}, lies outside of the runs made for it, {min(rules.let_go):g} to {max(rules.let_go):g}: a straight line "
+            "carried on, good for a yes or no and no number to quote"
+        )
+    metrics |= scorer.shapes(matched) | at.pauses(film)
+    if load is not None and abs(matched.depth / film.depth - 1) <= at.SAME_DEPTH:
+        metrics |= at.force_curve(matched, load / at.G)
+        metrics |= at.force_beside(metrics, p["force_film"], rules)
+    if scene is not None:
+        metrics |= at.sound(rollout, assets, scene, rules)
+    for side in ("left", "right"):
+        if f"{side}_clip" in given and f"{side}_camera" in given:
+            view = look.through(given[f"{side}_camera"], p[f"{side}_window"][2])
+            found = at.side_view(film, matched, view, given[f"{side}_clip"], p[f"{side}_window"])
+            metrics |= {f"{side}_view_{name}": value for name, value in found.items()}
+
+    if again and p["controls"]:
+        lines = gates.lines(p["file"], "physics")
+        values = {name: q.value for name, q in params.values.items()}
+        own = params.values.get(f"/ropes/{rope}:let_go")
+        own = own.value if own else next(r.let_go for r in scene.ropes if r.id == rope)
+        for name, stiffness, cover in (("stiffer", 2.0, 1.0), ("softer", 0.5, 1.0), ("no_cover", 1.0, 0.0)):
+            others = hands(at.scaled(scene, values, stiffness, cover))
+            judged_run = others([own])[0]
+            wrong = {} if judged_run is None else at.judged(film, judged_run, scene)
+            wrong["strap_share_needed"], best, _ = at.with_hand(film, others, rules.let_go)
+            wrong |= scorer.shapes(best) | at.force_curve(best, load / at.G) if best is not None else {}
+            broken = at.breaks(lines, wrong)
+            asked = {line["metric"].partition("/")[2] for line in lines}
+            metrics |= {f"{name}/{key}": value for key, value in wrong.items() if key in asked}
+            metrics[f"{name}_breaks"] = float(len(broken))
+            notes.append(f"{name}: breaks {', '.join(broken) or 'nothing'}")
+    notes = [f"simulated by {rollout.engine}", *at.said(film, drawn_run, matched, metrics), *notes]
+    job.save("report", Report({k: None if v is None else float(v) for k, v in metrics.items()}, notes=notes))
+    media.write_image(job.outputs["report"] / "bends.png", at.sheet(film, matched))
+
+
+@module(
     "evaluate.speed",
     inputs={"scene": Scene, "params": Params},
     outputs={"report": Report},
@@ -260,7 +396,16 @@ def speed(job: Job) -> None:
     },
     optional=("poses", "fitted", "clip", "masks", "frames", "tracked", "appearance", "regained", "dressed"),
     outputs={"report": Report},
-    params={"engine": "mujoco", "take": "fitted", "driver_frames": None, "exam": 0},
+    params={
+        "engine": "mujoco",
+        "take": "fitted",
+        "driver_frames": None,
+        "exam": 0,
+        "rope_frames": None,
+        "fit_until": None,
+        "file": "gates-weight-on-pillow-2.toml",
+        "declared": [],
+    },
     runtime=Runtime(cpu=4),
     uses=("engines.{engine}",),
 )
@@ -273,11 +418,17 @@ def audit(job: Job) -> None:
     `regained` has the colour gains of this one; `assets` are the simulated things, `dressed` the drawn ones. A take
     that is `predicted` may only use numbers that hold for every take: `fitted` is the fit's own `params`.
     `driver_frames` are the first and last frame that show how the driver moves; `exam` counts the scores of a
-    held-out take."""
+    held-out take.
+
+    For a soft thing under a weight on a rope: `rope_frames` are the first and last frame that show how the hand lets it
+    down, `fit_until` is the last frame that the fit may have seen, `file` the gate file with the clip's crop.
+    `declared` are inputs that were read from the film against the rule and by somebody's decision; the report lists
+    them."""
     import numpy as np
 
     from ..contract import load_engine, placed
     from . import audit as look_for
+    from . import audit_bends as soft
     from . import motion as see
     from . import video
 
@@ -303,6 +454,7 @@ def audit(job: Job) -> None:
     }
 
     checks = {
+        "result": ((), lambda: soft.is_result(scene, rollout, assets)),
         "engine": ((), lambda: look_for.run_again(rollout, run(scene), p["engine"])),
         "scene.xml": ((), lambda: look_for.only_geometry(scene)),
         "start": ((), lambda: look_for.stands_by_itself(scene, run, film, real)),
@@ -315,6 +467,23 @@ def audit(job: Job) -> None:
         "picture path": (("appearance", "clip"), lambda: look_for.same_path(drawn_with, have["clip"])),
         "things": (("dressed",), lambda: look_for.only_looks(assets, have["dressed"], rollout)),
     }  # fmt: skip
+    if scene.soft:
+        checks |= {
+            "nodes": ((), lambda: soft.nobody_holds(scene, rollout)),
+            "shape": ((), lambda: soft.starts_as_shaped(scene, assets)),
+        }
+    if scene.ropes:
+        numbers["rope_frames"] = bool(p["rope_frames"])
+        checks |= {
+            "forces": ((), lambda: soft.forces_explain(scene, rollout, params, assets)),
+            "rope": ((), lambda: soft.rope_pulls_as_it_is(scene, rollout, params, assets)),
+            "hand": ((), lambda: soft.hand_keeps_its_rule(scene, rollout, params, assets)),
+            "scene again": (("rope_frames", "poses"), lambda: soft.built_from_the_start(scene, camera, assets, have["poses"], p["rope_frames"])),
+        }  # fmt: skip
+    if scene.soft and scene.ropes:
+        checks["cord"] = (("frames", "clip", "masks", "poses"), lambda: soft.drawn_cord(have, p["file"]))
+    if p["fit_until"] is not None:
+        checks["fit"] = ((), lambda: soft.fit_saw(have.get("fitted", params), p["fit_until"]))
     if p["take"] == "predicted":
         checks["params"] = ((), lambda: look_for.shared_only(params, have.get("fitted")))
         checks["colour gains"] = (
@@ -324,7 +493,7 @@ def audit(job: Job) -> None:
         checks["exam"] = ((), lambda: look_for.few_exams(p["exam"]))
 
     said, metrics = look_for.counted(params, assets)
-    notes, broken = [f"numbers: {said}"], []
+    notes, broken = [f"numbers: {said}", *(f"declared: {what}" for what in p["declared"])], []
     for name, (needs, check) in checks.items():
         if missing := [what for what in needs if not numbers.get(what)]:
             notes.append(f"left out  {name}: needs {' and '.join(missing)}")
@@ -413,24 +582,30 @@ def look(job: Job) -> None:
     job.save("report", Report(metrics, notes=[f"drawn by {frames.renderer} ({frames.mode})", *notes]))
 
 
-PARTS = ("physics", "look", "speed", "audit", "compare")
+PARTS = ("physics", "bends", "look", "speed", "audit", "compare")
 
 
 @module(
     "evaluate.summary",
-    inputs={name: Report for name in PARTS},
-    optional=PARTS,
+    inputs={name: Report for name in (*PARTS, "earlier")},
+    optional=(*PARTS, "earlier"),
     outputs={"report": Report},
     params={"file": "gates.toml", "gates": ["physics", "speed", "look"], "sha256": "", "take": "fitted"},
 )
 def summary(job: Job) -> None:
     """All reports in one, with the lines of the gate `file` that `gates` names and the video of `compare`.
 
-    `sha256` is that file's; `take` says whether the numbers of physics were `fitted` on this take or `predicted` it."""
+    `sha256` is that file's; `take` says whether the numbers of physics were `fitted` on this take, `predicted` it from another one, or are `unfitted` guesses. `earlier` is the
+    summary of the same result by another version of the lines: the report then shows both beside each other."""
     from . import gates
 
-    if job.params["take"] not in ("fitted", "predicted"):
-        raise Refused("unknown_take", f"take is fitted or predicted, not {job.params['take']!r}")
+    said = {
+        "fitted": "its numbers were fitted on this take",
+        "predicted": "its numbers were fitted on another take",
+        "unfitted": "its numbers are guesses, nothing was fitted",
+    }
+    if job.params["take"] not in said:
+        raise Refused("unknown_take", f"take is {', '.join(said)}, not {job.params['take']!r}")
     file, sha256 = job.params["file"], job.params["sha256"]
     lines = gates.read(file, sha256, job.params["gates"])
     reports = {name: job.load(name) for name in PARTS if name in job.inputs}
@@ -442,9 +617,11 @@ def summary(job: Job) -> None:
     made = Report(metrics, gates.judge(lines, metrics), reports["compare"].compare if "compare" in reports else None)
     kept = sum(gate["passed"] for gate in made.gates)
     made.notes = [
-        f"{kept} of {len(lines)} lines kept; this take was {job.params['take']}",
+        f"{gates.counted(made)}: {file}, sha256 {sha256}; {said[job.params['take']]}",
+        *(gates.beside(made, file, job.load("earlier")) if "earlier" in job.inputs else []),
         *gates.table(lines, made, file),
         *idle,
+        *gates.shown_and_measured(file, metrics),
         f"{file} sha256 {sha256}",
         "checked for short cuts by evaluate.audit" if "audit" in reports else "not checked for short cuts: no audit",
         *(f"{name}: {note}" for name, report in reports.items() for note in report.notes),

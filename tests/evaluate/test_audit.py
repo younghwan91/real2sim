@@ -87,7 +87,7 @@ def check(honest: dict[str, Path], tmp_path: Path) -> Check:
 def test_an_honest_result_passes_every_check(check: Check, truth_domino: Truth) -> None:
     report = check(tracked=truth_domino.dir("poses"))
     found = report.metrics
-    assert found["checks_kept"] == 8 and found["checks_left out"] == 1, report.notes
+    assert found["checks_kept"] == 9 and found["checks_left out"] == 1, report.notes
     (left,) = [note for note in report.notes if note.startswith("left out")]
     assert "rollout and tracked poses lie so close" in left  # the true numbers give the true motion again
     assert found["run_again_mm"] == 0 and found["path_changes"] == 0
@@ -101,7 +101,7 @@ def test_what_cannot_be_checked_is_said(check: Check) -> None:
     report = check({"driver_frames": None}, **gone)
     left = [note.split(":")[0].removeprefix("left out  ") for note in report.notes if note.startswith("left out")]
     assert left == ["driver", "tracker", "pixels", "plate", "picture path", "things"]
-    assert report.metrics["checks_kept"] == 3
+    assert report.metrics["checks_kept"] == 4
 
 
 # --- the motion ------------------------------------------------------------------------------------

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import tomllib
 from pathlib import Path
 
@@ -113,16 +114,18 @@ def test_every_line_says_where_it_comes_from_and_names_a_number_that_exists(
 ) -> None:
     inputs = {name: truth_domino.dir(name) for name in ("rollout", "poses", "camera", "assets")}
     exists = Report.load(call(physics, inputs, tmp_path).outputs["report"]).metrics
-    for name, lines in tomllib.loads((gates.FOLDER / file).read_text()).items():
+    sets = tomllib.loads((gates.FOLDER / file).read_text())
+    sets.pop("clip", None)
+    for name, lines in sets.items():
         for line in lines:
             assert line["op"] in gates.KEPT and line["source"], line
             area, _, metric = line["metric"].partition("/")
-            assert area == name.removesuffix("_one_take"), line
+            assert area in (name.removesuffix("_one_take"), "bends"), line
             if area == "physics" and metric != "wrong_friction_fails":
                 assert metric in exists, line
 
 
-@pytest.mark.parametrize("file", FILES)
+@pytest.mark.parametrize("file", [f for f in FILES if "pillow" not in f])
 def test_the_limits_written_in_the_code_are_those_of_the_gates(file: str) -> None:
     limits = {line["metric"]: line["limit"] for line in gates.read(file, sha256(file), ["physics"])}
     assert (limits["physics/before_contact_px"], limits["physics/before_contact_deg"]) == score.MOVED
@@ -142,3 +145,66 @@ def test_every_recipe_names_the_gates_as_they_are() -> None:
                 for used in (s for s in steps.values() if s.get("use") == "evaluate.physics"):
                     asked = used.get("params", {}).get("rest_limit", physics.params["rest_limit"])
                     assert asked == limits["physics/rest_rms_share"], f"{recipe.name}: rest_limit is not that of {file}"
+
+
+PILLOW = "gates-weight-on-pillow.toml", "gates-weight-on-pillow-2.toml"
+HAND = {
+    "bends/strap_share_needed",
+    "bends/strap_share_end",
+    "bends/force_curve_off",
+}  # what the second version may change
+
+
+def test_the_second_version_differs_in_the_hand_only() -> None:
+    """Every other line is the same, letter by letter, and stands in the same order."""
+    first, second = ((gates.FOLDER / file).read_text() for file in PILLOW)
+    assert hashlib.sha256(first.encode()).hexdigest() in second
+
+    def tables(text: str) -> list[str]:
+        """The lines of the file without comments, table by table; without those about the hand."""
+        rows = "\n".join(row for row in text.splitlines() if not row.startswith("#"))
+        parts = re.split(r"^(?=\[\[\w+\]\]$)", rows, flags=re.MULTILINE)[1:]
+        return [part.strip() for part in parts if not any(f'metric = "{name}"' in part for name in HAND)]
+
+    assert tables(first) == tables(second) and len(tables(first)) == 41
+    before, after = (tomllib.loads(text)["clip"] for text in (first, second))
+    changed = {name for name in after if after[name] != before.get(name)}
+    assert changed == {"let_go", "let_go_most", "above_end_m", "force_band"} and set(before) <= set(after)
+    # Comments are text of the first version too, but for the two sentences with the hand's numbers and the head.
+    said = [[row for row in text.splitlines() if row.startswith("#")] for text in (first, second)]
+    new = [row for row in said[1] if row not in said[0]]
+    assert [row for row in said[0] if row not in said[1]] == [row for row in said[0] if "let_go" in row]
+    assert all("let_go" in row for row in new if row not in said[1][: said[1].index(said[0][0])])
+
+
+@pytest.mark.parametrize("file", FILES)
+def test_a_frozen_file_may_only_grow_at_its_end(file: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    text = (gates.FOLDER / file).read_bytes()
+    gates.untouched(file, text)  # nobody has touched what is frozen
+    if file not in tomllib.loads((gates.FOLDER / "frozen.toml").read_text()):
+        return
+    added = b'\n[[look]]\nmetric = "look/new"\nop = "<="\nlimit = 1.0\nsource = "later"\n'
+    gates.untouched(file, text + added)
+    looser = text.replace(b"limit = 1.5\n", b"limit = 9.5\n", 1)
+    assert looser != text
+    for spoiled in (looser, text[1:], b"# before\n" + text, text[: len(text) // 2]):
+        with pytest.raises(Refused, match="frozen_changed"):
+            gates.untouched(file, spoiled)
+    folder = tmp_path / "gates"
+    folder.mkdir()
+    (folder / file).write_bytes(looser)
+    (folder / "frozen.toml").write_bytes((gates.FOLDER / "frozen.toml").read_bytes())
+    monkeypatch.setattr(gates, "FOLDER", folder)
+    with pytest.raises(Refused, match="frozen_changed"):  # also when the recipe names the sha256 of the spoiled one
+        gates.read(file, sha256(file), ["look"])
+
+
+def test_a_film_of_another_part_than_the_measured_one_says_so() -> None:
+    file = PILLOW[1]
+    whole = {"compare/frames": 240.0}
+    cut = whole | dict(
+        zip((f"compare/crop_{name}" for name in ("x", "y", "width", "height")), (0.0, 0.0, 652.0, 720.0))
+    )
+    assert gates.shown_and_measured(file, cut) == [] == gates.shown_and_measured("gates.toml", whole)
+    assert "all of the picture" in gates.shown_and_measured(file, whole)[0]
+    assert "[0, 0, 740, 720]" in gates.shown_and_measured(file, cut | {"compare/crop_width": 740.0})[0]

@@ -87,7 +87,7 @@ def film(source: Rollout | Poses, assets: Assets, camera: Camera, frame: np.ndar
     """The motion as the camera sees it in the frames taken at the clip times t."""
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "places in the picture can only be compared through a camera that stands still")
-    ids = tuple(a.id for a in assets.items if a.role == "dynamic")
+    ids = tuple(a.id for a in assets.items if a.role == "dynamic" and not a.soft)  # a soft thing has no pose
     missing = sorted(set(ids) - set(source.pos))
     if missing or not ids:
         raise Refused("missing_body", f"no motion for {', '.join(missing) or 'anything: no body is dynamic'}")

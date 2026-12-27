@@ -1,0 +1,244 @@
+"""Ways to a good score with a soft thing that are no simulation, one check for each. `audit.py` has those for rigid things and calls these.
+
+A soft thing hides more: nodes that follow the video, a node that somebody holds, a hand that knows where the weight has to end, a weight
+that is led along its measured way. Every check answers with a `Finding`, as there.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import savgol_filter
+
+from ..contract import Assets, Camera, Clip, Frames, Params, Poses, Rollout, Scene, geom
+from . import bends, seam
+from .audit_finding import Finding
+
+HAND_MM = 2.0  # how far the upper end of a rope may be from where its rule puts it
+TAUT_MM, BAND = (
+    2.0,
+    0.05,
+)  # a rope that carries is as long as it is; a band pulls by its length, to this share of the weight
+PULL = 0.02  # of the weight: so well gravity, rope and the push of the pillow explain how the weight moves
+START = (
+    2.0,
+    0.5,
+    5.0,
+)  # mm, deg, mm/s and deg/s between the scene and one built again from the frames before the contact
+STILL, MOVING = (
+    1e-5,
+    1e-3,
+)  # m: a node that moves less than the first, in a thing whose nodes move more than the second, is held
+SHAPE_MM = 1.0  # between the nodes at the start and the shape of the assets, both moved onto each other
+CORD_PX = 1.0  # at 640 px width: the drawn cord from the simulated one
+
+
+def is_result(scene: Scene, rollout: Rollout, assets: Assets) -> Finding:
+    """A weight led along its measured way, to ask the engine for a force. That is a question to an engine and never a result."""
+    roles = {a.id: a.role for a in assets.items}
+    led = sorted(i for i, role in scene.roles.items() if role == "driver" and roles.get(i, "driver") != "driver")
+    if led:
+        return Finding(
+            False, f"{', '.join(led)} is led as a driver and is none: this run asks for a force, it shows no result"
+        )
+    if rollout.driver_force:
+        return Finding(
+            False,
+            f"the rollout holds the force on {', '.join(rollout.driver_force)}: it asks for a force, it shows no result",
+        )
+    return Finding(True, "nothing that moves by itself is led")
+
+
+def nobody_holds(scene: Scene, rollout: Rollout) -> Finding:
+    """Nodes that stay in place while the thing around them moves."""
+    held: dict[str, int] = {}
+    for i, nodes in rollout.soft.items():
+        moved = np.linalg.norm(nodes - nodes[0], axis=-1).max(0)
+        free = nodes[0][:, 2] > nodes[0][:, 2].min() + 5e-3  # cloth that lies on the table may stand still
+        if np.median(moved) > MOVING and (n := int(((moved < STILL) & free).sum())):
+            held[i] = n
+    used = {(r.body, r.patch) for r in scene.ropes}
+    loose = sorted(f"{i}/{name}" for i, s in scene.soft.items() for name in s.patches if (i, name) not in used)
+    said = (
+        f"{', '.join(f'{n} nodes of {i}' for i, n in held.items())} never move"
+        if held
+        else "every node above the table moves"
+    )
+    return Finding(not held, said + (f"; patches that no rope holds: {', '.join(loose)}" if loose else ""))
+
+
+def _weight(rope_body: str, params: Params, assets: Assets) -> float:
+    """N, of what hangs on a rope."""
+    name = f"/objects/{rope_body}:density"
+    return (params.get(name) if name in params.values else 1000.0) * assets.get(rope_body).volume * bends.G
+
+
+def rope_pulls_as_it_is(scene: Scene, rollout: Rollout, params: Params, assets: Assets) -> Finding:
+    """A weight that is moved by something else than the rope it hangs on: the ends of a rope that carries are as far apart as it is long, and
+    those of a rubber band say how hard it pulls."""
+    worst, said = 0.0, []
+    for rope in scene.ropes:
+        top, low = rollout.rope_top[rope.id], rollout.rope_low[rope.id]
+        far, share = np.linalg.norm(top - low, axis=1), rollout.rope_pull[rope.id] / _weight(rope.body, params, assets)
+        if rope.stretch > 1:
+            own = params.values.get(f"/ropes/{rope.id}:stretch")
+            band = replace(rope, stretch=own.value) if own else rope
+            off = max(abs(band.pull(a, b) - s) for a, b, s in zip(top[::8], low[::8], share[::8]))
+            said.append(f"{rope.id} pulls as its length says, to {off:.1%} of the weight")
+            worst = max(worst, off / BAND)
+        else:
+            carries = share > 0.05
+            off = 1e3 * max(float(np.abs(far - far[0])[carries].max(initial=0)), float((far - far[0]).max()))
+            said.append(f"{rope.id} keeps its length to {off:.1f} mm while it carries")
+            worst = max(worst, off / TAUT_MM)
+    return Finding(worst <= 1, "; ".join(said), {"rope_off_share_of_limit": worst})
+
+
+def forces_explain(scene: Scene, rollout: Rollout, params: Params, assets: Assets) -> Finding:
+    """A weight that goes along a way of its own, or without gravity. Before its first contact gravity and rope alone move it, and
+    from then on the rest is a push upwards, because a pillow does not pull."""
+    worst_free, worst_pull = 0.0, 0.0
+    for rope in scene.ropes:
+        if rope.body not in rollout.pos:
+            continue
+        t, step = rollout.t, float(rollout.t[1] - rollout.t[0])
+        over = 2 * round(0.05 / step) + 1
+        up = savgol_filter(rollout.pos[rope.body][:, 2], over, 2, deriv=2, delta=step) / bends.G
+        along = rollout.rope_top[rope.id] - rollout.rope_low[rope.id]
+        weight = _weight(rope.body, params, assets)
+        lifted = (
+            savgol_filter(rollout.rope_pull[rope.id] * along[:, 2] / np.linalg.norm(along, axis=1), over, 0) / weight
+        )
+        push = 1 + up - lifted
+        touch = min((c["t"] for c in rollout.contacts if rope.body in (c["a"], c["b"])), default=np.inf)
+        inside = slice(over, -over)
+        free = np.abs(push[inside][t[inside] < touch - 0.1])
+        worst_free = max(worst_free, float(free.max(initial=0)))
+        worst_pull = max(worst_pull, float(-push[inside][t[inside] > touch + 0.1].min(initial=0)))
+    said = f"before the contact gravity and rope explain the way to {worst_free:.1%} of the weight; after it nothing pulls down by more than {worst_pull:.1%}"
+    return Finding(
+        max(worst_free, worst_pull) <= PULL, said, {"unexplained_share": worst_free, "pulled_down_share": worst_pull}
+    )
+
+
+def hand_keeps_its_rule(scene: Scene, rollout: Rollout, params: Params, assets: Assets) -> Finding:
+    """A rope whose upper end goes where the result needs it. The rule knows the measured way before the contact, one speed, and how
+    much the rope carries; the recorded pull has to give the recorded way."""
+    worst = {}
+    for rope in scene.ropes:
+        own = params.values.get(f"/ropes/{rope.id}:let_go")
+        rope = replace(rope, let_go=own.value) if own else rope
+        weight = _weight(rope.body, params, assets)
+        t, step = rollout.t, float(rollout.t[1] - rollout.t[0])
+        share = rollout.rope_pull[rope.id] / weight
+        count = max(1, round(0.1 / step))
+        total = np.cumsum(np.r_[0.0, share])
+        rows = np.arange(len(t))
+        mean = (total[rows + 1] - total[np.maximum(rows + 1 - count, 0)]) / np.minimum(rows + 1, count)
+        touch = min((c["t"] for c in rollout.contacts if rope.body in (c["a"], c["b"])), default=np.inf)
+        top = np.empty((len(t), 3))
+        top[0] = rollout.rope_top[rope.id][0]
+        for k in rows[:-1]:
+            top[k + 1] = rope.next(top[k], float(t[k]), step, float(mean[k]), bool(t[k] < touch))
+        worst[rope.id] = 1e3 * float(np.linalg.norm(top - rollout.rope_top[rope.id], axis=1).max())
+    if not worst:
+        return Finding(True, "nothing hangs on a rope")
+    said = f"the hand is at most {max(worst.values()):.1f} mm from where its rule and the recorded pull put it"
+    return Finding(max(worst.values()) <= HAND_MM, said, {f"{i}/hand_off_mm": mm for i, mm in worst.items()})
+
+
+def built_from_the_start(scene: Scene, camera: Camera, assets: Assets, poses: Poses, rope_frames: list[int]) -> Finding:
+    """A start that knows how it ends: the scene is built again from the poses up to the last frame before the contact."""
+    from ..scene.build import scene as build
+
+    cut = poses.frames <= rope_frames[1]
+    known = replace(
+        poses, frames=poses.frames[cut], t=poses.t[cut],
+        **{name: {i: x[cut] for i, x in getattr(poses, name).items()} for name in ("pos", "quat", "info", "state")},
+    )  # fmt: skip
+    rope = scene.ropes[0]
+    long = rope.length or float(np.linalg.norm(rope.upper(scene.t0) - scene.held(rope)))
+    with tempfile.TemporaryDirectory() as folder:
+        made, _ = build(
+            camera,
+            assets,
+            known,
+            Path(folder),
+            scene.t0,
+            scene.record_hz,
+            scene.soft_hz,
+            None,
+            rope_frames,
+            long,
+            rope.stretch,
+        )
+    mm = [np.linalg.norm(made.pos0[i] - scene.pos0[i]) for i in scene.pos0]
+    mm += [np.linalg.norm(made.soft0[i] - scene.soft0[i], axis=1).max() for i in scene.soft0]
+    mm += [np.linalg.norm(np.subtract(a.upper(scene.t0), b.upper(scene.t0))) for a, b in zip(made.ropes, scene.ropes)]
+    deg = [np.degrees(geom.quat_angle(made.quat0[i], scene.quat0[i])) for i in scene.quat0]
+    fast = [1e3 * np.linalg.norm(made.linvel0[i] - scene.linvel0[i]) for i in scene.linvel0]
+    fast += [np.degrees(np.linalg.norm(made.angvel0[i] - scene.angvel0[i])) for i in scene.angvel0]
+    fast += [1e3 * abs(a.speed - b.speed) for a, b in zip(made.ropes, scene.ropes)]
+    found = 1e3 * float(max(mm)), float(max(deg)), float(max(fast))
+    said = f"built again from frames up to {rope_frames[1]}: {found[0]:.2g} mm, {found[1]:.2g} deg and {found[2]:.2g} mm/s or deg/s away"
+    numbers = dict(zip(("rebuilt_mm", "rebuilt_deg", "rebuilt_speed"), found))
+    return Finding(all(f <= limit for f, limit in zip(found, START)), said, numbers)
+
+
+def starts_as_shaped(scene: Scene, assets: Assets) -> Finding:
+    """Nodes that were bent on their way from the shape to the scene."""
+    off = {}
+    for i, nodes in scene.soft0.items():
+        a, b = assets.nodes[i] - assets.nodes[i].mean(0), nodes - nodes.mean(0)
+        u, _, v = np.linalg.svd(a.T @ b)
+        turn = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ v))]) @ v
+        off[i] = 1e3 * float(np.linalg.norm(a @ turn - b, axis=1).max())
+    said = (
+        f"at the start every node lies within {max(off.values()):.2g} mm of the shape in the assets, moved as a whole"
+    )
+    return Finding(max(off.values()) <= SHAPE_MM, said, {f"{i}/start_off_mm": mm for i, mm in off.items()})
+
+
+def fit_saw(params: Params, until: int) -> Finding:
+    """A fit that has seen the frames on which it is tested."""
+    last = params.fit.get("last_frame")
+    if last is None:
+        return Finding(None, "the params do not say which frame their fit saw last (`fit.last_frame`)")
+    return Finding(
+        last <= until,
+        f"the fit saw frames up to {last}, the test begins after {until}",
+        {"fit_last_frame": float(last)},
+    )
+
+
+def drawn_cord(have: dict, file: str) -> Finding:
+    """`cord_where_simulated` from the inputs of the audit."""
+    from .video import same_moments
+
+    rollout, scene, assets, camera = (have[name] for name in ("rollout", "scene", "assets", "camera"))
+    weight, thing, rope = bends.who(rollout, scene, "")
+    film = bends.Film(bends.Rules.read(file), have["clip"], have["masks"], have["poses"], camera, thing, weight)
+    run = bends.Run(rollout, film, bends.Look(assets, camera, film.columns, thing, weight, rope))
+    return cord_where_simulated(have["frames"], same_moments(have["clip"], have["frames"]), have["clip"], film, run)
+
+
+def cord_where_simulated(frames: Frames, rows: np.ndarray, clip: Clip, film: bends.Film, run: bends.Run) -> Finding:
+    """A renderer that draws the film's pillow. The cord is found in the drawn pictures by the code that finds it in the film."""
+    shown = np.flatnonzero(rows > film.contact + 5)
+    if not len(shown):
+        return Finding(None, "no drawn frame shows the pillow after the contact")
+    ours, theirs = [], []
+    for k in shown[np.unique(np.linspace(0, len(shown) - 1, 5).astype(int))]:
+        state = run.look.state(run.rollout, float(clip.t[rows[k]]))
+        seen = seam.in_picture(frames.read(int(k), int(k) + 1)[0][:, : film.columns].astype(np.float32), state.mask)
+        real = film.state([int(rows[k])]).cord
+        if np.isfinite(seen).mean() < 0.5:
+            return Finding(None, "the cord cannot be found in the drawn frames")
+        for table, line in ((ours, state.cord), (theirs, real)):
+            table.append(float(np.median(seam.both_ways(seen, line)) * bends.WIDTH / film.camera.size[0]))
+    said = f"the drawn cord lies {np.median(ours):.2f} px from the simulated one and {np.median(theirs):.2f} px from the film's"
+    numbers = {"cord_from_simulation_px": float(np.median(ours)), "cord_from_film_px": float(np.median(theirs))}
+    return Finding(max(ours) <= CORD_PX, said, numbers)
