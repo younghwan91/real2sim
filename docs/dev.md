@@ -34,6 +34,8 @@ none yet.
   `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
   laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
+- **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
+  the README word by word and asks `r2s check` for every recipe, before and after the clips are fetched.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
 - **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release
   [`data`](https://github.com/younghwan91/real2sim/releases/tag/data) and has a `data/clips/mock-*/source.json` with its address and sha256;
