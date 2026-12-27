@@ -152,6 +152,19 @@ inputs = { left = "free", right = "scale", clip = false }
     ]
 
 
+def test_a_licence_that_is_noted_later_binds_what_stands_on_it(run: Callable[..., dict], tmp_path: Path) -> None:
+    """Somebody made a camera by hand with a model and forgot to say so. Two others were made from it since."""
+    say = lambda x, **more: stage.publish("toy", core_toys.rollout(x).save(tmp_path / str(x)), "by hand", **more)
+    first, _, last = say(1), say(2, made_from={"rollout": "000"}), say(3, made_from={"rollout": "001"})
+    note = (first / "note.json").read_bytes()
+    assert stage.terms(last) == []
+    stage.learnt("toy/rollout/000", terms="name the author")
+    assert stage.terms(first) == stage.terms(last) == ["name the author"]
+    assert (first / "note.json").read_bytes() == note, "what is published stays as it is"
+    after = run('[steps.a]\nuse = "toy.scale"\ninputs.rollout = "stage:toy/rollout"\n')
+    assert after["steps"]["a"]["terms"] == ["name the author"]
+
+
 def test_the_bytes_of_the_clip_and_the_code_of_the_module_count(
     run: Callable[..., dict], video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

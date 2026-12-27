@@ -6,8 +6,9 @@ released one. Each patch gives a meaning to a corner that nobody uses: a fibre w
 ACTIVE_NEO_HOOKEAN is a filling, and a first Lame parameter below zero in a shell is a woven cloth. All other laws stay as they are.
 
 Then both laws are compared with their formulas in numpy (`filling.check`, `woven.check`); the programs that do it stay in OURS.
-Base image, packages, tools and sources are pinned so that somebody else gets the same library. The last step says whether it is
-the file of SHA256, byte for byte; that has not been tried with a second build yet. A build takes about an hour of one core.
+Base image, packages, tools and sources are pinned so that somebody else gets the same library. `.github/workflows/engine.yml` builds it
+as well, on a GitHub runner, for its tests. Two such builds on two kinds of computers had the same machine code byte for byte, that of
+CODE; their files differ in one text of HDF5 with date and kernel of the building computer. The last step says whether this one has it too.
 
 What is in the image: the wheel and this library. Their parts are MIT, BSD, Apache-2.0, zlib, HDF5 and MPL-2.0 (Eigen). The GPL
 tool `superdex_mesh_cli` and the assets with licences of their own are not fetched. On top lie ffmpeg and OpenCV, as in the image
@@ -19,19 +20,18 @@ from pathlib import Path
 import modal
 
 VERSION, COMMIT = "1.2.0", "6ea0823f577a6e1186b16a82a4846f4b346bd6a3"
-SHA256 = "4a9c15dd9d5ab2c2b60faf5d5a79785faf420e3c4d459a44f358392af64b7f56"
+CODE = "b1e46555a98cfff453f21b27c962ea01f9860945dd6bd189a641cd39a5f6a85b"  # sha256 of its machine code, see machine_code.py
 # The bindings want the C++ runtime of GCC 13 or newer. Packages come from the archive as it was at that time.
 BASE = "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
 ARCHIVE = "20261227T000000Z"
+PACKAGES = (f"superdex-physics=={VERSION}", "mujoco==4.2.0", "numpy==2.5.5", "scipy==1.18.1", "pillow==13.0.0")
 OURS = "/opt/real2sim-superdex"
 LAWS = ("filling", "woven")
 NATIVE = "$(python -c 'import superdex.physics as s; print(s.__path__[0])')/_native"  # the wheel's libraries
 
 
 def build() -> modal.Image:
-    image = modal.Image.from_registry(BASE, add_python="3.12").pip_install(
-        f"superdex-physics=={VERSION}", "mujoco==4.2.0", "numpy==2.5.5", "scipy==1.18.1", "pillow==13.0.0"
-    )
+    image = modal.Image.from_registry(BASE, add_python="3.12").pip_install(*PACKAGES)
     ours = lambda image, name: image.add_local_file(Path(__file__).with_name(name), f"{OURS}/{name}", copy=True)
     for name in ["library.sh", *(f"{law}{end}" for law in LAWS for end in (".patch", "_check.cpp"))]:
         image = ours(image, name)
@@ -39,8 +39,9 @@ def build() -> modal.Image:
     for law in LAWS:
         test = f"import {law}; print({law}.check(['./{law}_check']))"
         image = ours(image, f"{law}.py").run_commands(f'cd {OURS} && LD_LIBRARY_PATH={NATIVE} python -c "{test}"')
-    same = f"echo {SHA256} {NATIVE}/libmochi_physics.so | sha256sum -c"
-    image = image.run_commands(f"{same} || echo 'another file than that of SHA256, with the same two laws'")
-    return image.apt_install("ffmpeg", "libglib2.0-0").pip_install(
-        "opencv-python-headless==5.1.0.95"
-    )  # last: the rest is slow
+    found = f"$(python {OURS}/machine_code.py {NATIVE}/libmochi_physics.so)"
+    image = ours(image, "machine_code.py").run_commands(
+        f"[ {found} = {CODE} ] && echo 'the machine code of CODE' || echo 'another machine code than CODE, with the same two laws'"
+    )
+    # Last, because everything before takes long: for steps that score a run, look at the film and ask this engine again
+    return image.apt_install("ffmpeg", "libglib2.0-0").pip_install("opencv-python-headless==5.1.0.95")

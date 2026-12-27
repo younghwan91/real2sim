@@ -2,6 +2,7 @@
 
     runs/stage/<clip>/<type>/<NNN>/      an artifact; note.json says who made it, from what, when and how good it is
     runs/stage/<clip>/<type>/LATEST      the number of the newest one
+    runs/stage/<clip>/<type>/LATER.json  {number: what became known about it after it was published}
 
 `runs/` is one directory for all copies of the project. What is published is never changed and no number is used
 twice, so a path stays good. A recipe takes the newest one with `poses = "stage:domino/poses"` and a certain one with
@@ -23,6 +24,7 @@ from typing import Any
 from . import runs
 from .store import NOTE, artifact_type, check_unchanged, is_holdout
 
+LATER = "LATER.json"
 WORLD = {"camera", "assets", "poses", "scene", "rollout"}  # they share one camera, one scale and one origin
 
 
@@ -89,10 +91,31 @@ def publish(
     return target
 
 
+def learnt(place: str, **said: Any) -> Path:
+    """Writes down what became known about something after it was published, such as a licence that nobody had noted. What is published
+    stays as it is; this goes into a file beside it."""
+    path = at(place)
+    file, part = path.parent / LATER, path.parent / ".LATER.part"
+    with open(path.parent / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        table = json.loads(file.read_text()) if file.is_file() else {}
+        table[path.name] = table.get(path.name, {}) | said
+        part.write_text(json.dumps(table, indent=1, ensure_ascii=False) + "\n")
+        os.replace(part, file)
+    return file
+
+
 def terms(path: Path) -> list[str]:
-    """The licences that bind what lies at a path from outside: its note on the stage names them, or the artifact itself."""
-    said = [json.loads(file.read_text()) for file in path.glob("*.json")] if path.is_dir() else []
-    return binding(*(its for its in said if isinstance(its, dict)))
+    """The licences that bind what lies at a path: the artifact names them, its note on the stage, what was `learnt` about it, or any of
+    these for something on the stage that it was made from."""
+    found, ways = [], [path.resolve()]
+    for way in ways:  # grows on the way
+        found += [json.loads(file.read_text()) for file in way.glob("*.json")] if way.is_dir() else []
+        if _is_staged(way):
+            later = way.parent / LATER
+            found.append(json.loads(later.read_text()).get(way.name, {}) if later.is_file() else {})
+            ways += [origin for origin in map(Path.resolve, _origins(way)) if origin not in ways]
+    return binding(*(its for its in found if isinstance(its, dict)))
 
 
 def binding(*notes: dict[str, Any]) -> list[str]:

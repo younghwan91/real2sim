@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from real2sim.engines.superdex import filling
+from real2sim.engines.superdex import filling, machine_code
 
 LAWS = [(3400, 0, 0, 1), (2000, 0.1, 3, 1), (2600, 0.3, 1, 1), (1200, 0.1, 3, 0.01), (120, 0, 3, 1, 0.003)]
 PATCH = Path(filling.__file__).with_name("filling.patch")
@@ -69,3 +71,26 @@ def test_the_patch_says_what_it_changes() -> None:
     files = re.findall(r"^\+\+\+ b/(\S+)", text, re.MULTILINE)
     assert [Path(f).name for f in files] == ["batched_active_neo_hookean.cpp", "filling.h"]
     assert "Added by real2sim, Apache-2.0" in text and "// real2sim:" in text, "Apache-2.0, section 4 (b)"
+
+
+def test_the_digest_of_a_library_is_that_of_its_machine_code(tmp_path: Path) -> None:
+    """What stands beside the code may change: SuperDex' own library holds the date on which it was built."""
+    head = struct.pack("<16xHHIQQQIHHHHHH", 3, 62, 1, 0, 0, 200, 0, 64, 0, 0, 64, 3, 2)
+    names = b"\0.text\0.shstrtab\0"
+
+    def library(code: bytes, note: bytes) -> Path:
+        rows = [(0, 0, 0), (1, 400, len(code)), (7, 80, len(names))]
+        table = b"".join(struct.pack("<I20xQQ24x", *row) for row in rows)
+        data = (b"\x7fELF\x02\x01" + head[6:]).ljust(80, b"\0") + names
+        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.so"
+        path.write_bytes((data.ljust(200, b"\0") + table).ljust(400, b"\0") + code + note)
+        return path
+
+    first, later = (
+        machine_code.digest(library(b"\x90\xc3", note)) for note in (b"built on Monday", b"built on Tuesday")
+    )
+    assert first == later == hashlib.sha256(b"\x90\xc3").hexdigest()
+    assert machine_code.digest(library(b"\x90\x90\xc3", b"")) != first
+    (tmp_path / "text").write_text("no library")
+    with pytest.raises(ValueError, match="no 64-bit library"):
+        machine_code.digest(tmp_path / "text")

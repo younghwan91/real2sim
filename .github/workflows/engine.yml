@@ -1,0 +1,46 @@
+name: engine
+# SuperDex with our two laws, built on a runner as its container has it, and the tests that need it. Elsewhere those are skipped. By hand, or:
+#   git push origin HEAD:slow/engine && gh run watch
+# The library is kept between runs as long as its sources stay the same, and for a few days as an artifact with its licences beside it.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["slow/engine*"]
+  workflow_dispatch:
+    inputs:
+      again:
+        description: "build the library again, and say whether it is the same file"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  superdex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: mkdir -p keep && uv run --all-extras python scripts/dev/fetch_clip.py mock-pillow # the motion behind the drawn pillow
+      - if: ${{ !inputs.again }}
+        uses: actions/cache@v4
+        with:
+          path: keep
+          key: superdex-${{ hashFiles('src/real2sim/engines/superdex/*.patch', 'src/real2sim/engines/superdex/*.cpp', 'src/real2sim/engines/superdex/library.sh', 'scripts/dev/superdex_here.sh') }}
+      - name: The engine, its laws against their formulas, and its tests
+        run: |
+          base=$(sed -n 's/^BASE = "\(.*\)"$/\1/p' src/real2sim/engines/superdex/image.py)
+          docker run --rm -v "$PWD:/repo" -w /repo -v "$PWD/keep:/keep" -v "$(command -v uv):/usr/local/bin/uv:ro" "$base" \
+            bash scripts/dev/superdex_here.sh /keep \
+            python -m pytest -q -rP -n 4 --durations=15 -p no:cacheprovider -m "not modal and not gpu" tests/engines_superdex
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: superdex-library
+          path: keep
+          retention-days: 5
+          if-no-files-found: ignore
