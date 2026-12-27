@@ -21,7 +21,7 @@ from typing import Any
 import core_toys
 import modal
 import pytest
-from core_toys import states
+from core_toys import states, was_stopped
 
 from real2sim.cli import main
 from real2sim.contract import REGISTRY, Job, Refused
@@ -203,14 +203,15 @@ def test_an_account_at_its_limit_ends_the_run(
     text = '[steps.make]\nuse = "toy.make"\nparams.samples = 300_000\n[steps.bulk]\nuse = "toy.bulk"\ninputs.rollout = "make"\n'
     text += '[steps.more]\nuse = "toy.bulk"\ninputs.rollout = "bulk"\n[steps.long]\nuse = "toy.wait"\nparams.seconds = 30.0\n'
     container["step"].body, works = refuse, container["step"].body
-    began = time.monotonic()
     assert main(["run", str(write(text))]) == 1
-    assert time.monotonic() - began < 25 and len(asked) == 1
+    assert len(asked) == 1
     (line,) = capsys.readouterr().err.splitlines()
     assert said in line and "only its owner" in line and "`r2s run` goes on from there" in line
     assert [words[0] for words in container["spent"]] == ["check"]  # nothing ran, so nothing is booked
-    (record,) = ((json.loads(path.read_text())) for path in (tmp_path / "runs").glob("*/run.json"))
+    (folder,) = (tmp_path / "runs").iterdir()
+    record = json.loads((folder / "run.json").read_text())
     assert states(record) == {"make": "done", "bulk": "failed", "more": "stopped", "long": "stopped"}
+    assert was_stopped(folder, "long")
 
     container["step"].body = works  # the limit was raised
     assert main(["run", str(write(text)), "--until", "more"]) == 0

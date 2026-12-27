@@ -129,10 +129,18 @@ def refit(job: Job) -> None:
 
 @module("toy.wait", inputs={}, outputs={"report": Report}, params={"seconds": 1.0, "id": 0}, runtime=Runtime(cpu=0.1))
 def wait(job: Job) -> None:
+    """Says so in its log when it was not stopped, so that nobody has to look at the clock for that."""
     began = time.monotonic()
     time.sleep(job.params["seconds"])
+    print("waited to the end")
     job.note(began=began, ended=time.monotonic())
     job.save("report", Report({"id": job.params["id"]}))
+
+
+def was_stopped(folder: Path, step: str) -> bool:
+    """Whether the `toy.wait` of a run was ended before its time."""
+    log = folder / "logs" / f"{step}.log"
+    return not log.exists() or "waited to the end" not in log.read_text()
 
 
 @module("toy.meet", inputs={}, outputs={"report": Report}, params={"place": "", "id": 0}, runtime=Runtime(cpu=0.1))
