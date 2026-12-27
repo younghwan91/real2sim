@@ -79,12 +79,16 @@ def let_down(scene: Scene, until: float, dt: float = 1 / 960) -> tuple[np.ndarra
     the upper end than the strap is long."""
     (rope,) = scene.ropes
     x, v, t = scene.pos0["weight"].copy(), scene.linvel0["weight"].copy(), scene.t0
-    top = rope.upper(t)
+    top, above = rope.upper(t), np.linalg.norm(rope.point)
     long, times, places = np.linalg.norm(top - x), [t], [x]
     while t < until:
+        way = (top - x) / np.linalg.norm(top - x)
+        share = rope.pull(top, x + above * way) if rope.stretch > 1 else 0.0
         top, t = rope.next(top, t, dt, share=1.0, free=True), t + dt
-        new = x + (v - [0, 0, geom.GRAVITY * dt]) * dt
-        new = top + (new - top) * min(1.0, long / np.linalg.norm(new - top))
+        v = v + geom.GRAVITY * dt * (share * way - [0, 0, 1])
+        new = x + v * dt
+        if rope.stretch == 1:
+            new = top + (new - top) * min(1.0, long / np.linalg.norm(new - top))
         x, v = new, (new - x) / dt
         times.append(t)
         places.append(x)
@@ -102,6 +106,17 @@ def test_a_weight_on_a_strap_comes_down_on_the_way_that_was_seen(truth: Path, tm
     t, x = let_down(scene, TOUCH / 30)
     off = np.linalg.norm(x - way(t)[0], axis=1)
     assert off.max() < 0.004 and off[-1] < 0.002, "the hand began within one frame, the smoothed one takes a few"
+
+
+def test_on_a_rubber_band_it_comes_down_the_same_way(truth: Path, tmp_path: Path) -> None:
+    """The hand is found behind the band: it carries the whole weight at the start and bounces with what the hand does."""
+    scene = built(truth, tmp_path, rope_m=0.66, rope_stretch=1.34)
+    (band,) = scene.ropes
+    assert (band.length, band.stretch) == (0.66, 1.34)
+    assert band.pull(band.upper(scene.t0), scene.held(band)) == pytest.approx(1, abs=0.02)
+    t, x = let_down(scene, TOUCH / 30)
+    off = np.linalg.norm(x - way(t)[0], axis=1)
+    assert off.max() < 0.004 and off[-1] < 0.002
 
 
 def test_it_turns_evenly_and_arrives_as_it_was_seen(truth: Path, tmp_path: Path) -> None:

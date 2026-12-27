@@ -15,7 +15,8 @@ from ..contract import Assets, Camera, Job, Poses, Scene, module
         "soft_hz": 60.0,  # of the nodes of soft things
         "driver_frames": None,  # [first, last] before the driver touches anything
         "rope_frames": None,  # [first, last] in which a hand lets a thing down evenly and it touches nothing
-        "rope_m": 1.0,  # from the thing up to the hand, which nobody sees
+        "rope_m": 1.0,  # from the thing up to the hand, which nobody sees, when the strap carries the thing
+        "rope_stretch": 1.0,  # its length then over its length without a load; 1: it does not stretch
     },
 )
 def build(job: Job) -> None:

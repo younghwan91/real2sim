@@ -132,6 +132,11 @@ every clip. Every other module copies the role from `masks`.
   pressure (la/n) (J^−n − 1). J is the volume as a share of the unloaded one and Ic the sum of the squared stretches.
   mu = young / (2 (1 + poisson)) and la = young · poisson / ((1 + poisson) (1 − 2 poisson)), so `young` and `poisson` say how it answers to small
   loads. n is `exponent`: 0 is the logarithm, −la ln J, and 3 a mass of fibres (van Wyk). With `poisson` = 0 the volume part vanishes.
+- **`tension`** makes a filling weak when it is pulled, as loose fibres are. Written with the main stretches l1, l2, l3 the law is
+  w(l1) + w(l2) + w(l3) + U(J), where w(l) = mu/2 (l² − 1 − 2 ln l) and U is the volume part. A term counts `tension` times where its l, or J,
+  is above 1. All of them are 0 and flat at 1, so the force does not jump. 1 is the law as above, loose fibres have about 0.01.
+- **The cover** of a solid pulls along each of its two main directions with `cover` · (l / (1 + `slack`) − 1) newtons per metre of cloth, when
+  that is positive, and never pushes: pressed cloth folds. `slack` is the share by which it may lengthen before it pulls.
 - **`loss`** is the share of the work of one push that does not come back, not a time. An adapter that has only a damping time takes 0.05 times
   the length of the push for a loss of one half, and says so in `Rollout.settings`.
 - **The drawn mesh** is finer than the body and hangs on its nodes: `Assets.drawn(id, nodes)` gives its vertices. `mesh.hang` makes the
@@ -140,13 +145,18 @@ every clip. Every other module copies the role from `masks`.
 - **In a rollout** `Rollout.nodes(id, t)` gives the nodes at any time, in the order of the asset whatever the engine computes with;
   `soft[id][0]` is `Scene.soft0[id]` within 0.2 mm. They have a clock of their own, `Scene.soft_hz`: 60 per second for a thing
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
-- **A rope** (`Rope`) is a strap of fixed length in a hand. The hand lets its end down at a constant speed, slows down when the thing below
+- **A rope** (`Rope`) is a strap in a hand. It keeps its length, or it is a rubber band: with `stretch` above 1 it pulls with
+  (l − 1/l²) / (s − 1/s²) of the thing's weight, where s is `stretch`, l its length over its unstretched length, and `length` how long it is
+  under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
   with the pull smoothed over 0.1 s (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
   something. Before that the hand is an outside driver like any other: its upper end may follow the way that was measured (`path`), up to
   the last frame that the scene may look at. An engine asks `Rope.next` where the upper end goes. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
-  of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` replaces the
-  scene's value and does not go to another take.
+  of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` and `:stretch`
+  replace the scene's values and do not go to another take.
+- A fit may move a thing as a `driver` along the way that was measured, to ask what a soft thing pushes back with:
+  `Rollout.driver_force` is the sum of the contact forces on it. That is a question to the material, never a result: in what is judged,
+  the thing is `dynamic`.
 - The rollout keeps both ends and the pull of every rope. `Rollout.at(rope id, t)` is the pose of the `drawn` asset with the same id: its
   mesh starts at the origin, where the rope holds the thing, and goes up along +z.
 

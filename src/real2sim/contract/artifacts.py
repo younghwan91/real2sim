@@ -957,6 +957,9 @@ PARAMETERS = {
     "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
     "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
     "thickness; absent = 0, no cover",
+    "/materials/<material>:slack": "1; share by which a solid's cover may lengthen before it pulls; absent = 0",
+    "/materials/<material>:tension": "1; stiffness of a solid that is pulled over that of the same solid pressed, see "
+    "docs/contract.md; loose fibres about 0.01; absent = 1",
     "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
     "with its stretch stiffness and thickness",
     # These belong to one take and never move to another, see `Params.shared` and `engine.placed`:
@@ -965,11 +968,12 @@ PARAMETERS = {
     "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
     "/drivers/<id>:delay": "s; the driver does everything this much later",
     "/ropes/<id>:let_go": "1; share of the body's weight below which the hand stops paying out; absent = `Rope.let_go`",
+    "/ropes/<id>:stretch": "1; length over unstretched length under the body's whole weight; absent = `Rope.stretch`",
 }
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
-    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|loss|cover|bending)"
-    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:let_go))"
+    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|slack|bending)"
+    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
 )
 
 
@@ -1015,12 +1019,15 @@ def _of_one_take(name: str) -> bool:
 
 @dataclass
 class Rope:
-    """A strap of fixed length that a hand lets down: it pulls the body it holds and never pushes.
+    """A strap that a hand lets down: it pulls the body it holds and never pushes.
 
     Until `start` its upper end rests at `top`, or it goes the way that was measured, `path`. From then on it goes down at
     `pace`: slower while the thing below carries part of the weight, and not at all when the hand feels no more than `let_go`
     of it; and it may `drift` sideways, until the body first touches something. An engine asks for `upper(t0)` and then, step
-    by step, for `next`. The length is the distance between the two ends at the first state.
+    by step, for `next`.
+
+    A rope that does not stretch is as long as its two ends are apart at the first state, always. A rubber band pulls with
+    `pull` of the body's weight instead; it is `length` long when it carries all of it, as it does at the first state.
     """
 
     id: str  # also the id of the `drawn` asset that shows it, if there is one
@@ -1035,6 +1042,28 @@ class Rope:
     # rows of (t, x, y, z), s and m: the upper end before `start`, measured while the body touches nothing; the last row is
     # `start` and `top`
     path: list[list[float]] = _later(default_factory=list)
+    stretch: float = _later(default=1.0)  # length over unstretched length under the body's whole weight; 1: it does not
+    length: float | None = _later(default=None)  # m, from the body to the hand under that weight; None: see above
+
+    def pull(self, top: np.ndarray, low: np.ndarray, longer: float = 0.0) -> float:
+        """Share of the body's weight with which a band pulls when its ends are at these places and it gets longer by `longer`
+        m/s. The law of rubber, l - 1/l^2 with l = length over unstretched length, and a damping of 1 % of the critical one:
+        a body that swings on it loses an eighth of its energy with every swing."""
+        full, rest = self._rubber()
+        stretched = max(1.0, float(np.linalg.norm(np.subtract(top, low))) / rest)
+        slope = (1 + 2 / self.stretch**3) / full / rest  # 1/m, of the pull under the whole weight
+        damping = 2 * 0.01 * np.sqrt(slope / geom.GRAVITY) * longer if stretched > 1 else 0.0
+        return max(0.0, (stretched - stretched**-2) / full + damping)
+
+    def reach(self, share: float) -> float:
+        """m, how long a band is that carries this share of the body's weight and does not change."""
+        full, rest = self._rubber()
+        return rest * float(max(x.real for x in np.roots([1, -share * full, 0, -1]) if abs(x.imag) < 1e-9))
+
+    def _rubber(self) -> tuple[float, float]:
+        if not self.stretch > 1 or self.length is None:
+            raise ValueError(f"rope {self.id} does not stretch: no law says how it pulls, it keeps its length")
+        return self.stretch - self.stretch**-2, self.length / self.stretch
 
     def pace(self, share: float) -> float:
         """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
@@ -1179,8 +1208,13 @@ class Scene(Artifact):
             if np.abs(way[-1] - [r.start, *r.top]).max() > 1e-6 or way[0, 0] > self.t0 + 1e-6:
                 return ["path must go from t0 or earlier to `start` and `top`"]
         p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
-        if not r.upper(self.t0)[2] > self.held(r)[2]:
+        top, low = r.upper(self.t0), self.held(r)
+        if not top[2] > low[2]:
             p.append("its upper end must be above the place where it holds")
+        if not (r.stretch >= 1 and (r.length or 0) > 0 if r.stretch != 1 else r.length is None):
+            p.append("a stretch above 1 needs a length, and a rope without stretch has the length of its first state")
+        elif r.stretch > 1 and not 0.8 < r.pull(top, low) < 1.2:
+            p.append(f"at t0 it pulls with {r.pull(top, low):.2f} of the body's weight and not with all of it")
         return p
 
 
@@ -1223,6 +1257,9 @@ class Rollout(Artifact):
     rope_top: dict[str, np.ndarray] = _arrays()  # (T, 3) m, world: the upper end of every rope, by the rope's id
     rope_low: dict[str, np.ndarray] = _arrays()  # (T, 3) m, world: where it holds its body
     rope_pull: dict[str, np.ndarray] = _arrays()  # (T,) N, never below 0
+    # The sum of the contact forces with which the scene pushes a driver, by its id: what it takes to move it as it moves,
+    # without weight, inertia and ropes. An engine that does not report it leaves it empty
+    driver_force: dict[str, np.ndarray] = _arrays()  # (T, 3) N, world
 
     def nodes(self, object_id: str, t: float | np.ndarray) -> np.ndarray:
         """(*t.shape, N, 3) m, world: the nodes of a soft thing at clip time t, straight between two samples. Before the
@@ -1271,6 +1308,10 @@ class Rollout(Artifact):
                 _unit(p, f"quat/{i}", self.quat[i])
         if "@" not in self.engine:
             p.append("engine must be name@version")
+        for i, force in self.driver_force.items():
+            if i not in self.pos:
+                p.append(f"driver_force knows {i}, pos does not")
+            _finite(p, f"driver_force/{i}", force, len(self.t), 3)
         return p + self._bends() + self._hangs()
 
     def _bends(self) -> list[str]:

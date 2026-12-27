@@ -209,7 +209,7 @@ class Renderer:
             k = self.order[n % self.samples]
             self._put(placed, n + early)
             sun = self.scene.lights[1]
-            sun.dir[:], sun.pos[:] = self.sun[k], self.model.stat.center - 0.6 * self.sun[k]
+            sun.dir[:], sun.pos[:] = self.sun[k], self.model.stat.center - 2 * self.model.stat.extent * self.sun[k]
             picture = self._draw(eye.drawn, (x0, y0 + band.start, x1, y0 + band.stop), self.jitter[k])
             # Each light adds the alpha of the surface once, so it is a multiple of 1 or of BACKGROUND_ALPHA.
             body = np.where(np.abs(picture[..., 3] - np.round(picture[..., 3])) < 0.002, share[band], 0)
@@ -306,6 +306,8 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
     things += [(b.id, b.mesh, b.color, b.texture) for b in stage.bodies]
     assets, geoms = [], []
     bending = [b.id for b in stage.bodies if b.soft]
+    # There is nothing behind table and wall; a strap is so far from the wall that a few places on the sun give stripes.
+    no_shadow = ["table", "wall", *(b.id for b in stage.bodies if b.role == "drawn")]
     for name, mesh, color, image in things:
         if name in bending:
             _write_soft(folder / f"{name}.obj", mesh)
@@ -318,7 +320,7 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
         look = f'rgba="{_n(color)} {BACKGROUND_ALPHA if name in fixed else 1}"'
         look += "" if image is None else f' texture="{name}"'
         assets.append(f'<material name="{name}" {look} specular="0" shininess="0"/>')
-        shadow = "" if name not in ("table", "wall") else 'castshadow="false"'  # there is nothing behind them
+        shadow = 'castshadow="false"' if name in no_shadow else ""
         geoms.append(f'<geom name="{name}" type="mesh" mesh="{name}" material="{name}" {shadow}/>')
     # Irradiance / pi is what OpenGL calls the diffuse colour of a light.
     diffuse = np.array(sun.radiance) * solid_angle(sun.size[0]) / np.pi
@@ -330,7 +332,7 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
         <quality shadowsize="512" offsamples="0"/>
         <map shadowclip="1"/>
       </visual>
-      <statistic center="{_n(stage.T_world_table[:3, 3])}" extent="0.3"/>
+      <statistic center="{_n(stage.T_world_table[:3, 3])}" extent="{stage.reach}"/>
       <asset>{"".join(assets)}</asset>
       <worldbody>
         <light type="directional" diffuse="{_n(diffuse)}" specular="0 0 0"/>

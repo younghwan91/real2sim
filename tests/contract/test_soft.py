@@ -118,6 +118,7 @@ def rollout(scene: Scene) -> Rollout:
         rope_top={"strap": scene.ropes[0].top + down},
         rope_low={"strap": pos + GRIP},
         rope_pull={"strap": 9.81 * (1 - t)},
+        driver_force={"weight": down * [0, 0, -500.0]},
     )
 
 
@@ -242,6 +243,9 @@ REFUSED = {
         "upper end must be above": lambda s: rope(s, top=[0.4, 1.0, 0.1]),
         "top must be a place": lambda s: rope(s, top=[0.4, 1.0]),
         "drift a speed": lambda s: rope(s, drift=[0.0, 0.0, 0.1]),
+        "needs a length": lambda s: rope(s, stretch=1.3),
+        "has the length of its first state": lambda s: rope(s, length=1.0),
+        "pulls with 0.33 of the body's weight": lambda s: rope(s, stretch=1.3, length=1.2),
         "rows of": lambda s: rope(s, path=[[0.1, 0, 0, 1], [0.0, 0, 0, 1]]),
         "from t0 or earlier to `start`": lambda s: rope(s, path=[[0.0, 0.4, 1.0, 1.5], [0.1, 0.4, 1.0, 1.47]]),
     },
@@ -255,6 +259,8 @@ REFUSED = {
         r"unloaded/pillow has shape \(35, 3\)": lambda r: r.unloaded.update(pillow=r.unloaded["pillow"][:-1]),
         "soft/pillow is not finite": lambda r: r.soft.update(pillow=r.soft["pillow"] * np.nan),
         "belong to soft things": lambda r: [r.soft.clear(), r.unloaded.clear()],
+        "driver_force knows pillow": lambda r: r.driver_force.update(pillow=r.driver_force["weight"]),
+        "driver_force/weight is not finite": lambda r: r.driver_force.update(weight=np.nan * r.driver_force["weight"]),
         "drawn covers": lambda r: r.drawn.update(weight=r.soft["pillow"]),
         r"drawn/pillow has shape \(35, 3\)": lambda r: r.drawn.update(pillow=r.soft["pillow"][0, 1:]),
         "object id strap appears twice": lambda r: [t.update(strap=t["weight"]) for t in (r.pos, r.quat)],
@@ -367,6 +373,32 @@ def test_the_hand_goes_the_measured_way_and_then_by_the_rule(scene: Scene) -> No
     assert moved.check() == [] and moved.ropes[0].path[1] == pytest.approx([0.1, 0.5, 1.0, 1.49])
 
 
+def test_a_rubber_band_pulls_by_the_law_of_rubber(scene: Scene) -> None:
+    rope(scene, stretch=1.34, length=1.0)
+    assert scene.check() == []
+    (band,) = scene.ropes
+    low = np.array([0.3, 0.2, 0.1])
+    up = lambda long: low + [0, 0, long]
+    assert band.pull(up(1.0), low) == pytest.approx(1) and band.pull(up(1 / 1.34), low) == 0 == band.pull(up(0.5), low)
+    assert band.pull(up(0.5), low, longer=9.0) == 0 == band.pull(up(0.76), low, longer=-9.0), "it never pushes"
+    for share in (0.1, 0.68, 1.0, 1.4):
+        assert band.pull(up(band.reach(share)), low) == pytest.approx(share)
+    # A body on it swings with the frequency of its slope and loses an eighth of its energy with every swing.
+    x, v, dt, way = 0.0, 0.0, 1e-3, []
+    for _ in range(4000):
+        v += geom.GRAVITY * (band.pull(up(1.02 - x), low, longer=-v) - 1) * dt
+        x += v * dt
+        way.append(x - 0.02)
+    ups = [k for k in range(1, 3999) if way[k] > way[k - 1] and way[k] >= way[k + 1]]
+    stiff = geom.GRAVITY * (1 + 2 / 1.34**3) / (1.34 - 1.34**-2) * 1.34
+    assert (ups[2] - ups[0]) * dt / 2 == pytest.approx(2 * np.pi / np.sqrt(stiff), rel=0.01)
+    assert (way[ups[2]] / way[ups[0]]) ** 2 == pytest.approx(0.88**2, abs=0.02)
+    with pytest.raises(ValueError, match="does not stretch"):
+        dataclasses.replace(band, stretch=1.0).pull(up(1.0), low)
+    softer = placed(scene, {"/ropes/strap:stretch": 1.5}).ropes[0]
+    assert softer.stretch == 1.5 and softer.pull(up(1.0), low) == pytest.approx(1), "the same length under the weight"
+
+
 def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) -> None:
     nothing = placed(scene, {"/materials/fibre:young": 3e3, "/objects/weight:density": 7e3})
     np.testing.assert_array_equal(nothing.soft0["pillow"], scene.soft0["pillow"])
@@ -388,8 +420,10 @@ def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) 
 def test_names_of_materials_and_ropes(tmp_path) -> None:
     number = Quantity(0.1, "1", 0.1, 0, 2, "estimated", "test")
     shared = ("/materials/fibre:young", "/materials/fibre:poisson", "/materials/fibre:exponent",
-              "/materials/fibre:loss", "/materials/fibre:cover", "/materials/paper:bending")  # fmt: skip
-    params = Params(dict.fromkeys((*shared, "/ropes/strap:let_go", "/objects/pillow:dx"), number))
+              "/materials/fibre:tension", "/materials/fibre:loss", "/materials/fibre:cover", "/materials/fibre:slack",
+              "/materials/paper:bending")  # fmt: skip
+    one_take = ("/ropes/strap:let_go", "/ropes/strap:stretch", "/objects/pillow:dx")
+    params = Params(dict.fromkeys((*shared, *one_take), number))
     assert set(Params.load(params.save(tmp_path / "p")).shared().values) == set(shared)
     for wrong in ("/objects/pillow:young", "/materials/fibre:density", "/ropes/strap:speed"):
         with pytest.raises(ArtifactError, match="bad parameter name"):

@@ -28,7 +28,14 @@ def body(assets: Assets, falls: dict[str, float]) -> tuple[str, str]:
 
 
 def hang(
-    rope: str, asset: Asset, assets: Assets, t0: float, length: float, first: float, series: tuple[np.ndarray, ...]
+    rope: str,
+    asset: Asset,
+    assets: Assets,
+    t0: float,
+    length: float,
+    stretch: float,
+    first: float,
+    series: tuple[np.ndarray, ...],
 ) -> tuple[start.State, Rope, dict[str, Any]]:
     """From the measured poses of the thing up to the last one before it touches anything (t, pos, quat, info); from the
     time `first` on it is let down evenly.
@@ -71,11 +78,16 @@ def hang(
     turned = geom.quat_mul(geom.rotvec_to_quat([0, 0, yaw]), turned)
     up = geom.quat_to_mat(turned)[2]
     above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
-    # A thing that is pulled sideways hangs behind the hand, by as much of its distance as the pull is of gravity.
-    top = at + [0, 0, above + length] + (above + length) / geom.GRAVITY * gains * [1, 1, 0]
     speed = float(-velocity[2])
-    hand = Rope(rope, asset.id, (up * above).tolist(), top[-1].tolist(), speed, float(rows[-1]), drift=velocity[:2].tolist(),
-                path=np.column_stack([rows, top]).tolist())  # fmt: skip
+    hand = Rope(rope, asset.id, (up * above).tolist(), [], speed, float(rows[-1]), drift=velocity[:2].tolist(),
+                **({"stretch": stretch, "length": length} if stretch > 1 else {}))  # fmt: skip
+    # A thing speeds up with what the strap pulls beyond its weight. So where it was seen says which way the strap ran, how hard
+    # it pulled, how long a band was then, and from that where the hand was.
+    pull = gains / geom.GRAVITY + [0, 0, 1.0]
+    share = np.linalg.norm(pull, axis=1)
+    long = np.array([hand.reach(x) for x in share]) if stretch > 1 else np.full(len(share), length)
+    top = at + pull / share[:, None] * (above + long)[:, None]
+    hand.top, hand.path = top[-1].tolist(), np.column_stack([rows, top]).tolist()
     notes = {"speed_mm_s": 1e3 * speed, "drift_mm_s": (1e3 * velocity[:2]).round(1).tolist(), "uneven_mm": 1e3 * float(uneven),
              "measured_until_s": float(rows[-1]), "turns_deg_s": np.degrees(spin), "uneven_turn_deg": np.degrees(uneven_turn),
              "lean_deg": np.degrees(np.arccos(up[2])), "held_above_mm": 1e3 * above, "frames": int(even.sum())}  # fmt: skip

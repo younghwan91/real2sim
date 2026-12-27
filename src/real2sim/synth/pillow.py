@@ -54,16 +54,21 @@ def _reach(way: np.ndarray) -> np.ndarray:
 def skin(rings: int = 60, around: int = 240) -> Mesh:
     """Its surface, finer than its body: two halves that meet at the seam, each flat in its own half of the image."""
     angle = np.arange(around) * 2 * np.pi / around
-    rim = np.stack([np.cos(angle), np.sin(angle)], -1)
-    rim /= (np.abs(rim) ** ROUND[0]).sum(1, keepdims=True) ** (1 / ROUND[0])
+    seam = np.stack([np.cos(angle), np.sin(angle)], -1)
+    seam /= (np.abs(seam) ** ROUND[0]).sum(1, keepdims=True) ** (1 / ROUND[0])
     far = np.sin(np.linspace(0, np.pi / 2, rings + 1)[1:])  # rings lie close together at the seam
     high = np.broadcast_to((1 - far ** ROUND[0])[:, None, None] ** (1 / ROUND[2]), (rings, around, 1))
-    half = np.concatenate([[[0, 0, 1.0]], np.concatenate([far[:, None, None] * rim, high], -1).reshape(-1, 3)])
-    flat = np.concatenate([[[0, 0]], (np.arange(1, rings + 1)[:, None, None] / rings * rim).reshape(-1, 2)])
+    half = np.concatenate([[[0, 0, 1.0]], np.concatenate([far[:, None, None] * seam, high], -1).reshape(-1, 3)])
+    flat = np.concatenate([[[0, 0]], (np.arange(1, rings + 1)[:, None, None] / rings * seam).reshape(-1, 2)])
     faces = _rings(rings, around)
-    uv = 0.5 + 0.48 * flat[faces] / np.abs(rim).max()
+    uv = 0.5 + 0.48 * flat[faces]
     upper = Mesh(half * HALF, faces, uv)
     return join(upper, Mesh(half * [1, 1, -1] * HALF, faces[:, ::-1], [1, 0] + uv[:, ::-1] * [-1, 1]))
+
+
+def rim(image: np.ndarray) -> np.ndarray:
+    """(...,) how far places (..., 2) in one half of the image, 0 to 1 both ways, are from its middle: 1 at the seam."""
+    return ((np.abs(image - 0.5) / 0.48) ** ROUND[0]).sum(-1) ** (1 / ROUND[0])
 
 
 def _rings(rings: int, around: int) -> np.ndarray:

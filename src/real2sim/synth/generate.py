@@ -212,7 +212,7 @@ def _moved(before: Placed, now: Placed) -> np.ndarray:
         moved |= np.abs(both - both[-1:]).reshape(len(both), len(moved), -1).max((0, 2)) > limit
     for n, x in now.bent.items():
         both = np.concatenate([before.bent[n], x])
-        moved[n] |= np.abs(both - both[-1:]).max() > 1e-5
+        moved[n] |= np.abs(both - both[-1:]).max() > 5e-5
     return moved
 
 
