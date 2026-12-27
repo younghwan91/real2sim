@@ -1,0 +1,29 @@
+# The steps for which recipes/domino.toml still has a stand-in (`use = "synth.*"`), as docs/build.md wires them. A new clip has nothing
+# on the stage that a stand-in could hand on. When the domino recipe names a real module, its own step is taken and the one here is dead.
+
+[before] # steps that have to come before a stand-in, because it does their work too
+light = ["dress", "plate"]
+
+[steps.register]
+use = "register.solve"
+inputs = { clip = "film", masks = "masks" }
+params = { still = [0, 81], driver = [4, 81], rest = [160, 240] }
+
+[steps.track]
+use = "track.poses"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "register" }
+params = { still = [0, 81], driver = [4, 81], rest = [160, 240] }
+
+[steps.dress]
+use = "shapes.dress"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "track" }
+params = { still = [[0, 81], [160, 240]] }
+
+[steps.plate]
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "track", camera = "register", assets = "register" }
+
+[steps.light]
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "dress", poses = "track", appearance = "plate" }
+params = { still = [[0, 81], [160, 240]] }

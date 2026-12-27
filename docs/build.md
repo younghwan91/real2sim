@@ -30,7 +30,7 @@ The stage is not in the repository. From a fresh clone `offline.toml` runs. `syn
 | `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
-| `intake` † | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet; the agent's page `docs/new-clip.md` |
+| `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead; the agent's page `docs/new-clip.md` † |
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
 | `parents` † | the technologies we build on, on the same test |
 
