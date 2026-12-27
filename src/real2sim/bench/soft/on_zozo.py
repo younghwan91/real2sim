@@ -104,11 +104,11 @@ def their_header() -> str:
 def _release() -> modal.Image:
     """The solver as its makers built it, on a system as new as the one the kernels are built on."""
     needs = ("curl", "ca-certificates", "libgl1", "libglib2.0-0", "libgomp1")
-    # the containers' file system renames folders while tar still means to set their times
+    # GNU tar gives up here, now and then: it finds that the containers' file system has given a folder another number meanwhile
+    python = "import tarfile; tarfile.open('/tmp/ppf.tar.gz').extractall('/opt/unpacked', filter='tar')"
     unpack = (
         f"curl -sSfL -o /tmp/ppf.tar.gz {RELEASE} && echo '{RELEASE_SHA256}  /tmp/ppf.tar.gz' | sha256sum -c"
-        " && mkdir -p /opt/ppf && tar xzf /tmp/ppf.tar.gz --delay-directory-restore -C /opt/ppf --strip-components=1"
-        " && rm /tmp/ppf.tar.gz"
+        f' && python -c "{python}" && mv /opt/unpacked/* /opt/ppf && test -x /opt/ppf/python/bin/python3 && rm /tmp/ppf.tar.gz'
     )
     return modal.Image.from_registry("ubuntu:24.04", add_python="3.12").apt_install(*needs).run_commands(unpack)
 
