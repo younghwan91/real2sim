@@ -50,7 +50,7 @@ inputs = { scene = "scene", params = "fit.params" }
 runtime = { where = "modal", cpu = 2 }
 
 [steps.plate]
-params = { first = 0 }
+params = { first = 0, leave_out = [] }
 
 [steps.compare]
 params = { sheet = [0, 20, 32, 45, 60, 80, 100, 131], event = [28, 88], credit = "Not a real video: a drawn film whose truth is known" }

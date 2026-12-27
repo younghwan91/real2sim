@@ -137,10 +137,10 @@ inputs = { scene = "scene", params = "fit.params" }
 
 # ---- how it looks ----
 
-[steps.plate]
+[steps.plate] # `leave_out`: a hand lets a green card down on the right pillow, on a stick. It has no mask, so those places count as never seen
 use = "plate.build"
 inputs = { clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape" }
-params = { first = 48 }
+params = { first = 48, leave_out = [[850, 0, 1280, 420], [760, 270, 1280, 420]] }
 runtime = { where = "modal", cpu = 4 }
 
 [steps.light] # one window: after the event nothing lies where it was

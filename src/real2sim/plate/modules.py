@@ -24,6 +24,7 @@ from ..contract import (
     module,
 )
 
+DRIFT = 0.03  # share by which the exposure may move before the look has to know it frame by frame
 COLORS = {"p3": geom.P3_TO_SRGB, "srgb": []}
 
 
@@ -37,6 +38,7 @@ COLORS = {"p3": geom.P3_TO_SRGB, "srgb": []}
         "last": 25,
         "shutter_s": None,  # used when neither `poses` nor `clip` knows it
         "readout_s": None,
+        "leave_out": None,  # [[x0, y0, x1, y1], ...] px: where something without a mask is, or its shadow
         "colors": "p3",  # the numbers of plate, paint and lamps, see `CameraProfile.colors`; "srgb": those of the file
     },
     runtime=Runtime(cpu=2, memory_gb=6),
@@ -49,7 +51,7 @@ def build(job: Job) -> None:
     from .edges import Edge
     from .focus import Focus, focus
     from .lens import profile
-    from .table import table_of
+    from .table import table_of, wall_of
 
     clip, masks, p = job.load("clip"), job.load("masks"), job.params
     timing, source = _timing(job.load("poses"), clip, p)
@@ -59,7 +61,10 @@ def build(job: Job) -> None:
     scene = {name: job.load(name) for name in ("camera", "assets")}
     known = all(part is not None for part in scene.values())
     table = table_of(**scene, poses=job.load("poses")) if known else None
-    made = background(film, masks, p["first"], p["last"], table)
+    # Soft things stay where they are: the wall behind them is shaded in every frame, and the light on the table is found with the lamps
+    stays = known and any(a.soft for a in scene["assets"].items)
+    wall = wall_of(**scene, table=table) if stays else None
+    made = background(film, masks, p["first"], p["last"], None if stays else table, wall, p["leave_out"] or ())
     lens: dict[str, Any] = {}
 
     def focus_from(resting: list[tuple[int, str, Edge]]) -> Focus | None:
@@ -71,6 +76,8 @@ def build(job: Job) -> None:
 
     camera, found = profile(film, masks, made.rest, focus_from if known else None)
     camera = replace(camera, colors=COLORS[p["colors"]], **timing)
+    if np.abs(made.gain - 1).max() > DRIFT:
+        camera = replace(camera, gain_t=[[round(float(g), 5)] * 3 for g in made.gain])
     job.save("appearance", Appearance({}, [], camera, _scene_light(made.light, camera), made.count))
     job.note(
         at_rest=[[window.start, window.stop] for window in (made.rest.start, made.rest.end)],
