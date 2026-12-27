@@ -2,8 +2,8 @@
 
 Which papers the code follows, and what it took from each of them.
 
-**Unless a line says otherwise, nothing was copied:** the modules were written anew. Two lines do say otherwise. SAM 2.1 is its authors' own code and
-weights, and `bench/published.py` repeats numbers from a table of GAUGE's paper.
+**Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1 and the scorer of Physics-IQ
+are their authors' own code, fetched into containers. `bench/published.py` and `iq/published.py` repeat numbers from tables of others.
 
 A line means that the method is in the code today, not that the film on the front page used it. Where a method is older than the paper it was taken
 from, the older work stands beside it. Paths are below `src/real2sim/`. Titles, authors, years and licences were looked up at the source (arXiv,
@@ -53,6 +53,9 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | `parents/` | Puts a scene that others built from the same clip into our world, so that one call scores both. | [RoboSimStudio](https://arxiv.org/abs/2610.18835), Chen et al. 2026, whose toolkit an agent used to build the clip | Nothing in the code: what is scored is what was built with it. Its toolkit is Apache-2.0 |
 | `bench/score.py` (`rmse`, `dtw`, `spread`) | How far a simulated path is from the mean of the recorded ones, over how far these are from it themselves. | [GAUGE](https://arxiv.org/abs/2608.05948), Wang et al. 2026, section 3.2.2 | Formula |
 | `bench/published.py` (`TABLE`) | What other engines reach in the same test. | GAUGE, table 6 | **Numbers, copied one by one** |
+| `iq/official.py` (`measure`, `scores`) | Scores a film of ours by the benchmark that its clip comes from. | Physics-IQ; [Physics-IQ Verified](https://arxiv.org/abs/2606.18943), Rädsch et al. 2026 | **Their code** (Apache-2.0) at a pinned commit, fetched into a container and called there unchanged |
+| `iq/films.py` (`baselines`) | Makes the two films that know nothing: a picture held still, the input in a loop. | [Laplace](https://github.com/InviscidAI/laplace), InviscidAI 2026, `physiq_score.py` (MIT) | The two ffmpeg commands, so that its published scores come out |
+| `iq/published.py` (`SCORES`) | What others reach on the scenes of our clips. | Laplace, `per_clip.csv` | **Numbers, copied one by one** |
 | `core/store.py` (`step_key`), `core/runner.py`, `core/recipe.py` (`shielded`) | Keeps each result under a hash of all that decides it, counts a refusal as a result, and keeps the held-out take away from what is fitted. | [Real2SimLab](https://arxiv.org/abs/2611.34849), Zhang et al. 2026 | Idea |
 
 ## Software and data
@@ -69,3 +72,4 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | [Modal](https://github.com/modal-labs/modal-client) client | Apache-2.0 | Runs steps on rented computers |
 | [Physics-IQ benchmark](https://github.com/google-deepmind/physics-IQ-benchmark), © 2024 DeepMind Technologies Limited | Videos CC BY 4.0, software Apache-2.0 | The first clips; none is in this repository, only frames of one in `docs/media/` |
 | [GAUGE dataset](https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset) | MIT | Motion-capture recordings for `recipes/bench.toml`; fetched, not part of this repository |
+| [Laplace's films for Physics-IQ Verified](https://huggingface.co/datasets/ziming-qiu/laplace-physics-iq-verified) | CC BY 4.0 | Show that our copy of the scorer gives the published scores; fetched into a container, not part of this repository |
