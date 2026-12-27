@@ -444,7 +444,7 @@ def cloth(job: Job) -> None:
 )
 def speed(job: Job) -> None:
     """How many seconds of the scene the engine computes in a second, loading included, and MuJoCo on the same machine
-    beside it.
+    beside it, if it takes the scene.
 
     Give it the unfitted `params`: values fitted for one engine are refused by every other."""
     from .speed import machine, one_scene
@@ -452,7 +452,13 @@ def speed(job: Job) -> None:
     scene, params, asked = job.load("scene"), job.load("params"), job.params["engine"]
     metrics, notes = {}, [f"{scene.duration:.1f} s of the scene, one run at a time, on {machine()}"]
     for name in dict.fromkeys([asked, "mujoco"]):
-        engine, load, run = one_scene(name, scene, params, job.params["repeats"])
+        try:
+            engine, load, run = one_scene(name, scene, params, job.params["repeats"])
+        except Refused as said:
+            if name == asked:
+                raise
+            notes.append(f"{name} is not beside it: {said}")
+            continue
         prefix = "" if name == asked else "mujoco/"
         metrics |= {
             f"{prefix}real_time_factor": scene.duration / (load + run),

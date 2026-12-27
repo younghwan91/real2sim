@@ -29,6 +29,7 @@ on results in the stage, which is not in the repository.
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `softshape` | pillows, the weight above them and the room around them. `softshape.build`: `clip`, `masks`, `camera` → `camera`, `assets`, `poses`, from one still picture and a few frames before the contact; the recipe says from how large panels a pillow was sewn. `softshape.fill`: `assets` → `assets` with the filling cut anew |
 | `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
+| `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
@@ -191,6 +192,27 @@ rented computer, without loading.
 | 13.6 kg on a drawn pillow, 910 and 3,520 nodes; the depth goes to 140 mm | 127.0 and 134.6 mm; 3 and 13 | 126.7 and 133.6 mm; 2.1 and 9.6 | 124.6 mm; 19 |
 
 - SuperDex is the pick for a pillow, MuJoCo for a single sheet or a rope, because only it was measured there. A stiffness belongs to the mesh it was fitted on.
+- **`engines/superdex` moves the pillow of `pillow.toml`.** The laws of filling and cover are compiled into the engine's library when the image is built, and checked
+  against their formulas there: 8e-6 and 2e-5 off. With a cover of 13 mm edges 6.5 s of the clip take 565 s of one core; a bare filling is about real time.
+- **Pressed yarns decide how high the seam rises.** The weight led along the film's way, frame 129, six places on the seam from left to right in px of 1280, and the
+  force at a depth of 104 mm:
+
+  | Cover | Seam | Force, N |
+  |---|---|---|
+  | the film | 18 17 14 10 8 6 | 25.8 |
+  | yarns that only pull, edges of 13 mm | 50 39 28 22 29 37 | 21.8 |
+  | yarns that push as well, 13 mm | 33 29 24 21 19 16 | 24.0 |
+  | the same, 25 mm | 26 24 20 21 18 19 | 25.2 |
+
+- **What is not right yet.** In the free run the weight arrives as in the film (frame 88.5, 94 mm/s down). Then it lies 18 mm too high at frame 129 and ends 15 mm
+  too deep, and the seam's left end rises to 31 px, not 18. Why it rises that far is not explained.
+- **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
+  quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
+  of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
+  touch (`start_beside_mm` in the settings of the rollout). A body whose hidden corner is crushed does not start at all: no triangle of the cover should have less
+  than 40 % of the area of its cut, and the body that `softshape.build` makes of the clip today has 37 below 20 %.
+- **The library is pinned and not proven to be the same file.** Sources, compiler and packages are fixed by commit, version and date, and its sha256 stands in
+  `image.py`; nobody has built it twice, so another file only prints a line. The runs above were made with a library from the same sources and another compiler.
 - On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
   their ends, so this tests the shape and hardly the stiffness.
 - `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a

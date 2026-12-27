@@ -19,12 +19,14 @@ LIBRARY = 10.0  # s that the first call takes longer
 
 @pytest.fixture
 def engines(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """MuJoCo, and a second engine `slow`: MuJoCo under another name. With `broken` it loses every run. The clock stands still but for
-    what the engines are said to take: on a busy computer the real one would measure its neighbours."""
+    """MuJoCo, and a second engine `slow`: MuJoCo under another name. With `broken` it loses every run, with `picky` MuJoCo refuses the
+    scene. The clock stands still but for what the engines are said to take: on a busy computer the real one would measure its neighbours."""
     clock = SimpleNamespace(now=0.0, perf_counter=lambda: clock.now)
-    settings, loaded = SimpleNamespace(broken=False), set()
+    settings, loaded = SimpleNamespace(broken=False, picky=False), set()
 
     def load(name, scene, params):
+        if settings.picky and name == "mujoco":
+            raise Refused("not_simulated", "this engine ties covers to their filling")
         loads, runs = TAKES[name]
         clock.now += loads + (0 if name in loaded else LIBRARY)
         loaded.add(name)
@@ -74,6 +76,18 @@ def test_another_engine_has_mujoco_beside_it(truth_domino: Truth, tmp_path: Path
     assert found["mujoco/real_time_factor"] == pytest.approx(duration / sum(TAKES["mujoco"]))
     assert any(note.startswith("slow@1") for note in report.notes)
     assert any(note.startswith("mujoco@") for note in report.notes)
+
+
+def test_an_engine_is_timed_alone_when_mujoco_refuses_the_scene(
+    truth_domino: Truth, tmp_path: Path, engines: SimpleNamespace
+) -> None:
+    engines.picky = True
+    report = measure(truth_domino, tmp_path, engine="slow", repeats=1)
+    assert report.metrics["run_seconds"] == pytest.approx(TAKES["slow"][1])
+    assert not any(name.startswith("mujoco/") for name in report.metrics)
+    assert "mujoco is not beside it: not_simulated: this engine ties covers to their filling" in report.notes
+    with pytest.raises(Refused, match="not_simulated"):
+        measure(truth_domino, tmp_path / "alone")
 
 
 def test_the_speed_of_a_broken_run_is_no_speed(truth_domino: Truth, tmp_path: Path, engines: SimpleNamespace) -> None:

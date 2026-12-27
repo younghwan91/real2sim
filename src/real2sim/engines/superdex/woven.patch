@@ -1,0 +1,172 @@
+diff -ruN a/superdex_physics/libraries/mochi/mochi_core/src/fem_shell.cpp b/superdex_physics/libraries/mochi/mochi_core/src/fem_shell.cpp
+--- a/superdex_physics/libraries/mochi/mochi_core/src/fem_shell.cpp
++++ b/superdex_physics/libraries/mochi/mochi_core/src/fem_shell.cpp
+@@ -18,6 +18,8 @@
+ 
+ #include <mochi_core/utils/batch_config.h>
+ 
++#include "woven.h"
++
+ namespace mochi::fem {
+ 
+ // Regularization constants of the membrane collapse barrier (see ShellWork). Its energy and
+@@ -105,7 +107,13 @@
+       stiffnessDampingFactor == 0_r || stageStartDisp != nullptr,
+       "Nonzero stiffnessDampingFactor requires stageStartDisp.");
+ 
+-  V const vLambda{membraneLambda}, vMu{membraneMu}, vAlpha{bendingAlpha}, vBeta{bendingBeta};
++  // real2sim: a first Lame parameter below zero, down to -membraneMu as before, stands for a woven cloth, see woven.h. Then
++  // the scale of the strain stiffening times membraneMu is the stiffness of a yarn and that of the collapse barrier times
++  // membraneMu the shear stiffness; membraneMu itself is a weak even cloth. membraneLambda = -membraneMu (1/2 + gathered), and
++  // 1/4 more when pressed yarns push nothing.
++  bool const isWoven = membraneLambda < 0_r;
++  real const collapseBarrier = isWoven ? kWovenCollapse * membraneMu : membraneCollapseBarrierStiffness;
++  V const vLambda{isWoven ? 0_r : membraneLambda}, vMu{membraneMu}, vAlpha{bendingAlpha}, vBeta{bendingBeta};
+ 
+   // Stiffness damping unified into the elastic formulas: scale the material stiffnesses by
+   // (1 + factor) and use modified strains ε̃ = ε − (factor/(1+factor))·ε₀ (ε₀ = stage-start
+@@ -218,7 +226,25 @@
+   // Membrane strain stiffening k·Σᵢ⟨εᵢ⟩³, with its exact (PSD) stiffness. Evaluated at the plain
+   // strain with unscaled k, so stiffness damping remains based on the SVK reference stiffness
+   // alone.
+-  if (membraneStrainStiffeningStiffness > 0_r) {
++  if (isWoven) {
++    V energy{0_r};
++    V2x2 stress = SymMatrix2x2(V{0_r}, V{0_r}, V{0_r});
++    BatchSymMatrix3x3<kBatchSize> tangent = {V{0_r}, V{0_r}, V{0_r}, V{0_r}, V{0_r}, V{0_r}};
++    real const said = -membraneLambda / membraneMu - 0.5_r;
++    bool const pushes = said < 0.2499_r;
++    AddWoven<kBatchSize>(
++        refEdges, epsilonFlat, refArea, membraneStrainStiffeningStiffness, 0.5_r * membraneCollapseBarrierStiffness,
++        pushes ? said : said - 0.25_r, pushes, energy, stress, tangent);
++    if (evalObj) {
++      *outEnergy += StaticCast<Vd>(energy) * StaticCast<Vd>(refArea);
++    }
++    if (needDerivs) {
++      dpsi_da = dpsi_da + V{0.5_r} * stress;
++    }
++    if (evalDRes) {
++      d2psi_deps2 += tangent;
++    }
++  } else if (membraneStrainStiffeningStiffness > 0_r) {
+     auto const positivePart = PositivePart<kBatchSize>(epsilon);
+     V const vK{membraneStrainStiffeningStiffness};
+     if (evalObj) {
+@@ -240,7 +266,7 @@
+ 
+   // Membrane collapse barrier k·⟨g⟩³, g = tr(C⁻¹) − 2. Evaluated at the plain strain with unscaled
+   // k, so stiffness damping remains based on the SVK reference stiffness alone.
+-  if (membraneCollapseBarrierStiffness > 0_r) {
++  if (collapseBarrier > 0_r) {
+     // With mixed C = A⁻¹a = I + 2ε, g = −2 tr(adj(C)·ε) / det C. Taking adj(C) from the current
+     // metric and det C = |e₀ × e₁|² / det A from the current edges keeps g accurate both near the
+     // reference configuration (small ε) and near collapse (small C).
+@@ -260,7 +286,7 @@
+     V const u = detC * invTrC;
+     V const p =
+         Select(trC >= trCFloor, Max(V{-2_r} * Trace(Dot(adjC, epsilon)) * invTrC, V{0_r}), V{1_r});
+-    V const vK{membraneCollapseBarrierStiffness};
++    V const vK{collapseBarrier};
+ 
+     // The exact energy k·A·p³/u³, stress 3k·p²·M̂/u⁴, and Gauss–Newton tangent
+     // 6k·A·p/u⁵ · (M̂ : ∂a/∂x)⊗(M̂ : ∂a/∂x) diverge as u → 0. Below u₀ = 1/gMax, the energy
+diff -ruN a/superdex_physics/libraries/mochi/mochi_core/src/woven.h b/superdex_physics/libraries/mochi/mochi_core/src/woven.h
+--- a/superdex_physics/libraries/mochi/mochi_core/src/woven.h
++++ b/superdex_physics/libraries/mochi/mochi_core/src/woven.h
+@@ -0,0 +1,96 @@
++// Added by real2sim, Apache-2.0 like the file it serves, fem_shell.cpp (Copyright Meta Platforms, Inc.).
++// A woven cloth whose reference shape is its flat cut in the plane z = 0, with the yarns along x and y. Two panels that are sewn
++// together lie on one another there, both as seen from above, and share the nodes of the seam.
++//
++//   W per area = k/2 (l1 - 1)^2 + k/2 (l2 - 1)^2 + G/2 c^2
++//
++// l1 and l2 are the stretches of the two yarns. When they push nothing, for a mesh too coarse to fold, l - 1 counts above 0 only.
++// c is the product of the two vectors that were the yarns' unit vectors: the sine of the angle by which they left the right angle
++// while they keep their length.
++// The seam is sewn shorter, 1 - g times its length in the flat cut: so long are at rest the yarns that run along it in the
++// triangles at the seam, and the seam itself, which is a cord of doubled cloth besides: W per length at rest = k s/2 <l - 1>^2.
++
++#pragma once
++
++#include <mochi_core/element_operations/fem_shell.h>
++
++namespace mochi::fem {
++
++inline constexpr real kSeamWidth = 0.02_r; // s [m]: the cloth of the seam allowances, both panels together
++inline constexpr real kWovenCollapse = 1e-3_r; // barrier against triangles without an area, as a share of membraneMu
++
++/// @brief Adds energy per reference area, stress dW/dE and tangent d2W/dE2 for the covariant Green strain E.
++template <int kBatchSize>
++MOCHI_FORCE_INLINE void AddWoven(
++    NdArray<BatchReal3<kBatchSize>, kBendingStencilNodes> const& refEdges,
++    BatchReal2x2<kBatchSize> const& strain,
++    BatchReal<kBatchSize> const& refArea,
++    real yarn,
++    real shear,
++    real gathered,
++    bool pushes,
++    BatchReal<kBatchSize>& energy,
++    BatchReal2x2<kBatchSize>& stress,
++    BatchSymMatrix3x3<kBatchSize>& tangent) {
++  using V = BatchReal<kBatchSize>;
++  using Sym = BatchSymMatrix2x2<kBatchSize>;
++  V const zero{0_r};
++  V const one{1_r};
++  V const two{2_r};
++  V const tiny{std::numeric_limits<real>::min()};
++  Sym const E = Sym2x2Components(strain);
++  Sym sum = Sym2x2Components(zero, zero, zero);
++
++  // A line with the direction p, of length 1 in the flat cut and l now, that is at rest with the length `rest`:
++  // W = c/2 <l/rest - 1>^2 as a function of e = p E p = (l^2 - 1)/2.
++  auto const line = [&](V const& p0, V const& p1, V const& c, V const& rest, bool slack) {
++    Sym const P = Sym2x2Components(p0 * p0, p0 * p1, p1 * p1);
++    V const e = ColonSym2x2(P, E);
++    V const l = Sqrt(Max(one + two * e, V{1e-6_r}));
++    V const longer = two * e / (one + l) / rest + (one / rest - one);
++    V const on = slack ? Select(longer > zero, one, zero) : one;
++    V const over = on * longer;
++    energy += V{0.5_r} * c * over * over;
++    sum = sum + (c * over / (rest * l)) * P;
++    tangent += OuterSym((on * c / (rest * l * l * l)) * P, P);
++  };
++
++  // The edges of the triangle in the flat cut: e0 = x1 - x0, e1 = x2 - x0. The yarn x is p0 e0 + p1 e1, the yarn y q0 e0 + q1 e1.
++  BatchReal3<kBatchSize> const& e0 = refEdges[0];
++  BatchReal3<kBatchSize> const e1 = -refEdges[2];
++  V const det = e0[0] * e1[1] - e0[1] * e1[0];
++  V const inv = one / Select(Abs(det) > tiny, det, one);
++  V const p0 = e1[1] * inv, p1 = -e0[1] * inv, q0 = -e1[0] * inv, q1 = e0[0] * inv;
++  Sym const S = Sym2x2Components(p0 * q0, V{0.5_r} * (p0 * q1 + p1 * q0), p1 * q1);
++  V const half = ColonSym2x2(S, E); // c/2
++  V const fourG{4_r * shear};
++  energy += V{0.5_r} * fourG * half * half;
++  sum = sum + (fourG * half) * S;
++  tangent += OuterSym(fourG * S, S);
++
++  // Edge i + 1, from node i + 1 to node i + 2, is sewn when the triangle beyond it lies on the same side of it as this one.
++  V const a[3] = {one, -one, zero};
++  V const b[3] = {zero, one, -one};
++  V const shorter{1_r - gathered};
++  V restX = one, restY = one;
++  for (int i = 0; i < kTriangleNodes; ++i) {
++    int const k = (i + 1) % 3;
++    auto const& r = refEdges[k];
++    auto const& own = refEdges[i]; // from node i to node i + 1
++    auto const& other = refEdges[i + kTriangleNodes]; // from node i + 1 to the node beyond
++    V const sides = -(r[0] * own[1] - r[1] * own[0]) * (r[0] * other[1] - r[1] * other[0]);
++    V const length = Sqrt(Max(r[0] * r[0] + r[1] * r[1], tiny));
++    // Each of its two triangles takes half of the cord.
++    V const c = Select(sides > zero, V{0.5_r * yarn * kSeamWidth} * shorter * length / Max(refArea, tiny), zero);
++    line(a[k] / length, b[k] / length, c, shorter, true);
++    V const alongX = Select(Abs(r[0]) > Abs(r[1]), one, zero);
++    V const sewn = Select(sides > zero, one, zero);
++    restX = Select(sewn * alongX > zero, shorter, restX);
++    restY = Select(sewn * (one - alongX) > zero, shorter, restY);
++  }
++  line(p0, p1, V{yarn} * restX, restX, !pushes);
++  line(q0, q1, V{yarn} * restY, restY, !pushes);
++  stress = stress + SymMatrix2x2(sum[0], sum[1], sum[2]);
++}
++
++} // namespace mochi::fem
