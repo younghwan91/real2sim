@@ -1114,6 +1114,8 @@ class Rope:
 
     A rope that does not stretch is as long as its two ends are apart at the first state, always. A rubber band pulls with
     `pull` of the body's weight instead; it is `length` long when it carries all of it, as it does at the first state.
+
+    A rope with a `width` also resists when the body turns about the upward axis, see `twist`.
     """
 
     id: str  # also the id of the `drawn` asset that shows it, if there is one
@@ -1130,6 +1132,12 @@ class Rope:
     path: list[list[float]] = _later(default_factory=list)
     stretch: float = _later(default=1.0)  # length over unstretched length under the body's whole weight; 1: it does not
     length: float | None = _later(default=None)  # m, from the body to the hand under that weight; None: see above
+    # m, of the flat band that resists turning as this rope does; 0: it does not. A loop counts as wider than its band: with
+    # its two halves a apart at the body and b at the hand as sqrt(3 a b)
+    width: float = _later(default=0.0)
+    turn: float = _later(
+        default=0.0
+    )  # rad, how far the body has to turn from its first state until the rope is not twisted
 
     def pull(self, top: np.ndarray, low: np.ndarray, longer: float = 0.0) -> float:
         """Share of the body's weight with which a band pulls when its ends are at these places and it gets longer by `longer`
@@ -1140,6 +1148,18 @@ class Rope:
         slope = (1 + 2 / self.stretch**3) / full / rest  # 1/m, of the pull under the whole weight
         damping = 2 * 0.01 * np.sqrt(slope / geom.GRAVITY) * longer if stretched > 1 else 0.0
         return max(0.0, (stretched - stretched**-2) / full + damping)
+
+    def twist(self, pull: float, long: float, turned: float) -> float:
+        """N m about the line from the body up to the hand: what a rope that is `long` and pulls with `pull` N turns the body with.
+        A band that is twisted lifts what hangs on it, so the weight turns it back. `turned`: how far the body has turned
+        since the first state, rad, see `turned`."""
+        return -pull * self.width**2 / (12 * long) * (turned - self.turn)
+
+    @staticmethod
+    def turned(first: np.ndarray, now: np.ndarray) -> float:
+        """rad, how far a body has turned about the upward axis from one quaternion to the other; up to half a turn."""
+        w, _, _, z = geom.quat_mul(now, geom.quat_conj(first))
+        return 2 * float(np.arctan2(z, w) if w >= 0 else np.arctan2(-z, -w))
 
     def reach(self, share: float) -> float:
         """m, how long a band is that carries this share of the body's weight and does not change."""
@@ -1152,8 +1172,8 @@ class Rope:
         return self.stretch - self.stretch**-2, self.length / self.stretch
 
     def pace(self, share: float) -> float:
-        """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
-        0.1 s."""
+        """m/s, how fast the hand goes down when the rope carries this share of the body's weight: its plain mean over the last
+        0.1 s, not a fading one."""
         return self.speed * float(np.clip((share - self.let_go) / 0.15, 0, 1))
 
     def upper(self, t: float) -> np.ndarray:
@@ -1299,6 +1319,8 @@ class Scene(Artifact):
             if np.abs(way[-1] - [r.start, *r.top]).max() > 1e-6 or way[0, 0] > self.t0 + 1e-6:
                 return ["path must go from t0 or earlier to `start` and `top`"]
         p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
+        if not 0 <= r.width < 0.5 or not abs(r.turn) <= np.pi or (r.width and r.body in self.soft):
+            p.append(f"width {r.width} m and turn {r.turn} rad are those of a band on a rigid thing")
         top, low = r.upper(self.t0), self.held(r)
         if not top[2] > low[2]:
             p.append("its upper end must be above the place where it holds")

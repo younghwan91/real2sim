@@ -7,7 +7,7 @@ in them, so its way may be read from the clip; from the last of them on it is a 
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -16,7 +16,8 @@ from . import start
 
 UNEVEN = np.array([0.005, np.radians(2)])  # a hand is no motor: rms off an even motion in metres and in radians
 STEADY = 0.002  # m, by which a hand is likely off its even motion, where the poses are too coarse to say
-TURNS = np.radians(5)  # nothing on a strap changes how fast it turns; the real one may be this far off an even turning
+SWING = 0.04  # m/s, by which a hand is likely faster or slower sideways than the thing below it in the mean: what one swing does
+TURNS = np.radians(5)  # the real one may be this far off the way in which a thing turns below its band
 WINDOW = 5  # frames before and after each one whose places tell where the thing is and how it speeds up
 
 
@@ -36,6 +37,7 @@ def hang(
     t0: float,
     length: float,
     stretch: float,
+    width: float | Literal["seen"],
     first: float,
     series: tuple[np.ndarray, ...],
 ) -> tuple[start.State, Rope, dict[str, Any]]:
@@ -57,8 +59,11 @@ def hang(
     )  # a thing on a strap turns about the vertical
     wobble = np.sqrt((off[even][:, :2] - off[even][:, :2].mean(0)) ** 2).max()
     turned = geom.quat_mul(geom.rotvec_to_quat([*off[even][:, :2].mean(0), 0]), turned)
-    (spin, yaw), used = np.polyfit(t[t >= t0 - 1e-9] - t0, np.unwrap(off[t >= t0 - 1e-9, 2]), 1), t >= t0 - 1e-9
-    uneven_turn = np.abs(np.unwrap(off[used, 2]) - yaw - spin * (t[used] - t0)).max()
+    axes, up = geom.quat_to_mat(np.array(asset.inertia_quat)), geom.quat_to_mat(turned)[2]
+    # 1/s^2 for a band 1 m wide: `Rope.twist` under the whole weight over the thing's inertia about the upward axis
+    back = geom.GRAVITY / (12 * length * (up @ axes) ** 2 @ asset.inertia)
+    used = t >= t0 - 1e-9
+    (yaw, spin, flat), width, uneven_turn = _turning(t[used] - t0, np.unwrap(off[used, 2]), even[used], back, width)
     if uneven_turn > TURNS:
         raise Refused(
             "starts_too_early", f"{asset.id} turns by {np.degrees(uneven_turn):.0f} degrees unevenly from t0 on"
@@ -67,29 +72,41 @@ def hang(
     up = geom.quat_to_mat(turned)[2]
     above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
     rows = np.append(t0, t[t > t0 + 1e-6])
-    hand = Rope(rope, asset.id, (up * above).tolist(), [], 0.0, float(rows[-1]),
+    hand = Rope(rope, asset.id, (up * above).tolist(), [], 0.0, float(rows[-1]), width=width, turn=flat,
                 **({"stretch": stretch, "length": length} if stretch > 1 else {}))  # fmt: skip
     # Seconds squared: how much farther the hand is for what the thing speeds up more, sideways and up. Below a hand that goes
     # evenly the thing swings and bounces with that; on a strap that keeps its length it does not bounce.
     gives = (hand.reach(1.01) - hand.reach(0.99)) / 0.02 if stretch > 1 else 0.0
     farther = np.array([above + length, above + length, gives]) / geom.GRAVITY
     swings = np.where(farther > 0, 1 / np.sqrt(np.maximum(farther, 1e-9)), 0.1)
-    at, speeds, gains, errors = (np.array(x) for x in zip(*(_local(t, pos, now, swings) for now in rows)))
+    at, speeds, gains, errors, noise = (np.array(x) for x in zip(*(_local(t, pos, now, swings) for now in rows)))
     # A thing speeds up with what the strap pulls beyond its weight. So where it was seen says which way the strap ran, how hard
     # it pulled, how long a band was then, and from that where the hand was.
     pull = gains / geom.GRAVITY + [0, 0, 1.0]
     share = np.linalg.norm(pull, axis=1)
     long = np.array([hand.reach(x) for x in share]) if stretch > 1 else np.full(len(share), length)
     top = at + pull / share[:, None] * (above + long)[:, None]
+    # How far a place of the hand is off when those of the thing are off by a variance of 1
+    off = errors[..., 0, 0] + 2 * errors[..., 0, 1] * farther + errors[..., 1, 1] * farther**2
     known = np.linalg.inv(info[np.searchsorted(t, rows - 1e-6)])[:, range(3), range(3)]
-    unsure = known * (errors[..., 0, 0] + 2 * errors[..., 0, 1] * farther + errors[..., 1, 1] * farther**2)
-    # In the even frames the hand is where it was found, as far as the poses are good enough to tell, and else on a line.
+    # Where the hand goes on is a line through where it was found in the even frames, as far as the poses are to be trusted: each of
+    # them counts in as many places of the hand as a window has frames.
     here = rows >= first - 1e-9
-    ago, sure = rows - rows[-1], 1 / np.sqrt(unsure + STEADY**2)
-    velocity, end = np.transpose([np.polyfit(ago[here], top[here, k], 1, w=sure[here, k]) for k in range(3)])
+    ago, sure = rows - rows[-1], 1 / np.sqrt((known * off + STEADY**2) * (2 * WINDOW + 1))
+    mean = np.polyfit(ago[here], at[here], 1)[0]
+    velocity, end = np.empty(3), np.empty(3)
+    for k in range(3):
+        likely = [[1 / SWING, 0, mean[k] / SWING]] if k < 2 else np.empty((0, 3))
+        found = np.stack([ago[here], np.ones(here.sum()), top[here, k]], 1) * sure[here, k, None]
+        found = np.vstack([found, likely])
+        velocity[k], end[k] = np.linalg.lstsq(found[:, :2], found[:, 2], rcond=None)[0]
     line = end + ago[:, None] * velocity
-    top = np.where(here[:, None], line + (top - line) * STEADY**2 * sure**2, top)
-    uneven = np.sqrt(((top - line)[here] ** 2).sum(1).mean())
+    # Until then it goes the way that brings the thing where it was seen; what all poses are off alike does no harm to that, only
+    # their noise does. Sideways nothing holds it in the last frames, because a slow swing tells late: there it runs into the line.
+    stays = STEADY**2 / (noise.mean(0) * off + STEADY**2)
+    stays[:, :2] *= np.minimum(np.arange(len(rows))[::-1] / WINDOW, 1)[:, None]
+    top = np.where(here[:, None], line + (top - line) * stays, top)
+    uneven = np.sqrt(((top - line)[here] ** 2).sum(1).mean() + noise.mean(0).sum())
     if uneven > UNEVEN[0] or wobble > 3 * UNEVEN[1] or not velocity[2] < 0:
         raise Refused(
             "not_let_down_evenly",
@@ -101,15 +118,46 @@ def hang(
     )
     notes = {"speed_mm_s": 1e3 * speed, "drift_mm_s": (1e3 * velocity[:2]).round(1).tolist(), "uneven_mm": 1e3 * float(uneven),
              "measured_until_s": float(rows[-1]), "turns_deg_s": np.degrees(spin), "uneven_turn_deg": np.degrees(uneven_turn),
+             "band_width_mm": 1e3 * width, "band_is_flat_after_deg": np.degrees(flat),
              "lean_deg": np.degrees(np.arccos(up[2])), "held_above_mm": 1e3 * above, "frames": int(even.sum())}  # fmt: skip
     return start.State(at[0], turned, speeds[0], np.array([0, 0, spin]), int(even.sum())), hand, notes
 
 
-def _local(
-    t: np.ndarray, pos: np.ndarray, now: float, swings: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Place, speed and acceleration at a time, from the measured places around it; and (3, 2, 2), for every axis, the covariance
-    of place and acceleration when a measured place has the variance 1.
+def _turning(
+    t: np.ndarray, angle: np.ndarray, even: np.ndarray, back: float, width: float | Literal["seen"]
+) -> tuple[tuple[float, float, float], float, float]:
+    """How a thing turns below a band that resists it, or evenly below one that does not: its angle and speed at t = 0 and how far
+    it has to turn from there until the band is flat; the width of the band, given or looked for; and the farthest that the thing
+    was seen off that way.
+
+    With a band it swings about the angle at which the band is flat. That is read from the even frames and, as long as they go the
+    same way, from those before them."""
+
+    def swing(use: np.ndarray, wide: float) -> tuple[np.ndarray, np.ndarray]:
+        """Angle, speed and gain at t = 0, and what is left; the gain says how far the band is from being flat."""
+        w = np.sqrt(back) * wide
+        shapes = [t**0, t] if not wide else [t**0, np.sin(w * t) / w, (1 - np.cos(w * t)) / w**2]
+        found = np.linalg.lstsq(np.stack(shapes, 1)[use], angle[use], rcond=None)[0]
+        return found, angle - np.stack(shapes, 1) @ found
+
+    use = even.copy()
+    while True:
+        wide = width
+        if width == "seen":  # a band has to explain twice as much as no band
+            left = {x: (swing(use, x)[1][use] ** 2).sum() * (1 if x else 0.5) for x in np.linspace(0, 0.12, 121)}
+            wide = float(min(left, key=left.get))
+        found, off = swing(use, wide)
+        before = np.flatnonzero(use)[0] - 1
+        if before < 0 or abs(off[before]) > max(5 * np.sqrt((off[use] ** 2).mean()), np.radians(0.1)):
+            break
+        use[before] = True
+    flat = float(np.clip(found[2] / (back * wide**2), -np.pi, np.pi)) if wide else 0.0
+    return (float(found[0]), float(found[1]), flat), wide, float(np.abs(off).max())
+
+
+def _local(t: np.ndarray, pos: np.ndarray, now: float, swings: np.ndarray) -> tuple[np.ndarray, ...]:
+    """Place, speed and acceleration at a time, (3,) each, from the measured places around it; (3, 2, 2), for every axis, the
+    covariance of place and acceleration when a measured place has the variance 1; and (3,) the variance that they show.
 
     For so short a while the hand goes evenly and the thing swings below it, `swings` (3,) rad/s along the axes: that also holds
     where nothing follows any more, and a cubic does not. With slow swings it is the cubic."""
@@ -117,9 +165,10 @@ def _local(
     s, w = (t[near] - now)[:, None], swings[:, None, None]
     shapes = np.concatenate([1 + 0 * w * s, s + 0 * w, (1 - np.cos(w * s)) / w**2, (w * s - np.sin(w * s)) / w**3], -1)
     solve = np.linalg.pinv(shapes)  # (3, 4, frames)
-    place, speed, gain = np.einsum("akf,fa->ka", solve, pos[near])[:3]
+    found = np.einsum("akf,fa->ka", solve, pos[near])
+    left = np.einsum("afk,ka->fa", shapes, found) - pos[near]
     errors = solve[:, [0, 2]]
-    return place, speed, gain, errors @ errors.swapaxes(1, 2)
+    return *found[:3], errors @ errors.swapaxes(1, 2), (left**2).sum(0) / max(len(near) - 4, 1)
 
 
 def _held(shape: mesh.Mesh, up: np.ndarray) -> float:

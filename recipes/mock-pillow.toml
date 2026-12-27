@@ -29,7 +29,7 @@ inputs = { clip = "film" }
 
 [steps.film]
 inputs = { clip = "truth" }
-params = { exposure_s = 0.011, readout_s = 0.030, still_in = [[40, 400, 120, 480], [1160, 400, 1270, 480]] }
+params = { exposure_s = 0.011, readout_s = 0.030, still_in = [[10, 460, 50, 490], [1230, 460, 1270, 490]] }
 
 [steps.place]
 params = { last = 30 }
@@ -81,7 +81,16 @@ runtime = { where = "modal", cpu = 4 }
 
 # ---- left out: they judge the real clip, by lines and a crop that belong to it ----
 
+[steps.bends_first]
+use = false
+
 [steps.bends]
+use = false
+
+[steps.first]
+use = false
+
+[steps.lines]
 use = false
 
 [steps.speed]

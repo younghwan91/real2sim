@@ -169,9 +169,12 @@ every clip. Every other module copies the role from `masks`.
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
 - **A rope** (`Rope`) is a strap in a hand. It keeps its length, or it is a rubber band: with `stretch` above 1 it pulls with
   (l − 1/l²) / (s − 1/s²) of the thing's weight, where s is `stretch`, l its length over its unstretched length, and `length` how long it is
-  under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. The hand lets its end down at a constant speed, slows down when the thing below
+  under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. With a `width` it also resists
+  turning: a flat band of width w that is l long and pulls with T newtons turns the body back with T w² / (12 l) newton metres per radian, about the line up
+  to the hand (`Rope.twist`), because a twisted band lifts what hangs on it. `turn` is how far the body has to turn from its first state until the
+  band is flat. An engine that does not apply this refuses a scene whose rope has a width (`only_simulated`). A loop counts as wider than its band: a cord whose two halves are a apart below and b apart above as √(3 a b). The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
-  with the pull smoothed over 0.1 s (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
+  where `pull` is its plain mean over the last 0.1 s and not a fading one (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
   something. Before that the hand is an outside driver like any other: its upper end may follow the way that was measured (`path`), up to
   the last frame that the scene may look at. An engine asks `Rope.next` where the upper end goes. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
   of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` and `:stretch`

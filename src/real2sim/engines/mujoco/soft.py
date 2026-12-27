@@ -82,7 +82,7 @@ class SoftSettings:
 
 class SoftSimulator(Simulator):
     # `bending` and `restitution` are left out, and `Rollout.settings` says so.
-    reads = (*Simulator.reads, "young", "poisson", "exponent", "tension", "loss", "cover", "slack", "bending")
+    reads = (*Simulator.reads, "young", "poisson", "exponent", "tension", "loss", "cover", "slack", "bending", "twist")
 
     # --- the model ---------------------------------------------------------------------------------
 

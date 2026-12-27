@@ -41,8 +41,11 @@ def only_simulated(scene: Scene, values: Mapping[str, float], reads: Container[s
     """Refuses a scene or a number that an engine would pass over in silence. Every adapter calls it for every candidate.
 
     `reads`: the ends of the names (`young`, `friction`) that it computes with, or that it names in `Rollout.settings` as left
-    out. A value that means the same as none passes. `loose`: whether it can do a cover that only touches its filling.
+    out; and `twist` when it turns things with `Rope.twist`. A value that means the same as none passes. `loose`: whether it can
+    do a cover that only touches its filling.
     """
+    if "twist" not in reads and (wide := sorted(r.id for r in scene.ropes if r.width)):
+        raise Refused("not_simulated", f"this engine lets things turn freely on a rope; {', '.join(wide)} resists")
     for name, value in values.items():
         end = name.rpartition(":")[2]
         if end not in reads and end not in PLACED and value != SAME_AS_ABSENT.get(end):

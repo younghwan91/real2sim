@@ -248,6 +248,9 @@ REFUSED = {
         "it needs a point": lambda s: rope(s, point=None),
         "and no patch": lambda s: rope(s, patch="corner"),
         "speed -0.1": lambda s: rope(s, speed=-0.1),
+        "width 0.7 m": lambda s: rope(s, width=0.7),
+        "turn 4.0 rad": lambda s: rope(s, turn=4.0),
+        "a band on a rigid thing": lambda s: rope(s, body="pillow", point=None, patch="corner", width=0.05),
         "let_go 1.0": lambda s: rope(s, let_go=1.0),
         "upper end must be above": lambda s: rope(s, top=[0.4, 1.0, 0.1]),
         "top must be a place": lambda s: rope(s, top=[0.4, 1.0]),
@@ -408,6 +411,32 @@ def test_a_rubber_band_pulls_by_the_law_of_rubber(scene: Scene) -> None:
         dataclasses.replace(band, stretch=1.0).pull(up(1.0), low)
     softer = placed(scene, {"/ropes/strap:stretch": 1.5}).ropes[0]
     assert softer.stretch == 1.5 and softer.pull(up(1.0), low) == pytest.approx(1), "the same length under the weight"
+
+
+def test_a_twisted_band_turns_its_body_back(scene: Scene) -> None:
+    """A flat band is many threads side by side. Turned by a, each spans a slanted way, and what hangs on them is lifted: the
+    moment is the weight times how fast it rises with the turn."""
+    band = dataclasses.replace(scene.ropes[0], width=0.05, turn=0.2)
+    long, side = 0.66, np.linspace(-0.025, 0.025, 2001)
+
+    def high(a: float) -> float:  # of the body below the hand, by threads that keep their length and share the weight
+        apart = 2 * np.abs(side) * np.sin(a / 2)
+        return float(np.mean(-np.sqrt(long**2 - apart**2)))
+
+    for turned in (0.1, 0.2, 0.35):
+        a = turned - band.turn
+        slope = (high(a + 1e-4) - high(a - 1e-4)) / 2e-4
+        assert band.twist(130.0, long, turned) == pytest.approx(-130 * slope, rel=0.01, abs=1e-6)
+    assert dataclasses.replace(band, width=0.0).twist(130.0, long, 3.0) == 0
+    start = geom.rotvec_to_quat([0.05, 0.03, 1.0])
+    for turn in (-2.0, 0.0, 0.4, 3.0):
+        now = geom.quat_mul(geom.rotvec_to_quat([0, 0, turn]), start)
+        assert band.turned(start, now) == pytest.approx(turn) == band.turned(start, -now)
+    scene.ropes = [band]
+    assert scene.check() == []
+    with pytest.raises(Refused, match="turn freely on a rope; strap resists"):
+        only_simulated(scene, {}, {"young"})
+    only_simulated(scene, {}, {"young", "twist"})
 
 
 def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) -> None:

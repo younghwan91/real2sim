@@ -17,6 +17,7 @@ from ..contract import Assets, Camera, Job, Poses, Scene, module
         "rope_frames": None,  # [first, last] in which a hand lets a thing down evenly and it touches nothing
         "rope_m": 1.0,  # from the thing up to the hand, which nobody sees, when the strap carries the thing
         "rope_stretch": 1.0,  # its length then over its length without a load; 1: it does not stretch
+        "rope_width": None,  # m, of the flat band that resists turning as it does; "seen": from the turning; None: it does not
     },
 )
 def build(job: Job) -> None:

@@ -175,6 +175,7 @@ def built_from_the_start(scene: Scene, camera: Camera, assets: Assets, poses: Po
             rope_frames,
             long,
             rope.stretch,
+            rope.width,
         )
     mm = [np.linalg.norm(made.pos0[i] - scene.pos0[i]) for i in scene.pos0]
     for ours, theirs in ((made.soft0, scene.soft0), (made.cover0, scene.cover0)):

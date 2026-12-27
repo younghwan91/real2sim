@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -32,6 +32,7 @@ def scene(
     rope_frames: list[int] | None,
     rope_m: float,
     rope_stretch: float,
+    rope_width: float | Literal["seen"] | None = None,
 ) -> tuple[Scene, dict[str, Any]]:
     if not camera.metric == assets.metric == poses.metric:
         raise Refused("mixed_scale", "camera, assets and poses must agree on whether lengths are metres")
@@ -55,7 +56,7 @@ def scene(
         rope, thing = hang.body(assets, {i: series[i][1][0, 2] - series[i][1][-1, 2] for i in free})
         begin = float(poses.t[poses.frames >= rope_frames[0]][0])
         states[thing], made, notes[thing] = hang.hang(
-            rope, items[thing], assets, t0, rope_m, rope_stretch, begin, series[thing]
+            rope, items[thing], assets, t0, rope_m, rope_stretch, rope_width or 0.0, begin, series[thing]
         )
         ropes.append(made)
     for i, asset in items.items():

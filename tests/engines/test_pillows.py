@@ -260,6 +260,19 @@ def test_a_hand_lets_a_ball_down_on_a_pillow(band: bool, tmp_path: Path) -> None
     assert made.overlap.max() < 2e-3
 
 
+@pytest.mark.parametrize("band", [False, True], ids=["strap", "band"])
+def test_a_twisted_band_turns_its_weight_back(band: bool, tmp_path: Path) -> None:
+    """The weight swings about the angle at which the band is flat, as a torsion pendulum does."""
+    block = {"block": Thing(Shape("box", [0.1] * 3), (0, 0, 0.5))}
+    kind = {"stretch": 1.34, "length": 0.6} if band else {}
+    rope = Rope("strap", "block", [0, 0, 0.05], [0, 0, 1.15], speed=0.0, start=0.0, width=0.1, turn=0.5, **kind)
+    made = simulate(scene(tmp_path, 3.0, {}, block, ropes=[rope]), {}, ROUGH)
+    slow = np.sqrt(G * 0.1**2 / (12 * 0.6 * 0.1**2 / 6))  # rad/s, about 2.2 s for a swing
+    turned = [rope.turned(UP, now) for now in made.quat["block"]]
+    np.testing.assert_allclose(turned, 0.5 * (1 - np.cos(slow * made.t)), atol=0.01)
+    np.testing.assert_allclose(made.pos["block"], [[0, 0, 0.5]] * len(made.t), atol=3e-3, err_msg="and it hangs still")
+
+
 def test_a_loose_rope_does_not_push(tmp_path: Path) -> None:
     """The ball lies on the table, the hand comes down on it: it stays where it is."""
     ball = {"ball": Thing(Shape("sphere", [0.05]), (0, 0, 0.055))}

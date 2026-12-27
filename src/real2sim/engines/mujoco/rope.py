@@ -2,8 +2,8 @@
 
 A strap that does not stretch is a spatial tendon with a spring that is slack below the strap's own length. That is a force
 and no constraint, so it stays out of the contacts' way, and the solver takes its stiffness implicitly: a stiff strap does
-not ask for small steps. A rubber band is so soft that its pull is simply applied. The hand is a free body too heavy to be
-moved; every step gives it its place and its speed.
+not ask for small steps. A rubber band is so soft that its pull is simply applied, and so is what a rope with a width turns
+its thing back with. The hand is a free body too heavy to be moved; every step gives it its place and its speed.
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ class Hold:
         self.stiffness = 0.0 if rope.stretch > 1 else self.weight / GIVE
         self.length = np.linalg.norm(self.top - self._low(data)[0]) - GIVE  # at the start it carries the thing
         model.tendon_stiffness[tendon], model.tendon_lengthspring[tendon] = self.stiffness, [0, self.length]
+        self.first = data.qpos[self.at + 3 : self.at + 7].copy()
         self.felt = np.full(max(1, round(FEEL / self.step)), 1.0)
         self.turn = 0
         self.free = True  # until the thing below has touched something
@@ -63,11 +64,13 @@ class Hold:
         self.top = self.rope.next(top, t, self.step, self.felt.mean(), self.free)
         speed = (self.top - top) / self.step
         if self.stiffness:
-            pull = self.stiffness * max(0.0, far - self.length)
+            pull, force = self.stiffness * max(0.0, far - self.length), np.zeros(3)  # the tendon's
         else:
             pull = self.weight * self.rope.pull(top, low, (speed - slides) @ along / far)
             force = pull * along / far
-            data.xfrc_applied[self.body] = [*force, *np.cross(low - data.qpos[self.at : self.at + 3], force)]
+        back = self.rope.twist(pull, far, self.rope.turned(self.first, data.qpos[self.at + 3 : self.at + 7]))
+        moment = np.cross(low - data.qpos[self.at : self.at + 3], force) + back * along / far
+        data.xfrc_applied[self.body] = [*force, *moment]
         self.felt[self.turn] = pull / self.weight
         self.turn = (self.turn + 1) % len(self.felt)
         data.qpos[self.place : self.place + 7] = [*top, 1, 0, 0, 0]
