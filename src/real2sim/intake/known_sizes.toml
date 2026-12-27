@@ -1,0 +1,277 @@
+# Common things whose size a standard, a rule or a maker fixes. Whoever completes the draft of a new clip copies `kind`, `size_m` and
+# `size_sigma` from here; no code reads this file.
+#
+#   size_m      as in a recipe, metres: three edges of a box, diameter and length of a cylinder, diameter of a sphere
+#   size_sigma  one sigma as a share of the size. Where the source allows a range: its middle, and half its width over the root of 3. Otherwise a
+#               guess of how much single pieces differ, marked "guess"
+#   source      where the numbers were read, on 28 December 2026
+#
+# A [[sheet]] is too thin to be simulated. Lying beside a thing, at the same distance from the camera, it tells how large that thing is.
+
+[[thing]]
+name = "wooden tower block (Jenga)"
+kind = "box"
+size_m = [0.015, 0.025, 0.075]
+size_sigma = 0.02 # guess: the source says that blocks differ a little on purpose
+source = "en.wikipedia.org/wiki/Jenga: 1.5 x 2.5 x 7.5 cm"
+
+[[thing]]
+name = "Kapla plank"
+kind = "box"
+size_m = [0.0078, 0.0234, 0.117]
+size_sigma = 0.005 # guess
+source = "en.wikipedia.org/wiki/Kapla: 11.7 x 2.34 x 0.78 cm"
+
+[[thing]]
+name = "Lego brick 2 x 4, without its studs (1.7 mm more)"
+kind = "box"
+size_m = [0.0158, 0.0318, 0.0096]
+size_sigma = 0.003 # guess
+source = "brickfact.com/blog/guidebooks/lego-brick-dimensions: 31.8 x 15.8 x 9.6 mm"
+
+[[thing]]
+name = "Rubik's cube"
+kind = "box"
+size_m = [0.056, 0.056, 0.056]
+size_sigma = 0.01 # guess: makers differ
+source = "en.wikipedia.org/wiki/Rubik%27s_Cube: 5.6 cm on each side"
+
+[[thing]]
+name = "die, common"
+kind = "box"
+size_m = [0.016, 0.016, 0.016]
+size_sigma = 0.03 # guess: the source says 'most often'
+source = "en.wikipedia.org/wiki/Dice: most often 1.6 cm across"
+
+[[thing]]
+name = "die, casino"
+kind = "box"
+size_m = [0.01905, 0.01905, 0.01905]
+size_sigma = 0.001
+source = "en.wikipedia.org/wiki/Dice: 3/4 inch, 19.05 mm"
+
+[[thing]]
+name = "SD card"
+kind = "box"
+size_m = [0.024, 0.032, 0.0021]
+size_sigma = 0.003 # guess
+source = "en.wikipedia.org/wiki/SD_card: 32 x 24 x 2.1 mm"
+
+[[thing]]
+name = "table tennis ball"
+kind = "sphere"
+size_m = [0.0403]
+size_sigma = 0.0043
+source = "gregsttpages.com, 'Ball', citing ITTF leaflet T3: 40.00 to 40.60 mm"
+
+[[thing]]
+name = "golf ball"
+kind = "sphere"
+size_m = [0.0427]
+size_sigma = 0.002 # guess: the rule only sets the smallest diameter
+source = "en.wikipedia.org/wiki/Golf_ball: no smaller than 42.67 mm"
+
+[[thing]]
+name = "tennis ball"
+kind = "sphere"
+size_m = [0.067]
+size_sigma = 0.014
+source = "en.wikipedia.org/wiki/Tennis_ball: ITF, 6.54 to 6.86 cm"
+
+[[thing]]
+name = "squash ball"
+kind = "sphere"
+size_m = [0.040]
+size_sigma = 0.0072
+source = "en.wikipedia.org/wiki/Squash_(sport): 39.5 to 40.5 mm"
+
+[[thing]]
+name = "baseball"
+kind = "sphere"
+size_m = [0.074]
+size_sigma = 0.008
+source = "en.wikipedia.org/wiki/Baseball_(ball): 73 to 75 mm"
+
+[[thing]]
+name = "pool ball"
+kind = "sphere"
+size_m = [0.0572]
+size_sigma = 0.001
+source = "poolroom.com/tournament-table-equipment-specifications: 2 1/4 (+.005) inches, 5.715 cm (+.127 mm)"
+
+[[thing]]
+name = "carom billiard ball"
+kind = "sphere"
+size_m = [0.06125]
+size_sigma = 0.0024
+source = "en.wikipedia.org/wiki/Billiard_ball: 61 to 61.5 mm"
+
+[[thing]]
+name = "snooker ball"
+kind = "sphere"
+size_m = [0.0525]
+size_sigma = 0.001 # guess
+source = "en.wikipedia.org/wiki/Billiard_ball: 52.5 mm"
+
+[[thing]]
+name = "basketball, size 7"
+kind = "sphere"
+size_m = [0.2419]
+size_sigma = 0.0076
+source = "en.wikipedia.org/wiki/Basketball_(ball): circumference 750 to 770 mm"
+
+[[thing]]
+name = "football, size 5"
+kind = "sphere"
+size_m = [0.2196]
+size_sigma = 0.0084
+source = "en.wikipedia.org/wiki/Ball_(association_football): circumference 68 to 70 cm"
+
+[[thing]]
+name = "ice hockey puck"
+kind = "cylinder"
+size_m = [0.0762, 0.0254]
+size_sigma = 0.005 # guess
+source = "en.wikipedia.org/wiki/Hockey_puck: 3 inches in diameter, 1 inch thick"
+
+[[thing]]
+name = "AA cell"
+kind = "cylinder"
+size_m = [0.0141, 0.050]
+size_sigma = 0.016
+source = "en.wikipedia.org/wiki/AA_battery: 13.7 to 14.5 mm, 49.5 to 50.5 mm with its button"
+
+[[thing]]
+name = "AAA cell"
+kind = "cylinder"
+size_m = [0.0105, 0.0445]
+size_sigma = 0.015 # guess
+source = "en.wikipedia.org/wiki/AAA_battery: 10.5 mm, 44.5 mm"
+
+[[thing]]
+name = "18650 cell"
+kind = "cylinder"
+size_m = [0.018, 0.065]
+size_sigma = 0.01 # guess: protected ones are longer
+source = "en.wikipedia.org/wiki/18650_battery: 18 mm, 65.0 mm"
+
+[[thing]]
+name = "CR2032 coin cell"
+kind = "cylinder"
+size_m = [0.020, 0.0032]
+size_sigma = 0.005 # guess
+source = "en.wikipedia.org/wiki/CR2032_battery: 20 mm, 3.2 mm"
+
+[[thing]]
+name = "drink can, 330 ml, the thick kind" # neck and foot of every can are narrower than its body
+kind = "cylinder"
+size_m = [0.066, 0.1152]
+size_sigma = 0.004 # guess
+source = "crowncork.com, 11.3oz./330ml Standard: 66 mm, 115.2 mm"
+
+[[thing]]
+name = "drink can, 355 ml, the thick kind"
+kind = "cylinder"
+size_m = [0.066, 0.1222]
+size_sigma = 0.004 # guess
+source = "crowncork.com, 12oz./355ml Standard: 66 mm, 122.22 mm"
+
+[[thing]]
+name = "drink can, 355 ml, the slim kind"
+kind = "cylinder"
+size_m = [0.058, 0.1566]
+size_sigma = 0.004 # guess
+source = "crowncork.com, 12oz./355ml CrownSleek: 58 mm, 156.59 mm"
+
+[[thing]]
+name = "drink can, 250 ml, the slim kind"
+kind = "cylinder"
+size_m = [0.053, 0.133]
+size_sigma = 0.004 # guess
+source = "crowncork.com, 8.3oz./250ml Slim: 53 mm, 133 mm"
+
+[[thing]]
+name = "drink can, 500 ml"
+kind = "cylinder"
+size_m = [0.066, 0.168]
+size_sigma = 0.004 # guess
+source = "crowncork.com, 16.9oz./500ml Standard: 66 mm, 168 mm"
+
+[[thing]]
+name = "compact disc"
+kind = "cylinder"
+size_m = [0.120, 0.0012]
+size_sigma = 0.002 # guess
+source = "en.wikipedia.org/wiki/Compact_disc: 120 mm, 1.2 mm"
+
+[[thing]]
+name = "coin, 500 won"
+kind = "cylinder"
+size_m = [0.0265, 0.0020]
+size_sigma = 0.003 # guess, as for every coin: wear
+source = "bok.or.kr, menuNo=200369: 26.50 mm; en.wikipedia.org/wiki/500_won_coin: 2.00 mm thick"
+
+[[thing]]
+name = "coin, 100 won"
+kind = "cylinder"
+size_m = [0.024, 0.0015]
+size_sigma = 0.003
+source = "bok.or.kr, menuNo=200369: 24.00 mm; stashofcoins.com/coin/1519-south-korea-100-won-1983: 1.5 mm thick"
+
+[[thing]]
+name = "coin, 1 euro"
+kind = "cylinder"
+size_m = [0.02325, 0.00233]
+size_sigma = 0.003
+source = "ecb.europa.eu/euro/coins/common: 23.25 mm, 2.33 mm"
+
+[[thing]]
+name = "coin, 2 euro"
+kind = "cylinder"
+size_m = [0.02575, 0.0022]
+size_sigma = 0.003
+source = "ecb.europa.eu/euro/coins/common: 25.75 mm, 2.20 mm"
+
+[[thing]]
+name = "coin, US quarter"
+kind = "cylinder"
+size_m = [0.02426, 0.00175]
+size_sigma = 0.003
+source = "en.wikipedia.org/wiki/Quarter_(United_States_coin): 24.257 mm, 1.7526 mm"
+
+[[thing]]
+name = "coin, US cent"
+kind = "cylinder"
+size_m = [0.01905, 0.00152]
+size_sigma = 0.003
+source = "en.wikipedia.org/wiki/Penny_(United_States_coin): 19.05 mm, 1.52 mm"
+
+[[sheet]]
+name = "bank card, identity card (ISO 7810 ID-1)"
+size_m = [0.0856, 0.05398]
+size_sigma = 0.001 # guess
+source = "en.wikipedia.org/wiki/ISO/IEC_7810: 85.60 x 53.98 mm"
+
+[[sheet]]
+name = "A4 paper"
+size_m = [0.297, 0.210]
+size_sigma = 0.004
+source = "en.wikipedia.org/wiki/ISO_216: 210 x 297 mm, each within 2 mm"
+
+[[sheet]]
+name = "US Letter paper"
+size_m = [0.2794, 0.2159]
+size_sigma = 0.004 # guess, as A4
+source = "en.wikipedia.org/wiki/Letter_(paper_size): 215.9 x 279.4 mm"
+
+[[sheet]]
+name = "poker card"
+size_m = [0.0889, 0.0635]
+size_sigma = 0.005 # guess
+source = "en.wikipedia.org/wiki/Standard_52-card_deck: 3 1/2 x 2 1/2 inches"
+
+[[sheet]]
+name = "square sticky note"
+size_m = [0.0762, 0.0762]
+size_sigma = 0.01 # guess
+source = "en.wikipedia.org/wiki/Post-it_note: 3 x 3 inches"
