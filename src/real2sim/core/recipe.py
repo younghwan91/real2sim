@@ -299,11 +299,13 @@ def _step(
         try:
             if key in named and not (named[key] is False and optional):
                 inputs[key] = _named(named[key], kind, gives)
+            elif optional:
+                continue  # it changes what the module does, so it never connects by itself
             elif key not in named and not alike and (found := _only(kind, gives, earlier)):
                 inputs[key] = found
-            elif not optional and alike:
+            elif alike:
                 raise LookupError(f"{' and '.join(alike)} is a {kind.TYPE} too, so name the step each comes from")
-            elif not optional:
+            else:
                 offers = [f"{producer}: {_table(gives[producer] or {})}" for producer in earlier]
                 raise LookupError(f"no earlier step makes a {kind.TYPE} ({'; '.join(offers) or 'there is none'})")
         except LookupError as error:

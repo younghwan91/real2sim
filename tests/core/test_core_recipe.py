@@ -39,6 +39,9 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
     [steps.seen]
     use = "toy.join"
     inputs = {{ left = "pair.rollout", right = "pair.shared" }}
+    [steps.shown]
+    use = "toy.join"
+    inputs = {{ left = "pair.rollout", right = "pair.shared", clip = "clip" }}
     """
     assert inputs(load(write(text))) == {
         "make": {},
@@ -46,7 +49,8 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
         "other": {"rollout": "scale.rollout"},
         "join": {"left": "make.rollout", "right": "other.rollout"},
         "pair": {},
-        "seen": {"left": "pair.rollout", "right": "pair.shared", "clip": "clip.clip"},
+        "seen": {"left": "pair.rollout", "right": "pair.shared"},  # `clip` is optional, and nobody named it
+        "shown": {"left": "pair.rollout", "right": "pair.shared", "clip": "clip.clip"},
     }
 
 
