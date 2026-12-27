@@ -159,6 +159,13 @@ def refined(job: Job) -> None:
     if len(evidence.ends) < FEW:
         raise Refused("no_lines", f"only {len(evidence.ends)} straight lines in the picture")
     answer, rims = _answer(evidence, first, unsure[:3], job.seed)
+    # Before the lens is asked for: whoever is told that it is open may go on with the first camera.
+    if answer.apart > SURE:
+        raise Refused(
+            "first_is_off",
+            f"the lines say {np.exp(answer.x[0]):.0f} px and {np.degrees(answer.x[3]):.1f} degrees of pitch, "
+            f"{answer.apart:.1f} sigmas from the first camera's {np.exp(first[0]):.0f} and {np.degrees(first[1]):.1f}",
+        )
     lens_known = answer.alone[0] <= OPEN or (job.params["focal_px"] and answer.sigma[0] <= OPEN)
     if not lens_known or answer.sigma[3] > STEEP:
         raise Refused(
@@ -167,12 +174,6 @@ def refined(job: Job) -> None:
             f"{np.exp(answer.x[0]):.0f} px +- {answer.sigma[0]:.0%}, pitch {np.degrees(answer.x[3]):.1f} +- "
             f"{np.degrees(answer.sigma[3]):.1f} degrees. Give "
             "`focal_px` if you know the lens, or go on with the first camera",
-        )
-    if answer.apart > SURE:
-        raise Refused(
-            "first_is_off",
-            f"the lines say {np.exp(answer.x[0]):.0f} px and {np.degrees(answer.x[3]):.1f} degrees of pitch, "
-            f"{answer.apart:.1f} sigmas from the first camera's {np.exp(first[0]):.0f} and {np.degrees(first[1]):.1f}",
         )
     camera, points, factors = _turned(answer, points, old, seen, job.params["objects"], job.params["known"])
     if old.metric and factors and abs(np.log(np.median(factors))) > SURE * unsure[3]:

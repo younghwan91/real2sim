@@ -138,7 +138,8 @@ def test_a_table_seen_from_the_side_gives_the_camera(truth_domino, tmp_path):
 
 def test_a_first_camera_that_lies_about_itself_is_refused(truth_domino, tmp_path):
     """The same picture as above and first cameras in the same form, whose tilt or scale is off by more than their
-    sigmas allow. The answer would be right or wrong by chance, so there must be none."""
+    sigmas allow. The answer would be right or wrong by chance, so there must be none. Under a wrong tilt fewer lines seem to
+    lie on the table; whether those that are left contradict it or say nothing hangs on the encoder of the film."""
     truth, assets = truth_domino.view("left"), truth_domino.load("assets")
     blocks = truth.load("masks").ids("dynamic")
     params = {
@@ -159,7 +160,7 @@ def test_a_first_camera_that_lies_about_itself_is_refused(truth_domino, tmp_path
             continue
         if name == "tilt":
             assert off(first, truth.load("camera"))[1] > 3 * np.degrees(0.04)
-        with pytest.raises(Refused, match="first_is_off"):
+        with pytest.raises(Refused, match="first_is_off|lens_open" if name == "tilt" else "first_is_off"):
             call(modules.refined, inputs, tmp_path, params)
 
 
