@@ -140,9 +140,14 @@ track, and a look put together by a script. It was not drawn again.
   convex mesh; collision flags change nothing) MuJoCo loses contacts, each for a single step: with a cube of foam under a plate in 13 of 235 steps, 1 to
   4 of the 25 contacts. A pressed node that has lost its contact is millimetres deep one step later: 7.3 mm there, where the triangles lost none and
   stayed within 0.5 to 1.2 mm. `engines/mujoco/soft.py` puts a second flex of triangles on the same nodes, which is also the cover.
-- **A soft scene misses the limit for speed today** (gate 7, real time): 24.9 s for 6.5 s of a weight on a pillow with 895 nodes, a quarter of it. The law,
-  the cells, the contacts and the rope are tested against formulas (`tests/engines/test_filling.py`, `test_pillows.py`); the numbers of the pillow are first
-  guesses, fitted to nothing yet.
+- **A soft scene misses the limit for speed today** (gate 7, real time): with the step as it ships 24.9 s for 6.5 s of a weight on a pillow with 895 nodes, a
+  quarter of it; with a step four times as long 0.37 of it, and the force is then 0.6 N off. The law, the cells, the contacts and the rope are tested against
+  formulas (`tests/engines/test_filling.py`, `test_pillows.py`). The numbers of the real pillow are first guesses, fitted to nothing yet.
+- **With the true numbers the engine gives the drawn pillow back**: the weight touches at 1.079 s instead of 1.075, and has sunk 143.5 mm instead of 144.6 after
+  2.5 s. The same law on a mesh with four times as many nodes made that truth, so this shows what mesh and step cost, about one percent of the depth, and
+  not that a real pillow follows the law.
+- A pillow has a cover that only touches its filling. This adapter ties covers to the filling and refuses a loose one: in a probe MuJoCo's flex let its
+  nodes through.
 
 ## The engine beside measured motion
 
