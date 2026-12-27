@@ -113,6 +113,42 @@ def test_a_result_knows_what_it_was_made_from(run: Callable[..., dict], tmp_path
     assert publish("artifacts/solve.assets") == {"camera": "toy/camera/000"}  # solved together, and the camera leads
 
 
+def test_a_licence_that_reaches_results_goes_with_them(run: Callable[..., dict]) -> None:
+    """To everything that was made from them, in this run and in those that take it from the stage."""
+    text = """[steps.make]
+use = "toy.make"
+[steps.free]
+use = "toy.licensed"
+params = { terms = "none: anybody may use it" }
+inputs.rollout = "make"
+[steps.bound]
+use = "toy.licensed"
+inputs.rollout = "make"
+[steps.scale]
+use = "toy.scale"
+inputs.rollout = "bound"
+[steps.sum]
+use = "toy.join"
+inputs = { left = "free", right = "scale", clip = false }
+"""
+    for _ in range(2):  # the second time everything comes from the store
+        record = run(text)
+        bound = {name: row["terms"] for name, row in record["steps"].items() if row["terms"]}
+        assert bound == {name: ["research only"] for name in ("bound", "scale", "sum")}
+        assert record["lines"][-1] == "terms of bound, scale, sum: research only"
+    place = stage.publish("toy", record["folder"] / "artifacts" / "scale.rollout")
+    assert json.loads((place / "note.json").read_text())["terms"] == ["research only"]
+    later = run('[steps.a]\nuse = "toy.scale"\ninputs.rollout = "stage:toy/rollout"\n')
+    assert later["steps"]["a"]["terms"] == ["research only"]
+    free = stage.publish("toy", record["folder"] / "artifacts" / "free.rollout")
+    assert stage.terms(free) == []
+    told = {"maker": "by hand", "note": {"terms": "name the author"}, "made_from": {"rollout": place.name}}
+    assert stage.terms(stage.publish("toy", core_toys.rollout(1).save(place.parents[2] / "r"), **told)) == [
+        "name the author",
+        "research only",
+    ]
+
+
 def test_the_bytes_of_the_clip_and_the_code_of_the_module_count(
     run: Callable[..., dict], video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

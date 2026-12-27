@@ -41,6 +41,8 @@ def publish(
     `made_from={"camera": "001", "assets": "005"}` names the numbers it was made from; those of another clip are
     written "domino/camera/001". Without them nobody notices when it is used beside another camera. Publish what was
     solved together camera first, and name that camera for the rest.
+
+    Licences that reach results go along under `terms`: those of the result and those of everything it was made from.
     """
     given, artifact = Path(artifact).absolute(), Path(artifact).resolve()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", clip) or not artifact.is_dir():
@@ -53,6 +55,7 @@ def publish(
         check_unchanged(artifact, record["outputs"][artifact.name]["key"])
     if not maker and not record:
         raise ValueError(f"{artifact} is not the result of a run: say who made it")
+    bound = [*binding(record.get("notes", {}), note or {}), *_run_terms(given, record.get("key")), *terms(artifact)]
     note = record.get("notes", {}) | (note or {})
     said = made_from or note.get("from") or {}
     named = _places(clip, said)
@@ -69,6 +72,8 @@ def publish(
         "holdout": bool(note.get("holdout")) or is_holdout(artifact) or is_held_out(clip),
         "from": origins,
     }
+    if bound := sorted({*bound, *(text for place in origins.values() for text in terms(at(place)))}):
+        marks["terms"] = bound
     note = marks | note | marks  # they come first, and a note of the same name does not replace them
     folder = runs() / "stage" / clip / kind.TYPE
     part = folder / f".{uuid.uuid4().hex}.part"
@@ -84,13 +89,37 @@ def publish(
     return target
 
 
+def terms(path: Path) -> list[str]:
+    """The licences that bind what lies at a path from outside: its note on the stage names them, or the artifact itself."""
+    said = [json.loads(file.read_text()) for file in path.glob("*.json")] if path.is_dir() else []
+    return binding(*(its for its in said if isinstance(its, dict)))
+
+
+def binding(*notes: dict[str, Any]) -> list[str]:
+    """What stands in these notes under `terms`, a text or several. One that begins with "none" binds nothing."""
+    found: set[str] = set()
+    for said in (its.get("terms", ()) for its in notes):
+        found |= {said} if isinstance(said, str) else set(said)
+    return sorted(text for text in found if text and not text.startswith("none"))
+
+
+def _run_of(artifact: Path) -> dict[str, Any]:
+    """The record of the run in whose folder a result lies."""
+    record = next((file for folder in artifact.parents[:2] if (file := folder / "run.json").is_file()), None)
+    return json.loads(record.read_text()) if record else {}
+
+
+def _run_terms(artifact: Path, key: str | None) -> list[str]:
+    rows = _run_of(artifact).get("steps", {}).values() if key else ()
+    return [text for row in rows if row.get("key") == key for text in row.get("terms", ())]
+
+
 def _of_run(artifact: Path, kind: str, key: str) -> dict[str, str]:
     """What a result was made from, by the record of the run in whose folder it lies: what the recipe took from the stage,
     and what the steps before it made, as far as that has been published."""
-    record = next((file for folder in artifact.parents[:2] if (file := folder / "run.json").is_file()), None)
-    if not record:
+    run = _run_of(artifact)
+    if not run:
         return {}
-    run = json.loads(record.read_text())
     published: dict[str, dict[str, Path]] = {}  # key of a step -> type -> the newest it has on the stage
     for note in sorted((runs() / "stage").glob(f"*/*/[0-9]*/{NOTE}")):
         published.setdefault(json.loads(note.read_text()).get("key"), {})[note.parts[-3]] = note.parent

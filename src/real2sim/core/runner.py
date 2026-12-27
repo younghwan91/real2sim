@@ -26,7 +26,7 @@ from typing import Any
 
 from .. import __version__
 from ..contract import SPEC, Clip, Frames, Report
-from . import remote, worker
+from . import remote, stage, worker
 from .discover import where
 from .recipe import Recipe, Step, shielded
 from .store import HOLDOUT, PACKAGE, Entry, Store, check_unchanged, is_holdout, step_key
@@ -82,7 +82,8 @@ class _Run:
     def run(self) -> dict[str, Any]:
         for name, source in self.recipe.sources.items():
             entry = self.store.add_source(source.path, source.holdout)
-            self.record["sources"][name] = {"path": str(source.path), "holdout": source.holdout}
+            its = {"path": str(source.path), "holdout": source.holdout, "terms": stage.terms(source.path)}
+            self.record["sources"][name] = its
             self._keep(name, entry)
         free = cores = float(os.cpu_count() or 1)
         ready: list[str] = []
@@ -124,6 +125,8 @@ class _Run:
                 complete = all(row["status"] in ("cached", "done") for row in self.steps.values())
                 self.record["status"] = "done" if complete else "incomplete"
                 self._write()
+        for text in sorted({text for row in self.steps.values() for text in row["terms"]}):
+            self.say(f"terms of {', '.join(name for name, row in self.steps.items() if text in row['terms'])}: {text}")
         return self.record
 
     # --- in the main thread ------------------------------------------------------------------------
@@ -196,6 +199,7 @@ class _Run:
             return
         entry = outcome
         row |= {key: entry.record[key] for key in ("key", "seconds", "notes", "outputs")}
+        row["terms"] = self._terms(name)
         if not cached:
             row["cost_usd"] = entry.record["cost_usd"]
         if entry.record["refusal"]:
@@ -205,6 +209,13 @@ class _Run:
         self._keep(name, entry)
         cost = f", {row['cost_usd']:.4f} USD" if row["cost_usd"] else ""
         self._report(name, "" if cached else f"in {entry.record['seconds']:.1f} s{cost}")
+
+    def _terms(self, name: str) -> list[str]:
+        """The licences that reach the result of a step: what its module notes as `terms`, and those of all it was made from."""
+        made = self.record["sources"] | self.steps
+        return stage.binding(
+            self.steps[name]["notes"], *(made[source] for source, _ in self.recipe.steps[name].inputs.values())
+        )
 
     def _refuse(self, name: str, refusal: dict[str, str], more: str = "") -> None:
         self.steps[name] |= {"status": "refused", "refusal": refusal}
@@ -244,6 +255,7 @@ class _Run:
             "status": "waiting",
             "where": "local" if self._is_local(step) else where(step.runtime, step.module.items),
             "inputs": {name: ".".join(ref) for name, ref in step.inputs.items()},
+            "terms": [],
             "seconds": 0.0,
             "cost_usd": 0.0,
         }

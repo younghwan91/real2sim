@@ -213,6 +213,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
   `engines/mujoco/modules.py`). It reads its inputs and params, writes its outputs, notes numbers with `job.note`. Heavy
   imports go inside the function. `uses=("engines.{engine}",)` names other areas whose code decides the result, so that
   the cache knows.
+- Some licences reach the results of a program. A module that uses such a one notes it, `job.note(terms="...")`. The runner hands it on to everything
+  that is made from the result: `terms` of each step in `run.json`, `note.json` on the stage, and the last lines of `r2s run`.
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
   never in the host environment. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
   `timeout_s` covers the whole map, their start included.
