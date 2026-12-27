@@ -240,7 +240,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
 - Steps are cached by module code, the contract, the areas in `uses`, params, seed and input content.
 - A recipe step names its inputs when more than one earlier step makes that type; the runner refuses to guess.
 - Areas hand real results to each other through `runs/stage/<clip>/<type>/<NNN>/`; `LATEST` names the newest. A stage
-  artifact is replaced by a new number, never edited.
+  artifact is replaced by a new number, never edited. What becomes known about it later, such as a licence that nobody had noted, goes into
+  `LATER.json` beside the numbers (`r2s stage later`); `terms` there bind everything that was made from it, too.
 - A field that is added to the contract later is left out of the file while it holds its default (`artifacts._later`): what does
   not need it stays as it was, and older code still reads it.
   Publish with `made_from`: name the camera, assets and poses it was made from. Of things solved together, publish the

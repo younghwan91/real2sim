@@ -116,6 +116,22 @@ def test_a_still_camera_before_a_scene_in_which_nearly_everything_moves(tmp_path
         run(clip, tmp_path / "beside", still_in=[[300, 186, 400, 212]])
 
 
+def test_somebody_may_say_why_the_camera_stands(still, tmp_path):
+    """What shakes by a pixel is a holder that lets go. A camera in a hand cannot be explained away."""
+    frames, why = still.read(0, 20), "the holder shakes when it lets go"
+    shaken = film(np.stack([np.roll(f, k > 10, 1) for k, f in enumerate(frames)]), tmp_path)
+    with pytest.raises(Refused, match="moving_camera"):
+        run(shaken, tmp_path / "bare")
+    out, notes = run(shaken, tmp_path / "told", still_because=why)
+    assert out.static_camera and notes["camera_stands_because"] == why and 0.5 < notes["camera_moves_px"] < 1.5
+    assert "camera_stands_because" not in run(still, tmp_path / "still", still_because=why)[1], (
+        "there it had nothing to explain"
+    )
+    carried = film(np.stack([np.roll(f, 6 * (k > 10), 1) for k, f in enumerate(frames)]), tmp_path)
+    with pytest.raises(Refused, match="moving_camera"):
+        run(carried, tmp_path / "carried", still_because=why)
+
+
 def test_repeated_frames_are_refused(still, tmp_path):
     frames = still.read()[30:]  # the blocks fall here
     with pytest.raises(Refused, match="repeated_frames"):

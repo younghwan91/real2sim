@@ -31,7 +31,8 @@ none yet.
 - **Slow tests.** Those marked `slow` do not run by themselves: `register` and `track` on whole synthetic clips, the spread of the fit in `sysid`. Run them
   when you change one of these areas. On GitHub they cost nothing: `git push origin HEAD:slow/register` runs those of `tests/register` on that
   commit, and a name that is no folder of `tests/` runs all of them (`.github/workflows/slow.yml`); delete the branch afterwards. `slow/render` and
-  `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. In a container one area costs about 0.03 USD:
+  `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
+  laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
 - **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release

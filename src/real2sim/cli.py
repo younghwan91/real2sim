@@ -79,6 +79,11 @@ def _parser() -> argparse.ArgumentParser:
     publish.add_argument(
         "--from", action="append", default=[], metavar="TYPE=NNN", dest="made_from", help="what it was made from"
     )
+    later = command("later", _later, "note what became known about a published artifact, such as a licence", actions)
+    later.add_argument("place", metavar="CLIP/TYPE/NNN")
+    later.add_argument(
+        "note", nargs="+", metavar="NAME=VALUE", help="terms='...' binds all that was made from it as well"
+    )
     command("list", _list, "show the newest artifacts on the stage", actions)
     return parser
 
@@ -211,6 +216,11 @@ def _publish(args: argparse.Namespace) -> int:
             note[name] = value
     made_from = {kind: number for kind, _, number in (text.partition("=") for text in args.made_from)}
     print(stage.publish(args.clip, args.artifact, args.maker, note, made_from))
+    return 0
+
+
+def _later(args: argparse.Namespace) -> int:
+    print(stage.learnt(args.place, **dict(text.split("=", 1) for text in args.note)))
     return 0
 
 

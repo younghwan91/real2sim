@@ -15,8 +15,9 @@ repository yet. What is there has not all been proven: see "Merged, not proven".
 
 From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account; `domino.toml` and `segment.toml` need one too, and the clip:
 `uv run python scripts/dev/fetch_clip.py physiq-block-domino`. `domino.toml` also needs `--held-out`, because it starts its prediction from the
-first 81 frames of take 2; without it take 2 stays away, as the exam of the clip. `toy.toml` only explains the format. All other recipes try one area
-on results in the stage, which is not in the repository.
+first 81 frames of take 2; without it take 2 stays away, as the exam of the clip. `pillow.toml` needs the account, its clip (`physiq-weight-on-pillow`) and the
+weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them. `toy.toml` only explains the
+format. All other recipes try one area on results in the stage, which is not in the repository.
 
 | Area | Modules (inputs → outputs) |
 |---|---|
@@ -107,9 +108,10 @@ track, and a look put together by a script. It was not drawn again.
   front page, its stick and tape are farther.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
-  `sysid.soft` with the engine itself, and the steps that ask SuperDex again for the scores, in its container. A whole run takes by estimate 25 minutes of 16
-  cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers with a graphics card for the pictures, and more than an hour for the scores.
-  The fine folds of the cloth are no part of it: `bench/soft` presses them afterwards, 5 minutes on a graphics card.
+  `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps that ask SuperDex again for the
+  scores, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers
+  with a graphics card for the pictures, and more than an hour for the scores. The fine folds of the cloth are no part of it: `bench/soft` presses them
+  afterwards, 5 minutes on a graphics card.
 - `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
   made with scripts from the same run they are 1.0 level apart in the median at frame 88 and 1.7 at frame 200 (95 %: 7.0 and 11.3). The clip itself is 13 to 14
   levels away from both at the end.
@@ -221,12 +223,16 @@ rented computer, without loading.
 - **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
   quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
   of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
-  touch (`start_beside_mm` in the settings of the rollout). A body whose hidden corner is crushed does not start at all: no triangle of the cover should have less
-  than 40 % of the area of its cut, and the body that `softshape.build` makes of the clip today has 37 below 20 %.
+  touch (`start_beside_mm` in the settings of the rollout). No triangle of the cover should have less
+  than 40 % of the area of its cut: a body with a crushed hidden corner, 37 triangles below 20 %, was given up in 28 of 38 runs with a loose top. `softshape.build`
+  lets such corners out again now (`softshape/ears.py`): on that body the smallest share goes from 1 % to 59 %, and 109 more pixels of the wall behind the gap are
+  covered. With the numbers of the last fit both start: before anything touches it the crushed cover creeps by up to 1.9 mm in 0.3 s, the other one by 0.5. That
+  one also ran through all 6.5 s and is touched in frame 89.0, the film in 88.5. How often it starts with other numbers has not been counted.
 - **`sysid.soft` fits a pillow to one weight that sinks into it**, frames up to 130 only: a few hundred runs with the weight led along its measured way, a fast stand-in
   learnt from them, and draws that keep the doubt. What it says holds for one engine, one library and one mesh. `young` is known to about 25 % inside of
   the law; another law moves it by a third. The film prefers a pillow whose top is still loose, by 10 to 20 to 1, and that hangs on the law of the cover. **How high the seam rises is not explained**: the
-  size of the cloth's movement is a free factor in the fit and comes out at 0.45. As a step the module has run with a stand-in for the engine only.
+  size of the cloth's movement is a free factor in the fit and comes out at 0.45. As a step the module has run with the engine itself on a drawn pillow only: 18 runs
+  brought a stiffness that was guessed at 3,900 Pa to 2,626, and 2,600 is true.
 - **`exponent` of a fibre filling is 3** (van Wyk). Four real pillows pressed by a plate up to 100 N lean to it and never against it, without the film. Logarithm of the
   evidence against exponent 3, all four together, range of three seeds:
 
@@ -237,8 +243,9 @@ rented computer, without loading.
 
   The strength hangs on the round model of the pillow with which the curves were read. A prediction therefore carries 0, 1 and 3 with the weights 0.1, 0.25 and
   0.65.
-- **The library is pinned and not proven to be the same file.** Sources, compiler and packages are fixed by commit, version and date, and its sha256 stands in
-  `image.py`; nobody has built it twice, so another file only prints a line. The runs above were made with a library from the same sources and another compiler.
+- **Whoever builds the library gets the same machine code.** Sources, compiler and packages are fixed by commit, version and date. Three builds on different computers of
+  GitHub had the same code, byte for byte (`.github/workflows/engine.yml`, 11 to 16 minutes); the files differ in one text with date and kernel of the building
+  computer. The runs above were made with a library from the same sources and another compiler, whose code differs.
 - On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
   their ends, so this tests the shape and hardly the stiffness.
 - `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a
@@ -340,6 +347,30 @@ is asked again for a run of equal depth:
 - Of the 15 lines on the look that film keeps 5, and the line on speed is broken: 565 s of one core for 6.5 s, where the limit is real time.
 - The audit keeps 10 checks of that run, breaks one and leaves 7 out. The broken one: with the hand held still the pillow moves by itself, by 1.8 px of 640, at a
   fold in the corner that the camera does not see. No place that it sees moves by more than 0.11 px.
+
+### A sealed prediction: a ball and a block on the same two pillows
+
+The numbers of the pillow were fitted to one slow press. Another clip of the benchmark, `ball-and-block-fall`, lets a tennis ball and a block fall on the same two
+pillows. Its frames up to 90, in which both are let go, told where things are. Then 40 runs, with numbers drawn from what the fit had left open, were written into one
+file (36 came to an end), and its sha256 was noted before anybody looked at a later frame:
+`87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5`.
+[The file](https://github.com/younghwan91/real2sim/releases/download/data/ball-and-block-prediction-1.json) is unchanged, and free for noncommercial use.
+
+**It was half right.** Of 16 numbers read off the film 6 lie in the middle 68 % of the runs and 8 in the middle 95 %. A prediction that knows its own doubt would have
+had 11 and 15.
+
+| Take 1, first and only score | Film | Predicted, median |
+|---|---|---|
+| lowest place of the ball, row of the picture | 523 | 519 |
+| lowest place of the block | 458.6 | 458.7 |
+| where the block comes to rest, px | 971, 446 | 986, 448 |
+| how high the ball bounces from its lowest place | 2.5 cm | 13 cm |
+| how long after its touch the ball lies still | 0.2 s | 1.2 s |
+
+- **Right: how deep both sink, and where the block comes to rest.** The stiffness from a slow press holds for a blow that is many times as fast.
+- **Wrong: what comes after.** The real pillow gives back about 9 % of the blow, ours 48 %. Our `loss` comes from slow presses of a filling that had been pressed
+  before, and the engine takes the same share every time. This film cannot tell what is missing: that a faster press loses more, or that the first press does.
+- The rest of this take has been seen now and cannot be a test again. Take 2 has not been opened.
 
 ## When a pick has lost
 

@@ -351,7 +351,7 @@ def _off(mask: np.ndarray, pixel: np.ndarray) -> float:
 def _add_pillows(
     made: _Made, camera: Camera, pillows: dict, things: dict[str, dict], weight: _Weight | None, want: dict[str, Any]
 ) -> None:
-    from . import cover, pillow, room, skin
+    from . import cover, ears, pillow, room, skin
 
     spot = weight.spot if weight else None
     covers, drawn = {}, {}
@@ -360,6 +360,8 @@ def _add_pillows(
         covers[i] = cover.laid(bent, camera, want["cloth_m"] if soft else None)
         lines = pillow.lines_for(covers[i], spot if soft else None)
         covers[i] = cover.uncrossed(covers[i], *lines)
+        if soft:  # an engine has to start from it, and its yarns push back
+            covers[i] = ears.uncrushed(covers[i], bent.planes, lines)
         drawn[i] = cover.hung(covers[i], *lines)
     leaning = None
     for i in sorted(pillows, key=lambda i: things[i]["role"] != "dynamic"):  # the soft ones first: the others make room
@@ -370,6 +372,7 @@ def _add_pillows(
         notes = {
             "frame0_px": pillow.misses(shape, camera, bent.see),
             "stretch_pct": [round(100 * float(np.quantile(stretch, q)), 2) for q in (0.5, 0.95)],
+            "least_area": round(float(ears.shares(covers[i]).min()), 2),  # of a triangle over its cut
         }
         usual = {"surface": o.get("surface", "")}
         if o["role"] == "dynamic":
