@@ -112,8 +112,8 @@ def test_the_true_drawing_is_told_from_the_film_by_nothing(inputs: dict, truth_d
         call(look, inputs | {"frames": truth_domino.dir("frames")}, tmp_path / "out").outputs["report"]
     )
     seen = report.metrics
-    # The blur is the root of a variance that is known to 0.08 px² on a picture this small: 0.05, 0.22 and 0.31 were read on three
-    # computers for this one drawing. So a film of this size cannot be judged by the gate's 0.3; here the noise is the bar.
+    # The blur is the root of a variance that is known to 0.08 px², and the gate's 0.3 px is 0.09 px²: hardly more than the noise.
+    # For this one drawing 0.05, 0.22 and 0.31 were read on three computers. Here the noise is the bar; the gate stays.
     assert seen["edge_sigma_off_px"] < 0.4 and seen["background_blur_off_share"] < 0.02
     assert seen["table_light_off"] < 0.02 and seen["top_front_off"] < 0.003 and seen["driver_off_share"] < 0.01
     assert seen["still_identical_share"] > 0.9 and "areas_worse" not in seen
