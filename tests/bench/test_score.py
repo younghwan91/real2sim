@@ -4,6 +4,7 @@ import itertools
 
 import numpy as np
 import pytest
+from made_up import recorded
 
 from real2sim.bench import data, score
 from real2sim.bench.published import TABLE
@@ -41,11 +42,10 @@ def test_dtw_is_the_cheapest_path() -> None:
     assert score.dtw(many, many[0]) == pytest.approx([float(score.dtw(m, many[0])) for m in many])
 
 
+@recorded
 @pytest.mark.parametrize("name", TABLE)
 def test_the_spreads_of_the_paper(name: str, tmp_path) -> None:
     """All 27 rows of its table 6, from its recordings, to the last digit it prints."""
-    if not data.CLIPS.is_dir() or not list(data.CLIPS.glob("gauge-*")):
-        pytest.skip("data/clips/gauge-* is not here")
     event, row = data.load(name, tmp_path), TABLE[name]
     got = score.spread(np.stack([event.real(take) for take in event.trials]) * 1e3)
     printed = (row.rmse_spread, row.rmse_sd, row.dtw_spread, row.dtw_sd)
