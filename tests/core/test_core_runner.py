@@ -142,6 +142,9 @@ inputs = { left = "free", right = "scale", clip = false }
     assert later["steps"]["a"]["terms"] == ["research only"]
     free = stage.publish("toy", record["folder"] / "artifacts" / "free.rollout")
     assert stage.terms(free) == []
+    assert stage.binding({"terms": ["none", "none: free", "nonexclusive, name the author"]}) == [
+        "nonexclusive, name the author"
+    ]
     told = {"maker": "by hand", "note": {"terms": "name the author"}, "made_from": {"rollout": place.name}}
     assert stage.terms(stage.publish("toy", core_toys.rollout(1).save(place.parents[2] / "r"), **told)) == [
         "name the author",
