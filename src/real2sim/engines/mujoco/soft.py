@@ -24,10 +24,10 @@ What is different from the rigid scenes of `__init__.py`:
 A table with an outline (`Scene.support`) is a board for soft things, which may hang over its edge; for rigid ones it is
 endless.
 
-Not done: sheets and strands, covers that only touch their filling, ropes on soft things, two kinds of cloth in one scene, the
-`toe` of a fresh filling; the bending of a cover, `restitution` (what bounces is the filling), the edge of a table under rigid things.
-The first five are refused, the other three are named in `Rollout.settings`. So is the share of the steps in which the solver ran
-into its limit, `unsolved_share`.
+Not done: sheets and strands, covers that only touch their filling, ropes on soft things, two kinds of cloth in one scene; the
+bending of a cover, `restitution` (what bounces is the filling), the edge of a table under rigid things. The first four are refused,
+the other three are named in `Rollout.settings`. So is the share of the steps in which the solver ran into its limit,
+`unsolved_share`.
 """
 
 from __future__ import annotations

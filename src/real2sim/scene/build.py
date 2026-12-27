@@ -127,11 +127,11 @@ def _start(
 def _soft_start(
     camera: Camera, assets: Assets, i: str, state: start.State, unsure: float, notes: dict[str, Any]
 ) -> tuple[start.State, dict[str, Any]]:
-    """The place of a soft thing before anything moves. Its lowest node over the table lies on the table: `unsure` is how
-    far off its height may be measured."""
+    """The place of a soft thing before anything moves. Its lowest node over the table lies on the table, that of its cloth when
+    the cover is loose: `unsure` is how far off its height may be measured."""
     if state.info is None:
         raise Refused("soft_thing_moves", f"{i} moves at the start; its nodes are its shape at rest")
-    nodes = _in_world(assets.nodes[i], state)
+    nodes = _in_world(assets.outside(i)[0], state)
     low = nodes[start.over(assets.support, nodes), 2].min(initial=np.inf)
     if abs(low) > max(start.NEAR, unsure):
         return state, notes

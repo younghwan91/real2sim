@@ -1,7 +1,7 @@
 """Ties followed places of a soft thing to its body, and refuses those that are no places on it.
 
 A place is chosen while the thing still has the shape of its asset, so the line of sight through it meets the drawn mesh there,
-and that point hangs on the nodes of the body as the drawn mesh does.
+and that point goes where the mesh goes (`Assets.tie`): it hangs on the nodes of the body, or on those of the cloth around it.
 
 What a tracker holds on to may be light and not cloth: the edge of a shadow or the bright side of a fold wanders over the cloth.
 It cannot be told from one path, but from those around it: cloth stretches little, so the places beside each other move almost
@@ -46,9 +46,9 @@ def tie(tracks: Tracks, camera: Camera, assets: Assets, poses: Poses) -> tuple[T
         off = wanders(tracks, mine)
         good = on & ~off
         if good.any():
-            ties.append((mine[good], *mesh.hang(local[good], assets.nodes[i])))
+            ties.append((mine[good], *assets.tie(i, local[good])))
             width = max(width, ties[-1][1].shape[1])
-            bound[i] = mesh.digest(assets.cells[i])
+            bound[i] = mesh.digest(assets.outside(i)[1])
         counts = {"tied": good, "beside_the_mesh": still & ~on, "chosen_too_late": ~still, "wander": on & off}
         told[i] = {name: int(which.sum()) for name, which in counts.items()}
     nodes, weights = np.full((n, width), -1), np.zeros((n, width))
