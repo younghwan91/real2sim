@@ -40,6 +40,7 @@ from .motion import Motion
 SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
 DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show
 SEEN_PX = 1.0  # at 640 px width: the median distance of the drawn things from the rollout
+ASIDE = 2.0  # px of the frames: nearer than that to an outline a pixel may show either side of it
 LEFT = 0.1  # share of a thing's own colour against its surroundings that the plate may still show
 COLOURED = 0.015  # linear light, rms: a colour step below this drowns in noise
 DRAWN = 0.02  # of the longest side: how far a side of the drawn shape may lie from the simulated one
@@ -248,7 +249,8 @@ def tracked_where_simulated(tracked: Motion, sim: Motion) -> Finding:
 
 
 def drawn_where_simulated(frames: Frames, rows: np.ndarray, look: Appearance, sim: Motion, real: Motion) -> Finding:
-    """A renderer that draws the tracked poses. Where only one of the two motions puts a thing, the picture says which it shows."""
+    """A renderer that draws the tracked poses. Where only one of the two motions puts a thing, the picture says which it shows.
+    Pixels at the outline of the other one do not count: a drawn edge is smeared and rounded, and that is not a motion."""
     empty = _empty(look)
     votes = np.zeros(2)
     window = see.window(real)
@@ -257,12 +259,18 @@ def drawn_where_simulated(frames: Frames, rows: np.ndarray, look: Appearance, si
         if len(at):
             ours, theirs = (_silhouette(m, k, empty.shape[:2]) for m in (sim, real))
             shows = np.abs(frames.read(at[0], at[0] + 1)[0].astype(int) - empty).max(-1) > 30
-            votes += (shows == ours)[ours ^ theirs].sum(), (shows == theirs)[ours ^ theirs].sum()
+            clear = _aside(ours, theirs) | _aside(theirs, ours)
+            votes += (shows == ours)[clear].sum(), (shows == theirs)[clear].sum()
     if votes.sum() < 1000:
         return Finding(None, "rollout and tracked poses lie so close that the frames could show either")
     share = float(votes[0] / votes.sum())
     said = f"where rollout and tracked poses differ, {share:.0%} of the drawn pixels follow the rollout"
     return Finding(share > 0.5, said, {"pixels_with_rollout_share": share})
+
+
+def _aside(one: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """(H, W) bool: what only `one` covers, and not right beside `other`."""
+    return one & (cv2.distanceTransform((~other).astype(np.uint8), cv2.DIST_L2, 5) > ASIDE)
 
 
 def _silhouette(motion: Motion, row: int, shape: tuple[int, int]) -> np.ndarray:

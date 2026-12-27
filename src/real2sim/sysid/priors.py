@@ -2,19 +2,20 @@
 
 Friction and restitution of dry contact, as median and sigma; the sigma is wide because surfaces of one name differ:
 
-- smooth cubes of wood, plastic and metal that slide on wood: 0.22-0.25, scatter 2 to 6 % (recordings of GAUGE, arXiv
-  2608.05948, fitted here). The three rows below are halfway between this and the numbers that follow.
 - wood on wood: sliding tests on dry wood particles give 0.33-0.43 for wood on wood, 0.31-0.58 for wood on a wall, and
   rebounds of 0.41-0.53 (arXiv 1405.3049, sections 3 and 4). Tables say 0.25-0.5, oak on oak 0.32-0.48 while sliding,
   0.07 when greased (engineeringtoolbox.com, "Friction coefficients", read 2026-12-28).
 - painted wood: dominoes slide on each other at about 0.2 (van Leeuwen, arXiv physics/0401018). No measurement of
   painted blocks was found, so the sigma covers 0.08 to 0.6.
-- plastic on wood: 0.30 is a guess, no other measurement was found; hence the wider sigma. Steel on chipboard, MDF and OSB
-  0.25-0.68 while sliding (Kukla, Wargula and Biszczanik 2021, doi 10.37763/wr.1336-4561/66.5.789805).
+- plastic on wood: 0.30 is a guess, no source was found; hence the wide sigma. Steel on chipboard, MDF and OSB 0.25-0.68
+  while sliding (Kukla, Wargula and Biszczanik 2021, doi 10.37763/wr.1336-4561/66.5.789805).
 - from the same table as above: rubber 0.5-1.2, polyethylene and nylon 0.2, acrylic 0.8, steel 0.42 and glass 0.4 while
   sliding, wood on metal 0.2-0.6.
 - nothing was found for laminate and for tape: such a pair gets `OTHER`, and its source says so. Nor was anything found for
   rebounds of other materials than wood: they get the same median, and room up to 0.9.
+
+The recordings of GAUGE say less friction for cubes on wood than these rows do. That stays out of here on purpose: `bench` scores
+these guesses on the same recordings.
 
 The densities are those of common tables, for the solid material; a hollow thing is lighter. Air-dry wood weighs 400 (white
 pine) to 705 kg/m^3 (beech, sugar maple), birch 625-689, a tennis ball 56.0-59.4 g at 6.54-6.86 cm.
@@ -32,9 +33,9 @@ from ..contract import Assets, Masks, Params, Quantity, Refused
 
 PAIRS = {  # friction of two materials for which there is a number: median, sigma of its logarithm
     ("painted wood", "painted wood"): (0.22, 0.5),
-    ("wood", "wood"): (0.3, 0.35),
-    ("plastic", "wood"): (0.26, 0.45),
-    ("metal", "wood"): (0.3, 0.4),
+    ("wood", "wood"): (0.38, 0.35),
+    ("plastic", "wood"): (0.3, 0.5),
+    ("metal", "wood"): (0.35, 0.4),
     ("plastic", "plastic"): (0.35, 0.5),
     ("metal", "metal"): (0.42, 0.4),
     ("glass", "glass"): (0.4, 0.45),
