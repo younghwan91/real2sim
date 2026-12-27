@@ -1,0 +1,178 @@
+# The second soft clip: a tennis ball and a block are let go by two grippers and fall on two pillows (Physics-IQ, CC BY 4.0).
+#
+#     r2s run recipes/pillow-drop.toml
+#
+# The prediction that was made with it and sealed on 28 December 2026 comes with the clip, as prediction-1/prediction.json, sha256
+# 87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5. A new run draws the same numbers and writes another file.
+#
+# It is a prediction. Nobody who works on it has seen what happens from the first contact on, so the first step ends the clip before that and
+# no other step reads the original. What the pillow is made of comes from the first clip or from measured pillows, never from this one.
+
+[[objects]]
+id = "pillow"
+label = "left white pillow with dark piping"
+role = "dynamic"
+surface = "cotton"
+material = "pillow"
+prompt = { frame = 0, box = [0, 447, 698, 720] }
+# The same two pillows as in the first clip, with its cut. What is stuffed in is not known better than that: three bodies that fit it hold
+# 30.7, 32.3 and 33.0 litres. It decides how far things fall, so every run draws its own. Here their long side lies along the gap, and its seam is what the picture shows, from far to near
+sewn = { panel = [0.660, 0.508], gathered = 0.08, litres = [32.0, 1.5], cover_m = 0.0003, cord_m = 0.0042, piping = [[697.3, 596], [695.0, 610], [695.4, 628], [694.6, 649], [693.3, 680], [692.9, 711.7], [693.2, 719]] }
+
+[[objects]]
+id = "pillow_right"
+label = "right white pillow with dark piping"
+role = "dynamic"
+surface = "cotton"
+material = "pillow"
+prompt = { frame = 0, box = [695, 431, 1280, 720] }
+sewn = { panel = [0.660, 0.508], gathered = 0.08, litres = [32.0, 1.5], cover_m = 0.0003, cord_m = 0.0042, piping = [[702, 575], [703.3, 580.4], [704.4, 601], [706, 628], [707, 649], [707.5, 670], [709.2, 695], [709, 719]] }
+
+[[objects]]
+id = "ball"
+label = "brown tennis ball with a white line"
+role = "dynamic"
+surface = "felt"
+kind = "sphere"
+size_m = [0.067] # 65.4 to 68.6 mm by the rules of tennis
+size_sigma = 0.017
+hollow = true
+mass_kg = 0.0577 # 56.0 to 59.4 g by the rules
+drag = 0.02 # 1/m: air slows it by this times its speed squared
+prompt = { frame = 0, box = [297, 57, 407, 167] }
+
+[[objects]]
+id = "block"
+label = "red painted wooden block"
+role = "dynamic"
+surface = "paint"
+kind = "box"
+size_m = [0.0146, 0.0245, 0.075] # the block of the domino clip, by its proportions; its mass is not known
+size_sigma = 0.02
+rounding_m = 0.0014
+prompt = { frame = 0, box = [1006, 39, 1058, 161] }
+
+[[objects]]
+id = "gripper"
+label = "black gripper with blue pads"
+role = "background"
+prompt = { frame = 0, box = [292, 5, 439, 120] }
+
+[[objects]]
+id = "gripper_right"
+label = "black gripper with orange pads"
+role = "background"
+prompt = { frame = 0, box = [941, 5, 1068, 78] }
+
+[inputs]
+clip = "../data/clips/physiq-ball-and-block-fall/full-videos/take-1/30FPS/0002_full-videos_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4"
+
+# ---- up to the last frame before anything touches a pillow ----
+
+[steps.before] # block and ball are let go in frames 85 and 86; the first contact comes between 91 and 92
+use = "fall.cut"
+inputs = { clip = "clip" }
+params = { last = 90 }
+
+[steps.film] # the camera is checked on the sticker of the screen and on the gap between the pillows: the grippers turn a little before they open
+use = "ingest.clip"
+inputs = { clip = "before" }
+params = { still_in = [[500, 0, 600, 22], [640, 440, 760, 540], [680, 560, 726, 716]] }
+
+[steps.masks]
+use = "segment.track"
+inputs = { clip = "film" }
+
+[steps.start] # camera, bodies and first state. About two minutes of four cores
+use = "fall.start"
+inputs = { clip = "film", masks = "masks" }
+
+[steps.start.params]
+focal_px = [1070, 30] # the lens of the first clip at its wide end; the rim of the ball agrees
+readout_s = 0.0305 # of this camera in this mode, measured in two other clips
+curve = 1.25 # from the smear of the ball; the block's red lies outside what the file can hold and cannot tell
+hangs = 84
+falls = { ball = [88, 90], block = [87, 90] } # in 87 the pads still touch the ball
+film_frames = 240
+nodes = 900 # of each pillow, and some 450 more in cells of 8 mm around the place where something comes down
+
+# ---- what the pillows are made of, and the free runs ----
+
+[steps.scene] # from the block's first free frame on; both already fall
+use = "scene.build"
+inputs = { camera = "start", assets = "start", poses = "start" }
+params = { t0 = 2.9, soft_hz = 240.0 }
+
+[steps.prior] # frictions and masses, from tables
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "start" }
+params = { materials = { support = "laminate", cotton = "pillow", felt = "tennis ball", paint = "painted wood" } }
+
+[steps.material] # what the first clip says about the pillow: joint draws from the fit to its frames up to 130. Nothing of this clip is in them
+use = "fall.material"
+inputs = { assets = "start", table = "stage:physiq-ball-and-block-fall/params/002" }
+
+[steps.material.params] # with a loose upper layer, or stuffed evenly: the first clip prefers the layer, by how much hangs on the law of the cover. Counted 3 to 1
+take = { layer = 30, even = 10 }
+
+[steps.predict] # the best run, and one for every row, with its own filling, frictions, masses and start
+use = "fall.predict"
+inputs = { scene = "scene", params = "prior", camera = "start", poses = "start", material = "material" }
+runtime = { cpu = 8, memory_gb = 5, timeout_s = 1700 } # a quarter of an hour: three minutes for a run, eight at once
+
+[steps.predict.params]
+flies_until = 3.0 # frame 90, the last one measured
+# [[until s, step s], ...]: the first impact of both ends before 3.225 s, frame 96.7. There the step decides how high things hop, see fall/steps.py
+schedule = [[3.025, 0.004166666667], [3.225, 0.002083333333], [3.5, 0.004166666667], [3.7, 0.008333333333], [4.6, 0.016666666667], [7.966666667, 0.033333333333]]
+settle = 8
+frames = [95, 100, 110, 130, 150, 200, 239]
+at_once = 8
+within_s = 1500
+
+[steps.predict.params.start] # sigma of ball and block in frame 90, from drawn falls with known truth; along the view (y) from the size of the ball. What the filling does to the height is drawn by itself
+place = [0.002, 0.011, 0.003]
+speed = [0.015, 0.04, 0.01]
+turn = [0.06, 0.04, 0.04]
+spin = [0.5, 0.4, 0.3]
+
+[steps.seal] # one file with everything that is said about the frames after 90. Its sha256 is kept elsewhere before anybody looks
+use = "fall.seal"
+inputs = { report = "predict", clip = "film", camera = "start", poses = "start", scene = "scene", params = "prior", material = "material" }
+
+[steps.seal.params]
+title = "A ball and a block fall on two pillows: what they do after frame 90"
+what = [
+  "**The scene has no wall behind the pillows. What a ball does after it has rolled off behind is not predicted, only that and when it does.** Frame 0 of the three views, which was not used, says where the wall is: the rail of the screen stands 97 cm from the camera, 27 cm behind the place where the ball hangs, and that is about where the pillows end in this scene. A ball that rolls off here would meet the wall in the film at about that moment.",
+  "A tennis ball and a wooden block are let go by two grippers and fall on two pillows (Physics-IQ, scenario ball-and-block-fall, take 1, centre view, 30 frames a second, 240 frames; CC BY 4.0). This file says what they do after frame 90. It was written before anybody who worked on it had opened a later frame.",
+  "What the pillow is made of comes from another film, in which a kettlebell is let down on the same kind of pillow. Of this film only the start was measured: the camera, the two pillows as they lie, and how ball and block fall in frames 87 to 90.",
+  "One run has every number at its middle. The other 40 draw all numbers from their doubts: 30 with a loose upper layer in the pillow, 10 with an even filling, because the first film prefers the layer by about 20 to 1, a number that hangs on the law of the cover and was cut to 3 to 1.",
+]
+known_and_not_used = [
+  "The ball falls 23.2 +- 0.5 cm by the three views of frame 0. The centre view alone, which is all that went in, gives less, see `fell_m`. A longer fall would mean a harder blow and a later touch.",
+  "The left pillow has a shallow dimple about 6 cm to the left of the place where the ball comes down and 3 cm behind it, and both pillows have folds. The scene has neither. A ball that rolls slowly may stay in that dimple.",
+  "At 03:04 on 28 December 2026 a wrong command wrote the frames 91 to 175 as picture files into the folder of the one who set this up. Nobody opened them, and they were deleted within a minute. From then on there was only a copy of the film that ends in frame 90.",
+  "Of the side views frame 0 was looked at, to check the camera and to find the wall. Nothing of take 2, and no table or paper that says where ball and block end up.",
+]
+assumes = [
+  "The ball: 67.0 mm (rules of tennis: 65.4 to 68.6), 57.7 g, a hollow sphere. Gravity gives the same size to 1 %. The block: 14.6 x 24.5 x 75.0 mm by its proportions and by gravity, 620 kg/m3 with a sigma of 20 %. Nobody weighed either of them.",
+  "Friction of ball and block on the cover 0.35, with a factor of 1.7 up or down: a first guess, not a measurement. Mass and friction are drawn like everything else.",
+  "Two pillows of one make: panels of 66.0 x 50.8 cm, the seam sewn 8 % shorter, 31.7 +- 1.4 litres in each (32.0 +- 1.5 before the centre view was asked). Only the line in which they end against the wall and the gap between them are seen; the rest of their shape is what such a cover does when it is filled. They lie still on a table without an end.",
+  "The camera stands still, with a focal length of 1070 +- 30 px on 1280 x 720. It reads its rows within 30.5 ms, a number from two other films of the same camera.",
+  "The loose layer is a state and not a material: a pillow has it when it was shaken up before the take. Nobody knows whether these were, so its thickness is drawn evenly from none to that of the first film.",
+  "Engine: SuperDex Physics 1.2.0 with our laws of a filling and of a woven cover, in the version that made the fit. The covers of the two pillows do not feel each other, each one feels only the filling of its neighbour. Bouncing off without a dent (restitution) is left out.",
+  "**The step.** Work lost in a push: 0.47 of it, held and not drawn. An implicit step loses some by itself, and that decides how high things hop. One impact of the ball with everything else the same, height of the hop from its lowest point: 10.5 cm with steps of 1/240 s, 11.9 with 1/480, 12.7 with 1/960, each with as much loss added as is missing for one length of the step. The differences halve every time, so the limit for a step of no length is 13.4 cm. Steps of 1/480 s with nothing added give 13.4 cm, the same lowest point to 0.2 mm and the same frame of the top to 0.1. They are used up to frame 96.7, which is the first impact of both; then 1/240 s up to 105, 1/120 up to 111, 1/60 up to 138 and 1/30. So later hops are too low, by about a fifth.",
+  "That loss is set for a push of 80 ms. The ball's push lasts 100 ms in these runs, so it loses 0.37 of the work instead of 0.47. With the loss meant for its own length the first hop would be about 1 cm lower.",
+  "Frames of a first touch are good to 0.06 frame up to 96.7: the engine sees a touch only at the end of a step.",
+]
+may_go_wrong = [
+  "The first film is one slow push of 1.4 s under a weight that is let down. Here the push lasts some 100 ms. That a filling may answer a fast push more stiffly, and that air has to leave through the cover, is in no law here. Then the dents would be shallower than predicted.",
+  "The cover's shear in the fit (176 N/m) lies above what pure cotton has (25 to 149), so the first film may be hiding something else in it.",
+  "The height to which the seam rises in the first film is not explained by the fit.",
+  "The pillow's body is made of cells of 8 mm where ball and block land and of some 36 mm elsewhere; the cover has its nodes 14 mm apart there and up to 32 mm elsewhere. The fit was made with 13 mm. A thing that hops away from the place of its first touch lands on the coarser part. How much hangs on these meshes was not tried.",
+  "Whether a ball stays on the round top of a pillow or rolls off is decided by small slopes. The top is seen from one side only, and its slope along the view comes from the model of the pillow.",
+  "A block that lands on its edge tips to one side or the other by a hair. Where the runs split, the shares say so, and the median of a place may lie where no run ends.",
+]
+
+[results]
+rollout = "predict.rollout"
+report = "seal.report"

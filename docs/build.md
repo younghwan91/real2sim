@@ -31,6 +31,7 @@ format. All other recipes try one area on results in the stage, which is not in 
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `softshape` | pillows, the weight above them and the room around them. `softshape.build`: `clip`, `masks`, `camera` → `camera`, `assets`, `poses`, from one still picture and a few frames before the contact; the recipe says from how large panels a pillow was sewn. `softshape.fill`: `assets` → `assets` with the filling cut anew |
 | `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
+| `fall` | things that are let go above two pillows, for a prediction that nobody can have fitted. `fall.cut`: `clip` → `clip` up to the last frame before anything touches; all other steps read that copy. `fall.start`: `clip`, `masks` → `camera`, `assets`, `poses`, with the lengths from what falls, checked by gravity; `fall.material`: `assets`, `params` → `params`, the numbers that a fit to another clip has left open; `fall.predict`: `scene`, `params`, `camera`, `poses`, `material` → `rollout` of the best numbers, and a `report` on one run for every draw; `fall.seal`: all of these → `report` with `prediction.json` and its sha256; `fall.score`: `sealed`, `masks` of the whole film → `report`, for that very file only |
 | `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
@@ -112,6 +113,8 @@ track, and a look put together by a script. It was not drawn again.
   scores, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers
   with a graphics card for the pictures, and more than an hour for the scores. The fine folds of the cloth are no part of it: `bench/soft` presses them
   afterwards, 5 minutes on a graphics card.
+- `fall.predict` made the sealed runs below with an earlier adapter of SuperDex. With the one that is here it has run on a small drawn pillow only: with even steps its loop
+  gives the adapter's own run back, to 0.01 mm (`tests/engines_superdex/test_superdex_fall.py`).
 - `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
   made with scripts from the same run they are 1.0 level apart in the median at frame 88 and 1.7 at frame 200 (95 %: 7.0 and 11.3). The clip itself is 13 to 14
   levels away from both at the end.
@@ -223,11 +226,12 @@ rented computer, without loading.
 - **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
   quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
   of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
-  touch (`start_beside_mm` in the settings of the rollout). No triangle of the cover should have less
-  than 40 % of the area of its cut: a body with a crushed hidden corner, 37 triangles below 20 %, was given up in 28 of 38 runs with a loose top. `softshape.build`
-  lets such corners out again now (`softshape/ears.py`): on that body the smallest share goes from 1 % to 59 %, and 109 more pixels of the wall behind the gap are
-  covered. With the numbers of the last fit both start: before anything touches it the crushed cover creeps by up to 1.9 mm in 0.3 s, the other one by 0.5. That
-  one also ran through all 6.5 s and is touched in frame 89.0, the film in 88.5. How often it starts with other numbers has not been counted.
+  touch (`start_beside_mm` in the settings of the rollout). `softshape.build` lets crushed corners of a
+  cover out again (`softshape/ears.py`): on the body of the clip the smallest share that a triangle has of its cut goes from 1 % to 59 %, and 109 more pixels of the wall
+  behind the gap are covered. With the numbers of the last fit the crushed cover creeps by up to 1.9 mm in 0.3 s before anything touches it, the other one by 0.5; that
+  one also ran through all 6.5 s and is touched in frame 89.0, the film in 88.5.
+- **Whether this pillow starts at all hangs on its numbers and not on that corner.** Of eight random sets from the first guess six start with either body. The same two fail
+  with both, those with the loosest top: it has 3 % of the stiffness below it. The two pillows of `pillow-drop.toml` found no start until their corners were let out.
 - **`sysid.soft` fits a pillow to one weight that sinks into it**, frames up to 130 only: a few hundred runs with the weight led along its measured way, a fast stand-in
   learnt from them, and draws that keep the doubt. What it says holds for one engine, one library and one mesh. `young` is known to about 25 % inside of
   the law; another law moves it by a third. The film prefers a pillow whose top is still loose, by 10 to 20 to 1, and that hangs on the law of the cover. **How high the seam rises is not explained**: the
@@ -371,6 +375,9 @@ had 11 and 15.
 - **Wrong: what comes after.** The real pillow gives back about 9 % of the blow, ours 48 %. Our `loss` comes from slow presses of a filling that had been pressed
   before, and the engine takes the same share every time. This film cannot tell what is missing: that a faster press loses more, or that the first press does.
 - The rest of this take has been seen now and cannot be a test again. Take 2 has not been opened.
+
+`recipes/pillow-drop.toml` makes such a file, and `recipes/pillow-drop-score.toml` holds the sealed one against the film; both come with
+`fetch_clip.py physiq-ball-and-block-fall`. What was known, what was assumed and what might go wrong stood in it before the score.
 
 ## When a pick has lost
 

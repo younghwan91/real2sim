@@ -18,6 +18,18 @@
         "attribution": "Copyright 2024 DeepMind Technologies Limited",
         "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
       }
+    },
+    {
+      "id": "real2sim",
+      "name": "real2sim, a prediction of this clip that was sealed before anybody had seen what happens",
+      "page": "https://github.com/younghwan91/real2sim/releases/tag/data",
+      "url_prefix": "https://github.com/younghwan91/real2sim/releases/download/data/",
+      "revision_note": "a file there is never replaced: another prediction gets another number",
+      "licence": {
+        "name": "CC BY-NC 4.0 (made with the help of pi4, whose licence forbids commercial use)",
+        "statement_url": "https://github.com/yyfz/Pi4",
+        "attribution": "prediction-1/note.json names whose work is in it"
+      }
     }
   ],
   "files": [
@@ -170,10 +182,34 @@
       "fetched_utc": "2026-12-27T13:22:09Z",
       "http_status": 200,
       "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "prediction-1/prediction.json",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/ball-and-block-prediction-1.json",
+      "size": 696993,
+      "sha256": "87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5",
+      "fetched_utc": "2026-12-27T22:35:12Z"
+    },
+    {
+      "path": "prediction-1/report.json",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/ball-and-block-prediction-1-report.json",
+      "size": 5349,
+      "sha256": "d20fc36fe21eb721b60d0be0fc307fed6262c01faaccc35fac648647d4c59748",
+      "fetched_utc": "2026-12-27T22:35:12Z"
+    },
+    {
+      "path": "prediction-1/note.json",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/ball-and-block-prediction-1-note.json",
+      "size": 1310,
+      "sha256": "85a469291e85172d52dfe1c07b8ee020734189727fee8d0a198c9bee65a0f9cc",
+      "fetched_utc": "2026-12-27T22:35:12Z"
     }
   ],
-  "file_count": 15,
-  "total_bytes": 45343976,
+  "file_count": 18,
+  "total_bytes": 46047628,
   "derived_files": [
     {
       "path": "source.json",
