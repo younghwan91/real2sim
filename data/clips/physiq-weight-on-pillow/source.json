@@ -1,0 +1,203 @@
+{
+  "clip": "physiq-weight-on-pillow",
+  "title": "Physics-IQ scenario 'weight-on-pillow': three views, two takes",
+  "date_fetched": "2026-12-28",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-28 (KST), README.md at commit 4d3a79acc3e4c1ed12c8a8824997260762fc1ac1 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0193_full-videos_30FPS_perspective-left_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0193_full-videos_30FPS_perspective-left_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 8065074,
+      "sha256": "da970743ea4960c91805a70031136298f06554dc6fc0b7a00422c82433dd8b99",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0194_full-videos_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0194_full-videos_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 8293335,
+      "sha256": "9fdac43d48ed18ff5f8ae1250f9d94c3f000d057fc928178da99215ef968a90e",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0195_full-videos_30FPS_perspective-right_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0195_full-videos_30FPS_perspective-right_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 8067819,
+      "sha256": "9b2fb114219a190480184258ec76351ab868cc038e5dc2153437b969e6dc5d46",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0391_full-videos_30FPS_perspective-left_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0391_full-videos_30FPS_perspective-left_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 8491655,
+      "sha256": "bcc03b1d1e9399ea4def7ee2c05e7d0c4feebc2dc476676ff87c6302af9b5436",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0392_full-videos_30FPS_perspective-center_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0392_full-videos_30FPS_perspective-center_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 7881335,
+      "sha256": "f650fcddde6e87970e3dbe9467d69b8d172b6d089bed8e1437b379e3f0a65999",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0393_full-videos_30FPS_perspective-right_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0393_full-videos_30FPS_perspective-right_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 6680525,
+      "sha256": "0d2b936649893aaf483ed700717356101504a0f4d511efac0afceda5a213af1a",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "video-masks/real/30FPS/0193_video-masks_30FPS_perspective-left_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0193_video-masks_30FPS_perspective-left_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 11782380,
+      "sha256": "36ea66046107e4a67985b6f727ffc1590b7c9ef49984fdf028d1ecbebfdadd96",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0194_video-masks_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0194_video-masks_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 10099154,
+      "sha256": "2ded830c9d66a0f9fba09632f816ce8a0bceefe0abda4db216f62b582a80739a",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0195_video-masks_30FPS_perspective-right_take-1_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0195_video-masks_30FPS_perspective-right_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 9629213,
+      "sha256": "bc4691946a5b336450b9e003b2c8981231f87260f7c77f020fcfc55677bd5453",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0391_video-masks_30FPS_perspective-left_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0391_video-masks_30FPS_perspective-left_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 10392363,
+      "sha256": "327d2b1d5726ff377007699949a7657c43ee953e77c981da06be1a98a4662a4a",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "video-masks/real/30FPS/0392_video-masks_30FPS_perspective-center_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0392_video-masks_30FPS_perspective-center_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 8576279,
+      "sha256": "0f20d459f3460bde5afd6e75db13553f51641efc1f35943eebfde4f6a354792a",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "video-masks/real/30FPS/0393_video-masks_30FPS_perspective-right_take-2_trimmed-weight-on-pillow.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0393_video-masks_30FPS_perspective-right_take-2_trimmed-weight-on-pillow.mp4",
+      "size": 8611878,
+      "sha256": "84bb8e36ce93c5531cf9c06a6d199e6da070bcda8894a060adf2213ad9ab5c17",
+      "fetched_utc": "2026-12-27T17:13:00Z",
+      "http_status": 200,
+      "remote_check": "gcs size: match; hashed without being decoded, closed until the exam"
+    },
+    {
+      "path": "switch-frames/0193_switch-frames_anyFPS_perspective-left_trimmed-weight-on-pillow.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0193_switch-frames_anyFPS_perspective-left_trimmed-weight-on-pillow.jpg",
+      "size": 750575,
+      "sha256": "ffedfdc89ab684553479b5d580f1a7493d3eec08ff5382556d38cb05e6521669",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0194_switch-frames_anyFPS_perspective-center_trimmed-weight-on-pillow.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0194_switch-frames_anyFPS_perspective-center_trimmed-weight-on-pillow.jpg",
+      "size": 754731,
+      "sha256": "8c46c63406246424132f55f52d9389ba48c82f6f1431c4217b76212f9b2d880e",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0195_switch-frames_anyFPS_perspective-right_trimmed-weight-on-pillow.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0195_switch-frames_anyFPS_perspective-right_trimmed-weight-on-pillow.jpg",
+      "size": 595294,
+      "sha256": "aca287dbe2d0dab6efb5a42a47b3053eb8e292ffd5963b03643367099f3afae7",
+      "fetched_utc": "2026-12-27T17:03:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 15,
+  "total_bytes": 108671610,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "a script that is not in this repository"
+    },
+    {
+      "path": "contact_sheet.jpg",
+      "made_by": "spikes/clips/contact.sh on full-videos/take-1/30FPS/0194_full-videos_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4",
+      "size": 167594,
+      "sha256": "88d94d849b9535b3caaf31120c2117fce55257ed91bc0f187d5baa4e0dadf6d2"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "split-videos (first 3 s of take 1, last 5 s of both takes) and the same files at 8, 16 and 24 fps",
+      "why": "cuts and resampled copies of the 30 fps files listed here"
+    }
+  ],
+  "notes": [
+    "A kettlebell with '30 LB' written on it (13.6 kg) is let down on a strap onto the left one of two pillows; a sheet of paper held by a gripper is lowered onto the right one.",
+    "Take 1, centre view, is the input. The left and right views of take 1 check shapes and are never read by the pipeline.",
+    "Take 2 is held out: it is scored only, and no parameter comes from it.",
+    "The motion masks are the benchmark's own; they check masks and are no input.",
+    "The first 48 frames of take 1, centre view, repeat one picture.",
+    "Known: the weight. The size of the pillows is not stated; the same two pillows lie in physiq-ball-and-block-fall."
+  ]
+}

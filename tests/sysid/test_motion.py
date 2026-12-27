@@ -27,6 +27,20 @@ def test_the_true_motion_has_no_error_and_a_wrong_one_the_right_size(truth_domin
     assert abs(motion.late(late) - 3) < 0.1
 
 
+def test_a_video_that_ends_before_the_rest_has_no_resting_places(truth_domino):
+    scene, poses, camera, assets = (truth_domino.load(name) for name in NEEDED)
+    whole = Motion(scene, poses, camera, assets)
+    middle = int(np.flatnonzero(poses.t == whole.t[whole.rest // 2])[0])
+    cut = {i: np.where(np.arange(len(poses.t))[:, None] < middle, x, np.nan) for i, x in poses.pos.items()}
+    moving = Motion(scene, dataclasses.replace(poses, pos=cut), camera, assets)
+    rollout = truth_domino.load("rollout")
+    assert set(whole.parts) == {"moving", "rest"} and set(moving.parts) == {"moving"}
+    assert moving.parts["moving"].all() and "rest" not in moving.table([rollout])["all"]
+    assert (moving.residuals([rollout]) ** 2).sum() < 1e-3
+    late = dataclasses.replace(rollout, t=rollout.t + moving.step)
+    assert (moving.residuals([late]) ** 2).sum() > 0.05  # one frame late
+
+
 def test_the_turns_of_a_box_that_look_the_same_are_the_same(truth_domino):
     scene, poses, camera, assets = (truth_domino.load(name) for name in NEEDED)
     turns, rng = geom.box_turns(np.array(assets.items[0].collision[0].size)), np.random.default_rng(0)

@@ -1,5 +1,5 @@
 # The physical numbers of the first real clip, take 1: first guesses from tables, then the fit in MuJoCo, and how close its motion is.
-# One minute on 16 cores.
+# A minute or two on 16 cores (estimated from the cost of a run).
 #
 #     r2s run recipes/sysid.toml
 #

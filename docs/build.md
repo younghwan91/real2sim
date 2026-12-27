@@ -23,7 +23,7 @@ on results in the stage, which is not in the repository.
 | `segment` | `segment.track`: `clip` → `masks` |
 | `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
 | `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given |
-| `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
+| `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
@@ -118,6 +118,13 @@ track, and a look put together by a script. It was not drawn again.
   elliptic one. Bullet 4 takes friction, mass and restitution only through its body records.
 - MuJoCo's own solver lifts everything that slides, by friction times slip. Our adapter solves each step until that lift is gone
   (`engines/mujoco/contact.py`) and is then twice as slow: about 12 times faster than real time for the domino.
+- **Soft things in MuJoCo 4.2.0: let the surface triangles touch, not the tetrahedra.** Between the tetrahedra of a flex and any other shape (box,
+  convex mesh; collision flags change nothing) MuJoCo loses contacts, each for a single step: with a cube of foam under a plate in 13 of 235 steps, 1 to
+  4 of the 25 contacts. A pressed node that has lost its contact is millimetres deep one step later: 7.3 mm there, where the triangles lost none and
+  stayed within 0.5 to 1.2 mm. `engines/mujoco/soft.py` puts a second flex of triangles on the same nodes, which is also the cover.
+- **A soft scene misses the limit for speed today** (gate 7, real time): 24.9 s for 6.5 s of a weight on a pillow with 895 nodes, a quarter of it. The law,
+  the cells, the contacts and the rope are tested against formulas (`tests/engines/test_filling.py`, `test_pillows.py`); the numbers of the pillow are first
+  guesses, fitted to nothing yet.
 
 ## The engine beside measured motion
 

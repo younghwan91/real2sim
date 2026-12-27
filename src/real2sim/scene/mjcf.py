@@ -1,4 +1,4 @@
-"""`scene.xml`: geometry only, as docs/contract.md says. What the contacts are like is the engine's business."""
+"""`scene.xml`: the rigid things' geometry only, as docs/contract.md says. What the contacts are like is the engine's business."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ Pose = tuple[np.ndarray, np.ndarray]
 
 def write(folder: Path, assets: Assets, start: Mapping[str, Pose]) -> Path:
     """`scene.xml` and the meshes it needs in `folder`, every body where `start` puts it."""
-    items = [a for a in assets.items if a.role != "background"]
+    items = [a for a in assets.items if a.role not in ("background", "drawn") and not a.soft]
     meshes = sorted({s.mesh for a in items for s in a.collision if s.mesh})
     folder.mkdir(parents=True, exist_ok=True)
     for name in meshes:

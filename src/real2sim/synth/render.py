@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import mujoco
@@ -24,7 +25,7 @@ from mujoco.egl import GLContext
 from OpenGL import GL
 
 from ..contract import Camera, geom, media
-from ..contract.mesh import box, write_obj
+from ..contract.mesh import Mesh, box, write_obj
 from .scenes import solid_angle
 from .stage import Stage
 
@@ -34,7 +35,14 @@ TABLE = (1.4, 0.7, 0.03)  # m; its back edge is 0.25 m behind the scene's centre
 BACKGROUND_ALPHA = 0.996
 
 Window = tuple[int, int, int, int]  # x0, y0, x1, y1 in pixels
-Placed = tuple[np.ndarray, np.ndarray]  # (..., B, 3) and (..., B, 3, 3) of all bodies, as the renderer wants them
+
+
+class Placed(NamedTuple):
+    """All bodies at some times, as the renderer wants them."""
+
+    pos: np.ndarray  # (..., B, 3)
+    mat: np.ndarray  # (..., B, 3, 3)
+    bent: Mapping[int, np.ndarray]  # number of a soft body -> (..., V, 3) m, its vertices in the world
 
 
 @dataclass
@@ -123,6 +131,13 @@ class Renderer:
             vertices = model.mesh_vert[first : first + count]
             self.boxes[n] = np.where(corner, vertices.max(0), vertices.min(0))
 
+        self.soft: dict[int, tuple[int, np.ndarray]] = {}  # number of a soft body -> its mesh, the faces
+        for n, b in enumerate(stage.bodies):
+            if b.soft:
+                self.soft[n] = int(model.geom_dataid[geoms[n]]), b.mesh.faces
+                assert (
+                    model.mesh_vertnum[self.soft[n][0]] == model.mesh_normalnum[self.soft[n][0]] == len(b.mesh.vertices)
+                )
         light = next(x for x in stage.lights if x.kind == "sun")
         place = np.arange(samples) + 0.5
         radius, angle = np.tan(light.size[0] / 2) * np.sqrt(place / samples), 2.399963 * place  # golden angle
@@ -139,14 +154,19 @@ class Renderer:
         self.context.free()
         self.gl.free()
 
-    def place(self, pos: np.ndarray, quat: np.ndarray) -> Placed:
-        """From poses of all bodies, (..., B, 3) and (..., B, 4)."""
+    def place(self, pos: np.ndarray, quat: np.ndarray, bent: Mapping[int, np.ndarray] | None = None) -> Placed:
+        """From poses of all bodies, (..., B, 3) and (..., B, 4), and the vertices (..., V, 3) of the soft ones in the world;
+        the pose of a soft one is that of the world."""
         R = geom.quat_to_mat(quat)
-        return pos + np.einsum("...ij,...j->...i", R, self.local[0]), R @ self.local[1]
+        return Placed(pos + np.einsum("...ij,...j->...i", R, self.local[0]), R @ self.local[1], bent or {})
 
     def corners(self, placed: Placed) -> np.ndarray:
         """(..., B, 8, 3) corners of a box around each body."""
-        return np.einsum("...ij,...cj->...ci", placed[1], self.boxes) + placed[0][..., None, :]
+        corners = np.einsum("...ij,...cj->...ci", placed.mat, self.boxes) + placed.pos[..., None, :]
+        for n, x in placed.bent.items():
+            low, high = x.min(-2)[..., None, :], x.max(-2)[..., None, :]
+            corners[..., n, :, :] = np.where(np.indices((2, 2, 2)).reshape(3, -1).T, high, low)
+        return corners
 
     def reach(self, eye: Eye, placed: Placed) -> np.ndarray:
         """(B, 4) the window that shows each body, or can receive its shadow, at any of the N times of `placed`."""
@@ -162,7 +182,8 @@ class Renderer:
     def bare(self, eye: Eye) -> np.ndarray:
         """(H, W, 3) light of the scene without the bodies."""
         self._show(False)
-        nowhere = np.zeros((self.samples, len(self.bodies), 3)), np.zeros((self.samples, len(self.bodies), 3, 3))
+        count = self.samples, len(self.bodies)
+        nowhere = Placed(np.zeros((*count, 3)), np.zeros((*count, 3, 3)), {})
         picture = self.layers(eye, (0, 0, *eye.drawn.size), nowhere, 0.0, 0.0, self.samples)[2]
         self._show(True)
         return picture
@@ -186,9 +207,9 @@ class Renderer:
                 continue
             band = slice(rows[0], rows[-1] + 1)
             k = self.order[n % self.samples]
-            self._put(placed[0][n + early], placed[1][n + early])
+            self._put(placed, n + early)
             sun = self.scene.lights[1]
-            sun.dir[:], sun.pos[:] = self.sun[k], self.model.stat.center - 0.6 * self.sun[k]
+            sun.dir[:], sun.pos[:] = self.sun[k], self.model.stat.center - 2 * self.model.stat.extent * self.sun[k]
             picture = self._draw(eye.drawn, (x0, y0 + band.start, x1, y0 + band.stop), self.jitter[k])
             # Each light adds the alpha of the surface once, so it is a multiple of 1 or of BACKGROUND_ALPHA.
             body = np.where(np.abs(picture[..., 3] - np.round(picture[..., 3])) < 0.002, share[band], 0)
@@ -213,7 +234,7 @@ class Renderer:
             if not len(rows):
                 continue
             band = slice(rows[0], rows[-1] + 1)
-            self._put(placed[0][n], placed[1][n])
+            self._put(placed, n)
             code = np.round(self._draw(eye.drawn, (x0, y0 + band.start, x1, y0 + band.stop))[..., :3] * 255).astype(int)
             out[band][mine[band]] = numbers[code @ [1, 256, 65536] - 1][mine[band]]
         return out
@@ -227,9 +248,16 @@ class Renderer:
         for drawn in self.bodies:
             drawn.type = kind.value
 
-    def _put(self, pos: np.ndarray, mat: np.ndarray) -> None:
-        for drawn, p, m in zip(self.bodies, pos, mat):
+    def _put(self, placed: Placed, n: int) -> None:
+        for drawn, p, m in zip(self.bodies, placed.pos[n], placed.mat[n]):
             drawn.pos[:], drawn.mat[:] = p, m
+        for body, x in placed.bent.items():
+            mesh, faces = self.soft[body]
+            first, count = self.model.mesh_vertadr[mesh], self.model.mesh_vertnum[mesh]
+            self.model.mesh_vert[first : first + count] = (x[n] - placed.pos[n][body]) @ placed.mat[n][body]
+            first, count = self.model.mesh_normaladr[mesh], self.model.mesh_normalnum[mesh]
+            self.model.mesh_normal[first : first + count] = smooth(x[n], faces) @ placed.mat[n][body]
+            mujoco.mjr_uploadMesh(self.model, self.context, mesh)
 
     def _draw(self, camera: Camera, window: Window, shift: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
         """(H, W, 4) of the window. `shift` moves the sampled point away from the pixel centre, in pixels."""
@@ -250,6 +278,23 @@ class Renderer:
         return pixels[::-1]  # OpenGL counts rows from the bottom
 
 
+def smooth(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """(V, 3) one normal per vertex, the mean of its faces by their area."""
+    a, b, c = np.moveaxis(vertices[faces], 1, 0)
+    big = np.cross(b - a, c - a)
+    total = np.stack([np.bincount(faces.ravel(), np.repeat(x, 3), len(vertices)) for x in big.T], -1)
+    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-300)
+
+
+def _write_soft(path: Path, mesh: Mesh) -> None:
+    """With one normal for every vertex, in the same order, so that both can be replaced in the compiled model."""
+    lines = [f"v {_n(x)}" for x in mesh.vertices] + [f"vn {_n(x)}" for x in smooth(mesh.vertices, mesh.faces)]
+    lines += [f"vt {_n(x)}" for x in mesh.uv.reshape(-1, 2)]
+    for f, (a, b, c) in enumerate(mesh.faces + 1):
+        lines.append(f"f {a}/{3 * f + 1}/{a} {b}/{3 * f + 2}/{b} {c}/{3 * f + 3}/{c}")
+    path.write_text("\n".join(lines) + "\n")
+
+
 def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
     """A model that only holds what is seen."""
     world, sun = (next(x for x in stage.lights if x.kind == kind) for kind in ("world", "sun"))
@@ -260,8 +305,14 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
     fixed = [name for name, *_ in things]
     things += [(b.id, b.mesh, b.color, b.texture) for b in stage.bodies]
     assets, geoms = [], []
+    bending = [b.id for b in stage.bodies if b.soft]
+    # There is nothing behind table and wall; a strap is so far from the wall that a few places on the sun give stripes.
+    no_shadow = ["table", "wall", *(b.id for b in stage.bodies if b.role == "drawn")]
     for name, mesh, color, image in things:
-        write_obj(folder / f"{name}.obj", mesh)
+        if name in bending:
+            _write_soft(folder / f"{name}.obj", mesh)
+        else:
+            write_obj(folder / f"{name}.obj", mesh)
         assets.append(f'<mesh name="{name}" file="{name}.obj"/>')
         if image is not None:
             media.write_image(folder / f"{name}.png", image)
@@ -269,7 +320,7 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
         look = f'rgba="{_n(color)} {BACKGROUND_ALPHA if name in fixed else 1}"'
         look += "" if image is None else f' texture="{name}"'
         assets.append(f'<material name="{name}" {look} specular="0" shininess="0"/>')
-        shadow = "" if name not in ("table", "wall") else 'castshadow="false"'  # there is nothing behind them
+        shadow = 'castshadow="false"' if name in no_shadow else ""
         geoms.append(f'<geom name="{name}" type="mesh" mesh="{name}" material="{name}" {shadow}/>')
     # Irradiance / pi is what OpenGL calls the diffuse colour of a light.
     diffuse = np.array(sun.radiance) * solid_angle(sun.size[0]) / np.pi
@@ -281,7 +332,7 @@ def _film_xml(stage: Stage, size: tuple[int, int], folder: Path) -> Path:
         <quality shadowsize="512" offsamples="0"/>
         <map shadowclip="1"/>
       </visual>
-      <statistic center="{_n(stage.T_world_table[:3, 3])}" extent="0.3"/>
+      <statistic center="{_n(stage.T_world_table[:3, 3])}" extent="{stage.reach}"/>
       <asset>{"".join(assets)}</asset>
       <worldbody>
         <light type="directional" diffuse="{_n(diffuse)}" specular="0 0 0"/>

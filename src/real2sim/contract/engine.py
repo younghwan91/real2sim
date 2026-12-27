@@ -38,10 +38,8 @@ def placed(scene: Scene, values: Mapping[str, float]) -> Scene:
     thing turns about the vertical through its centre of mass, as a rigid one does; a rope moves with the thing on it.
     """
     pos0, quat0, soft0, driver_t = dict(scene.pos0), dict(scene.quat0), dict(scene.soft0), dict(scene.driver_t)
-    ropes = [
-        dataclasses.replace(r, let_go=values.get(f"/ropes/{r.id}:let_go", r.let_go), top=list(r.top))
-        for r in scene.ropes
-    ]
+    told = ({k: values.get(f"/ropes/{r.id}:{k}", getattr(r, k)) for k in ("let_go", "stretch")} for r in scene.ropes)
+    ropes = [dataclasses.replace(r, **numbers) for r, numbers in zip(scene.ropes, told)]
     for i in [*scene.pos0, *scene.soft0]:
         dx, dy, yaw = (values.get(f"/objects/{i}:{k}", 0.0) for k in ("dx", "dy", "dyaw"))
         turn = np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)])
@@ -57,7 +55,7 @@ def placed(scene: Scene, values: Mapping[str, float]) -> Scene:
                 soft0[i] = moved(scene.soft0[i])
             for r in ropes:
                 if r.body == i:
-                    r.top = moved(r.top).tolist()
+                    r.top, r.path = moved(r.top).tolist(), [[t, *moved(place)] for t, *place in r.path]
     for i in scene.driver_t:
         driver_t[i] = scene.driver_t[i] + values.get(f"/drivers/{i}:delay", 0.0)
     return dataclasses.replace(scene, pos0=pos0, quat0=quat0, soft0=soft0, driver_t=driver_t, ropes=ropes)

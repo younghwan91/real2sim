@@ -112,6 +112,14 @@ def on_table(asset: Asset, meshes: Path | None, pos: np.ndarray, quat: np.ndarra
     return laid(*_moved(pos, quat, spread[:, known] @ np.linalg.solve(spread[np.ix_(known, known)], needed)))
 
 
+def over(support: list[list[float]], points: np.ndarray) -> np.ndarray:
+    """(N,) which of these points (N, 3) in the world are above the table top and not beside it."""
+    ahead = [np.subtract(b, a) for a, b in zip(support, [*support[1:], *support[:1]])]
+    beside = [points[:, :2] - a for a in support]
+    left = [e[0] * p[:, 1] - e[1] * p[:, 0] >= 0 for e, p in zip(ahead, beside)]
+    return np.all(left, axis=0) if left else np.ones(len(points), bool)
+
+
 def _lowest(points: np.ndarray, radius: np.ndarray, quat: np.ndarray) -> float:
     """How far the lowest point is above the origin of the body."""
     return float((points @ geom.quat_to_mat(quat)[2] - radius).min())

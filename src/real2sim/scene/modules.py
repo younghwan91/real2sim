@@ -9,7 +9,15 @@ from ..contract import Assets, Camera, Job, Poses, Scene, module
     "scene.build",
     inputs={"camera": Camera, "assets": Assets, "poses": Poses},
     outputs={"scene": Scene},
-    params={"t0": 0.0, "record_hz": 480.0, "driver_frames": None},  # [first, last] before the driver touches anything
+    params={
+        "t0": 0.0,
+        "record_hz": 480.0,
+        "soft_hz": 60.0,  # of the nodes of soft things
+        "driver_frames": None,  # [first, last] before the driver touches anything
+        "rope_frames": None,  # [first, last] in which a hand lets a thing down evenly and it touches nothing
+        "rope_m": 1.0,  # from the thing up to the hand, which nobody sees, when the strap carries the thing
+        "rope_stretch": 1.0,  # its length then over its length without a load; 1: it does not stretch
+    },
 )
 def build(job: Job) -> None:
     from .build import scene

@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Params, Poses, Refused, Scene, call, geom
+from real2sim.contract import Params, Poses, Refused, Scene, Soft, call, geom
+from real2sim.sysid import fit as fit_module
 from real2sim.sysid.modules import fit, priors
 from real2sim.sysid.motion import WIDTH, Motion, box_corners
 
@@ -60,6 +61,13 @@ def tracked(truth, seed: int) -> tuple[Scene, Poses]:
     return dataclasses.replace(scene, driver_t=late), poses
 
 
+def test_a_soft_thing_is_not_left_out_in_silence(truth_slide_bounce, tmp_path):
+    scene = dataclasses.replace(truth_slide_bounce.load("scene"), soft={"pillow": Soft("solid")})
+    others = [truth_slide_bounce.load(name) for name in ("params", "poses", "camera", "assets")]
+    with pytest.raises(Refused, match="soft_things: pillow"):
+        fit_module.fit(scene, *others, "mujoco", "fixed", {}, [], rollouts=16, seeds=1, seed=0)
+
+
 def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     params, shared, job = fitted(truth_slide_bounce, tmp_path, rollouts=480)
     slides, true = params.values["/pairs/box__support:friction"], truth_slide_bounce.load("params")
@@ -70,9 +78,34 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     for name in ("/pairs/ball__box:friction", "/objects/box:density", "/objects/ball:density"):  # nothing shows them
         assert params.values[name].identifiable is False, name
         assert params.values[name].provenance == "estimated", name
+    guess, told = params.values["/pairs/ball__box:friction"], params.fit["told"]
+    assert (
+        told["/pairs/box__support:friction"] == "identified" and told["/pairs/ball__box:friction"] == "stays its prior"
+    )
+    assert (guess.value, guess.sigma) == (0.8, 0.35) and "stays its prior" in guess.source
     assert params.fit["loss"]["fitted"] < params.fit["loss"]["guess"]
     assert set(shared.values) == {n for n in params.values if n.endswith(("friction", "restitution", "density"))}
     assert 450 < job.notes["rollouts"] <= 480
+
+
+def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, monkeypatch):
+    monkeypatch.setattr(fit_module, "JUDGES", 2)
+    monkeypatch.setattr(fit_module, "SCATTERED", 8)
+    said = {"strategy": "agent", "models": {"dead": {"without": ["restitution"]}, "bouncing": {}}, "rollouts": 240}
+    rows = [{"operation": "sample", "reach": "large"}, {"operation": "sample", "reach": "large", "model": "bouncing"}]
+    first, _, _ = fitted(truth_slide_bounce, tmp_path, **said, decisions=rows[:1])
+    assert first.fit["status"] == "undecided" and first.fit["model"] == {"dead": {"without": ["restitution"]}}
+    assert not any(name.endswith("restitution") for name in first.values)
+    assert first.values["/pairs/box__support:friction"].sigma == 0.55  # nothing has been concluded
+    params, _, _ = fitted(truth_slide_bounce, tmp_path, **said, decisions=[*rows, {"operation": "stop"}])
+    log = params.fit["search"]["log"]
+    assert params.fit["status"] == "fitted" and params.fit["model"] == {"bouncing": {}}
+    assert log[0] == first.fit["search"]["log"][0] and log[1]["gain"] > 0 and log[2]["model"] == "bouncing"
+    assert params.values["/pairs/ball__support:restitution"].value > 0.3
+    with pytest.raises(Refused, match="bad_model: without 'stiffness'"):
+        fitted(truth_slide_bounce, tmp_path, strategy="agent", models={"soft": {"without": ["stiffness"]}})
+    with pytest.raises(Refused, match="bad_strategy"):
+        fitted(truth_slide_bounce, tmp_path, decisions=rows)
 
 
 def test_refuses_what_no_friction_explains(truth_domino, tmp_path):
