@@ -72,6 +72,8 @@ track, and a look put together by a script. It was not drawn again.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
 - `shapes.dress` has not run as a step of a recipe in this version.
+- `r2s new` (`intake`) does not find the same things on every computer: of its tests on synthetic clips all pass on one, and on GitHub two to four fail, not
+  always the same ones; a hand or a pale block is then missed. Why is not known. Look at the picture sheet before you trust a draft.
 - `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
   weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
   front page, its stick and tape are farther.
