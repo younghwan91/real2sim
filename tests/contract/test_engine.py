@@ -29,7 +29,13 @@ def test_start_offsets_and_delay() -> None:
 
 
 def test_what_is_shared_between_takes(tmp_path) -> None:
-    names = ("/pairs/block__block:friction", "/objects/red:density", "/objects/red:dx", "/drivers/stick:delay")
+    names = (
+        "/pairs/block__block:friction",
+        "/objects/red:density",
+        "/objects/red:dx",
+        "/drivers/stick:delay",
+        "/drivers/stick:leads",
+    )
     params = Params({n: value(0.3) for n in names})
     assert set(params.shared().values) == set(names[:2])
     Params.load(params.save(tmp_path / "p"))

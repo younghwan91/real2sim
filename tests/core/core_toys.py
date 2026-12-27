@@ -12,7 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from real2sim.contract import Assets, Camera, Clip, Job, Params, Refused, Report, Rollout, Runtime, module
+import real2sim
+from real2sim import core
+from real2sim.contract import Assets, Camera, Clip, Frames, Job, Params, Refused, Report, Rollout, Runtime, module
 
 
 def rollout(x: float, samples: int = 4) -> Rollout:
@@ -42,9 +44,28 @@ def make(job: Job) -> None:
     job.save("rollout", rollout(job.params["x"] + job.seed, job.params["samples"]))
 
 
+@module("toy.where", inputs={}, outputs={"rollout": Rollout})
+def where(job: Job) -> None:
+    """Says where the code is that runs, and where it takes the project to be."""
+    job.note(code=real2sim.__file__, project=str(core.PROJECT))
+    job.save("rollout", rollout(0))
+
+
+@module("toy.look", inputs={}, outputs={"rollout": Rollout}, params={"objects": []}, reads=("id", "prompt"))
+def look(job: Job) -> None:
+    job.save("rollout", rollout(len(job.params["objects"])))
+
+
 @module("toy.scale", inputs={"rollout": Rollout}, outputs={"rollout": Rollout}, params={"factor": 2.0})
 def scale(job: Job) -> None:
     job.save("rollout", rollout(value(job.load("rollout")) * job.params["factor"]))
+
+
+@module("toy.licensed", inputs={"rollout": Rollout}, outputs={"rollout": Rollout}, params={"terms": "research only"})
+def licensed(job: Job) -> None:
+    """Works with something whose licence reaches its results."""
+    job.note(terms=job.params["terms"])
+    job.save("rollout", rollout(value(job.load("rollout")) + 1))
 
 
 @module("toy.rude", inputs={"rollout": Rollout}, outputs={"rollout": Rollout})
@@ -93,6 +114,17 @@ def watch(job: Job) -> None:
     job.save("report", Report({"frames": len(clip), "mean": float(clip.read().mean())}, compare=clip.video))
 
 
+@module(
+    "toy.film",
+    inputs={"clip": Clip},
+    outputs={"frames": Frames},
+    params={"frames": None, "pick": None},
+    runtime=Runtime(where="modal", gpu="T4", cpu=0.5, memory_gb=0.5, timeout_s=60),
+)
+def film(job: Job) -> None:
+    raise Refused("no_card", "draws nothing")
+
+
 @module("toy.fit", inputs={"report": Report}, outputs={"params": Params}, uses=("{helper}",), params={"helper": "core"})
 def fit(job: Job) -> None:
     job.save("params", Params(fit=job.load("report").metrics))
@@ -118,10 +150,18 @@ def refit(job: Job) -> None:
 
 @module("toy.wait", inputs={}, outputs={"report": Report}, params={"seconds": 1.0, "id": 0}, runtime=Runtime(cpu=0.1))
 def wait(job: Job) -> None:
+    """Says so in its log when it was not stopped, so that nobody has to look at the clock for that."""
     began = time.monotonic()
     time.sleep(job.params["seconds"])
+    print("waited to the end")
     job.note(began=began, ended=time.monotonic())
     job.save("report", Report({"id": job.params["id"]}))
+
+
+def was_stopped(folder: Path, step: str) -> bool:
+    """Whether the `toy.wait` of a run was ended before its time."""
+    log = folder / "logs" / f"{step}.log"
+    return not log.exists() or "waited to the end" not in log.read_text()
 
 
 @module("toy.meet", inputs={}, outputs={"report": Report}, params={"place": "", "id": 0}, runtime=Runtime(cpu=0.1))

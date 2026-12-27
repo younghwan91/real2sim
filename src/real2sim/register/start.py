@@ -118,10 +118,12 @@ class Start:
 
 
 def standing(
-    outlines: list[Outline], sizes: np.ndarray, picture: tuple[int, int], camera: Camera | None = None, keep: int = 3
-) -> list[Start]:
+    outlines: list[Outline], sizes: np.ndarray, picture: tuple[int, int], camera: Camera | None = None, keep: int = 3,
+    near: tuple[np.ndarray, np.ndarray] | None = None
+) -> list[Start]:  # fmt: skip
     """Places of boxes (`sizes` (B, 3) m) that rest on one table with any of their sides down, and the camera if it is not
-    known. Up to `keep` answers that differ, best first: outlines alone cannot always tell which one is right."""
+    known. Up to `keep` answers that differ, best first: outlines alone cannot always tell which one is right. `near`: log
+    focal length, pitch, roll and log height of a first camera (4,) and how far each may be off (4,)."""
     want = np.stack([o.reach for o in outlines])
     closed = np.stack([o.closed for o in outlines])
     center = np.array(picture) / 2
@@ -132,7 +134,11 @@ def standing(
     tall = local[..., 2].max(-1)  # (B, 6)
 
     if camera is None:
-        f, p, k = (x.reshape(-1) for x in np.meshgrid(FOCAL * picture[0], PITCH, [0, 2, 4], indexing="ij"))
+        focals, pitches, third = FOCAL * picture[0], PITCH, [0, 2, 4]
+        if near is not None:  # its height is known as well, so no body has to tell it by the side it stands on
+            focals, pitches, third = (near[0][i] + near[1][i] * np.array([-1.5, -0.5, 0.5, 1.5]) for i in (0, 1, 3))
+            focals, pitches = np.exp(focals), np.clip(pitches, 0.05, 1.4)
+        f, p, k = (x.reshape(-1) for x in np.meshgrid(focals, pitches, third, indexing="ij"))
         axes = camera_axes(p, np.zeros_like(p))
     else:
         T = camera.T()
@@ -142,8 +148,11 @@ def standing(
     middle = (want[:, 0] - want[:, 24]) / 2
     foot, top = (_ray(np.stack([middle, y], -1), f, center, axes) for y in (want[:, 12], -want[:, 36]))
     drop = [-r[..., 2] / np.hypot(r[..., 0], r[..., 1]) for r in (foot, top)]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        heights = tall[:, k].T / (1 - drop[1] / drop[0])  # (S, B)
+    if near is None:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            heights = tall[:, k].T / (1 - drop[1] / drop[0])  # (S, B)
+    else:
+        heights = np.exp(k)[:, None] * np.ones(count)
     heights = np.where((drop[0] > 0.02) & (heights > 0), heights, np.nan)
     good = np.isfinite(heights).all(1)
     f, p, k, axes, foot, heights = f[good], p[good], k[good], axes[good], foot[good], heights[good]
@@ -171,7 +180,7 @@ def standing(
     x, cost = _refine(alone, x, np.array([span, span, 0.3]), 8)
     pick = cost.argmin(-1)  # (S, B) how each body lies
     if camera is not None:
-        roll = float(np.arctan2(axes[0, 2, 0], -axes[0, 2, 1]))
+        roll = float(np.arctan2(-axes[0, 2, 0], -axes[0, 2, 1]))
         b, value = np.arange(count), cost[0].min(-1)
         return [Start(float(f[0]), float(p[0]), roll, float(h[0]), x[0, b, pick[0], :2], x[0, b, pick[0], 2],
                       turns[b, pick[0]], float(value.mean()))]  # fmt: skip
@@ -189,9 +198,12 @@ def standing(
         have = reach_of(corners, np.exp(v[..., 0])[..., None], center, axes[..., None, :, :], eye[..., None, :])
         r = _misfit(have, want, closed).reshape(*v.shape[:-1], -1)
         weak = np.stack([(v[..., 0] - np.log(1.3 * picture[0])) * 2, v[..., 2] * 20], -1)  # a level camera, usual lens
+        if near is not None:
+            weak = (v[..., :4] - near[0]) / near[1]
         return np.concatenate([r, weak], -1)
 
-    v = np.concatenate([np.stack([lens, p, 0 * p, np.log(h)], -1), x.reshape(len(f), -1)], -1)
+    level = 0 * p if near is None else 0 * p + near[0][2]
+    v = np.concatenate([np.stack([lens, p, level, np.log(h)], -1), x.reshape(len(f), -1)], -1)
     v, cost = _refine(together, v, np.r_[0.1, 0.1, 0.05, 0.1, np.tile([span, span, 0.3], count)], 40)
     kept: list[int] = []
     for i in np.argsort(cost):

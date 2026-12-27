@@ -1,0 +1,27 @@
+# What the benchmark our clips come from says about a film of ours: Physics-IQ Verified, by its authors' own code in a container.
+#
+#     uv run python -m real2sim.iq weight-on-pillow center=runs/<run>/artifacts/<step>.frames
+#
+# is the way to score a film. It first asks whether the film is a fair entry: made from the first 3 seconds of the clip and from nothing
+# that has seen more of it. This recipe has the same steps, for a recipe that wants to end with a score, and the proof that the scorer works:
+#
+#     uv run r2s run recipes/iq.toml --until published        three minutes, one cent
+
+[inputs]
+clip = "stage:physiq-weight-on-pillow/frames"  # a drawing on the clock of the take, frames 90 to 239 at least
+
+[steps.film]
+use = "iq.film"
+
+[steps.score]  # the other two views go beside it as `left` and `right`; with all three the scene has a score
+use = "iq.score"
+inputs = { center = "film" }
+params = { scene = "weight-on-pillow" }
+
+[steps.published]  # films that others have handed in, and how far their scores here are from the published ones
+use = "iq.published"
+params = { scene = "weight-on-pillow" }
+
+[results]
+score = "score"
+published = "published"

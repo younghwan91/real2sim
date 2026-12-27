@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Poses, Refused, Report, Rollout, call
+from real2sim.contract import Camera, Poses, Refused, Report, Rollout, call, geom
 from real2sim.evaluate import motion as see
 from real2sim.evaluate.modules import physics
 from real2sim.synth.truth import Truth
@@ -68,6 +68,24 @@ def test_a_scene_that_never_moves_is_the_yardstick(score: Score) -> None:
     assert found["still/same_order"] == found["still/same_arrangement"] == 0
     assert found["still/first_tips_frames"] is None
     assert found["still/rest_rms_share"] > 0.3
+
+
+@pytest.mark.parametrize(("axis", "degrees"), [("vertical", 45), ("vertical", 90), ("vertical", 180), ("its own", 90)])
+def test_a_block_that_ends_turned_shows_in_one_number_only(
+    score: Score, truth_domino: Truth, axis: str, degrees: float
+) -> None:
+    """Turned about the vertical, or by 90 degrees about its long axis: on its narrow side."""
+
+    def turn(rollout: Rollout) -> None:
+        rows = rollout.t > rollout.t[-1] - 0.4
+        long = geom.quat_to_mat(rollout.quat["green"][-1])[:, 2] if axis == "its own" else np.array([0.0, 0, 1])
+        by = geom.rotvec_to_quat(np.radians(degrees) * long)
+        rollout.quat["green"][rows] = geom.quat_mul(by, rollout.quat["green"][rows])
+
+    right, found = score().metrics, score(turn).metrics
+    assert right["rest_turned_deg"] < 0.1 and found["rest_turned_deg"] == pytest.approx(degrees, abs=0.1)
+    for name in PLACES | TIMES | {"track_rms_px"}:
+        assert found[name] == pytest.approx(right[name], abs=1e-6), name
 
 
 def test_a_block_that_stands_1_mm_off_shows_in_the_places_only(score: Score) -> None:

@@ -11,6 +11,11 @@ Their scattered light comes without their own colour, so the plate's colour does
 only for the light they throw back at the things. A `background` object takes shadows and mirror images as the others do,
 but the light it sends to the rest of the scene is the plate as it is: nobody knows which lamps make it, or how bright it
 is outside the picture.
+
+With a `Paint` the surfaces are drawn in colour as well, and no pixel of the picture comes from the plate; see `paint.py`.
+
+A soft thing has no pose: the motion gives the vertices of its drawn mesh, and they are taken at as many moments of the exposure
+as their path needs. A `drawn` one, a strap, is a rigid thing whose pose follows from its rope.
 """
 
 from __future__ import annotations
@@ -19,10 +24,11 @@ import dataclasses
 import functools
 import hashlib
 import json
+import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import cv2
 import numpy as np
@@ -33,18 +39,25 @@ from . import parts as meshes
 from .cycles import Blender
 from .denoise import clean
 
+if TYPE_CHECKING:
+    from .paint import Paint
+
 MARGIN = 0.12  # m of table around the things where their shadow and reflection still count
 STEPS = 32  # poses while the shutter is open, less one; fits `motion_steps` in inside.py
+STRAIGHT = 0.05  # px by which a soft thing may miss its path between two of the moments at which it is drawn
 KEPT = 64  # pictures of the surfaces alone, one per lamp or set of lamps
 FEATHER = 16  # px over which the effect of the things fades to nothing at the edge of what was drawn
-PAINT = (0.005, 0.95)  # darkest and brightest colour of a painted surface
 
 Crop = tuple[int, int, int, int]  # x0, y0, x1, y1 px
 Poses = dict[str, tuple[np.ndarray, np.ndarray]]  # body -> positions (N, 3), quaternions (N, 4)
+Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 moments, V, 3) m, world
 
 
 class Motion(Protocol):
     def at(self, object_id: str, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
+
+    def surface(self, assets: Assets, object_id: str, t: np.ndarray) -> np.ndarray:
+        """(*t.shape, V, 3) m, world: the vertices of the visual mesh. Only asked for things that are `soft`."""
 
 
 def layers(
@@ -58,6 +71,7 @@ def layers(
     hide: Iterable[str] = (),
     size: tuple[int, int] | None = None,
     per_light: bool = False,
+    paint: Paint | None = None,
 ) -> Layers | list[Layers]:
     """The picture taken at clip time `t`, on the camera's grid or in `size` pixels. Runs in the image `render`.
 
@@ -66,33 +80,22 @@ def layers(
 
     `per_light`: one `Layers` for each of `look.lights`, in their order, at radiance 1, and a last one for the light of
     the `background` objects as their materials say; `contract.look.mix` adds them up.
+
+    `paint`: the surfaces have this look instead of the one in their materials, and `lit` and `open` hold their colour, so
+    that `open + gloss0` is the picture of the empty scene, see `paint.without_plate`. `camera` may then be any camera.
     """
-    scene = _scene(assets, camera if size is None else _resized(camera, size), look, motion, tuple(hide))
+    scene = _scene(assets, camera if size is None else _resized(camera, size), look, motion, tuple(hide), paint)
     room = studio()
     room.load(scene)
-    poses = _poses(scene, motion, t, look.camera)
-    crop = _crop(scene, poses)
+    poses, bends = _poses(scene, motion, t, look.camera), _bends(scene, motion, t, look.camera)
+    crop = _crop(scene, poses, bends)
     seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
     if not per_light:
-        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed)
+        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed, bends)
     one = [[{**x, "radiance": [float(i == n)] * 3} for i, x in enumerate(scene.lamps)] for n in range(len(scene.lamps))]
     dark = [{**x, "radiance": [0.0] * 3} for x in scene.lamps]
     lit_by = [*((lamps, 0.0) for lamps in one), (dark, 1.0)]
-    return [room.picture(scene, lamps, glow, poses, crop, samples, seed) for lamps, glow in lit_by]
-
-
-def empty(assets: Assets, camera: Camera, look: Appearance, motion: Motion, *, samples: int = 64) -> np.ndarray:
-    """(H, W, 3) what `look.plate` shows, table, wall and all else that stands still, but drawn: put it in the place of the
-    plate, and no pixel of a finished picture comes from the video.
-
-    The surfaces get the paint with which the lamps of `look` make them look as in the plate. It is seen through the
-    plate's camera, so it is as sharp as the plate, already has the blur of the lens, and keeps the grain of the wood.
-    Light that no paint explains, because the lamps leave a place too dark, the surface gives off by itself.
-    """
-    scene = _scene(assets, camera, look, motion, ())
-    room = studio()
-    room.load(scene)
-    return room.empty(scene, samples) * lens(look.camera, look.plate.shape[:2])
+    return [room.picture(scene, lamps, glow, poses, crop, samples, seed, bends) for lamps, glow in lit_by]
 
 
 # --- the scene ---------------------------------------------------------------------------------------
@@ -104,11 +107,14 @@ class Scene:
 
     camera: Camera
     optics: dict[str, Any]  # the camera as `inside.py` takes it
+    projector: dict[str, Any]  # the camera from which `plate` and `paint` are thrown onto the surfaces, likewise
     parts: list[dict[str, Any]]  # {name, body, mesh, plate: whether the plate shows it, material}, see `inside.py`
     corners: dict[str, np.ndarray]  # part -> (8, 3) corners of its box, in the frame of its body
     lamps: list[dict[str, Any]]
     still: Poses
     plate: np.ndarray  # (H, W, 3) the light that came from there, before the lens; background objects glow with it
+    paint: dict[str, dict[str, np.ndarray]] | None  # part -> its pictures `color`, `shine` and `rest`, see `paint.py`
+    assets: Assets
 
 
 def _resized(camera: Camera, size: tuple[int, int]) -> Camera:
@@ -116,7 +122,15 @@ def _resized(camera: Camera, size: tuple[int, int]) -> Camera:
     return dataclasses.replace(camera, size=tuple(size), K=scale @ camera.K)
 
 
-def _scene(assets: Assets, camera: Camera, look: Appearance, motion: Motion, hide: tuple[str, ...]) -> Scene:
+def _scene(
+    assets: Assets,
+    camera: Camera,
+    look: Appearance,
+    motion: Motion,
+    hide: tuple[str, ...] = (),
+    paint: Paint | None = None,
+) -> Scene:
+    eye, pictures = paint.seen_from(camera) if paint else (camera, None)
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "one plate cannot serve a camera that moves")
     if np.abs(camera.dist).max() > 0.01:
@@ -124,6 +138,7 @@ def _scene(assets: Assets, camera: Camera, look: Appearance, motion: Motion, hid
     if look.plate is None:
         raise Refused("no_plate", "the look has no picture of the empty scene")
     parts, corners, still = [], {}, {}
+    soft = {a.id for a in assets.items if a.soft}
 
     def add(name: str, body: str, role: str, mesh: meshes.Part) -> None:
         material = look.materials.get(name) or look.materials.get(name.partition("/")[0])
@@ -131,28 +146,34 @@ def _scene(assets: Assets, camera: Camera, look: Appearance, motion: Motion, hid
             raise Refused("no_material", f"nothing says what {name} looks like")
         corners[name] = _box(mesh.vertices)
         parts.append({"name": name, "body": body, "mesh": mesh, "plate": role in ("support", "static", "background"),
-                      "material": _material(material, look, role)})  # fmt: skip
+                      "soft": body in soft, "material": _material(material, look, role)})  # fmt: skip
 
-    add("support", "support", "support", _ground(camera))
+    add("support", "support", "support", _table(assets.support) if assets.support else _ground(eye))
     still["support"] = np.zeros((1, 3)), np.eye(4)[:1]
     for asset in assets.items:
         if asset.id not in hide:
+            if look.painted_on.get(asset.id) not in (None, assets.mesh_sha256(asset.id)):
+                raise Refused(
+                    "other_mesh", f"the textures of {asset.id} were painted on another mesh than {asset.visual}"
+                )
             if asset.role in ("static", "background"):
-                still[asset.id] = _still(asset, motion, camera)
+                still[asset.id] = _still(asset, motion, eye)
             for group, mesh in _mesh(assets.visual_path(asset.id)).items():
                 name = f"{asset.id}/{group}" if group else asset.id
                 if name not in hide:
                     add(name, asset.id, asset.role, mesh)
     p = look.camera
     window = p.shutter_s + p.readout_s
-    optics = {"size": list(camera.size), "K": camera.K.tolist(), "T": camera.T_world_cam.tolist(), "focus_m": p.focus_m,
-              "aperture_m": p.aperture_m, "shutter_share": p.shutter_s / window if window > 0 else None}  # fmt: skip
+    projector, optics = ({"size": list(c.size), "K": c.K.tolist(), "T": c.T_world_cam.tolist()} for c in (eye, camera))
+    optics |= {"focus_m": p.focus_m, "aperture_m": p.aperture_m}
+    optics |= {"shutter_share": p.shutter_s / window if window > 0 else None}
     lamps = [{"kind": x.kind, **{k: np.asarray(getattr(x, k), float).tolist() for k in ("radiance", "pos", "quat", "size")}}
              for x in look.lights]  # fmt: skip
-    light = look.plate / lens(look.camera, look.plate.shape[:2])
-    if light.shape[1::-1] != tuple(camera.size):
-        light = cv2.resize(light, tuple(camera.size), interpolation=cv2.INTER_AREA)
-    return Scene(camera, optics, parts, corners, lamps, still, light.astype(np.float32))
+    light = (look.plate / lens(look.camera, look.plate.shape[:2])).astype(np.float32)
+    if paint:  # which may go on beyond the borders of the plate
+        above, aside = ((n - m) // 2 for n, m in zip(eye.size[::-1], light.shape))
+        light = np.pad(light, ((above, above), (aside, aside), (0, 0)), "edge")
+    return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures, assets)
 
 
 @functools.lru_cache(64)
@@ -186,9 +207,7 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
     strength = {"strength": list(map(float, m.base_color)) if m else [1.0] * 3} if role == "background" else {}
     m = m or Material()
     made = {"roughness": m.roughness, "ior": m.ior, "metallic": m.metallic, "coat": m.coat, **strength}
-    if (
-        strength
-    ):  # its colour is a factor on the light it gives off; the camera sees any colour, for only the light counts
+    if strength:  # what the camera sees of it is the light that falls on it, so any colour does
         return {**made, "base_color": [0.5] * 3}
     if not m.base_color_texture:
         return {**made, "base_color": list(map(float, m.base_color))}
@@ -197,7 +216,8 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
     file = Path(look.textures).resolve() / m.base_color_texture
     if role == "support":  # nobody says how the picture lies on it; its mean is enough for the light it throws back
         return {**made, "base_color": geom.srgb_to_linear(media.read_image(file) / 255).mean((0, 1)).tolist()}
-    return {**made, "texture": str(file)}
+    own = file.with_name(f"{file.stem}.glow{file.suffix}")  # light it gives off by itself, on the same mesh
+    return {**made, "texture": str(file)} | ({"own": str(own)} if own.exists() else {})
 
 
 def _ground(camera: Camera) -> meshes.Part:
@@ -222,6 +242,13 @@ def _ground(camera: Camera) -> meshes.Part:
     return meshes.Part(vertices, faces, np.broadcast_to([0.0, 0.0, 1.0], (len(faces), 3, 3)).copy(), None)
 
 
+def _table(corners: list[list[float]]) -> meshes.Part:
+    """The table top with its outline, (x, y) counter-clockwise seen from above."""
+    vertices = np.column_stack([np.asarray(corners, float), np.zeros(len(corners))])
+    faces = np.array([[0, i, i + 1] for i in range(1, len(corners) - 1)])
+    return meshes.Part(vertices, faces, np.broadcast_to([0.0, 0.0, 1.0], (len(faces), 3, 3)).copy(), None)
+
+
 def _box(points: np.ndarray) -> np.ndarray:
     low, high = points.min(0), points.max(0)
     return np.where(np.indices((2, 2, 2)).reshape(3, -1).T, high, low)
@@ -234,7 +261,7 @@ def _poses(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Poses:
     """All poses while the shutter is open for any row; one pose for what stands still."""
     times = t + (p.shutter_s + p.readout_s) * (np.arange(STEPS + 1) / STEPS - 0.5)
     poses = dict(scene.still)
-    for body in {part["body"] for part in scene.parts if not part["plate"]}:
+    for body in {part["body"] for part in scene.parts if not part["plate"] and not part["soft"]}:
         pos, quat = _at(motion, body, times)
         known = np.flatnonzero(np.isfinite(pos).all(-1) & np.isfinite(quat).all(-1))
         if STEPS // 2 not in known:
@@ -247,7 +274,40 @@ def _poses(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Poses:
     return poses
 
 
-def _crop(scene: Scene, poses: Poses) -> Crop | None:
+def _bends(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Bends:
+    """Where the drawn vertices of the soft things are while the shutter is open: at one moment when nothing moves, else at so
+    many that twice as many would find them on straight lines."""
+    window = p.shutter_s + p.readout_s
+    eye, ahead = scene.camera.T()[:3, 3], scene.camera.T()[:3, 2]
+    bends = {}
+    for body in sorted({part["body"] for part in scene.parts if part["soft"]}):
+
+        def places(share: np.ndarray, body: str = body) -> np.ndarray:
+            return motion.surface(scene.assets, body, t + window * share)
+
+        middle = places(np.zeros(1))
+        near = max(float(((middle - eye) @ ahead).min()), 0.05)
+        least = STRAIGHT * near / scene.camera.K[0, 0]  # m
+        ends = places(np.array([-0.5, 0.5])) if window else middle
+        picked = middle
+        if np.linalg.norm(ends - middle, axis=-1).max() > least:
+            picked = np.concatenate([ends[:1], middle, ends[1:]])
+            while len(picked) <= STEPS:
+                count = len(picked) - 1
+                between = places((np.arange(count) + 0.5) / count - 0.5)
+                off = np.linalg.norm((picked[1:] + picked[:-1]) / 2 - between, axis=-1).max()
+                if off < least:
+                    break
+                both = np.empty((2 * count + 1, *picked.shape[1:]))
+                both[::2], both[1::2] = picked, between
+                picked = both
+        for part in scene.parts:
+            if part["body"] == body:
+                bends[part["name"]] = picked[:, part["mesh"].lines]
+    return bends
+
+
+def _crop(scene: Scene, poses: Poses, bends: Bends | None = None) -> Crop | None:
     """The part of the picture with the things, their mirror images and MARGIN of table around them."""
     points = []
     around = np.array([[x, y, 0.0] for x in (-MARGIN, MARGIN) for y in (-MARGIN, MARGIN)])
@@ -257,6 +317,9 @@ def _crop(scene: Scene, poses: Poses) -> Crop | None:
             at = np.einsum("tij,cj->tci", geom.quat_to_mat(quat), scene.corners[part["name"]]) + pos[:, None]
             at = at.reshape(-1, 3)
             points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
+    for places in (bends or {}).values():
+        at = _box(places.reshape(-1, 3))
+        points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
     if not points:
         return None
     pixels, depth = scene.camera.project(np.concatenate(points))
@@ -272,12 +335,17 @@ def _crop(scene: Scene, poses: Poses) -> Crop | None:
 
 @dataclass
 class Bare:
-    """The surfaces without the things."""
+    """The surfaces without the things. The two lights are clean; all else is free of noise from the start, and the same
+    for all lamps."""
 
-    open: np.ndarray  # (H, W, 3) as in `Layers`
-    gloss: np.ndarray  # (H, W, 3)
-    normal: np.ndarray  # (H, W, 3) guides for the denoiser, free of noise
+    scattered: np.ndarray  # (H, W, 3) light that a white surface would scatter
+    mirrored: np.ndarray  # (H, W, 3) light that a perfect mirror as rough as the surface would throw back
+    color: np.ndarray  # (H, W, 3) share of `scattered` that the surface does scatter
+    mirror: np.ndarray  # (H, W, 3) share of `mirrored` that it does throw back
+    rest: np.ndarray  # (H, W, 3) light it gives off by itself
+    normal: np.ndarray  # (H, W, 3)
     surface: np.ndarray  # (H, W) share of the pixel that shows a surface
+    shows: np.ndarray  # (H, W) which surface, counted from 1; 0: none
 
 
 @functools.cache
@@ -301,11 +369,23 @@ class Studio:
         """Send what differs from the last scene."""
         plate = str(self._store("plate", scene.plate))
         materials = {p["name"]: p["material"] for p in scene.parts}
+        materials |= {
+            name: {**m, **{k: self._texture(m[k]) for k in ("texture", "own") if k in m}}
+            for name, m in materials.items()
+            if "texture" in m
+        }
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
-        shape = _digest(scene.optics, [(p["name"], p["body"], p["plate"], p["mesh"]) for p in scene.parts])
+        for name, pictures in (scene.paint or {}).items():
+            files = {kind: str(self._store(kind, picture)) for kind, picture in pictures.items()}
+            materials[name] = materials[name] | files
+        shape = _digest(
+            scene.optics,
+            scene.projector,
+            [[p[k] for k in ("name", "body", "plate", "soft", "mesh")] for p in scene.parts],
+        )
         if shape != self.shape:
             parts = [{**p, "mesh": str(self._mesh(p["mesh"])), "material": materials[p["name"]]} for p in scene.parts]
-            self.blender.ask("scene", camera=scene.optics, plate=scene.optics, parts=parts, lamps=scene.lamps)
+            self.blender.ask("scene", camera=scene.optics, plate=scene.projector, parts=parts, lamps=scene.lamps)
             self.shape, self.painted, self.lit_by = shape, dict(materials), (scene.lamps, 1.0)
         self._paint(materials)
         ground = _digest(shape, {p["name"]: materials[p["name"]] for p in scene.parts if p["plate"]})
@@ -320,74 +400,72 @@ class Studio:
             self.painted |= new
             self.lit_by = None  # a new glow starts at its full strength
 
-    def _shine(self, lamps: list[dict[str, Any]], glow: float) -> None:
+    def shine(self, lamps: list[dict[str, Any]], glow: float) -> None:
         if self.lit_by != (lamps, glow):
             self.blender.ask("lamps", lamps=lamps, glow=glow)
         self.lit_by = (lamps, glow)
 
     def picture(
-        self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int
-    ) -> Layers:
-        self._shine(lamps, glow)
-        bare = self._bare(scene, samples)
+        self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int,
+        bends: Bends | None = None,
+    ) -> Layers:  # fmt: skip
+        self.shine(lamps, glow)
+        bare = self.bare_light(scene, samples)
         height, width = bare.surface.shape
         color, alpha = np.zeros((height, width, 3), np.float32), np.zeros((height, width), np.float32)
-        lit, gloss1 = bare.open.copy(), bare.gloss.copy()
+        light = bare.scattered.copy(), bare.mirrored.copy()
         if crop:
             here = np.s_[crop[1] : crop[3], crop[0] : crop[2]]
-            arrays = self._draw(["things", "with"], crop, samples, seed, poses)
+            arrays = self._draw(["things", "with"], crop, samples, seed, poses, bends=bends)
             drawn = arrays["things/Combined"]
             color[here], alpha[here] = drawn[..., :3], np.clip(drawn[..., 3], 0, 1)
             seen = np.clip(arrays["with/Combined"][..., 3] / np.maximum(bare.surface[here], 1e-3), 0, 1)
-            scattered, mirrored = _light(arrays, "with")
-            weight = _feather(crop, scene.camera.size)
-            for whole, now in ((lit, scattered * seen[..., None]), (gloss1, mirrored)):
-                now = clean(_filled(now, seen), bare.normal[here], bare.surface[here])
+            # Beyond the end of a table there is nothing whose light could change, only what the denoiser made of nothing.
+            weight = _feather(crop, scene.camera.size) * np.clip(2 * bare.surface[here] - 1, 0, 1)[..., None]
+            for whole, now in zip(light, _light(arrays, "with")):
+                now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here])
                 whole[here] += weight * (now - whole[here])
-        return Layers(color, alpha, lit, bare.open.copy(), bare.gloss.copy(), gloss1)
+        lit, open_ = (x * bare.color + bare.rest if scene.paint else x for x in (light[0], bare.scattered.copy()))
+        return Layers(color, alpha, lit, open_, bare.mirrored * bare.mirror, light[1] * bare.mirror)
 
-    def _bare(self, scene: Scene, samples: int) -> Bare:
+    def bare_light(self, scene: Scene, samples: int) -> Bare:
+        """The surfaces alone, under the lamps that shine now."""
         key = _digest(self.lit_by, samples)
         if key not in self.bare:
-            arrays = self._draw(["without"], (0, 0, *scene.camera.size), samples, 0, scene.still)
+            whole = (0, 0, *scene.camera.size)
+            arrays = self._draw(["without"], whole, samples, 0, scene.still)
             normal, surface = arrays["without/Normal"], arrays["without/Combined"][..., 3]
-            self.bare[key] = Bare(*(clean(x, normal, surface) for x in _light(arrays, "without")), normal, surface)
+            light = [clean(x, normal, surface) for x in _light(arrays, "without")]
+            if self.bare:  # the same surfaces under other lamps
+                self.bare[key] = dataclasses.replace(
+                    next(iter(self.bare.values())), scattered=light[0], mirrored=light[1]
+                )
+            else:
+                if scene.paint and scene.optics["focus_m"]:  # the plate, and so the paint, was out of focus already
+                    arrays = self._draw(["without"], whole, 4, 0, scene.still, pinhole=True)
+                shares = (arrays[f"without/{name}"] for name in ("Diffuse Color", "Glossy Color", "Emission"))
+                shows = arrays["without/Object Index"][..., 0].round().astype(np.uint8)
+                self.bare[key] = Bare(*light, *shares, normal, surface, shows)
             if len(self.bare) > KEPT:
                 del self.bare[next(iter(self.bare))]
         return self.bare[key]
 
-    def empty(self, scene: Scene, samples: int) -> np.ndarray:
-        """The surfaces alone, painted so that they look like the plate. The first picture, painted with the plate itself,
-        tells how much light there is to scatter; the second one is the result."""
-        self._shine(scene.lamps, 1.0)
-        surfaces = {p["name"]: self.painted[p["name"]] for p in scene.parts if p["plate"]}
-        paint, rest = np.clip(scene.plate, *PAINT), np.zeros_like(scene.plate)
-        for _ in range(2):
-            files = {"paint": str(self._store("paint", paint)), "rest": str(self._store("rest", rest))}
-            self._paint({name: {**m, **files} for name, m in surfaces.items()})
-            arrays = self._draw(["without"], (0, 0, *scene.camera.size), samples, 0, scene.still, pinhole=True)
-            normal, surface = arrays["without/Normal"], arrays["without/Combined"][..., 3]
-            if (surface < 0.99).mean() > 1e-3:
-                raise Refused(
-                    "no_background", f"{(surface < 0.99).mean():.1%} of the picture shows nothing that has a shape"
-                )
-            scattered, mirrored = (clean(x, normal, surface) for x in _light(arrays, "without"))
-            color = arrays["without/Diffuse Color"]
-            drawn = color * scattered + mirrored + arrays["without/Emission"]
-            white = scattered * color / paint  # what a white paint would scatter
-            paint = np.clip((scene.plate - mirrored) / np.maximum(white, 1e-3), *PAINT)
-            rest = np.maximum(scene.plate - mirrored - white * paint, 0)
-        self._paint(surfaces)
-        return drawn
-
     def _draw(
-        self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False
-    ) -> dict[str, np.ndarray]:
+        self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False,
+        bends: Bends | None = None,
+    ) -> dict[str, np.ndarray]:  # fmt: skip
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
         plain = {body: [pos.tolist(), quat.tolist()] for body, (pos, quat) in poses.items()}
         what = {"out": str(out), "layers": names, "crop": list(crop), "samples": samples, "seed": seed}
-        took = self.blender.ask("draw", **what, poses=plain, pinhole=pinhole)
+        caches = {}
+        for number, (part, places) in enumerate((bends or {}).items()):
+            file = out.with_name(f"{out.name}-{number}.pc2")
+            _write_cache(file, places)
+            caches[part] = [str(file), len(places)]
+        took = self.blender.ask("draw", **what, poses=plain, bends=caches, pinhole=pinhole)
+        for cache, _ in caches.values():
+            Path(cache).unlink()
         self.took.append({"layers": names, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})
         file = out.with_suffix(".npz")
         with np.load(file) as arrays:
@@ -401,6 +479,14 @@ class Studio:
             np.save(path, np.asarray(array, np.float32))
         return path
 
+    def _texture(self, file: str) -> str:
+        """A copy named after its content: Cycles keeps a picture by its name, also when the file is written again."""
+        content = Path(file).read_bytes()
+        path = self.blender.folder / f"texture-{hashlib.sha256(content).hexdigest()[:16]}{Path(file).suffix}"
+        if not path.exists():
+            path.write_bytes(content)
+        return str(path)
+
     def _mesh(self, part: meshes.Part) -> Path:
         path = self.blender.folder / f"mesh-{_digest(part)}.npz"
         if not path.exists():
@@ -408,14 +494,18 @@ class Studio:
         return path
 
 
-def _light(arrays: dict[str, np.ndarray], name: str) -> tuple[np.ndarray, np.ndarray]:
-    """What the surfaces scatter, without their colour and as the mean over the part of the pixel that shows them, and
-    what they mirror, as the mean over the whole pixel. Both with their noise."""
+def _write_cache(path: Path, places: np.ndarray) -> None:
+    """(T, V, 3) as a PC2 file, which Blender's Mesh Cache modifier plays."""
+    moments, vertices = places.shape[:2]
+    with path.open("wb") as file:
+        file.write(struct.pack("<12siiffi", b"POINTCACHE2\0", 1, vertices, 0.0, 1.0, moments))
+        file.write(np.ascontiguousarray(places, "<f4").tobytes())
 
-    def passed(kind: str) -> np.ndarray:
-        return arrays[f"{name}/{kind} Direct"] + arrays[f"{name}/{kind} Indirect"]
 
-    return passed("Diffuse"), passed("Glossy") * arrays[f"{name}/Glossy Color"]
+def _light(arrays: dict[str, np.ndarray], name: str) -> list[np.ndarray]:
+    """What the surfaces scatter and what they mirror, without the share that their material makes of it, as the mean over
+    the part of the pixel that shows them. Both with their noise."""
+    return [arrays[f"{name}/{kind} Direct"] + arrays[f"{name}/{kind} Indirect"] for kind in ("Diffuse", "Glossy")]
 
 
 def _filled(light: np.ndarray, seen: np.ndarray) -> np.ndarray:

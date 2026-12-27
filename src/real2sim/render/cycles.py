@@ -32,6 +32,8 @@ class Blender:
         self.answers = os.fdopen(answers)
         atexit.register(self.close)
         self.about = self._answer()
+        if self.about["device"] == "CPU" and any(Path("/dev").glob("nvidia[0-9]*")):
+            raise RuntimeError(f"Blender does not find the GPU of this computer:\n{self.log.read_text()[-4000:]}")
 
     def ask(self, do: str, **values: Any) -> dict[str, Any]:
         try:

@@ -1,0 +1,487 @@
+# The lines a result on `physiq-weight-on-pillow` has to keep: a weight of 13.6 kg on a strap is let down on a pillow by a hand.
+# Written on 28 December 2026, 02:50, before any simulation was compared with this clip.
+#
+# Made from the first draft of these limits (02:15). No line is looser than there; what was replaced says why at its place. The second
+# take was not opened for this, so nothing was widened for the natural spread of two takes.
+#
+#   metric    <report>/<number in it>; a number that was not measured passes nothing
+#   how       what is measured, exact enough to be done again by somebody else
+#   nothing   what a scene scores in which nothing ever moves, or a drawing without the effect
+#   control   a mistake that breaks the line, with its number. "film": worked out on pictures of the first take. "mock": a pillow of 910
+#             nodes pressed by the same weight, seen from the front; its shape is not the real one, so it shows what a line can see
+#   right     what a right result may score all the same, and what the line does not see
+#   source    where the limit comes from
+#
+# Words. The code reads the numbers in [clip] from this file, so its sha256 covers them.
+#   px            pixels of a picture 640 wide. "Grid px" are those of the working grid, 1280 wide: two for one px
+#   crop          columns 0 to 651 of the working grid. The sheet of paper on the right, which nobody simulates, colours the wall by more
+#                 than 2 of 255 from column 745 on; the shadow that begins at column 650 goes down with the weight (108 grid px in
+#                 frame 80, the weight 100, the paper 51), so it is ours. The crop ends at 652 because there the second pillow begins
+#   sinking       how far the origin of the kettlebell has gone down in the picture since the film's contact, px; both sides count from the
+#                 place that the film's kettlebell has at its contact
+#   contact       film: when the piping has gone down by 0.1 px on average over the crop, by a straight line between frames (89.0).
+#                 Simulation: the engine's first contact between kettlebell and pillow
+#   the end       the mean over the last 0.2 s (film: frames 234 to 239). It is no state of rest: the weight still sinks in steps, because
+#                 the hand still carries a share of it that nobody measured
+#   judged run    the rollout that is drawn
+#   needed share  what the strap has to carry at the end for the sinking to be the film's: three more runs with let_go 0, 0.15 and 0.3, each with
+#                 its pull and its sinking at the end; straight lines between them, carried on beyond them. A run whose kettlebell leans by more than
+#                 15 deg at the end is left out; with fewer than two it is not measured
+#   matched run   one more run with let_go set to the needed share, from 0 to 0.6, and corrected until its sinking at the end is the film's within
+#                 0.5 %. The hand belongs to the take; this one number of it is all that is taken from the depth at the end. Shapes are compared in
+#                 this run and at equal depth, so neither hand nor stiffness hides in them
+#   equal depth   the moment when the simulation has sunk by as many px as the film. Four moments: 25, 50, 75 % of the film's sinking at the
+#                 end (frames 99, 112, 122) and the end. A run that never gets there is not measured
+#   piping        the dark cord along the pillow's front seam, one line from left to right through the crop. Film: the shortest path through
+#                 darkness over all columns, then in each column the darkness-weighted middle within 5 grid px. Simulation: the middle of the
+#                 drawn mesh's part `piping`, projected, where nothing hides it. A film column with less than 10 levels of contrast is left
+#                 out; with fewer than 90 % of the columns the number is not measured
+#   both ways     points every half px on either line, each with its distance to the nearest point of the other, all of them together
+#   exposure      the camera brightens the whole picture by 12 % between frames 92 and 132. Gain of a frame: median over the right pillow
+#                 (columns 900 to 1199, rows 420 to 629) of its linear light over that of the still frames; film 1.116 at the end. The table's front
+#                 is the check (1.15 to 1.17). Film and drawing are divided by the same gains; no physical line uses them
+
+[clip]
+crop = [0, 0, 652, 720]           # x, y, width, height on the working grid
+still = [0, 47]                   # frames that are copies of one picture
+before = [84, 86]                 # frames just before the contact
+fit_until = 130                   # the last frame that a fit may have seen
+end_s = 0.2
+shares = [0.25, 0.5, 0.75]
+let_go = [0.0, 0.15, 0.3]         # of the weight
+square_px = 20                    # followed points are gathered in squares of this size, so that crowded places do not count more
+points_least = 3                  # in a square; with fewer it is left out
+squares_least = 60                # with fewer the number is not measured (the film gives about 100)
+far_m = 0.16                      # from the weight's axis, for the second number of the front
+overlap_m = 0.002
+cell = [40, 20, 0.6]              # grid px: size and step of the cells on the cloth, and the share of a cell that has to lie on it
+folds = [1.2, 8.0]                # grid px: sigmas of the two blurs whose difference is "folds"
+aside = 8                         # grid px that a cell may be shifted to find its folds again
+alike = 0.6                       # correlation from which on two cells show the same folds
+
+# --- does it move like the real one -------------------------------------------------------------------
+
+[[physics]]
+metric = "bends/before_contact_px"
+op = "<="
+limit = 0.5
+how = "judged run: the furthest that any node of a soft thing gets in the picture from its place at the start, until the engine's first contact with the kettlebell"
+nothing = 0.0
+control = "mock: the shape that is seen taken for the shape without load. It sags by 2.4 to 18 mm, 1.4 to 10 px; mine 7.0"
+right = "0.5 mm of drift are 0.3. The film's piping moves by 0.01 in frames 48 to 87"
+source = "first draft 1.0; tighter, because half a millimetre of breathing shows beside a film that stands still"
+
+[[physics]]
+metric = "bends/contact_off_frames"
+op = "<="
+limit = 2.0
+how = "judged run: time between its contact and the film's"
+nothing = "not measured"
+control = "everything three frames late: 3.0, which no other physical line notices"
+right = "5 mm of doubt in the height of the pillow under the weight are 1.5; the hand's speed before frame 84 wavers by 10 %, 0.5"
+source = "gates.toml, first_tips_frames"
+
+[[physics]]
+metric = "bends/way_rms_share"
+op = "<="
+limit = 0.12
+how = "judged run: its sinking minus the film's at the same clock, rms over the frames from the film's contact to the last, over the film's sinking at the end"
+nothing = 0.86
+control = "film: strap let go at the contact 0.28; half as fast 0.16; a straight line in time to the right end 0.36; 36 % too shallow 0.27, 35 % too deep 0.33"
+right = "film: a steady hand instead of the real one 0.06, with a speed 10 % off 0.08, 3 % too deep 0.08. The time belongs to a person's hand, so the line is wide on purpose"
+source = "new: the right end by a wrong way"
+
+[[physics]]
+metric = "bends/climb_px"
+op = "<="
+limit = 2.0
+how = "judged run: the most that the kettlebell comes up again after its contact, from its lowest place so far"
+nothing = 0.0
+control = "mock at 910 nodes with 0.02 s of damping: swings by 5 mm, 2.9"
+right = "the film: 0.4, frames 130 to 133"
+source = "new: a pillow does not bounce"
+
+[[physics]]
+metric = "bends/strap_share_needed"
+op = ">="
+limit = 0.0
+how = "needed share, see above"
+nothing = "not measured"
+control = "mock: stiffness x 2 needs -1.0, the strap would have to push"
+right = "this line tests hand and pillow together. A stiffness up to 30 % below the true one passes it; the second clip has to measure the stiffness"
+source = "first draft: depth at the end within 10 %. A depth under an unknown load is no test, so it becomes a band: the film between the runs with 0 and 0.3"
+
+[[physics]]
+metric = "bends/front_off_share"
+op = "<="
+limit = 0.2
+how = "followed points on the pillow's front, chosen in the still frames, in the crop, further than 5 px from the piping, seen in all four moments. Movement since the start at equal depth, median of the points of a square on either side; root of the summed squared differences over the root of the summed squared movements of the film, all squares and all four moments together. Each moment is reported by itself"
+nothing = 1.0
+control = "film: a front that goes down instead of up 1.8, the best common shift at each moment 0.69, the end in proportion to the depth 0.56, the best affine map at each moment 0.40. mock: a dent without physics 0.60 to 0.96, no cover 0.34, dent 4 cm aside 0.36, 192 nodes 0.22"
+right = "mock: 910 against 1872 nodes 0.08. It does not see Poisson's ratio 0.3 for 0.1 (0.08), a rubber law for a fibre law (0.14), a cover three times as stiff (0.12), nor any stiffness"
+source = "first draft: 0.2 at each moment. At 25 and 50 % the front has moved by 0.6 and 1.7 px, and two ways of following points differ by 0.2 and 0.4 there: the truth itself would break it. At the end it has moved by 10.5"
+
+[[physics]]
+metric = "bends/front_far_off_share"
+op = "<="
+limit = 0.3
+how = "the same over those points whose place at the start is further than 16 cm from the kettlebell's vertical axis; at least 20 squares"
+nothing = 1.0
+control = "mocks: no cover 0.36 to 0.55; Poisson's ratio 0.48 for 0.10 1.04"
+right = "mock: 910 against 1872 nodes 0.08; Poisson's ratio 0.35 for 0.10 passes with 0.25"
+source = "physics review, finding 5: near the weight the depth gives the movement away"
+
+[[physics]]
+metric = "bends/piping_median_px"
+op = "<="
+limit = 1.5
+how = "piping at equal depth, simulation and film, both ways: median, the worst of the four moments"
+nothing = 11.3
+control = "mock: no cover 3.7. film: movement turned left to right about the weight 4.0, down instead of up 22.5"
+right = "mock: 910 against 1872 nodes 0.8, Poisson's ratio 0.3 for 0.1 0.5. Near the end the film's piping rises by 0.5 to 0.8 for each 1 % of depth, which is why the depths have to be equal"
+source = "first draft, there at the end only"
+
+[[physics]]
+metric = "bends/piping_p95_px"
+op = "<="
+limit = 5.0
+how = "the same: 95 % of the distances are below, the worst of the four moments"
+nothing = 19.4
+control = "film: movement turned left to right 84; a left end that does not rise 19"
+right = "mock: 910 against 1872 nodes 1.1"
+source = "first draft"
+
+[[physics]]
+metric = "bends/piping_kink_px"
+op = "<="
+limit = 0.5
+how = "piping at the end, simulation minus film column by column, mean over 7 columns: in every stretch of 60 grid px what is left after its best shift, rms; the largest"
+nothing = 1.2
+control = "film's own line with corners every 3 cm 1.0, every 4 cm 1.7"
+right = "film: frame 156 for the end 0.35; corners every 2 cm 0.4; a left end 5 px too high that fades out over the crop 0.14"
+source = "picture review, finding 12: the eye sees kinks, not offsets"
+
+[[physics]]
+metric = "bends/outline_median_px"
+op = "<="
+limit = 1.5
+how = "border of the pillow's visible pixels in the crop at equal depth, both ways: median, the worst of the four moments. Film: `masks`. Simulation: the drawn meshes of pillow, kettlebell and strap, the nearest one in each pixel. Left out: borders within 3 grid px of the crop's edge, holes and islands under 50 grid px"
+nothing = 5.5
+control = "nothing moves. Alone it is weak, because most of a wrong outline is right: a dent 4 cm aside scores 0"
+right = "film: masks of neighbouring frames 0.0, frame 200 for the end 0.5, everything 2 grid px higher 1.0"
+source = "first draft, there at the end only"
+
+[[physics]]
+metric = "bends/outline_p95_px"
+op = "<="
+limit = 5.0
+how = "the same: 95 % of the distances are below, the worst of the four moments"
+nothing = 46.0
+control = "film: the back beside the weight not coming into view 29; outlines by hand: dent 4 cm aside 10, turned left to right 28"
+right = "film: masks of neighbouring frames 0.5 to 0.7, frame 200 for the end 2.0"
+source = "first draft"
+
+[[physics]]
+metric = "bends/lean_off_deg"
+op = "<="
+limit = 1.5
+how = "matched run at the end: lean of the kettlebell's axis to the side in the picture plane, with its sign, minus the film's"
+nothing = 0.4
+control = "mock: a body that no strap keeps upright 37 to 63"
+right = "the film leans by 4.4 before the contact, 5.4 in frame 156, 4.8 at the end, each known to 0.05 against the others. Mocks end within 1.5 to 4 with 5 to 8 % of the weight in the strap"
+source = "new: it stays as it stood"
+
+[[physics]]
+metric = "bends/nod_off_deg"
+op = "<="
+limit = 3.0
+how = "the same, towards the camera and away from it"
+nothing = 1.8
+control = "as above, falling forward"
+right = "the film nods by 1.8 between frames 156 and 239"
+source = "new"
+
+[[physics]]
+metric = "bends/turn_off_deg"
+op = "<="
+limit = 4.0
+how = "matched run at the end: its turn about the vertical axis since frame 84, minus the film's"
+nothing = "not measured"
+control = "nothing brakes the turn: it goes on with the 14 deg/s of frame 80, 70 at the end"
+right = "the film stops turning in frame 92; 1 deg moves the print by 0.8 px"
+source = "new: the print shows it"
+
+[[physics]]
+metric = "bends/aside_px"
+op = "<="
+limit = 4.0
+how = "matched run at the end: how far the kettlebell's origin lies to the side of the film's in the picture"
+nothing = 3.7
+control = "a dent 2 cm aside 11"
+right = "the film sways by 2.5 until frame 120 and drifts by 2.7 after frame 156"
+source = "new"
+
+[[physics]]
+metric = "bends/overlap_above_2mm_ms"
+op = "<="
+limit = 10.0
+how = "judged run: longest run of recorded shapes, each counted for its share of the clock, in which a point of a pillow's outer surface lies deeper than 2 mm in a convex piece of the kettlebell, under the table or in the other pillow. 28 evenly spaced points per triangle. The engine's own number is no substitute: it counts the skin that engines put around a mesh"
+nothing = 0.0
+control = "the kettlebell 5 mm lower than simulated: the whole time after the contact"
+right = "mock: never deeper than 0.5 mm"
+source = "first draft"
+
+[[physics]]
+metric = "bends/cells_inside_out"
+op = "<="
+limit = 0.0
+how = "judged run: cells whose volume is zero or below in any recorded shape, from the nodes; one more when the engine's `squeeze`, which sees every step, is not above zero all the time"
+nothing = 0.0
+control = "mock: the law of St. Venant and Kirchhoff, 396 of 3888"
+right = "mock: the smallest volume is 0.10 to 0.27 of the unloaded one"
+source = "first draft"
+
+[[physics]]
+metric = "bends/stiffer_breaks"
+op = ">="
+limit = 1.0
+how = "how many lines of this set break with pillows twice as stiff, filling and cover"
+control = "a set of lines that measures nothing"
+right = "mock: 2, the needed share and the way down (0.27)"
+source = "first draft"
+
+[[physics]]
+metric = "bends/softer_breaks"
+op = ">="
+limit = 1.0
+how = "the same with half the stiffness"
+control = "a set of lines that measures nothing"
+right = "mock: 1, the way down (0.33)"
+source = "first draft"
+
+[[physics]]
+metric = "bends/no_cover_breaks"
+op = ">="
+limit = 1.0
+how = "the same without a cover"
+control = "a set of lines that measures nothing"
+right = "mock: 3, both numbers of the front and the piping's median"
+source = "physics review: the shape's own control"
+
+# --- the hand's number was set: only for the take the numbers were fitted on, and no evidence for the physics ------
+
+[[fitted]]
+metric = "bends/sinking_off_share"
+op = "<="
+limit = 0.03
+how = "judged run at the end: its sinking minus the film's, over the film's"
+nothing = 1.0
+control = "mock: stiffness x 2 0.36, / 2 above 0.35, x 1.05 0.03"
+right = "one number, let_go, is set so that this is small: it says that the search has ended, nothing else"
+source = "first draft 0.10; at the end the rim cuts through the print, whose letters are 15 grid px high"
+
+# --- a test inside the first take --------------------------------------------------------------------------
+# The fit sees the main view up to frame 130 and nothing of the two side views. At frame 130 the weight has done 85 % of its sinking, the piping
+# only half of its rise. `evaluate.audit` checks what the fit has read. The side cameras come from what stands still in frame 0 of
+# their views; the difference that piping and mesh have there at the start is taken off column by column, so that only motion counts, and reported.
+
+[[inside]]
+metric = "bends/ahead_rise_off"
+op = "<="
+limit = 0.15
+how = "share of the piping's whole rise that is done when the weight is as deep as in the film's frame 130: mean shift over the crop then over that at the end, simulation minus film, without sign"
+nothing = "not measured"
+control = "seven mocks have done 0.73 to 0.94 by then, mine 0.92 to 0.96, the film 0.49: off by 0.24 to 0.47"
+right = "3 mm of doubt in the height of the contact are 0.09"
+source = "physics review, finding 2"
+
+[[inside]]
+metric = "bends/ahead_off_share"
+op = "<="
+limit = 0.3
+how = "as front_off_share, but the movement from the depth of frame 130 to the end, squares of the front and squares of the piping (there across the line only) together"
+nothing = 1.0
+control = "a front that has nearly arrived at frame 130, as in the mocks: 0.9"
+source = "physics review, finding 2"
+
+[[inside]]
+metric = "bends/left_view_share"
+op = "<="
+limit = 0.3
+how = "piping in the left side view at the end at equal depth, both ways, median; over the same median between the film's own start and its end, which is 14.0 px"
+nothing = 1.0
+control = "the left end, which rises by 26 px, stays: 1.0"
+right = "mock: 910 against 1872 nodes 0.05. No cover passes it with 0.27"
+source = "physics review, finding 2; the only sight of depth that neither shape nor fit has had"
+
+[[inside]]
+metric = "bends/right_view_share"
+op = "<="
+limit = 0.3
+how = "the same in the right side view, columns 0 to 299 of its working grid, left of the second pillow; the film's own way is 9.5 px"
+nothing = 1.0
+control = "as above"
+source = "as above"
+
+# --- speed ------------------------------------------------------------------------------------------
+
+[[speed]]
+metric = "speed/real_time_factor"
+op = ">="
+limit = 1.0
+how = "seconds of the scene over seconds of computing on the computer that the report names: one scene, from reading it to the finished rollout, the search for the unloaded shape included, nothing kept from an earlier run"
+control = "mock, 910 nodes on one core: 0.19 to 0.27"
+source = "first draft; gates.toml"
+
+# --- the picture: film and drawing by the same code, exposure divided out -------------------------------
+# At the end of the drawing, against the five frames of the film around the one in which the weight is as deep. Light is linear light.
+# front: the pillow's visible pixels below the rim, without the cord (levels under 40). back: those above it, one strip on either side of the
+# weight. The rim is 10 grid px above the lowest visible row of the kettlebell. Areas come from `masks` for the film and from the drawn meshes for
+# the drawing; cells of the front have to lie on the cloth of both.
+
+[[look]]
+metric = "look/start_off"
+op = "<="
+limit = 1.5
+how = "last still frame: mean difference between film and drawing over the pixels in the crop that pillow, kettlebell and strap cover in the film, levels of 255. Not over the whole crop, whose other half is the film's own wall and table"
+control = "film: one grid px aside 2.2 to 2.5; 5 % lighter 2.3; folds finer than 2 grid px wiped away 2.6"
+right = "film: 3 % lighter 1.4, new grain of 1.5 levels 1.2, one frame against the mean of the still ones 0.03"
+source = "new: the cloth takes its colour from this frame, so it has to return"
+
+[[look]]
+metric = "look/cloth_light_median"
+op = "<="
+limit = 0.08
+how = "light on the front: mean light of a cell, drawing over film, natural logarithm without sign, median over the cells"
+nothing = 0.137
+control = "film: frame 0 carried along with its old light 0.155; exposure not followed 0.110"
+right = "film: frame 160 for the end 0.042, moved by 4 grid px 0.032, by 8 0.064"
+source = "picture review, finding 5. First draft: 8 of 255 on average, which failed frame 160 (10.7) and 4 grid px aside (10.0) and passed folds wiped away (6.6)"
+
+[[look]]
+metric = "look/cloth_light_p95"
+op = "<="
+limit = 0.3
+how = "the same, 95 % of the cells are below"
+nothing = 0.61
+control = "film: frame 0 carried along with its old light 0.54"
+right = "film: frame 160 0.16, moved by 8 grid px 0.25"
+source = "as above"
+
+[[look]]
+metric = "look/cloth_folds_share"
+op = ">="
+limit = 0.85
+how = "strength of folds on the front: standard deviation in a cell of the brightness between the two blurs, drawing over film; share of the cells within a factor of 1.5"
+nothing = 0.63
+control = "film: folds finer than 4 grid px wiped away 0.43; each cell turned upside down 0.73"
+right = "film: frame 160 0.93, moved by 8 grid px 0.89, frame 0 carried along 0.94. Noise of the right strength scores 0.83, so the next line is needed"
+source = "as above"
+
+[[look]]
+metric = "look/same_folds_share"
+op = ">="
+limit = 0.8
+how = "whether they are the same folds: share of the front's cells whose folds in the film are found again in the drawing within 8 grid px, with a correlation above 0.6"
+nothing = 0.48
+control = "film: noise of the right strength 0.02, each cell turned upside down 0.19"
+right = "film: frame 160 0.98, moved by 8 grid px 1.00, frame 0 carried along 0.95"
+source = "new: strength alone cannot tell folds from noise"
+
+[[look]]
+metric = "look/back_area_off"
+op = "<="
+limit = 0.25
+how = "visible area of a strip of the back, drawing over film, minus one, without sign; the worse of the two"
+nothing = 1.0
+control = "no strip comes into view 1.0"
+source = "picture review, finding 5"
+
+[[look]]
+metric = "look/back_light_off"
+op = "<="
+limit = 0.15
+how = "mean light of a strip, drawing over film, minus one, without sign; the worse of the two"
+control = "film: frame 0 in its place 0.53"
+right = "film: frame 160 0.04"
+source = "as above"
+
+[[look]]
+metric = "look/back_folds_off"
+op = "<="
+limit = 1.0
+how = "strength of folds in a strip, drawing over film, as a power of two without sign (1: a factor of 2); the worse of the two"
+control = "film: smooth cloth there 1.5; folds three times as strong 1.4; frame 0 in its place 2.7"
+right = "film: frame 160 0.30. The new folds need not lie where the film's lie"
+source = "as above"
+
+[[look]]
+metric = "look/print_seen_off"
+op = "<="
+limit = 0.25
+how = "how much of the print's height is seen above the rim, over its height in frames 84 to 112 (19 grid px): rows with at least 4 bluish pixels on the coat; drawing minus film, without sign"
+control = "no print 0.4 to 0.6"
+right = "film: 0.63 in frame 146, 0.58 in 160, 0.47 in 200, 0.42 at the end. A rim 1.5 px too high is 0.16"
+source = "picture review: the first thing the eye compares"
+
+[[look]]
+metric = "look/parts_level_off"
+op = "<="
+limit = 5.0
+how = "coat, bare handle and strap, each 4 grid px inside its border: median brightness, drawing minus film, levels, the worst part"
+control = "first still: handle 38, coat 13"
+right = "film: frame 160 for the end 1"
+source = "gates.toml, face_colour_off (3 levels of the mean), for parts that glint; picture review, finding 8"
+
+[[look]]
+metric = "look/parts_spread_off"
+op = "<="
+limit = 0.585
+how = "the same parts: distance between the 5 % and the 95 % level, drawing over film, as a power of two without sign (0.585: a factor of 1.5), the worst part"
+control = "first still: smooth copper for pebbled iron 0.68, coat 1.8"
+right = "film: handle 12 to 102 in frames 160, 200 and at the end"
+source = "picture review, finding 8"
+
+[[look]]
+metric = "look/wall_light_off"
+op = "<="
+limit = 0.03
+how = "light on the wall over that in the still frames, blurred by 3 grid px, where wall is seen both times: mean difference between film and drawing, the worst channel, the worse of the two sides of the weight"
+nothing = 0.10
+control = "film: the band of the strap's shadow not drawn 0.10 (right side)"
+source = "gates.toml, table_light_off, for the surface that this clip has"
+
+[[look]]
+metric = "look/weight_shadow_off"
+op = "<="
+limit = 0.03
+how = "shadow of the hanging weight on the pillow: light in frames 84 to 86 over that in the still ones, pillow pixels 4 to 110 grid px beside the kettlebell, mean difference between film and drawing, the worst channel"
+nothing = 0.087
+control = "film: half as strong 0.044"
+right = "film: the shadow of four frames earlier 0.027"
+source = "gates.toml, shadow_off: nothing but light has changed there"
+
+[[look]]
+metric = "look/table_gap_off"
+op = "<="
+limit = 8.0
+how = "table in the strip from 6 to 46 grid px below the pillow: mean difference between film and drawing, the worst channel, levels"
+nothing = 24.0
+control = "film: the start's dark gap kept 24"
+right = "film: a pillow 3 grid px lower, which the outline's line allows, 6"
+source = "gates.toml, table_light_near_off, in levels, because the gap is black at the start and a ratio means nothing there"
+
+[[look]]
+metric = "look/strap_off_share"
+op = "<="
+limit = 0.025
+how = "of the pixels that the strap covers in the film and 10 grid px around them: share whose brightness is more than 10 levels from every drawn pixel within 4 grid px"
+nothing = 0.64
+control = "film: no strap 0.64, 6 grid px aside 0.17"
+right = "film: 3 grid px aside 0.00"
+source = "gates.toml, driver_off_share; the strap's place is simulated, so it may hang a little aside"
+
+# Left out of gates.toml, because nothing in this clip answers to them: `shutter_off_share` and `readout_off_share` (the fastest thing moves by 3.6
+# grid px per frame, too little to smear or bend), `top_front_off` and `face_colour_off` (no block; see the parts), `driver_off_share` (see the strap).
+# Reported without a limit: the back corner of the pillow left of the weight (its place says more about the shape's unseen back than about the motion), every moment by itself, the sinking curve, the needed share, both ends of the band, the shift at which folds are
+# found again, the finest folds, the table's front as a check of the exposure.

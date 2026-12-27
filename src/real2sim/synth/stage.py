@@ -37,6 +37,7 @@ class Body:
     linvel: np.ndarray = field(default_factory=lambda: np.zeros(3))
     angvel: np.ndarray = field(default_factory=lambda: np.zeros(3))
     motion: Motion | None = None  # drivers only
+    soft: bool = False  # its shape changes: every picture gets the vertices of `mesh` anew, in the world
 
 
 def body(
@@ -88,6 +89,7 @@ class Stage:
     background: dict[str, tuple[Mesh, Color]]  # what is seen but never touched, in the world
     restitution: dict[tuple[str, str], float] = field(default_factory=dict)  # pairs that bounce
     T_world_table: np.ndarray = field(default_factory=lambda: np.eye(4))
+    reach: float = 0.3  # m around the middle of the table in which things throw shadows
 
     def params(self, source: str) -> Params:
         values = {}

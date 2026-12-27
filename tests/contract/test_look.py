@@ -96,6 +96,31 @@ def test_frozen_noise_stands_still_and_spares_the_plate() -> None:
     assert out[10:30, 20:40].std() > 0.02
 
 
+@pytest.mark.parametrize("sigma", [0.2, 0.42, 0.59, 0.61, 1.0, 2.5])
+def test_a_blur_is_as_wide_as_asked(sigma: float) -> None:
+    point = np.zeros((41, 41), np.float32)
+    point[20, 20] = 1
+    row = look.blur(point, sigma).sum(0)
+    assert row.sum() == pytest.approx(1, abs=1e-5)
+    assert np.sqrt((row * (np.arange(41) - 20) ** 2).sum()) == pytest.approx(sigma, rel=0.02)
+
+
+def test_colour_is_softer_than_brightness_as_a_codec_keeps_it() -> None:
+    alpha = np.zeros((H, W), np.float32)
+    alpha[:, 30:] = 1
+    made = layers(color=alpha[..., None] * geom.srgb_to_linear(np.array([0.7, 0.3, 0.35])), alpha=alpha)
+    sharp, soft = (look.finish(made, scene(psf_px=0.5, chroma_px=c), 0) for c in (0.0, 0.85))
+    grey = np.array([0.2126, 0.7152, 0.0722])
+    np.testing.assert_allclose(soft @ grey, sharp @ grey, atol=1e-5)
+    widths = []
+    for picture in (sharp, soft):
+        step = np.diff((picture[..., 0] - picture @ grey)[20])  # of the red over the grey, across the edge
+        at = np.arange(len(step))
+        widths.append(np.average((at - np.average(at, weights=step)) ** 2, weights=step))
+    assert widths[1] - widths[0] == pytest.approx(0.85**2, rel=0.03)
+    np.testing.assert_array_equal(soft[:, :20], sharp[:, :20], err_msg="the plate has been through the codec already")
+
+
 def test_a_measured_curve_is_inverted() -> None:
     p = CameraProfile(curve=list((np.arange(256) / 255) ** 2.2))
     levels = np.arange(256) / 255
@@ -128,3 +153,25 @@ def test_noise_is_that_of_the_file_whatever_the_scene_colours() -> None:
 def test_rows_are_exposed_one_after_another_around_the_frame_time() -> None:
     t = geom.row_time(1.0, np.array([0.5, 360.0, 719.5]), 720, 0.03)
     np.testing.assert_allclose(t, [1 - 0.015, 1.0, 1 + 0.015], atol=5e-5)
+
+
+def test_a_clip_whose_exposure_drifts_comes_back() -> None:
+    drift = 1 + 0.13 * np.linspace(0, 1, 5)[:, None] * [1.0, 0.98, 1.02]
+    alpha = np.zeros((H, W), np.float32)
+    alpha[10:30, 20:40] = 1
+    made = layers(color=alpha[..., None] * [0.5, 0.3, 0.1], alpha=alpha)
+    still = scene(psf_px=0.42, vignette=[-0.1, 0, 0], gain=[0.9, 1.0, 1.1], colors=geom.P3_TO_SRGB)
+    moving = scene(**{**vars(still.camera), "gain_t": drift.tolist()})
+    steady = linear(made, still)
+    for f, gain in enumerate(drift):
+        shown = moving.camera.to_linear(look.finish(made, moving, 0, frame=f))
+        np.testing.assert_allclose(shown / gain, steady, atol=1e-4, err_msg="plate and things alike")
+    with pytest.raises(ValueError, match="say which frame"):
+        look.finish(made, moving, 0)
+    np.testing.assert_array_equal(look.finish(made, still, 0, frame=3), look.finish(made, still, 0))
+
+
+def test_an_exposure_is_a_positive_colour_for_every_frame() -> None:
+    assert scene(gain_t=[[1.0, 1, 1], [1.1, 1.1, 1.1]]).check() == []
+    assert scene(gain_t=[[1.0, 1, 0]]).check() == ["camera.gain_t must be positive"]
+    assert "camera.gain_t has shape" in scene(gain_t=[[1.0, 1]]).check()[0]

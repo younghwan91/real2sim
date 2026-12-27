@@ -4,7 +4,8 @@ Its motion is two numbers per take, the angle at the first frame and the rate, f
 anything and carried on from there. Its form is shared by all takes: where the axis stands, how high and how steep the
 stick lies on it, how far it passes beside the axis, its thickness, how far it reaches and how long its taper is.
 
-The picture of a turning stick alone cannot tell its distance: `lies_on`, the disc below it, can. And the first frames
+The picture of a turning stick alone cannot tell its distance: `lies_on`, the disc below it, can. The axis is the disc's
+middle, and the stick lies on its lid. And the first frames
 show too short an arc to tell a fast flat stick from a slow steep one, so the form is fitted on the frames after
 everything has come to rest as well. Those get an angle and a rate of their own, which are compared with
 the first ones and then thrown away: the contact must not leak into the driver's motion.
@@ -12,6 +13,7 @@ the first ones and then thrown away: the contact must not leak into the driver's
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import cv2
@@ -20,10 +22,18 @@ from scipy.optimize import least_squares
 
 from ..contract import Camera, Clip, Poses, Refused, geom, mesh
 from .disc import Disc
-from .fit import Picture, convex, draw, search, slopes, weights
+from .fit import LINE_SIGMA, Picture, Solid, convex, draw, search, slopes, weights
 
 TIP = 0.3  # thickness of the blunt end of the taper, as a share of the stick's thickness
 FORM = 9  # numbers of a `Form`; behind them come the angle and the rate of each group
+END_SIGMA = 0.5  # px; how far the end of the stick lies off its true place in one frame
+END_REACH = (
+    2.0  # the end is looked for this much further than the long edges: nothing else is near, and it tells the most
+)
+GAP = 0.0002  # m, between the lid and the underside of the stick near the lid's rim
+# m: how far axis and lid's middle may be apart, in x and in y; how exact `GAP` is
+ON_LID = np.array([0.0005, 0.0005, 0.0003])
+STEADY = np.radians([0.3, 0.1])  # rad, rad/s: how far the driver's motion may differ before and after the event
 # Starts. A short arc cannot tell a steep slow stick from a flat fast one, and has several optima beside the axis.
 ASIDE, SLOPE = np.array([0, -0.008, 0.008, -0.016, 0.016]), np.radians([0, 2, 4])
 
@@ -77,7 +87,9 @@ class Turning:
     sigma: np.ndarray  # (11,) of the form's nine numbers, the angle and the rate
     rms_px: float
     coverage: float
-    late: tuple[float, float] | None  # rad, rad/s: how far the frames after the contact are off the motion before it
+    # rad, rad/s: how far the frames after the contact are off the motion before it; rad: sigma of the first
+    late: tuple[float, float, float] | None
+    numbers: np.ndarray  # those of the form, then the angle and the rate of each group
 
     def at(self, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(F, 3) and (F, 4): poses of the asset, see `Form.body`."""
@@ -154,7 +166,25 @@ def crossing(seen: list[Sight]) -> np.ndarray:
 def _expected(lies_on: Disc) -> tuple[np.ndarray, np.ndarray]:
     """Axis, height of the centre line beside it, slope and distance from the axis, and how far they may be off. A stick
     that is taped on a flat lid rises by a few degrees at most, but it may lie well beside the axis."""
-    return np.array([lies_on.x, lies_on.y, lies_on.height + 0.002, 0, 0]), np.array([1.5e-3, 4e-3, 1.5e-3, 0.04, 0.01])
+    return np.array([lies_on.x, lies_on.y, lies_on.height + 0.002, 0, 0]), np.array([*ON_LID[:2], 1.5e-3, 0.04, 0.01])
+
+
+def on_lid(values: np.ndarray, lid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(3,) m: how far the axis is from the lid's middle, in x and in y, and by how much the gap below the stick near the rim
+    is off `GAP`. And (3, 16): how that changes with the numbers of the form and with the seven of the disc `lid`."""
+    out = 0.8 * lid[2]
+    miss = [values[0] - lid[0], values[1] - lid[1], values[2] + out * values[3] - values[6] / 2 - lid[3] - GAP]
+    rows = np.zeros((3, FORM + 7))
+    rows[[0, 1], [0, 1]], rows[[0, 1], [FORM, FORM + 1]] = 1, -1
+    rows[2, [2, 3, 6, FORM + 2, FORM + 3]] = 1, out, -0.5, 0.8 * values[3], -1
+    return np.array(miss), rows
+
+
+def loose(values: np.ndarray, anchor: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What else is known of a stick: information of its numbers and motion, and that times the gap to `anchor`."""
+    free = len(values) - FORM
+    info = np.r_[0, 0, 0, 1 / np.array([0.04, 0.01, 0.001, 0.001, 0.03, 0.006]) ** 2, np.ones(free)]
+    return np.diag(info), info * (anchor - values)
 
 
 def guesses(seen: list[Sight], camera: Camera, expected: np.ndarray, sigma: np.ndarray, keep: int = 6) -> np.ndarray:
@@ -193,10 +223,12 @@ def guesses(seen: list[Sight], camera: Camera, expected: np.ndarray, sigma: np.n
 
 
 def turning(
-    seen: list[Sight], camera: Camera, lies_on: Disc | None = None, known: Form | None = None, readout_s: float = 0.0
-) -> Turning:
+    seen: list[Sight], camera: Camera, lies_on: Disc | None = None, known: Form | None = None, readout_s: float = 0.0,
+    start: np.ndarray | None = None
+) -> Turning:  # fmt: skip
     """Fit the stick on its edges. Give the disc it lies on, or `known`, its form from another take: then only angle and
-    rate are free. `readout_s`: rolling shutter from the first to the last row; its tip moves up to 2 px in that time."""
+    rate are free. `readout_s`: rolling shutter from the first to the last row; its tip moves up to 2 px in that time.
+    `start`: `Turning.numbers` of an earlier fit."""
     bars = [sum(np.isfinite(s.ends).all() for s in seen if s.group == g) for g in (0, 1)]
     if bars[0] < 5:
         raise Refused("driver_not_found", f"the turning stick shows in only {bars[0]} frames before the contact")
@@ -205,13 +237,22 @@ def turning(
         expected, sigma = _expected(lies_on)
     else:
         expected, sigma = np.array([getattr(known, k) for k in ("x", "y", "z", "slope", "aside")]), np.full(5, 1e-6)
-    starts = guesses(seen, camera, expected, sigma)
-    few = [s for g in (0, 1) for s in [s for s in seen if s.group == g][::4]]
-    if len(starts) > 1:
-        tried = [_refined(few, camera, s, known, expected, sigma, readout_s, (3.0, 1.5)) for s in starts]
-        good = [t.coverage - 0.2 * t.rms_px for t in tried]
-        starts = [starts[int(np.argmax(good))]]
-    best = _refined(seen, camera, starts[0], known, expected, sigma, readout_s, (3.0, 1.5, 1.5))
+    if start is None:
+        few = [s for g in (0, 1) for s in [s for s in seen if s.group == g][::4]]
+
+        def tried(start: np.ndarray) -> Turning:
+            return _refined(few, camera, start, known, lies_on, readout_s, (3.0, 1.5))
+
+        best = max(map(tried, guesses(seen, camera, expected, sigma)), key=_lock)
+        line = best.form.wide / 2 / (0.7 * best.form.tip)  # rad, about from one line of the stick to the next
+        for column in range(FORM, len(best.numbers), 2):
+            for way in (
+                -line,
+                line,
+            ):  # its crease taken for its outline fits well too, but the other outline is missing
+                best = max(best, tried(best.numbers + way * np.eye(len(best.numbers))[column]), key=_lock)
+        start = best.numbers
+    best = _refined(seen, camera, start, known, lies_on, readout_s, (3.0, 1.5, 1.5))
     if best.coverage < 0.5:
         raise Refused("driver_not_found", f"only {best.coverage:.0%} of the samples on the stick found an edge")
     if known is None and abs(best.form.slope) > 3 * sigma[3]:
@@ -220,72 +261,144 @@ def turning(
     return best
 
 
-def _refined(seen, camera, guess, known, expected, sigma, readout_s, reaches) -> Turning:
-    """The stick on its edges, from one guess."""
-    count = (len(guess) - 5) // 2  # groups
-    form = known
-    if form is None:
-        form = Form(*guess[:5], wide=0.004, high=0.003, tip=_length(seen, guess, camera), taper=0.012)
-    values = np.r_[[getattr(form, k) for k in Form.__dataclass_fields__], guess[5:]]
-    anchor, unknown = values.copy(), len(values)
-    anchor[:5] = expected
-    free = np.arange(unknown) if known is None else np.arange(FORM, unknown)
-    loose = np.r_[sigma, 0.001, 0.001, 0.03, 0.006, np.ones(2 * count)]  # sigma about `anchor`
+def _lock(found: Turning) -> float:
+    """How well the stick lies on its edges."""
+    return found.coverage - 0.2 * found.rms_px
 
-    def late_by(row: np.ndarray) -> np.ndarray:
-        return geom.row_time(0.0, row, camera.size[1], readout_s)
+
+def first_numbers(seen: list[Sight], guess: np.ndarray, camera: Camera) -> np.ndarray:
+    """Form and motion from one of `guesses`."""
+    form = Form(*guess[:5], wide=0.004, high=0.003, tip=_length(seen, guess, camera), taper=0.012)
+    return np.r_[[getattr(form, k) for k in Form.__dataclass_fields__], guess[5:]]
+
+
+def _refined(seen, camera, start, known, lies_on, readout_s, reaches) -> Turning:
+    """The stick on its edges, from one guess (7 or 9 numbers) or from all numbers of a form and its motion."""
+    if known is not None:
+        motion = start[5:] if len(start) < FORM + 2 else start[FORM:]
+        values = np.r_[[getattr(known, k) for k in Form.__dataclass_fields__], motion]
+    else:
+        values = first_numbers(seen, start, camera) if len(start) < FORM + 2 else start.copy()
+    free = np.arange(len(values)) if known is None else np.arange(FORM, len(values))
+    anchor = values.copy()
+    anchor[[3, 4]] = 0
 
     def look(values: np.ndarray, reach: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
-        """Normal equations over all frames, the offsets found, and how many samples were looked at."""
-        H, g, offsets, looked = np.diag(1 / loose**2), (anchor - values) / loose**2, [np.zeros(0)], 0
-        form = Form(*values[:FORM])
-        solid = convex(form.points())
-        for s in seen:
-            own = FORM + 2 * s.group
-            t = late_by(camera.project(form.outer(values[own] + values[own + 1] * s.t))[0][1]) + s.t
-            pos, quat = form.place(values[own] + values[own + 1] * t)
-            lines = draw(solid, camera, pos, quat)
-            lines = lines[
-                (lines.local[:, 0] > 0.45 * form.tip) & (lines.room > 1.5 * reach)
-            ]  # further in lies the tape
-            if not len(lines):
-                continue
-            found = search(s.photo, lines, reach)
-            w = weights(lines, found)
-            grad = slopes(camera, lines.local @ geom.quat_to_mat(quat).T + pos, lines.normal)
-            J = np.zeros((len(lines), unknown))
-            for k in (*range(FORM), own):
-                h = np.zeros(unknown)
-                h[k] = 1e-5
-                there, back = (_moved(lines.local, form, values + d, own, t) for d in (h, -h))
-                J[:, k] = (grad * (there - back)).sum(1) / 2e-5
-            row_t = s.t + late_by(lines.pixel[:, 1])
-            J[:, own + 1] = J[:, own] * row_t
-            offset = found.offset - J[:, own] * values[own + 1] * (row_t - t)
-            H, g = H + J.T @ (J * w[:, None]), g + J.T @ (w * np.nan_to_num(offset))
-            offsets.append(offset[found.ok])
-            looked += len(lines)
-        return H[np.ix_(free, free)], g[free], np.concatenate(offsets), looked
+        H, g, offsets, looked = equations(seen, camera, values, reach, readout_s)
+        H, g = H[: len(values), : len(values)], g[: len(values)]
+        more, pull = loose(values, anchor)
+        H, g = H + more, g + pull
+        if known is None:
+            miss, rows = on_lid(values, np.array([*vars(lies_on).values()]))
+            rows = rows[:, :FORM] / ON_LID[:, None]
+            H[:FORM, :FORM] += rows.T @ rows
+            g[:FORM] -= rows.T @ (miss / ON_LID)
+        return H[np.ix_(free, free)], g[free], offsets, looked
 
     for reach in reaches:
         for _ in range(5):
             H, g, _, _ = look(values, reach)
             size = np.sqrt(np.diag(H))
-            values = values.copy()
-            values[free] += np.linalg.solve(H / size / size[:, None] + 1e-6 * np.eye(len(free)), g / size) / size
-            values[5:9] = np.clip(values[5:9], [0.001, 0.001, 0.03, 0.002], [0.02, 0.02, 0.5, 0.05])
+            step = np.zeros(len(values))
+            step[free] = np.linalg.solve(H / size / size[:, None] + 1e-6 * np.eye(len(free)), g / size) / size
+            values = changed(values, step)
     H, _, offsets, looked = look(values, 1.5)
-    sigma = np.zeros(unknown)
-    sigma[free] = np.sqrt(np.diag(np.linalg.inv(H)))
-    late = None
+    spread = np.zeros((len(values), len(values)))
+    spread[np.ix_(free, free)] = np.linalg.inv(H)
+    sigma, late = np.sqrt(np.diag(spread)), None
     angle, rate = values[FORM], values[FORM + 1]
-    if count > 1:
-        middle = np.mean([s.t for s in seen if s.group == 1])
-        turn = values[FORM + 2] - angle + (values[FORM + 3] - rate) * middle
-        late = float((turn + np.pi) % (2 * np.pi) - np.pi), float(values[FORM + 3] - rate)
+    if len(values) > FORM + 2:
+        rows = later(seen, values)
+        turn, faster = rows @ values
+        late = float((turn + np.pi) % (2 * np.pi) - np.pi), float(faster), float(np.sqrt(rows[0] @ spread @ rows[0]))
     rms = float(np.sqrt(np.mean(offsets**2))) if len(offsets) else np.inf
     return Turning(Form(*map(float, values[:FORM])), float(angle), float(rate), sigma[: FORM + 2], rms,
-                   len(offsets) / max(looked, 1), late)  # fmt: skip
+                   len(offsets) / max(looked, 1), late, values)  # fmt: skip
+
+
+def later(seen: list[Sight], values: np.ndarray) -> np.ndarray:
+    """(2, N): from all numbers to how far the frames after the event, in the middle of their time, are off the motion before
+    it, in angle and in rate."""
+    middle, rows = np.mean([s.t for s in seen if s.group == 1]), np.zeros((2, len(values)))
+    rows[0, FORM : FORM + 4], rows[1, [FORM + 1, FORM + 3]] = [-1, -middle, 1, middle], [-1, 1]
+    return rows
+
+
+def steady(seen: list[Sight], values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Information that the driver turns on as before: a turntable does not notice what it pushes. For the camera only."""
+    if len(values) < FORM + 4:
+        return np.zeros((len(values), len(values))), np.zeros(len(values))
+    rows = later(seen, values)
+    miss = rows @ values
+    miss[0] = (miss[0] + np.pi) % (2 * np.pi) - np.pi
+    rows, miss = rows / STEADY[:, None], miss / STEADY
+    return rows.T @ rows, -rows.T @ miss
+
+
+def changed(values: np.ndarray, step: np.ndarray) -> np.ndarray:
+    values = values + step
+    values[5:FORM] = np.clip(values[5:FORM], [0.001, 0.001, 0.03, 0.002], [0.02, 0.02, 0.5, 0.05])
+    return values
+
+
+def equations(
+    seen: list[Sight], camera: Camera, values: np.ndarray, reach: float, readout_s: float = 0.0,
+    axis: tuple[np.ndarray, np.ndarray] | None = None, by_camera: Callable | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:  # fmt: skip
+    """Least squares over all frames: `H`, `g`, the offsets found, and how many samples were looked at.
+
+    Unknowns: the numbers of the form, angle and rate of each group, two leans of the axis (turns about the world's x and y)
+    and, when `by_camera(world, normal)` gives a sample's change with them, the camera's numbers. `axis`: (3,) the point
+    about which the axis leans and (2,) rad, how much. The long edges tell the angle; the end of the stick, a point that runs
+    on a circle, tells the camera most."""
+    count = len(values)
+    foot, lean = (np.zeros(3), np.zeros(2)) if axis is None else axis
+    tilt = geom.rotvec_to_quat([*lean, 0])
+    tilted = geom.quat_to_mat(tilt)
+    form = Form(*values[:FORM])
+    solid = convex(form.points())
+    at_end = (solid.corners[solid.edges][..., 0] > form.tip - 1e-6).all(1)
+    end = Solid(solid.corners, solid.edges[at_end], solid.normals[at_end])
+    unknown = count + 2 + (6 if by_camera else 0)
+    H, g, offsets, looked = np.zeros((unknown, unknown)), np.zeros(unknown), [np.zeros(0)], 0
+
+    def late_by(row: np.ndarray) -> np.ndarray:
+        return geom.row_time(0.0, row, camera.size[1], readout_s)
+
+    for s in seen:
+        own = FORM + 2 * s.group
+        t = late_by(camera.project(form.outer(values[own] + values[own + 1] * s.t))[0][1]) + s.t
+        pos, quat = form.place(values[own] + values[own + 1] * t)
+        pos, quat = tilted @ (pos - foot) + foot, geom.quat_mul(tilt, quat)
+        for part in (solid, end):
+            if part is solid:  # further in lies the tape
+                lines = draw(part, camera, pos, quat)
+                lines = lines[(lines.local[:, 0] > 0.45 * form.tip) & (lines.room > 1.5 * reach)]
+            else:
+                lines = draw(part, camera, pos, quat, spacing=0.5, cut=0.5)
+                lines = lines[~lines.crease]
+            if not len(lines):
+                continue
+            found = search(s.photo, lines, reach * (END_REACH if part is end else 1))
+            w = weights(lines, found, line_sigma=END_SIGMA if part is end else LINE_SIGMA)
+            world = lines.local @ geom.quat_to_mat(quat).T + pos
+            grad = slopes(camera, world, lines.normal)
+            J = np.zeros((len(lines), unknown))
+            for k in (*range(FORM), own):
+                h = np.zeros(count)
+                h[k] = 1e-5
+                there, back = (_moved(lines.local, form, values + d, own, t) for d in (h, -h))
+                J[:, k] = ((grad @ tilted) * (there - back)).sum(1) / 2e-5
+            row_t = s.t + late_by(lines.pixel[:, 1])
+            J[:, own + 1] = J[:, own] * row_t
+            J[:, count : count + 2] = np.cross(world - foot, grad)[:, :2]
+            if by_camera:
+                J[:, count + 2 :] = by_camera(world, lines.normal)
+            offset = found.offset - J[:, own] * values[own + 1] * (row_t - t)
+            H, g = H + J.T @ (J * w[:, None]), g + J.T @ (w * np.nan_to_num(offset))
+            offsets.append(offset[found.ok])
+            looked += len(lines)
+    return H, g, np.concatenate(offsets), looked
 
 
 def _length(seen: list[Sight], guess: np.ndarray, camera: Camera) -> float:

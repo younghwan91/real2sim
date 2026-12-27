@@ -19,7 +19,7 @@ def rollout(job: Job) -> None:
     start = time.perf_counter()
     made = load_engine("mujoco", scene, params).run([{}])[0]
     if made is None:
-        raise Refused("blew_up", "the simulation left the finite numbers")
+        raise Refused("blew_up", "the simulation left the finite numbers, or was given up for the reason in the log")
     seconds = time.perf_counter() - start
     job.save("rollout", made)
     deep = np.diff(np.flatnonzero(np.diff(np.concatenate([[False], made.overlap > 1e-3, [False]]))))[::2]
@@ -28,4 +28,10 @@ def rollout(job: Job) -> None:
         overlap_mm=round(float(made.overlap.max()) * 1e3, 3),
         overlap_above_1mm_ms=round(float(deep.max(initial=0)) / scene.record_hz * 1e3, 1),
         overlap_at_start_mm=round(float(made.overlap[0]) * 1e3, 3),
+        **({"smallest_squeeze": round(float(made.squeeze.min()), 3)} if made.soft else {}),
+        **{f"{i}_off_at_start_mm": _off(made.soft[i][0], scene.soft0[i]) for i in made.soft},
     )
+
+
+def _off(there: np.ndarray, wanted: np.ndarray) -> float:
+    return round(float(np.linalg.norm(there - wanted, axis=1).max()) * 1e3, 3)

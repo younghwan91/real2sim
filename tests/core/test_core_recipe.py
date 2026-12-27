@@ -39,6 +39,9 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
     [steps.seen]
     use = "toy.join"
     inputs = {{ left = "pair.rollout", right = "pair.shared" }}
+    [steps.shown]
+    use = "toy.join"
+    inputs = {{ left = "pair.rollout", right = "pair.shared", clip = "clip" }}
     """
     assert inputs(load(write(text))) == {
         "make": {},
@@ -46,7 +49,8 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
         "other": {"rollout": "scale.rollout"},
         "join": {"left": "make.rollout", "right": "other.rollout"},
         "pair": {},
-        "seen": {"left": "pair.rollout", "right": "pair.shared", "clip": "clip.clip"},
+        "seen": {"left": "pair.rollout", "right": "pair.shared"},  # `clip` is optional, and nobody named it
+        "shown": {"left": "pair.rollout", "right": "pair.shared", "clip": "clip.clip"},
     }
 
 
@@ -106,6 +110,7 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
             ["[results] a: pair can be pair.rollout or", "[results] b: there is no step"],
         ),
         (MAKE + "[results]\nlogs = 'make'", ["a result cannot be called 'logs'"]),
+        (MAKE + "[steps.other]\nuse = false", ["there is no step 'other' to leave out; so far: make"]),
         ('extends = "r.toml"', ["extends itself"]),
         ('extends = "none.toml"', ["none.toml"]),
     ],
@@ -163,6 +168,15 @@ def test_seeds_objects_and_runtime(write: Callable[..., Path]) -> None:
     assert make.runtime == make.module.runtime
 
 
+def test_a_step_is_handed_only_what_it_reads_of_the_objects(write: Callable[..., Path]) -> None:
+    """Or a number for one step, how a pillow is sewn, would make the one that looks for things on a GPU run again."""
+    thing = 'id = "red", label = "", role = "dynamic", prompt = { frame = 3 }'
+    text = "objects = [{ %s, sewn = { lower_m = %g } }]\n[steps.a]\nuse = 'toy.look'\n[steps.b]\nuse = 'toy.make'\n"
+    one, other = (load(write(text % (thing, lower))).steps for lower in (0.007, 0.01))
+    assert one["a"].params == other["a"].params == {"objects": [{"id": "red", "prompt": {"frame": 3}}]}
+    assert one["b"].params != other["b"].params
+
+
 def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path) -> None:
     write(
         f'seed = 1\n[inputs]\nclip = "{video.name}"\n{MAKE}params = {{ x = 2, samples = 5 }}\n{TWINS}[results]\nfirst = "make"\nlast = "make"',
@@ -178,6 +192,8 @@ def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path
     child += "\n[results]\nlast = 'pair'"
     assert load(write(child, "sub/child.toml")).results == {"first": ("make", "rollout"), "last": ("pair", "rollout")}
     assert load(tmp_path / "sub/child.toml", until="make").results == {"first": ("make", "rollout")}
+    less = 'extends = "base.toml"\nresults = { last = "make" }\n[steps.pair]\nuse = false'
+    assert list(load(write(less, "less.toml")).steps) == ["make"]
     sets = ["make.x=4.5", "seed = 9", "make.samples=6", "pair.seed=2", "pair.factor=1e-3"]
     steps = load(tmp_path / "sub/child.toml", sets=sets).steps
     assert steps["make"].params == {"x": 4.5, "samples": 6} and steps["pair"].params == {"factor": 1e-3}

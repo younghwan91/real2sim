@@ -7,7 +7,8 @@ import checks
 import numpy as np
 import pytest
 
-from real2sim.contract import Params, Quantity, Refused, Rollout, Scene, call, geom, load_engine
+from real2sim.contract import Params, Quantity, Refused, Rollout, Scene, Shape, call, geom, load_engine
+from real2sim.engines.mujoco import contact, helpers
 from real2sim.engines.mujoco.modules import rollout
 from real2sim.synth.truth import Truth
 
@@ -52,10 +53,11 @@ def test_the_same_bytes_alone_and_among_others(tmp_path: Path) -> None:
         {"/objects/fast:density": 300.0},
         {"/objects/fast:dy": 0.01, "/objects/fast:dyaw": 0.2},
     ]
-    together = simulator.run(candidates)
-    ends = [r.pos["still"][-1] for r in together]
+    together = simulator.run(candidates * 4)
+    assert len(helpers.TEAM) == 2, "that many candidates are shared out to other processes"
+    ends = [r.pos["still"][-1] for r in together[:4]]
     assert len({tuple(e) for e in ends}) == len(ends), "every candidate must change the result"
-    for candidate, among in zip(candidates, together):
+    for candidate, among in zip(candidates * 4, together):
         alone = simulator.run([candidate])[0]
         assert among.problems() == []
         for i in alone.pos:
@@ -63,6 +65,15 @@ def test_the_same_bytes_alone_and_among_others(tmp_path: Path) -> None:
             np.testing.assert_array_equal(alone.quat[i], among.quat[i])
         np.testing.assert_array_equal(alone.overlap, among.overlap)
         assert alone.contacts == among.contacts
+
+
+def test_a_helper_that_dies_is_named_and_replaced(tmp_path: Path) -> None:
+    simulator = load_engine("mujoco", scene(tmp_path / "mjcf"), params(table=0.3, wood=0.4), threads=2)
+    made = simulator.run([{}] * 16)
+    helpers.TEAM[0].kill()
+    with pytest.raises(RuntimeError, match="helper process .* died"):
+        simulator.run([{}] * 16)
+    np.testing.assert_array_equal(simulator.run([{}] * 16)[0].pos["fast"], made[0].pos["fast"])
 
 
 def test_a_candidate_is_the_same_as_other_params(tmp_path: Path) -> None:
@@ -86,7 +97,7 @@ def test_what_the_adapter_refuses(tmp_path: Path) -> None:
             load_engine("mujoco", made, whole).run([{name: 1.0}])
     impossible = {
         "/pairs/support__wood:friction": (-0.1, np.nan),
-        "/pairs/support__wood:restitution": (-0.2, 1.5),
+        "/pairs/support__wood:restitution": (-0.2, 1.0),
         "/objects/fast:density": (0.0, -5.0),
         "/objects/fast:dx": (np.inf,),
     }
@@ -109,10 +120,38 @@ def test_a_delay_beyond_what_is_known_of_the_driver(truth_domino: Truth) -> None
             simulator.run([{"/drivers/stick:delay": delay}])
 
 
-def test_the_rollout_says_whether_it_could_bounce(tmp_path: Path) -> None:
+def test_steps_that_miss_their_goals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     simulator = load_engine("mujoco", scene(tmp_path / "mjcf"), params(table=0.3, wood=0.4))
-    still, bouncing = simulator.run([{}, {"/pairs/support__wood:restitution": 0.3}])
-    assert [r.settings["restitution_model"] for r in (still, bouncing)] == ["none", "second"]
+    assert simulator.run([{}])[0].settings["unsettled_share"] == 0
+    monkeypatch.setattr(contact, "PASSES", 0)
+    assert simulator.run([{}]) == [None], "a run full of them is worth nothing"
+
+
+@pytest.mark.parametrize("gap", (0.0, 0.005))
+def test_a_blow_on_a_row_of_balls(gap: float) -> None:
+    """Balls that touch do not hand it on: the two that were hit leave as one. With a gap the last one flies off alone."""
+    e, ball = 0.5, Shape("sphere", [0.02])
+    places = -0.05, 0.0, 0.04 + gap
+    things = {
+        name: checks.Thing(ball, (x, 0, 0.02), linvel=(float(name == "first"), 0, 0), surface="ball")
+        for name, x in zip(("first", "middle", "last"), places)
+    }
+    made = checks.run("mujoco", things, {"ball__ball:friction": 0, "ball__support:friction": 0}, 0.2, bounce=e)
+    speed = {i: (x[-1, 0] - x[-2, 0]) * 480 for i, x in made.pos.items()}
+    assert sum(speed.values()) == pytest.approx(1, abs=1e-3)
+    assert speed["last"] == pytest.approx((1 + e) ** 2 / 4 if gap else (1 + e) / 3, abs=2e-3)
+    assert (abs(speed["last"] - speed["middle"]) < 0.01) == (not gap)
+
+
+def test_every_bounce_comes_in_time() -> None:
+    """A ball that leaves the floor with 0.7 of its speed each time comes back when the formula says."""
+    e, fall = 0.7, np.sqrt(2 * 0.27 / checks.G)
+    ball = checks.Thing(Shape("sphere", [0.03]), (0, 0, 0.3))
+    made = checks.run("mujoco", {"ball": ball}, {"block__support:friction": 0.3, "block__support:restitution": e}, 1.0)
+    way = np.diff(made.pos["ball"][:, 2])
+    lowest = 1 + np.flatnonzero((way[:-1] < 0) & (way[1:] > 0))
+    exact = fall * (1 + 2 * np.cumsum([0, e, e**2, e**3]))
+    assert made.t[lowest] == pytest.approx(exact, abs=4e-3)  # two samples
 
 
 def test_contacts_name_the_first_touch(tmp_path: Path) -> None:
@@ -122,9 +161,10 @@ def test_contacts_name_the_first_touch(tmp_path: Path) -> None:
     assert first["fast", "still"] == pytest.approx(0.18, abs=0.003)  # 20 cm apart, 2 cm thick, 1 m/s
 
 
+@pytest.mark.parametrize("bounce", (0.0, 0.3), ids=("plain", "bouncing"))
 @pytest.mark.parametrize("check", checks.CHECKS, ids=lambda c: c.__name__)
-def test_closed_form(check) -> None:
-    checks.demand(check, "mujoco")
+def test_closed_form(check, bounce: float) -> None:
+    checks.demand(check, "mujoco", (bounce,))
 
 
 def lean(quat: np.ndarray) -> np.ndarray:
@@ -153,7 +193,7 @@ def test_synthetic_domino(take: str, request: pytest.FixtureRequest, tmp_path: P
 
 
 def test_a_domino_that_bounces_does_not_sink_in(truth_domino: Truth) -> None:
-    """A fit gives every pair a restitution, and then the contacts are of another kind."""
+    """A fit gives every pair a restitution."""
     simulator = load_engine("mujoco", truth_domino.load("scene"), truth_domino.load("params"))
     pairs = [f"/pairs/block__{other}:restitution" for other in ("block", "stick", "support")]
     for made in simulator.run([dict.fromkeys(pairs, e) for e in (0.1, 0.3, 0.6)]):

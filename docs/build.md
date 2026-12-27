@@ -1,7 +1,8 @@
-# Build page: the domino clip
+# Build page: the domino and the pillow
 
 Goal: `r2s run recipes/domino.toml` turns one real video into `compare.mp4` (real and simulated side by side), a report with
-picture, physics and speed numbers, and a scene that can be run again. Formats: `docs/contract.md`.
+picture, physics and speed numbers, and a scene that can be run again. `recipes/pillow.toml` does the same for a thing that bends. Most of this page was
+written for the domino, the first clip; what holds for the pillow says so. Formats: `docs/contract.md`.
 
 Words used here. A **take** is one recording; the scene was filmed twice. The **driver** is a thing moved from outside, here the stick. The **plate**
 is the picture of the empty scene. The **stage** is the folder `runs/stage/` with stored results. A **gate** is a limit a result has to keep. The
@@ -9,30 +10,51 @@ is the picture of the empty scene. The **stage** is the folder `runs/stage/` wit
 
 ## Areas and modules
 
-One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. While a module is
-in work (†), its step takes the result from the stage: `runs/stage/<clip>/`, results of earlier runs, the first ones made by hand in places.
+One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. † marks what is not in the
+repository yet. What is there has not all been proven: see "Merged, not proven".
 
-The stage is not in the repository. From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account, and so does `segment.toml` after
-`uv run python scripts/dev/fetch_clip.py physiq-block-domino` (82 MB). `toy.toml` only explains the format. All other recipes need the stage.
+**What a fresh clone can do** (tried by `.github/workflows/first.yml` on every push to a release branch):
+
+| Recipe | Lacks |
+|---|---|
+| `offline.toml` | nothing |
+| `synthetic-soft.toml`, a weight let down on a drawn pillow | a small file: `uv run python scripts/dev/fetch_clip.py mock-pillow` |
+| `synthetic.toml`; `bench.toml`, with the recordings that `uv run python -m real2sim.bench.fetch` brings | a Modal account |
+| `domino.toml`, `domino-prior.toml`, `segment.toml` | the account and the clip, `fetch_clip.py --held-out physiq-block-domino`. They start a prediction from the first 81 frames of take 2; without `--held-out` take 2 stays away, as the exam of the clip |
+| `pillow.toml` | the account, `fetch_clip.py physiq-weight-on-pillow`, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
+| `mock-pillow.toml`, the same steps on the drawn pillow | the account, `fetch_clip.py mock-pillow` and the weights of Memor |
+| `pillow-drop-score.toml` | the account and `fetch_clip.py physiq-ball-and-block-fall` |
+
+`r2s check` accepts all of these as soon as the files are there. `toy.toml` only explains the format. `pillow-drop.toml` reads a table of numbers from the stage, and all other
+recipes try one area on results there; the stage is not in the repository.
 
 | Area | Modules (inputs → outputs) |
 |---|---|
 | `ingest` | `ingest.clip`: file → `clip` |
 | `segment` | `segment.track`: `clip` → `masks` |
-| `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
-| `track` † | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` → `poses` |
-| `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
+| `strong` | models whose makers give out the weights by hand. `strong.sam31.track`: `clip` → `masks`, in the place of `segment.track`, also by words; `strong.sam3d.whole`: `clip`, `masks`, `camera` → `assets`, `poses` of one thing, its back imagined; `strong.memor` for `geometry.start`. `python -m real2sim.strong.probe` says which of them your account may use, `python -m real2sim.strong.fetch` brings the weights once |
+| `geometry` | a first camera for scenes with few boxes or none. `geometry.start` (Memor; `geometry.start_pi4` asks pi4): `clip`, optional `masks` → `camera`, a guess with its point map and sigmas. `geometry.refine`: `clip`, `camera`, optional `masks` → `camera` after the straight lines and round rims of the picture, or a refusal |
+| `register` | `register.solve`: `clip`, `masks`, optional `first` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`. `first` is a camera to start from; it counts only while the blocks, asked without it, agree within 3 sigmas; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
+| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
+| `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
+| `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
+| `softshape` | pillows, the weight above them and the room around them. `softshape.build`: `clip`, `masks`, `camera` → `camera`, `assets`, `poses`, from one still picture and a few frames before the contact; the recipe says from how large panels a pillow was sewn. `softshape.fill`: `assets` → `assets` with the filling cut anew |
+| `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
+| `fall` | things that are let go above two pillows, for a prediction that nobody can have fitted. `fall.cut`: `clip` → `clip` up to the last frame before anything touches; all other steps read that copy. `fall.start`: `clip`, `masks` → `camera`, `assets`, `poses`, with the lengths from what falls, checked by gravity; `fall.material`: `assets`, `params` → `params`, the numbers that a fit to another clip has left open; `fall.predict`: `scene`, `params`, `camera`, `poses`, `material` → `rollout` of the best numbers, and a `report` on one run for every draw; `fall.seal`: all of these → `report` with `prediction.json` and its sha256; `fall.score`: `sealed`, `masks` of the whole film → `report`, for that very file only |
+| `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
+| `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
-| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit` †: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
-| `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; public `layers()` |
-| `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
-| `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
-| `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
-| `judge` † | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.owner_video`: ten numbered pairs in two minutes |
-| `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
-| `intake` † | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet; the agent's page `docs/new-clip.md` |
-| `bench` † | `bench.score`: real trials measured by motion capture (GAUGE), `rollout` → `report`; our engines beside the published simulators |
-| `parents` † | the technologies we build on, on the same test |
+| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
+| `render` | `render.skin`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `appearance`: what moves is painted with pictures of it from before the event; `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
+| `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile). Behind things that lie in the picture to the end the wall is taken as bright as when nothing shades it; `leave_out` names boxes in which something has no mask; `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
+| `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance`. With two still windows, before and after the event, or with one, for a clip whose things never leave the picture: then something rigid has to throw a shadow on the scenery behind it, or it refuses (`no_shadow`) |
+| `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.bends`: `rollout`, `clip`, `masks`, `poses`, `camera`, `assets`, and `tracks`, `scene`, `params` when they are there → `report`: a thing that bends beside the film; `evaluate.cloth`: `frames`, `rollout`, `clip`, `masks`, `camera`, `assets`, `poses`, and `scene` when it is there → `report`: how it looks beside the film; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
+| `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
+| `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
+| `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
+| `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds. `python -m real2sim.bench.soft ENGINE SCENE` does the same for soft things: MuJoCo here, SuperDex, Newton and ZOZO's solver in containers |
+| `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
+| `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
 
@@ -54,6 +76,57 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
 - **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
 - Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
+- **Three licences reach the results.** What comes out of `points.track` (CoWTracker2), `geometry.start` (Memor) and `geometry.start_pi4`, and whatever is
+  fitted or filmed with it, is for noncommercial research only. `r2s run` says so in its last lines. For a free chain change two steps: `points.robotracker`
+  follows the places, and the camera comes from boxes of known size (`register.solve`) or is made by hand. No module here reads it off a single
+  still picture for free use; `domino.toml` needs none of the three.
+
+## Merged, not proven
+
+Since 28 December 2026 every step of `domino.toml` is a module of this repository. The recipe has not run from end to end: a run costs money on rented
+computers, and the next clip comes first. `r2s check` accepts it, `offline.toml` runs the same wiring with stand-ins in every test.
+
+The film on the front page was drawn that day, before the last modules were there: from masks of a simple colour classifier, a first rough
+track, and a look put together by a script. It was not drawn again.
+
+- **The camera of this clip.** The film uses a camera with a roll of +0.08 ± 0.14°, and its friction numbers (0.108 between blocks, 0.179 on the table) were
+  fitted with it. A later run of `register.solve` gave +0.49 ± 0.18°, and friction fitted with that one came out at 0.090 and 0.191. The new checks
+  trace this roll to the outline of the turntable's lid, which is rounded; the right value is about 0 ± 0.2°. Neither that camera nor its friction
+  is in any film. With the new checks `register.solve` has not run on this clip as a whole.
+- **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
+  `sysid.fit` has not fitted this clip again.
+- `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
+- A first camera from one picture, focal length off by (rms) on six real pictures whose cameras are known: Memor 3.9 %, pi4 8.2 %. Both take a lens for wider
+  than it is where the picture says little (18 and 14 % on the pillow). `geometry.refine` brings it to 1 or 2 % where lines tell enough, and refuses otherwise, the
+  first domino clip among them. A lens that is known is worth more than either model (`focal_px`).
+- Masks: on two synthetic dominos SAM 2.1 and SAM 3.1 are equal at rest (IoU 0.985); in motion SAM 2.1 is better (0.835 against 0.775 at worst). At the edge of a white
+  pillow before a grey wall SAM 3.1 is (0.46 against 0.77 px). `segment.track` stays the default.
+- `strong.sam31.track` and `strong.sam3d.whole` have not run on a GPU as modules: their networks have, and the modules worked on the stored answers.
+- SAM 3D Objects imagines the back of a kettlebell well and makes a pillow 12 cm too short; where somebody measures, a shape made by hand is closer.
+- The three trackers of `points`, on two synthetic films with a bending sheet and a turning ball, error in px, median and 95 %: CoWTracker2 0.08 to 0.09 and
+  0.27 to 0.34, RoboTracker 0.07 to 0.14 and 0.45 to 0.68, Lucas-Kanade 0.08 to 0.15 and 0.61 to 2.33. None of them can hold the plain top of a white
+  pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).
+- `track.place` has found a hanging weight in one real take and two drawn ones, never in a second real take.
+- `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
+- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
+  stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
+- `shapes.dress` has not run as a step of a recipe in this version.
+- `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
+  a thing without a warning. Compare `sheet.jpg` with the list before you go on.
+- `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
+  weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
+  front page, its stick and tape are farther.
+
+- **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
+  `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps that ask SuperDex again for the
+  scores, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers
+  with a graphics card for the pictures, and more than an hour for the scores. The fine folds of the cloth are no part of it: `bench/soft` presses them
+  afterwards, 5 minutes on a graphics card.
+- `fall.predict` made the sealed runs below with an earlier adapter of SuperDex. With the one that is here it has run on a small drawn pillow only: with even steps its loop
+  gives the adapter's own run back, to 0.01 mm (`tests/engines_superdex/test_superdex_fall.py`).
+- `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
+  made with scripts from the same run they are 1.0 level apart in the median at frame 88 and 1.7 at frame 200 (95 %: 7.0 and 11.3). The clip itself is 13 to 14
+  levels away from both at the end.
 
 ## Facts about the clip, all measured
 
@@ -88,16 +161,140 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
 - In our own test (20 boxes, 2 ms step, one core, our settings; the script is not in this repository) MuJoCo 4.2.0 ran 60–90 times faster than real
   time and Bullet 4 1.2–1.4 times faster than that. With MuJoCo's pyramidal friction cone sliding depends on the direction, so our adapter uses the
   elliptic one. Bullet 4 takes friction, mass and restitution only through its body records.
+- MuJoCo's own solver lifts everything that slides, by friction times slip. Our adapter solves each step until that lift is gone
+  (`engines/mujoco/contact.py`) and is then twice as slow: about 12 times faster than real time for the domino.
+- **Soft things in MuJoCo 4.2.0: let the surface triangles touch, not the tetrahedra.** Between the tetrahedra of a flex and any other shape (box,
+  convex mesh; collision flags change nothing) MuJoCo loses contacts, each for a single step: with a cube of foam under a plate in 13 of 235 steps, 1 to
+  4 of the 25 contacts. A pressed node that has lost its contact is millimetres deep one step later: 7.3 mm there, where the triangles lost none and
+  stayed within 0.5 to 1.2 mm. `engines/mujoco/soft.py` puts a second flex of triangles on the same nodes, which is also the cover.
+- **What a picture does not show of a pillow is a guess with a known error.** On drawn pillows, seen from the front only, `softshape.build` is 2 mm off in the
+  hidden part in the median and 17 mm at 95 % when it is told the right size of the panels, 10 and 58 mm when that is 2 to 4 cm too short. One picture does not
+  tell the size, so the recipe assumes a common one, 0.508 × 0.66 m. Against the clip's two side views, which no step reads, the outlines are 3 to 4 px off in the
+  median, and the top before the weight lies up to 8 mm too high.
+- **Thin sheets in MuJoCo 4.2.0**, four traps. A body made with `explicitinertial` needs `ipos = [0, 0, 0]`: left out, the centre of mass lies as far from the body as the body from the origin. A body whose place is set in every step needs
+  `gravcomp = 1`: else it falls a little within the step, and a clamp made of such bodies bends like a hinge (sag 17 % too large). The convex pieces of a pillow meet in steps of up to 1 mm, and the edge of a sheet catches on them; a height
+  field does not have them. The rows of a height field in XML start with the highest y.
+- **A soft scene misses the limit for speed today** (gate 7, real time): with the step as it ships 24.9 s for 6.5 s of a weight on a pillow with 895 nodes, a
+  quarter of it; with a step four times as long 0.37 of it, and the force is then 0.6 N off. The law, the cells, the contacts and the rope are tested against
+  formulas (`tests/engines/test_filling.py`, `test_pillows.py`). The numbers of the real pillow are first guesses, fitted to nothing yet.
+- **With the true numbers the engine gives the drawn pillow back**: the weight touches at 1.079 s instead of 1.075, and has sunk 143.5 mm instead of 144.6 after
+  2.5 s. The same law on a mesh with four times as many nodes made that truth, so this shows what mesh and step cost, about one percent of the depth, and
+  not that a real pillow follows the law.
+- A pillow has a cover that only touches its filling. This adapter ties covers to the filling and refuses a loose one: in a probe MuJoCo's flex let its
+  nodes through.
+
+## The engine beside measured motion
+
+GAUGE recorded 27 events by motion capture, about 20 times each: cubes, wedges and a ball that slide, tip and fall. `python -m real2sim.bench` repeats
+them with the measured mass, friction and restitution, nothing fitted. The number is the error over the spread of the recordings, as a geometric
+mean; the other three columns are the ones printed in the paper (arXiv 2608.05948).
+
+| | our MuJoCo adapter | Isaac Sim | Genesis | Newton |
+|---|---|---|---|---|
+| all 27 events | 0.84 | 1.06 | 1.27 | 4.47 |
+| without the three in which a cube only has to stay where it is | 1.36 | 1.68 | 1.95 | 3.90 |
+
+- The second line is the one that speaks of motion: in the three events it leaves out, hundredths of a millimetre decide. It is above 1, so nothing here
+  is closer to the recordings than they are to each other.
+- The table says who is close, not who is right. The paper does not name the friction rule or the motor's motion that its simulators were given, so
+  they may have had another start than ours.
+- The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
+  it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before. The rule was repaired once more after that, because a
+  test with a known answer found every rebound 2 % too weak; the two means stayed what they are here.
+
+## Engines for soft things beside known answers
+
+Four scenes whose answer comes from outside the engines. All solids have the same law, ours. "Cost" is seconds of computing per simulated second on one core of a
+rented computer, without loading.
+
+| | MuJoCo 4.2.0 flex | SuperDex 1.2.0 | Newton 1.9.0 VBD, on the CPU |
+|---|---|---|---|
+| cube pressed by 60 %, 116.6 N | −0.7 % (step 1 ms); cost 0.87 at 2 ms | +0.3 %; 0.16 | 0.0 %; 2.1 |
+| foam beam, sags by 3.446 mm, 525 nodes | −15.8 %, with quadratic cells −0.2 % | −15.9 %, has no others | 235 mm |
+| four pillows under a plate (US patent 7,682,693), one stiffness each, rms | 5.0, 6.1, 16.5, 8.7 mm; 14 | 2.4, 3.1, 15.9, 4.7 mm; 2.9 | not run |
+| 13.6 kg on a drawn pillow, 910 and 3,520 nodes; the depth goes to 140 mm | 127.0 and 134.6 mm; 3 and 13 | 126.7 and 133.6 mm; 2.1 and 9.6 | 124.6 mm; 19 |
+
+- SuperDex is the pick for a pillow, MuJoCo for a single sheet or a rope, because only it was measured there. A stiffness belongs to the mesh it was fitted on.
+- **`engines/superdex` moves the pillow of `pillow.toml`.** The laws of filling and cover are compiled into the engine's library when the image is built, and checked
+  against their formulas there: 8e-6 and 2e-5 off. With a cover of 13 mm edges 6.5 s of the clip take 565 s of one core; a bare filling is about real time.
+- **Pressed yarns decide how high the seam rises.** The weight led along the film's way, frame 129, six places on the seam from left to right in px of 1280, and the
+  force at a depth of 104 mm:
+
+  | Cover | Seam | Force, N |
+  |---|---|---|
+  | the film | 18 17 14 10 8 6 | 25.8 |
+  | yarns that only pull, edges of 13 mm | 50 39 28 22 29 37 | 21.8 |
+  | yarns that push as well, 13 mm | 33 29 24 21 19 16 | 24.0 |
+  | the same, 25 mm | 26 24 20 21 18 19 | 25.2 |
+
+- **What is not right yet.** In the free run the weight arrives as in the film (frame 88.5, 94 mm/s down). Then it lies 18 mm too high at frame 129 and ends 15 mm
+  too deep, and the seam's left end rises to 31 px, not 18. Why it rises that far is not explained.
+  Depth and front are two faults. With 0.734 of the weight in the hand instead of 0.64 the kettlebell ends as deep as the film's to 0.1 %, and the front stays
+  as wrong as it was: its movement off by 0.98 of itself, the seam 6.3 px of 640 too far in the median. What the film's band allows for that share, 0.47 to 0.75,
+  covers the first fault and not the second.
+- **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
+  quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
+  of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
+  touch (`start_beside_mm` in the settings of the rollout). `softshape.build` lets crushed corners of a
+  cover out again (`softshape/ears.py`): on the body of the clip the smallest share that a triangle has of its cut goes from 1 % to 59 %, and 109 more pixels of the wall
+  behind the gap are covered. With the numbers of the last fit the crushed cover creeps by up to 1.9 mm in 0.3 s before anything touches it, the other one by 0.5; that
+  one also ran through all 6.5 s and is touched in frame 89.0, the film in 88.5.
+- **Whether this pillow starts at all hangs on its numbers and not on that corner.** Of eight random sets from the first guess six start with either body. The same two fail
+  with both, those with the loosest top: it has 3 % of the stiffness below it. The two pillows of `pillow-drop.toml` found no start until their corners were let out.
+- **`sysid.soft` fits a pillow to one weight that sinks into it**, frames up to 130 only: a few hundred runs with the weight led along its measured way, a fast stand-in
+  learnt from them, and draws that keep the doubt. What it says holds for one engine, one library and one mesh. `young` is known to about 25 % inside of
+  the law; another law moves it by a third. The film prefers a pillow whose top is still loose, by 10 to 20 to 1, and that hangs on the law of the cover. **How high the seam rises is not explained**: the
+  size of the cloth's movement is a free factor in the fit and comes out at 0.45. As a step the module has run with the engine itself on a drawn pillow only: 18 runs
+  brought a stiffness that was guessed at 3,900 Pa to 2,626, and 2,600 is true.
+- **`exponent` of a fibre filling is 3** (van Wyk). Four real pillows pressed by a plate up to 100 N lean to it and never against it, without the film. Logarithm of the
+  evidence against exponent 3, all four together, range of three seeds:
+
+  | How far the small model is trusted | exponent 0 | 1 | 3 |
+  |---|---|---|---|
+  | 5 % of the force | −4.0 to −4.7 | −1.8 to −2.7 | 0 |
+  | 10 % | −0.5 | −0.2 | 0 |
+
+  The strength hangs on the round model of the pillow with which the curves were read. A prediction therefore carries 0, 1 and 3 with the weights 0.1, 0.25 and
+  0.65.
+- **Whoever builds the library gets the same machine code.** Sources, compiler and packages are fixed by commit, version and date. Three builds on different computers of
+  GitHub had the same code, byte for byte (`.github/workflows/engine.yml`, 11 to 16 minutes); the files differ in one text with date and kernel of the building
+  computer. The runs above were made with a library from the same sources and another compiler, whose code differs.
+- On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
+  their ends, so this tests the shape and hardly the stiffness.
+- `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a
+  tiny pillow. It refuses a `tension` other than 1. Its cloth only pulls where its edges are longer than 13.5 mm, the bound of the contract; every run so far had
+  that bound at 6.2 mm, so 13.5 has not been tried. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
+  `squeeze` and the force.
+- Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
+  run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same
+  pillow, depending on whether the weight slides 14 mm towards the camera or 7 mm away. So the seam tells as much about that way as about the pillow.
+- **What that cloth taught.** Start it from the lengths of the seen cloth (`sewn --slack 0`) and not from the flat cut: the flat cut is 3 to 4 % longer, this solver's
+  cloth pushes its rim outwards with the surplus, and the seam sank by 15 to 35 px before the touch instead of 4 to 8. The second pillow has to be there as an
+  obstacle: the cloth leans on it. Numbers do not travel between engines: those that were fitted with SuperDex lift the left end of the seam to 28 px here in
+  frame 129, unfitted ones to 20, the film shows 18. In the best run so far six places on the seam are 2.8 px rms off from frame 96 on, and its right end
+  still rises too far, 13 px against 6.
+
+## What the benchmark of our clips says
+
+The domino and the pillow are scenes of Physics-IQ. `python -m real2sim.iq` scores a film with the code of Physics-IQ Verified, unchanged, in a
+container. On `weight-on-pillow` the published scores come out: within 0.0004 in every view for the two films that know nothing (a picture held still,
+the input in a loop), within 0.008 for the four films of Laplace, an agent that rebuilds each clip.
+
+Our film of the domino gets 0.980 on the centre view of the first release, the films of Laplace 0.594 on the same files. **Ours is no fair entry**: an entry may
+use only the first 3 seconds of a clip, and friction, look and places of ours come from the whole take. No entry of ours exists yet.
 
 ## Public functions between areas
 
 | Function | Owner | Users |
 |---|---|---|
-| `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light)` | render | light, evaluate |
+| `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light, paint)` | render | light, evaluate |
 | `contract.look.finish(layers, look, seed)` | contract | render, light |
 | `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |
 | `register.fit`: residuals and solver for a known body in a picture | register | track |
+| `track.rim`: `form_of(mesh)`, `rim(form, camera, pos, quat)`: the visible outline of any closed mesh and the pixels it covers; `through(form, camera, pos, quat, pixel)`: the place of its surface that a pixel shows | track | whoever measures an outline |
+| `track.hanging`: `Film`, `fit`, `halfway`; `track.tie`: `tie`, `wanders` | track | — |
+| `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
 
 ## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
@@ -124,9 +321,72 @@ over the moving frames next to real against real (about 11–13 px rms) and to a
 the unfitted first guess and of the fit with both frictions × 1.5, render time per frame, the whole time from video to result, how many
 numbers were fitted. Every score on take 2 is counted; at most three.
 
-`evaluate.audit` checks for short cuts; no recipe runs it yet. It runs the engine again and compares every sample; it tracks the rendered frames and
+`evaluate.audit` checks for short cuts, in `domino.toml` and `pillow.toml`. It runs the engine again and compares every sample; it tracks the rendered frames and
 compares them with the rollout; it renders with all things hidden and finds no block; it refits the driver on frames 4–80; it
 sends real frames through the same picture path and gets them back unchanged.
+
+### For a weight on a pillow
+
+A pillow has no resting place to compare. `evaluate.bends` compares what the film shows of it, when both have sunk equally deep: the dark cord along its
+front seam, its outline, followed places on the cloth, and the pillow's force, which the width of the rubber strap tells. Equally deep, because
+the hand decides when.
+
+- `gates-weight-on-pillow.toml` was frozen on 28 December 2026 before any simulation had been compared with the clip. It lets the hand carry at most 0.3 of
+  the weight in its extra runs; the film's hand carries about 0.68, which was measured afterwards.
+- `gates-weight-on-pillow-2.toml` differs in the lines on the hand and adds the force. It was written after one simulation had been scored with the first,
+  and its head says which numbers its authors had seen. **Both stay in force**: every result shows both columns, and whoever says "inside the limits"
+  says of which one.
+- `frozen.toml` holds the sha256 of what may not change any more. `gates.read` refuses a file in which a frozen line was touched.
+- Every line has a control: a mistake that breaks it, tried on a drawn pillow or on the film itself.
+- `evaluate.cloth` reads the 15 lines on the look: light and folds of the front, the back that comes into view beside the weight, the weight's parts, and
+  shadows. One of them asks too much: in `look/strap_off_share` the film itself breaks the limit when its strap hangs half a pixel aside. It stays as frozen;
+  `strap_off_between` beside it does not have that fault. No film that somebody called good has tried these limits.
+- A weight on a rope swings before it touches anything. The audit lets the engine run with the hand held still and asks whether the weight swings and turns
+  as a pendulum does that no engine computed.
+- For every broken line the report says whether the frames a fit may see (up to 130) show it already. Only those may lead to a change.
+
+**What the runs kept**, on take 1, the recording whose frames up to 130 the numbers were fitted to. Take 2 is untouched. Kept / broken / not measured, when the engine
+is asked again for a run of equal depth:
+
+| Free run in SuperDex | First version, of 26 | Second, of 30 | Front of the pillow, error over movement |
+|---|---|---|---|
+| even filling, a cover alike in all directions | 11 / 13 / 2 | 14 / 14 / 2 | 0.95 |
+| loose top of the filling, top before the weight 1 cm lower | 12 / 14 / 0 | 17 / 13 / 0 | 0.57 |
+| **the same body in a woven cover, on a band that resists turning, numbers from the last fit: the film on the front page** | 11 / 14 / 1 | 15 / 15 / 0 | 0.98 |
+
+- So the last run is not the best by this count. It arrives as the filmed weight does, in the right frame, with the right speeds, and turns as it does; the run
+  before kept two more lines. The front of its pillow moves no better than one that does not move at all.
+- With the fine cloth that was pressed along it afterwards, which is what the film shows, the front is 0.54 off, read in the drawn run itself and not at equal depth.
+- Of the 15 lines on the look that film keeps 5, and the line on speed is broken: 565 s of one core for 6.5 s, where the limit is real time.
+- The audit keeps 10 checks of that run, breaks one and leaves 7 out. The broken one: with the hand held still the pillow moves by itself, by 1.8 px of 640, at a
+  fold in the corner that the camera does not see. No place that it sees moves by more than 0.11 px.
+
+### A sealed prediction: a ball and a block on the same two pillows
+
+The numbers of the pillow were fitted to one slow press. Another clip of the benchmark, `ball-and-block-fall`, lets a tennis ball and a block fall on the same two
+pillows. Its frames up to 90, in which both are let go, told where things are. Then 40 runs, with numbers drawn from what the fit had left open, were written into one
+file (36 came to an end), and its sha256 was noted before anybody looked at a later frame:
+`87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5`.
+[The file](https://github.com/younghwan91/real2sim/releases/download/data/ball-and-block-prediction-1.json) is unchanged, and free for noncommercial use.
+
+**It was half right.** Of 16 numbers read off the film 6 lie in the middle 68 % of the runs and 8 in the middle 95 %. A prediction that knows its own doubt would have
+had 11 and 15.
+
+| Take 1, first and only score | Film | Predicted, median |
+|---|---|---|
+| lowest place of the ball, row of the picture | 523 | 519 |
+| lowest place of the block | 458.6 | 458.7 |
+| where the block comes to rest, px | 971, 446 | 986, 448 |
+| how high the ball bounces from its lowest place | 2.5 cm | 13 cm |
+| how long after its touch the ball lies still | 0.2 s | 1.2 s |
+
+- **Right: how deep both sink, and where the block comes to rest.** The stiffness from a slow press holds for a blow that is many times as fast.
+- **Wrong: what comes after.** The real pillow gives back about 9 % of the blow, ours 48 %. Our `loss` comes from slow presses of a filling that had been pressed
+  before, and the engine takes the same share every time. This film cannot tell what is missing: that a faster press loses more, or that the first press does.
+- The rest of this take has been seen now and cannot be a test again. Take 2 has not been opened.
+
+`recipes/pillow-drop.toml` makes such a file, and `recipes/pillow-drop-score.toml` holds the sealed one against the film; both come with
+`fetch_clip.py physiq-ball-and-block-fall`. What was known, what was assumed and what might go wrong stood in it before the score.
 
 ## When a pick has lost
 
@@ -137,10 +397,12 @@ Written down before the measurements. The pick is replaced by its fallback, and 
 | camera | on the synthetic clip, known corners miss by more than 1 px or the focal length by more than 1 % |
 | masks, pose | IoU below 0.95 at rest or two objects swapped; pose worse than 2 mm / 1.5°, or worse than the fallback on the same clip |
 | shape, robot placement | box size off by more than 1 %; for generated meshes and robots, outline error in pixels larger than the fallback's |
-| look | judges spot our render at least as often as a plain paste of the real things on the plate, on the same clip |
 | first physics values | friction no better than the table, or its error range misses the measured value |
 | fitting | at equal rollouts the agent does not beat the fixed order by more than the spread over seeds |
 | engine | it does not build; or it misses a test that MuJoCo passes by more than 0.5 mm of resting height, 3 % of sliding distance or 10 % of rebound; or it is more than 20 % slower for one scene and slower for many; or a change of a parameter costs more than the rollout; or, fitted, its error on take 2 is above 1.1 times MuJoCo's |
+
+A row for the look, our render against a plain paste of the real things on the plate, was struck out before anything was measured: no step makes such
+frames. The look stands or falls with gate 8 and with the judges.
 
 That this works better than the projects it builds on may be said only when both hold: predicting take 2, tipping times **and** resting places are
 closer than those of a domino that an agent builds with RoboSimStudio; and the same judges spot the simulation less often in our pairs than in the
@@ -177,5 +439,6 @@ One change of the contract, then one task per area. Nothing here changes a resul
 
 Order: sizes and shapes first (without them far stops at `register`), then the table's edge and late entry (far has no motion without them), then rolling, then hollow.
 
-Another clip names a gate file of its own, written before anything of it was simulated. The one for `physiq-dominos-with-space` is not in the repository
-yet. Its sha256 stands here so that a later change would show: `eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52`.
+Another clip names a gate file of its own, written before anything of it was simulated. The one for `physiq-dominos-with-space` is
+`src/real2sim/evaluate/gates-dominos-with-space.toml`, sha256 `cd202c33ba2a7bf933b0c473f0ef4b298996c7f1258f9d65ebe6e1c6ee9ebd0d`. Its limits are those of 28 December 2026,
+01:03 (`eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52`); only the words of its comments were changed since.

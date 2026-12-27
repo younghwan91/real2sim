@@ -7,37 +7,54 @@ Friction and restitution of dry contact, as median and sigma; the sigma is wide 
   0.07 when greased (engineeringtoolbox.com, "Friction coefficients", read 2026-12-28).
 - painted wood: dominoes slide on each other at about 0.2 (van Leeuwen, arXiv physics/0401018). No measurement of
   painted blocks was found, so the sigma covers 0.08 to 0.6.
-- plastic on wood: PVC on dry wood 0.30 (engrxiv.org 4339, citing Murase). Steel on chipboard, MDF and OSB 0.25-0.68 while
-  sliding (Quality Annals 105, 2019, abstract).
+- plastic on wood: 0.30 is a guess, no source was found; hence the wide sigma. Steel on chipboard, MDF and OSB 0.25-0.68
+  while sliding (Kukla, Wargula and Biszczanik 2021, doi 10.37763/wr.1336-4561/66.5.789805).
 - from the same table as above: rubber 0.5-1.2, polyethylene and nylon 0.2, acrylic 0.8, steel 0.42 and glass 0.4 while
   sliding, wood on metal 0.2-0.6.
-- nothing was found for laminate and for tape: such a pair gets `OTHER`, and its source says so.
+- cotton: a steel foot slides on woven cotton with 0.1-0.3 (US 5,427,156), PVC with 0.23 (US 5,538,366). The rough coat of a
+  cast weight will hold better. Cotton on cotton under light loads starts at 0.5 (Ajayi, thesis, Strathclyde 1988).
+- nothing was found for laminate and for tape: such a pair gets `OTHER`, and its source says so. Nor was anything found for
+  rebounds of other materials than wood: they get the same median, and room up to 0.9. Cloth gets none: what a pillow gives
+  back comes from its filling, and `loss` says how much.
 
-Air-dry wood weighs 400 (white pine) to 705 kg/m^3 (beech, sugar maple), birch 625-689 (amesweb.info, "Density of wood",
-read 2026-12-28). The other densities are textbook values of the solid material; a hollow thing is lighter.
+The recordings of GAUGE say less friction for cubes on wood than these rows do. That stays out of here on purpose: `bench` scores
+these guesses on the same recordings.
+
+The densities are those of common tables, for the solid material; a hollow thing is lighter. Air-dry wood weighs 400 (white
+pine) to 705 kg/m^3 (beech, sugar maple), birch 625-689, a tennis ball 56.0-59.4 g at 6.54-6.86 cm, cotton cloth 135 g/m^2
+at about 0.3 mm. A thing whose mass is known needs no table, and one that nobody can name is refused: a wrong mass moves
+everything that it touches. `soft_priors` has the pillow.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from ..contract import Assets, Masks, Params, Quantity, Refused
+from ..contract import Asset, Assets, Masks, Params, Quantity, Refused
+from .soft_priors import LET_GO, soft
 
 PAIRS = {  # friction of two materials for which there is a number: median, sigma of its logarithm
     ("painted wood", "painted wood"): (0.22, 0.5),
     ("wood", "wood"): (0.38, 0.35),
-    ("plastic", "wood"): (0.3, 0.4),
+    ("plastic", "wood"): (0.3, 0.5),
     ("metal", "wood"): (0.35, 0.4),
     ("plastic", "plastic"): (0.35, 0.5),
     ("metal", "metal"): (0.42, 0.4),
     ("glass", "glass"): (0.4, 0.45),
+    ("cotton", "metal"): (0.28, 0.5),
+    ("cotton", "plastic"): (0.21, 0.4),
+    ("cotton", "cotton"): (0.55, 0.4),
 }
+COVERED = {"pillow": "cotton"}  # what is touched is not what it is filled with
+CLOTH = {"pillow", "cotton"}
 RUBBER = (0.8, 0.35)  # on anything
 OTHER = (0.35, 0.55)  # any pair without a number: 0.12 to 1.05 at two sigmas
+WOODEN = {"painted wood", "wood", "laminate"}
 DENSITY = {  # kg/m^3: median, sigma of its logarithm
     "painted wood": (620, 0.2),
     "wood": (620, 0.2),
@@ -49,20 +66,28 @@ DENSITY = {  # kg/m^3: median, sigma of its logarithm
     "ceramic": (2300, 0.2),
     "paper": (700, 0.4),
     "rubber": (1200, 0.25),
-    "unknown": (900, 0.7),
+    "tennis ball": (365, 0.05),
+    "foam": (150, 0.8),
+    "cotton": (450, 0.4),
+    "pillow": (20, 0.3),
 }
+WEIGHED = 0.03  # sigma of ln: how true a mass is that is written on a thing, a guess
 WORDS = [  # the first that fits a label
+    (r"pillow|cushion", "pillow"),
     (r"paint|lacquer|varnish", "painted wood"),
     (r"\b(red|orange|yellow|green|blue|purple|pink|white|black)\b[\w ]*\bwood", "painted wood"),  # no wood's own
     (r"wood|oak|beech|pine|bamboo|cork", "wood"),
     (r"laminate|melamine", "laminate"),
+    (r"tennis", "tennis ball"),
+    (r"foam|felt|sponge", "foam"),
     (r"rubber|silicone|eraser", "rubber"),
     (r"plastic|acrylic|lego|nylon", "plastic"),
-    (r"metal|steel|alumin|brass|iron|coin", "metal"),
+    (r"metal|steel|alumin|brass|iron|coin|kettlebell|dumbbell", "metal"),
     (r"glass", "glass"),
     (r"ceramic|porcelain|mug|stone", "ceramic"),
     (r"paper|cardboard|book|carton", "paper"),
     (r"tape", "tape"),
+    (r"cotton|cloth|fabric", "cotton"),
 ]
 
 
@@ -72,36 +97,95 @@ def material(label: str) -> str:
 
 def guess(a: str, b: str) -> tuple[Quantity, Quantity]:
     """Friction and restitution of two materials."""
-    pair = tuple(sorted((a, b)))
+    pair = tuple(sorted(COVERED.get(m, m) for m in (a, b)))
     median, sigma = RUBBER if "rubber" in pair else PAIRS.get(pair, OTHER)
     known = pair in PAIRS or "rubber" in pair
     source = f"sysid.priors: {pair[0]} on {pair[1]}{'' if known else ', no number found'}"
-    friction = Quantity(median, "1", sigma, 0.02, 2.0, "estimated", source, log=True)
-    return friction, Quantity(0.45, "1", 0.2, 0.0, 0.9, "estimated", source)
+    sigma_back, most = (0.15, 0.6) if {a, b} <= WOODEN else (0.2, 0.9)
+    return (
+        Quantity(median, "1", sigma, 0.02, 2.0, "estimated", source, log=True),
+        Quantity(0.45, "1", sigma_back, 0.0, most, "estimated", f"sysid.priors: {pair[0]} on {pair[1]}, as dry wood"),
+    )
 
 
-def table(masks: Masks, assets: Assets, materials: Mapping[str, str]) -> Params:
-    """`materials` names a surface's material where the label does not: {"support": "laminate"}."""
+def density(asset: Asset, made_of: str, mass_kg: float | None) -> Quantity:
+    if mass_kg is not None:
+        if not mass_kg > 0:
+            raise Refused("bad_mass", f"{asset.id}: mass_kg = {mass_kg}")
+        median, sigma, provenance, source = mass_kg / asset.volume, WEIGHED, "measured", f"{mass_kg} kg, by the recipe"
+    elif made_of in DENSITY:
+        median, sigma = DENSITY[made_of]
+        provenance, source = "estimated", made_of if asset.soft else f"{made_of}, solid"
+    else:
+        what = "its label names no material that has a density here"
+        raise Refused("unknown_material", f"{asset.id}: {what}; say it in `materials`, or its `mass_kg` in `objects`")
+    low, high = (float(median * np.exp(k * 3 * sigma)) for k in (-1, 1))
+    return Quantity(float(median), "kg/m^3", sigma, low, high, provenance, f"sysid.priors: {source}", log=True)
+
+
+def better(
+    params: Params, known: Params | None = None, measured: Mapping[str, Sequence[float]] | None = None
+) -> Params:
+    """The first guesses with what is known better: numbers of another clip of the same things, as far as this scene has them,
+    without what belonged to that take; and on top `measured`, {name: [value, sigma]}, read off this one."""
+    values = dict(params.values)
+    if known is not None:
+        values |= {name: q for name, q in known.shared().values.items() if name in values}
+    for name, (value, sigma) in (measured or {}).items():
+        if name not in values:
+            raise Refused("no_such_number", f"`measured` has {name}; there are {', '.join(sorted(values))}")
+        was = values[name]
+        if not (was.lo <= value <= was.hi and sigma > 0):
+            raise Refused(
+                "out_of_range", f"`measured` says {value} +- {sigma} for {name}, from {was.lo:g} to {was.hi:g}"
+            )
+        low, high = (value * np.exp(k * sigma) if was.log else value + k * sigma for k in (-3, 3))
+        values[name] = dataclasses.replace(
+            was, value=float(value), sigma=float(sigma), lo=float(max(low, was.lo)), hi=float(min(high, was.hi)),
+            provenance="measured", source="the recipe: measured in this take",
+        )  # fmt: skip
+    return Params(values)
+
+
+def table(
+    masks: Masks,
+    assets: Assets,
+    materials: Mapping[str, str],
+    objects: Sequence[Mapping] = (),
+    fluffed: Sequence[str] = (),
+) -> Params:
+    """`materials` names a surface's material where the label does not: {"support": "laminate"}. `objects` is the recipe's
+    list; `mass_kg` in it is a mass that somebody knows. `fluffed`: soft things that were shaken up before the take."""
     unknown = set(materials.values()) - set(DENSITY)
     if unknown:
         raise Refused("unknown_material", f"{', '.join(sorted(unknown))}; there are {', '.join(DENSITY)}")
     labels = {o.id: o.label for o in masks.objects}
-    touched = [a for a in assets.items if a.role != "background"]
+    weighed = {o["id"]: o["mass_kg"] for o in objects if "mass_kg" in o}
+    if lost := sorted(set(weighed) - {a.id for a in assets.items}):
+        raise Refused("no_such_thing", f"`objects` gives a mass to {', '.join(lost)}, which `assets` does not have")
+    if lost := sorted(set(fluffed) - {a.id for a in assets.items if a.soft}):
+        raise Refused("no_such_thing", f"`fluffed` names {', '.join(lost)}, which is no soft thing in `assets`")
+    touched = [a for a in assets.items if a.role not in ("background", "drawn")]
     surface = {a.id: a.surface or a.id for a in touched}
-    made_of = {surface[a.id]: material(labels.get(a.id, "")) for a in touched}
-    made_of |= {"support": "unknown"} | dict(materials)
+    made_of = {"support": "unknown"}
+    for a in touched:
+        said = material(labels.get(a.id, ""))
+        if said != "unknown" or surface[a.id] not in made_of:
+            made_of[surface[a.id]] = said
+    made_of |= dict(materials)
+    woven = {a.soft.material or a.id for a in touched if a.soft and a.id in assets.cover_flat}
     values = {}
     for a, b in itertools.combinations([*touched, None], 2):  # None: the support
         if a.role == "dynamic" or (b and b.role == "dynamic"):
             pair = sorted((surface[a.id], surface[b.id] if b else "support"))
             friction, restitution = guess(*(made_of[s] for s in pair))
             values[f"/pairs/{'__'.join(pair)}:friction"] = friction
-            values[f"/pairs/{'__'.join(pair)}:restitution"] = restitution
+            if CLOTH.isdisjoint(made_of[s] for s in pair):
+                values[f"/pairs/{'__'.join(pair)}:restitution"] = restitution
     for a in touched:
         if a.role == "dynamic":
-            median, sigma = DENSITY[made_of[surface[a.id]]]
-            low, high = (float(median * np.exp(k * 3 * sigma)) for k in (-1, 1))
-            source = f"sysid.priors: {made_of[surface[a.id]]}, solid"
-            density = Quantity(median, "kg/m^3", sigma, low, high, "estimated", source, log=True)
-            values[f"/objects/{a.id}:density"] = density
+            values[f"/objects/{a.id}:density"] = density(a, made_of[surface[a.id]], weighed.get(a.id))
+        if a.soft:
+            values |= soft(a, made_of[surface[a.id]], (a.soft.material or a.id) in woven, a.id in fluffed)
+    values |= {f"/ropes/{a.id}:let_go": LET_GO for a in assets.items if a.role == "drawn"}
     return Params(values)

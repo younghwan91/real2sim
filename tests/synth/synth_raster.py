@@ -24,7 +24,9 @@ def draw(camera: Camera, assets: Assets, rollout: Rollout, t: float, readout: fl
             vertices = np.concatenate([np.stack(x, 1) for x in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))])
             vertices, faces = vertices.reshape(-1, 3), np.arange(3 * len(vertices)).reshape(-1, 3)
         points = np.broadcast_to(vertices, (height, *vertices.shape))
-        if asset.role != "background":
+        if asset.soft:
+            points = rollout.surface(assets, asset.id, geom.row_time(t, y, height, readout))
+        elif asset.role != "background":
             pos, quat = rollout.at(asset.id, geom.row_time(t, y, height, readout))
             points = np.einsum("rij,vj->rvi", geom.quat_to_mat(quat), vertices) + pos[:, None]
         pixels, depth = camera.project(points)  # (rows, vertices, 2), (rows, vertices)

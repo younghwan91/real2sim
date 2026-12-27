@@ -163,7 +163,8 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
 
 
 def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, Any]:
-    """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it."""
+    """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it, and `use = false`
+    leaves it out."""
     _check(new, TOP, where)
     for info in new.get("objects", []):
         whole = isinstance(info, dict) and {"id", "label", "role"} <= set(info)
@@ -171,6 +172,10 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
             raise RecipeError(f"{where}: an object needs an id, a label and a role {get_args(Role)}, not {info}")
     steps = dict(base["steps"])
     for name, step in new.get("steps", {}).items():
+        if isinstance(step, dict) and step.get("use") is False:
+            if steps.pop(name, None) is None:
+                raise RecipeError(f"{where}: there is no step {name!r} to leave out; so far: {', '.join(steps)}")
+            continue
         _check(step, STEP, f"{where}: step {name}")
         old = {} if "use" in step else steps.get(name)
         if old is None or not re.fullmatch(NAME, name):
@@ -270,6 +275,8 @@ def _step(
 ) -> Step:
     objects = {"objects": raw["objects"]} if raw["objects"] and "objects" in mod.params else {}
     params = _values("param", mod.params, objects | table["params"], problems)
+    if mod.reads and params.get("objects"):  # a key that it does not look at must not make it run again
+        params["objects"] = [{k: v for k, v in thing.items() if k in mod.reads} for thing in params["objects"]]
     runtime = dataclasses.replace(mod.runtime, **_values("runtime", vars(Runtime()), table["runtime"], problems))
     try:
         json.dumps({**mod.params, **params})
@@ -294,11 +301,13 @@ def _step(
         try:
             if key in named and not (named[key] is False and optional):
                 inputs[key] = _named(named[key], kind, gives)
+            elif optional:
+                continue  # it changes what the module does, so it never connects by itself
             elif key not in named and not alike and (found := _only(kind, gives, earlier)):
                 inputs[key] = found
-            elif not optional and alike:
+            elif alike:
                 raise LookupError(f"{' and '.join(alike)} is a {kind.TYPE} too, so name the step each comes from")
-            elif not optional:
+            else:
                 offers = [f"{producer}: {_table(gives[producer] or {})}" for producer in earlier]
                 raise LookupError(f"no earlier step makes a {kind.TYPE} ({'; '.join(offers) or 'there is none'})")
         except LookupError as error:

@@ -10,10 +10,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from real2sim.contract import Appearance, Asset, Assets, Camera, CameraProfile, Light, Material, geom
-from real2sim.contract.mesh import Mesh, box, read_obj, write_obj
+from real2sim.contract import Appearance, Asset, Assets, Camera, CameraProfile, Light, Material, Soft, geom
+from real2sim.contract.mesh import Mesh, box, hang, read_obj, write_obj
 
 Move = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]  # times (N,) -> positions (N, 3), quaternions (N, 4)
+Bend = Callable[[np.ndarray, float], np.ndarray]  # places on a soft thing at rest (P, 3), time -> where they are, world
 
 
 @dataclass
@@ -21,9 +22,15 @@ class Moves:
     """A motion from functions of time, one per object."""
 
     moves: dict[str, Move]
+    bends: dict[str, Callable[[float], np.ndarray]] = field(default_factory=dict)  # time -> nodes (N, 3)
 
     def at(self, object_id: str, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return self.moves[object_id](np.asarray(t, float))
+
+    def surface(self, assets: Assets, object_id: str, t: np.ndarray) -> np.ndarray:
+        t = np.asarray(t, float)
+        nodes = np.stack([self.bends[object_id](float(x)) for x in t.ravel()]).reshape(*t.shape, -1, 3)
+        return assets.drawn(object_id, nodes)
 
 
 def rests(pos: tuple[float, float, float], quat: tuple[float, ...] = (1.0, 0.0, 0.0, 0.0)) -> Move:
@@ -42,7 +49,8 @@ def turns(pos: tuple[float, float, float], rate: tuple[float, float, float]) -> 
 
 @dataclass
 class Table:
-    """A matte grey table under a white sky, seen from 0.5 m away, 30 degrees down. `things` {id: (mesh, move)}."""
+    """A matte grey table under a white sky, seen from 0.5 m away, 30 degrees down. `things` {id: (mesh, move)}; `sheets` {id:
+    (drawn mesh, body, bend)}, soft things whose nodes are the vertices of `body` and go where `bend` says."""
 
     folder: Path
     things: dict[str, tuple[Mesh, Move]]
@@ -52,6 +60,7 @@ class Table:
     lights: list[Light] = field(default_factory=lambda: [Light("world", [1.0, 1.0, 1.0])])
     background: dict[str, Mesh] = field(default_factory=dict)
     plate: float = 0.5
+    sheets: dict[str, tuple[Mesh, Mesh, Bend]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -65,12 +74,20 @@ class Table:
         for i, (mesh, role) in (meshes | {i: (mesh, "background") for i, mesh in self.background.items()}).items():
             write_obj(self.folder / f"{i}.obj", mesh)
             items.append(Asset(i, role, [], f"{i}.obj", 1e-6, [1e-6] * 3))
-        self.assets = Assets(items, self.folder)
+        bodies = {i: body for i, (_, body, _) in self.sheets.items()}
+        ties = {i: hang(drawn.vertices, body.vertices) for i, (drawn, body, _) in self.sheets.items()}
+        for i, (drawn, _, _) in self.sheets.items():
+            write_obj(self.folder / f"{i}.obj", drawn)
+            items.append(Asset(i, "dynamic", [], f"{i}.obj", 1e-6, [1e-6] * 3, soft=Soft("sheet", thickness=1e-3)))
+        self.assets = Assets(items, self.folder, nodes={i: b.vertices for i, b in bodies.items()},
+                             cells={i: b.faces for i, b in bodies.items()}, follow_nodes={i: t[0] for i, t in ties.items()},
+                             follow_weights={i: t[1] for i, t in ties.items()})  # fmt: skip
         matte = Material([0.5, 0.5, 0.5], roughness=1.0, ior=1.0)
-        materials = dict.fromkeys(("support", *self.things), matte) | self.materials
+        materials = dict.fromkeys(("support", *self.things, *self.sheets), matte) | self.materials
         plate = np.full((height, width, 3), self.plate, np.float32)
         self.look = Appearance(materials, self.lights, self.profile, plate, np.ones((height, width), int))
-        self.motion = Moves({i: move for i, (_, move) in self.things.items()})
+        bends = {i: (lambda t, x=body.vertices, bend=bend: bend(x, t)) for i, (_, body, bend) in self.sheets.items()}
+        self.motion = Moves({i: move for i, (_, move) in self.things.items()}, bends)
 
     def given(self) -> tuple:
         return self.assets, self.camera, self.look, self.motion
@@ -78,6 +95,34 @@ class Table:
 
 def block(size: tuple[float, float, float] = (0.03, 0.03, 0.12)) -> Mesh:
     return box(size)
+
+
+def upright(width: float, height: float, columns: int, rows: int) -> Mesh:
+    """A flat sheet over the x axis, from z = 0 upwards, that faces the camera (-y); its texture fills it once."""
+    u, v = np.meshgrid(np.linspace(0, 1, columns + 1), np.linspace(0, 1, rows + 1), indexing="ij")
+    place = np.stack([u.ravel(), v.ravel()], -1)
+    i = np.arange(place.shape[0]).reshape(columns + 1, rows + 1)
+    a, b, c, d = i[:-1, :-1].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel(), i[:-1, 1:].ravel()
+    faces = np.concatenate([np.stack([a, b, c], -1), np.stack([a, c, d], -1)])
+    vertices = np.column_stack([(place[:, 0] - 0.5) * width, np.zeros(len(place)), place[:, 1] * height])
+    return Mesh(vertices, faces, place[faces])
+
+
+def rays(camera: Camera, fine: int = 1) -> tuple[np.ndarray, np.ndarray]:
+    """(3,) the eye and (H fine, W fine, 3) the ways through `fine` x `fine` places of every pixel, world."""
+    width, height = camera.size
+    y, x = (np.indices((height * fine, width * fine)) + 0.5) / fine
+    ways = np.stack([x, y, np.ones_like(x)], -1) @ np.linalg.inv(camera.K).T @ camera.T()[:3, :3].T
+    return camera.T()[:3, 3], ways
+
+
+def sun_from(direction: tuple[float, float, float], light: float, wide: float = 0.02) -> Light:
+    """A sun in that direction that sheds `light`, over pi, on a surface that faces it."""
+    z = np.array(direction) / np.linalg.norm(direction)
+    x = np.cross([0.0, 0.0, 1.0], z)
+    x /= np.linalg.norm(x)
+    turn = geom.mat_to_quat(np.stack([x, np.cross(z, x), z], -1))
+    return Light("sun", [light / np.sin(wide / 2) ** 2] * 3, quat=turn.tolist(), size=[wide])
 
 
 def coverage(

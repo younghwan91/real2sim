@@ -16,6 +16,7 @@ class Part:
     faces: np.ndarray  # (F, 3) int
     normals: np.ndarray  # (F, 3, 3) one per face corner
     uv: np.ndarray | None  # (F, 3, 2)
+    lines: np.ndarray | None = None  # (V,) int, the `v` line of the file each vertex comes from, counted from 0
 
 
 def read(obj: str | Path) -> dict[str, Part]:
@@ -43,7 +44,8 @@ def read(obj: str | Path) -> dict[str, Part]:
     for name in dict.fromkeys(groups.tolist()):
         mine = groups == name
         used, index = np.unique(faces[mine], return_inverse=True)
-        parts[name] = Part(vertices[used], index.reshape(-1, 3), normals[mine], None if uv is None else uv[mine])
+        charts_of = None if uv is None else uv[mine]
+        parts[name] = Part(vertices[used], index.reshape(-1, 3), normals[mine], charts_of, used)
     return parts
 
 

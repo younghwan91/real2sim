@@ -10,10 +10,14 @@ import ctypes
 import functools
 from ctypes import c_bool, c_char_p, c_int, c_size_t, c_void_p
 
+import cv2
 import numpy as np
 
 LIBRARY = "/opt/blender/lib/libOpenImageDenoise.so.2"
 FLOAT3 = 3  # OIDN_FORMAT_FLOAT3
+FRAME = 32  # px of mirrored picture around the picture: at its border the network makes up to a third too much or too little
+KEPT = 4  # sizes of pictures for which the filter stays ready
+_filters: dict[tuple[int, int], tuple[int, dict[str, int]]] = {}
 
 
 @functools.cache
@@ -32,6 +36,8 @@ def _library() -> tuple[ctypes.CDLL, int]:
         ("oidnSetFilterBool", None, [c_void_p, c_char_p, c_bool]),
         ("oidnCommitFilter", None, [c_void_p]),
         ("oidnExecuteFilter", None, [c_void_p]),
+        ("oidnReleaseFilter", None, [c_void_p]),
+        ("oidnReleaseBuffer", None, [c_void_p]),
     ):
         function = getattr(lib, name)
         function.restype, function.argtypes = result, arguments
@@ -40,9 +46,15 @@ def _library() -> tuple[ctypes.CDLL, int]:
     return lib, device
 
 
-@functools.lru_cache(4)
 def _filter(height: int, width: int) -> tuple[int, dict[str, int]]:
+    if (height, width) in _filters:
+        return _filters[height, width]
     lib, device = _library()
+    if len(_filters) == KEPT:
+        old, buffers = _filters.pop(next(iter(_filters)))
+        lib.oidnReleaseFilter(old)
+        for buffer in buffers.values():
+            lib.oidnReleaseBuffer(buffer)
     filter_ = lib.oidnNewFilter(device, b"RT")
     buffers = {}
     for name in ("color", "albedo", "normal", "output"):
@@ -51,6 +63,7 @@ def _filter(height: int, width: int) -> tuple[int, dict[str, int]]:
     lib.oidnSetFilterBool(filter_, b"hdr", True)
     lib.oidnSetFilterBool(filter_, b"cleanAux", True)  # planes seen without lens noise: the guides carry none
     lib.oidnCommitFilter(filter_)
+    _filters[height, width] = filter_, buffers
     return filter_, buffers
 
 
@@ -58,15 +71,18 @@ def clean(light: np.ndarray, normal: np.ndarray, surface: np.ndarray) -> np.ndar
     """(H, W, 3) linear light without its noise. `normal` (H, W, 3) and `surface` (H, W), 1 where there is any, say where
     edges are real."""
     lib, device = _library()
-    filter_, buffers = _filter(*light.shape[:2])
-    albedo = np.repeat(surface[..., None], 3, -1)
-    for name, image in (("color", light), ("albedo", albedo), ("normal", normal)):
-        data = np.ascontiguousarray(image, np.float32)
+    framed = {
+        name: cv2.copyMakeBorder(np.asarray(image, np.float32), *[FRAME] * 4, cv2.BORDER_REFLECT)
+        for name, image in (("color", light), ("albedo", np.repeat(surface[..., None], 3, -1)), ("normal", normal))
+    }
+    height, width = framed["color"].shape[:2]
+    filter_, buffers = _filter(height, width)
+    for name, data in framed.items():
         lib.oidnWriteBuffer(buffers[name], 0, data.nbytes, data.ctypes.data)
     lib.oidnExecuteFilter(filter_)
-    out = np.empty(light.shape, np.float32)
+    out = np.empty((height, width, 3), np.float32)
     lib.oidnReadBuffer(buffers["output"], 0, out.nbytes, out.ctypes.data)
     message = c_char_p()
     if lib.oidnGetDeviceError(device, ctypes.byref(message)):
         raise RuntimeError(f"OpenImageDenoise: {message.value.decode()}")
-    return out
+    return out[FRAME:-FRAME, FRAME:-FRAME].copy()

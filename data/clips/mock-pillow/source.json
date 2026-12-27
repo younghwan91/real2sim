@@ -1,0 +1,36 @@
+{
+  "clip": "mock-pillow",
+  "title": "A weight let down on a pillow: one run of an engine, the truth behind the synthetic clip `synth.pillow`",
+  "date_fetched": "2026-12-28",
+  "sources": [
+    {
+      "id": "real2sim",
+      "name": "real2sim, a file that its own code made",
+      "page": "https://github.com/younghwan91/real2sim/releases/tag/data",
+      "url_prefix": "https://github.com/younghwan91/real2sim/releases/download/data/",
+      "revision_note": "a file there is never replaced: another run gets another number",
+      "licence": {
+        "name": "MIT (as the code)",
+        "statement_url": "https://github.com/younghwan91/real2sim/blob/main/LICENSE"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "run-1.npz",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/mock-pillow-run-1.npz",
+      "size": 334757,
+      "sha256": "4b11908b6e02dd51dfd682393abf27cf0eadda3522c1cce7a1a9118e845f8a01",
+      "fetched_utc": "2026-12-27T19:23:27Z"
+    }
+  ],
+  "file_count": 1,
+  "total_bytes": 334757,
+  "notes": [
+    "No video: `synth.pillow` draws the clip from this run, with everything that is true about it.",
+    "Arrays: `first` (N, 3), the nodes at the start; `course` (S, K) and `modes` (K, N, 3), whose product is added to them; `unloaded` (N, 3), the nodes before gravity; `rigid`, the weight and its band; `about`, a JSON text with the numbers the run was made with.",
+    "An engine with 3,696 nodes made it, and 910 nodes carry it: whoever simulates with these 910 is about 2 % too shallow.",
+    "The numbers were chosen so that the depth is like that of physiq-weight-on-pillow. That it looks right is no evidence for them."
+  ]
+}

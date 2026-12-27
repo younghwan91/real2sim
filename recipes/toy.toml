@@ -17,7 +17,8 @@
 #
 # ANOTHER RECIPE AS THE START:   extends = "domino.toml"
 # A step in the new file that says `use` replaces the step of the same name. One that does not say `use` changes only the
-# params, inputs, runtime or seed that it names. An input or a result replaces the one of its name, `objects` the list.
+# params, inputs, runtime or seed that it names; `use = false` leaves the step out. An input or a result replaces the one of
+# its name, `objects` the list.
 
 seed = 7 # for every step that has none of its own; 0 when it is left out
 
@@ -44,7 +45,8 @@ take2 = { path = "take2.mp4", holdout = true }
 # that. `use` names the module, the name in the brackets is free, so a module can be used twice.
 #
 # An input that is not named here connects by itself when exactly one earlier step or input makes its type. With a choice
-# between several, name one: a step or input, `<step>.<output>` when it makes several of that type, or `stage:...`.
+# between several, name one: a step or input, `<step>.<output>` when it makes several of that type, or `stage:...`. An optional
+# input never connects by itself, because it changes what the module does.
 [steps.watch]
 use = "toy.watch"
 inputs = { clip = "clip" } # there are two clips above
@@ -78,7 +80,7 @@ runtime = { cpu = 1.0, timeout_s = 60 }
 
 [steps.sum]
 use = "toy.join"
-inputs = { left = "make", right = "spread", clip = false } # false: go without an optional input
+inputs = { left = "make", right = "spread", clip = false } # an optional input counts only when it is named; false says so aloud
 
 # RESULTS are what you want to find first. The run's folder shows them under these names, beside `artifacts/`, which has
 # everything. A report also gives <name>.json and, when it has a video, <name>.mp4.

@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import dataclasses
 
-from ..contract import TYPES, Clip, Job, Masks, Params, Poses, Runtime, module
+import numpy as np
+
+from ..contract import TYPES, Assets, Camera, Clip, Frames, Job, Masks, Params, Poses, Refused, Rollout, Runtime, module
 
 TRUTH = ("clip", "masks", "camera", "assets", "poses", "params", "scene", "rollout", "appearance", "frames")
 STEPS = {
     "register": ("camera", "assets", "poses"),
     "track": ("poses",),
+    "geometry": ("camera",),
+    "points": ("tracks",),
+    "tie": ("tracks",),
+    "roll": ("rollout",),
+    "skin": ("appearance",),
     "dress": ("assets",),
     "plate": ("appearance",),
     "light": ("assets", "appearance"),
@@ -40,6 +47,7 @@ STEPS = {
         "look": {},  # fields of the camera profile that differ from `generate.LOOK`
     },
     runtime=Runtime(cpu=2),
+    uses=("engines.mujoco",),
 )
 def film(job: Job) -> None:
     """The main camera's clip and the truth that the pipeline has to find in it."""
@@ -49,6 +57,32 @@ def film(job: Job) -> None:
     scene, look = p.pop("scene"), dataclasses.replace(LOOK, **p.pop("look"))
     truth = make(scene, job.scratch / "film", camera=look, views=(), **p | {"size": tuple(p["size"])})
     for name in TRUTH:
+        truth.dir(name).rename(job.outputs[name])
+
+
+@module(
+    "synth.pillow",
+    inputs={},
+    outputs={name: TYPES[name] for name in (*TRUTH, "tracks")},
+    params={
+        "seed": 0,  # light, table, pattern of the cloth, followed places
+        "size": (640, 360),
+        "fps": 30.0,
+        "frames": None,  # None: all of the kept run, 4.4 s
+        "samples": 8,
+        "look": {"shutter_s": 0.011, "readout_s": 0.0},  # fields of the camera profile that differ from `generate.LOOK`
+    },
+    runtime=Runtime(image="synth", cpu=2),
+)
+def pillow(job: Job) -> None:
+    """A weight let down on a pillow, with its truth and followed places on the cloth."""
+    from . import bending
+    from .generate import LOOK
+
+    p = dict(job.params)
+    look = dataclasses.replace(LOOK, **p.pop("look"))
+    truth = bending.make(job.scratch / "film", camera=look, views=(), **p | {"size": tuple(p["size"])})
+    for name in job.outputs:
         truth.dir(name).rename(job.outputs[name])
 
 
@@ -76,6 +110,46 @@ def fit(job: Job) -> None:
     params = job.load("params")
     job.save("params", params)
     job.save("shared", params.shared())
+
+
+@module(
+    "synth.draw",
+    inputs={"rollout": Rollout, "camera": Camera, "assets": Assets},
+    optional=("assets",),
+    outputs={"frames": Frames},
+    params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film` or `synth.pillow`
+    runtime=Runtime(image="synth", cpu=2),
+)
+def draw(job: Job) -> None:
+    """For `render.frames`, without a graphics card: the scene of `synth.film`, with its true look, moved by any rollout. The
+    scene `pillow` is drawn with the shapes of `assets`, because a soft thing is drawn on its own nodes."""
+    from . import scenes
+    from .generate import LOOK, _film
+    from .render import Eye, Renderer
+
+    p, rollout, camera = job.params, job.load("rollout"), job.load("camera")
+    if p["scene"] == "pillow":
+        from . import bending
+
+        if (assets := job.load("assets")) is None:
+            raise Refused("no_assets", "the pillow is drawn with the shapes of `assets`: name them")
+        look = dataclasses.replace(LOOK, **p["look"])
+        bending.draw(rollout, camera, assets, job.scratch / "film", look=look, samples=p["samples"], seed=p["seed"])
+        (job.scratch / "film" / "frames").rename(job.outputs["frames"])
+        return
+    stage = scenes.build(p["scene"], p["seed"], 0)
+
+    def motion(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        poses = [rollout.at(b.id, t) for b in stage.bodies]
+        return np.stack([pos for pos, _ in poses], -2), np.stack([quat for _, quat in poses], -2)
+
+    renderer = Renderer(stage, camera.size, p["samples"])
+    try:
+        look = dataclasses.replace(LOOK, **p["look"])
+        _film(renderer, Eye(camera), look, motion, job.scratch / "film", first_noise=0, clean=True)
+    finally:
+        renderer.close()
+    (job.scratch / "film" / "frames").rename(job.outputs["frames"])
 
 
 def _hand_out(job: Job) -> None:

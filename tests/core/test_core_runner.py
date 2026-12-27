@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import json
 import shutil
-import time
 from collections.abc import Callable
 from pathlib import Path
 
 import core_toys
 import pytest
-from core_toys import states
+from core_toys import states, was_stopped
 
 from real2sim.contract import Report, Rollout
-from real2sim.core import runner, stage
+from real2sim.core import PROJECT, runner, stage
 from real2sim.core.store import Store, content_key
 
 CHAIN = """
@@ -45,6 +44,12 @@ def test_only_what_changed_runs_again(run: Callable[..., dict]) -> None:
     assert ran(x=5) == ["make", "sign", "sum"]  # the sign is the same, so nothing that reads only the sign runs
     assert ran(seed=1) == ["make", "sign", "scale", "sum"]
     assert ran() == []
+
+
+def test_a_step_runs_on_a_copy_of_the_code_and_finds_the_project(run: Callable[..., dict]) -> None:
+    said = run('[steps.where]\nuse = "toy.where"\n')["steps"]["where"]["notes"]
+    assert not Path(said["code"]).is_relative_to(PROJECT)
+    assert said["project"] == str(PROJECT) and (Path(said["project"]) / "data" / "clips").is_dir()
 
 
 def test_what_a_run_leaves_behind(run: Callable[..., dict]) -> None:
@@ -112,6 +117,58 @@ def test_a_result_knows_what_it_was_made_from(run: Callable[..., dict], tmp_path
     assert publish("artifacts/solve.assets") == {}
     assert publish("artifacts/solve.camera") == {}
     assert publish("artifacts/solve.assets") == {"camera": "toy/camera/000"}  # solved together, and the camera leads
+
+
+def test_a_licence_that_reaches_results_goes_with_them(run: Callable[..., dict]) -> None:
+    """To everything that was made from them, in this run and in those that take it from the stage."""
+    text = """[steps.make]
+use = "toy.make"
+[steps.free]
+use = "toy.licensed"
+params = { terms = "none: anybody may use it" }
+inputs.rollout = "make"
+[steps.bound]
+use = "toy.licensed"
+inputs.rollout = "make"
+[steps.scale]
+use = "toy.scale"
+inputs.rollout = "bound"
+[steps.sum]
+use = "toy.join"
+inputs = { left = "free", right = "scale", clip = false }
+"""
+    for _ in range(2):  # the second time everything comes from the store
+        record = run(text)
+        bound = {name: row["terms"] for name, row in record["steps"].items() if row["terms"]}
+        assert bound == {name: ["research only"] for name in ("bound", "scale", "sum")}
+        assert record["lines"][-1] == "terms of bound, scale, sum: research only"
+    place = stage.publish("toy", record["folder"] / "artifacts" / "scale.rollout")
+    assert json.loads((place / "note.json").read_text())["terms"] == ["research only"]
+    later = run('[steps.a]\nuse = "toy.scale"\ninputs.rollout = "stage:toy/rollout"\n')
+    assert later["steps"]["a"]["terms"] == ["research only"]
+    free = stage.publish("toy", record["folder"] / "artifacts" / "free.rollout")
+    assert stage.terms(free) == []
+    assert stage.binding({"terms": ["none", "none: free", "nonexclusive, name the author"]}) == [
+        "nonexclusive, name the author"
+    ]
+    told = {"maker": "by hand", "note": {"terms": "name the author"}, "made_from": {"rollout": place.name}}
+    assert stage.terms(stage.publish("toy", core_toys.rollout(1).save(place.parents[2] / "r"), **told)) == [
+        "name the author",
+        "research only",
+    ]
+
+
+def test_a_licence_that_is_noted_later_binds_what_stands_on_it(run: Callable[..., dict], tmp_path: Path) -> None:
+    """Somebody made a camera by hand with a model and forgot to say so. Two others were made from it since."""
+    say = lambda x, **more: stage.publish("toy", core_toys.rollout(x).save(tmp_path / str(x)), "by hand", **more)
+    first, _, last = say(1), say(2, made_from={"rollout": "000"}), say(3, made_from={"rollout": "001"})
+    note = (first / "note.json").read_bytes()
+    assert stage.terms(last) == []
+    stage.learnt("toy/rollout/000", terms="name the author")
+    assert stage.terms(first) == stage.terms(last) == ["name the author"]
+    assert (first / "note.json").read_bytes() == note, "what is published stays as it is"
+    after = run('[steps.a]\nuse = "toy.scale"\ninputs.rollout = "stage:toy/rollout"\n')
+    assert after["steps"]["a"]["terms"] == ["name the author"]
 
 
 def test_the_bytes_of_the_clip_and_the_code_of_the_module_count(
@@ -192,11 +249,13 @@ def test_an_interruption_stops_the_steps(run: Callable[..., dict], tmp_path: Pat
     def interrupt(line: str) -> None:
         raise KeyboardInterrupt  # while the step is only just starting
 
-    began = time.monotonic()
     with pytest.raises(KeyboardInterrupt):
         run('[steps.long]\nuse = "toy.wait"\nparams.seconds = 30.0\n', say=interrupt)
-    assert time.monotonic() - began < 25
-    assert json.loads((tmp_path / "runs" / "r1" / "run.json").read_text())["steps"]["long"]["status"] == "stopped"
+    folder = tmp_path / "runs" / "r1"
+    assert json.loads((folder / "run.json").read_text())["steps"]["long"]["status"] == "stopped"
+    assert was_stopped(folder, "long")
+    ended = run('[steps.long]\nuse = "toy.wait"\nparams.seconds = 0.0\n')
+    assert not was_stopped(ended["folder"], "long")
     assert not list((Store().root / ".tmp").iterdir())
 
 

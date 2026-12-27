@@ -81,6 +81,9 @@ def test_results_go_over_the_stage_into_another_recipe(write: Callable[..., Path
     assert main(["stage", "publish", "domino", str(made), "--from", "rollout=000"]) == 0
     assert stage.published()[0][1]["from"] == {"rollout": "domino/rollout/000"}
     assert main(["stage", "publish", "domino", str(made), "--from", "rollout"]) == 2
+    assert main(["stage", "later", "domino/rollout/000", "terms=name the author"]) == 0
+    assert stage.terms(stage.latest("domino", "rollout")) == ["name the author"]
+    assert main(["stage", "later", "domino/rollout/7", "terms=none"]) == 2
 
 
 @pytest.fixture

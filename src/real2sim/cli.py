@@ -6,14 +6,18 @@ import argparse
 import contextlib
 import datetime
 import json
+import os
+import random
 import signal
 import sys
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from .contract import REGISTRY, Report
-from .core import discover, runner, runs, stage
-from .core.recipe import Recipe, load
+from .contract import REGISTRY, Refused, Report
+from .core import PROJECT, discover, remote, runner, runs, stage
+from .core.recipe import Recipe, RecipeError, load
 from .core.store import Store
 
 
@@ -26,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     except (LookupError, ValueError, FileNotFoundError) as error:
         print(error, file=sys.stderr)
         return 2
+    except remote.AccountClosed as error:
+        print(error, file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
@@ -56,6 +63,9 @@ def _parser() -> argparse.ArgumentParser:
         one.add_argument("--until", metavar="STEP", help="only this step and what it needs")
     run.add_argument("--from-scratch", action="store_true", help="use and keep no earlier result")
     run.add_argument("--local", action="store_true", help="run the Modal steps on this computer as well")
+    fresh = command("new", _new, "draft the recipe of a video that nobody has prepared")
+    fresh.add_argument("video", type=Path)
+    fresh.add_argument("--name", help="of the recipe; without it the name of the file")
     command("modules", _modules, "list the modules")
     show = command("show", _show, "show what a run did")
     show.add_argument("run", help="its directory, or the directory's name below runs/")
@@ -69,6 +79,11 @@ def _parser() -> argparse.ArgumentParser:
     publish.add_argument(
         "--from", action="append", default=[], metavar="TYPE=NNN", dest="made_from", help="what it was made from"
     )
+    later = command("later", _later, "note what became known about a published artifact, such as a licence", actions)
+    later.add_argument("place", metavar="CLIP/TYPE/NNN")
+    later.add_argument(
+        "note", nargs="+", metavar="NAME=VALUE", help="terms='...' binds all that was made from it as well"
+    )
     command("list", _list, "show the newest artifacts on the stage", actions)
     return parser
 
@@ -78,13 +93,28 @@ def _load(args: argparse.Namespace) -> Recipe:
 
 
 def _run(args: argparse.Namespace) -> int:
-    signal.signal(signal.SIGTERM, signal.default_int_handler)  # whoever stops the run, its containers end with it
     recipe = _load(args)
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
-    record = runner.run(recipe, Store(folder / "store" if args.from_scratch else None), folder, args.local, _say)
+    store = Store(folder / "store" if args.from_scratch else None)
+    with _stoppable() as stopped:
+        record = runner.run(recipe, store, folder, args.local, _say, stopped)
     _say(f"{folder}: {_sum(record)}")
     return 0 if record["status"] == "done" else 1
+
+
+@contextlib.contextmanager
+def _stoppable() -> Iterator[Callable[[], bool]]:
+    """Whoever stops the run, its containers end with it. So a signal is only noted, and the runner asks whether there was one: an
+    exception in the wrong place would leave a container running, and so would one from the second signal, which `uv run`
+    sends after every Ctrl-C."""
+    asked = threading.Event()
+    before = {one: signal.signal(one, lambda *_: asked.set()) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield asked.is_set
+    finally:
+        for one, handler in before.items():
+            signal.signal(one, handler)
 
 
 def _say(line: str) -> None:
@@ -98,7 +128,37 @@ def _sum(record: dict[str, Any]) -> str:
     return f"{counts} in {record['seconds']:.1f} s, {record['cost_usd']:.4f} USD"
 
 
+def _new(args: argparse.Namespace) -> int:
+    from . import intake
+
+    try:
+        with _on_few_cores():
+            print(intake.new(args.video, args.name, PROJECT / "recipes", runs()))
+    except Refused as error:
+        print(intake.refusal(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+@contextlib.contextmanager
+def _on_few_cores(most: int = 4) -> Iterator[None]:
+    """For this process and the ffmpeg it starts, so that a computer stays usable meanwhile."""
+    if not hasattr(os, "sched_setaffinity"):  # only Linux has it
+        yield
+        return
+    before = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, random.sample(sorted(before), min(most, len(before))))
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, before)
+
+
 def _check(args: argparse.Namespace) -> int:
+    from .intake import missing
+
+    if gaps := missing(args.recipe):
+        raise RecipeError("\n".join([f"{args.recipe} is not complete:", *(f"  {gap}" for gap in gaps)]))
     recipe = _load(args)
     for name, source in recipe.sources.items():
         print(f"{name} = {source.path}{' (held out)' if source.holdout else ''}")
@@ -156,6 +216,11 @@ def _publish(args: argparse.Namespace) -> int:
             note[name] = value
     made_from = {kind: number for kind, _, number in (text.partition("=") for text in args.made_from)}
     print(stage.publish(args.clip, args.artifact, args.maker, note, made_from))
+    return 0
+
+
+def _later(args: argparse.Namespace) -> int:
+    print(stage.learnt(args.place, **dict(text.split("=", 1) for text in args.note)))
     return 0
 
 

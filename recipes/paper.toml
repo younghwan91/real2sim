@@ -1,0 +1,49 @@
+# The sheet of card on the right pillow of `physiq-weight-on-pillow`: where it hangs and how the hand lets it down, read from the centre
+# view until the sheet touches; then one run of it on the pillow, which stands still. It reads results in runs/stage, which is not in the
+# repository.
+#
+#     r2s run recipes/paper.toml
+#
+# Frames 0 to 47 are one still picture. From 69 on the lower edge passes in front of the pillow's rim. In 81 (+- 1) the sheet begins to turn in
+# the picture against the tongs, by 9 mrad until 82 and 26 until 84: its lower left corner has touched. The hand slows down from 80 on. So its way
+# is read up to 79, and no step reads a picture after 81. That it is 81 was found by hand, from frames 80 to 84.
+#
+# The pillows have to be those of the left side's run, or `sheet.join` refuses. The right one was shaped by frame 0. In frame 88, after the touch,
+# the edge of the sheet rests 3 to 4 mm below its top; that is reported and not put in.
+
+[inputs]
+clip = "../runs/stage/physiq-weight-on-pillow/clip/000"
+camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
+assets = "../runs/stage/physiq-weight-on-pillow-lower10/assets/000"
+poses = "../runs/stage/physiq-weight-on-pillow-lower10/poses/000"
+params = "../runs/stage/physiq-weight-on-pillow-sheet/params/002" # tables and guesses, and how far the sheet leads the hand
+
+[steps.place]
+use = "sheet.place"
+inputs = { clip = "clip", camera = "camera", assets = "assets", poses = "poses" }
+[steps.place.params]
+colour_at = [930, 180]
+holder = [914, 20, 960, 78]
+jaws = [924.5, 946.5, 76.0]
+axis = [[935.7, 75.0], [935.9, 4.0]]
+below = "pillow_right"
+still_until = 47
+flat_until = 68
+last = 79
+touch = 81.0
+readout_s = 0.030
+
+[steps.scene]
+use = "sheet.scene"
+inputs = { camera = "camera", assets = "place.assets", poses = "place.poses" }
+params = { t0 = 1.5, even = [69, 79] }
+
+[steps.roll]
+use = "sheet.roll"
+inputs = { scene = "scene", params = "params" }
+
+[results]
+assets = "place.assets"
+poses = "place.poses"
+scene = "scene"
+rollout = "roll"

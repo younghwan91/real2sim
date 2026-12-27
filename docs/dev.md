@@ -28,6 +28,19 @@ none yet.
   Your area's own image is not used, and there is no `nvcc`.
 - **Exit status:** pytest's own; 70 no verdict, the run broke; 75 refused, it does not fit the cap; 124 stopped at
   `--timeout`.
+- **Slow tests.** Those marked `slow` do not run by themselves: `register` and `track` on whole synthetic clips, the spread of the fit in `sysid`. Run them
+  when you change one of these areas. On GitHub they cost nothing: `git push origin HEAD:slow/register` runs those of `tests/register` on that
+  commit, and a name that is no folder of `tests/` runs all of them (`.github/workflows/slow.yml`); delete the branch afterwards. `slow/render` and
+  `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
+  laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
+  `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
+- **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
+  the README word by word and asks `r2s check` for every recipe, before and after the clips are fetched.
+- **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
+- **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release
+  [`data`](https://github.com/younghwan91/real2sim/releases/tag/data) and has a `data/clips/mock-*/source.json` with its address and sha256;
+  `scripts/dev/fetch_clip.py mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
+  release is never replaced: another one gets the next number, so that older commits still find theirs.
 
 ## A script in a container: offload.py
 
@@ -46,6 +59,9 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
   `runs/<run>/logs/<step>.log`; so does an item of `job.map`. It is not tried again.
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+  When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
+  same command goes on from them.
+- **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.
 
 ## Branches
 

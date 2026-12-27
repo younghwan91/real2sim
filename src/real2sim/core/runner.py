@@ -1,12 +1,12 @@
 """Runs a recipe: every step as soon as what it needs is there, unless the store already has its result.
 
 Steps on this computer share its cores by the `cpu` they declare; steps on Modal all start at once. A step that
-refuses or fails stops only what depends on it. The run's directory holds
+refuses or fails stops only what depends on it; only an account that is closed ends the run. The run's directory holds
 
     run.json                      what every step did, rewritten after each change
     logs/<step>.log               what the step printed
     artifacts/<step>.<output>     links into the store
-    <name>                        the same for the recipe's [results]; of a report also <name>.json and its video
+    <name>                        the same for the recipe's [results]; of a report also <name>.json and its videos
 """
 
 from __future__ import annotations
@@ -19,14 +19,14 @@ import platform
 import shutil
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
-from ..contract import SPEC, Report
-from . import remote, worker
+from ..contract import SPEC, Clip, Frames, Report
+from . import remote, stage, worker
 from .discover import where
 from .recipe import Recipe, Step, shielded
 from .store import HOLDOUT, PACKAGE, Entry, Store, check_unchanged, is_holdout, step_key
@@ -35,17 +35,32 @@ OVER = ("cached", "done", "refused", "failed", "skipped")
 
 
 def run(
-    recipe: Recipe, store: Store, folder: Path, local: bool = False, say: Callable[[str], None] = print
+    recipe: Recipe,
+    store: Store,
+    folder: Path,
+    local: bool = False,
+    say: Callable[[str], None] = print,
+    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    """Run the recipe and return what is then in `folder/run.json`. `local` keeps the Modal steps here as well."""
-    return _Run(recipe, store, folder, local, say).run()
+    """Run the recipe and return what is then in `folder/run.json`. `local` keeps the Modal steps here as well. As soon as
+    `stopped` says so, the run ends its steps and raises KeyboardInterrupt."""
+    return _Run(recipe, store, folder, local, say, stopped).run()
 
 
 class _Run:
     """Only the thread that calls `run` touches the state; the others execute one step each."""
 
-    def __init__(self, recipe: Recipe, store: Store, folder: Path, local: bool, say: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        recipe: Recipe,
+        store: Store,
+        folder: Path,
+        local: bool,
+        say: Callable[[str], None],
+        stopped: Callable[[], bool],
+    ) -> None:
         self.recipe, self.store, self.folder, self.local, self.say = recipe, store, folder, local, say
+        self.stopped = stopped
         self.made: dict[tuple[str, str], tuple[Path, str]] = {}  # (step or source, output) -> directory, content key
         self.began = time.monotonic()
         self.width = max(map(len, recipe.steps), default=0)
@@ -67,13 +82,16 @@ class _Run:
     def run(self) -> dict[str, Any]:
         for name, source in self.recipe.sources.items():
             entry = self.store.add_source(source.path, source.holdout)
-            self.record["sources"][name] = {"path": str(source.path), "holdout": source.holdout}
+            its = {"path": str(source.path), "holdout": source.holdout, "terms": stage.terms(source.path)}
+            self.record["sources"][name] = its
             self._keep(name, entry)
         free = cores = float(os.cpu_count() or 1)
         ready: list[str] = []
         running: dict[Future, tuple[str, float]] = {}  # -> step, cores it holds
         with ThreadPoolExecutor(max(1, len(self.steps))) as pool:
             try:
+                self._settle(ready)
+                self._announce()
                 while True:
                     self._settle(ready)
                     for name in list(ready):
@@ -91,7 +109,7 @@ class _Run:
                                 remote.start(runtime, step.module.fn.__module__)
                     if not running:
                         break
-                    for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    for future in self._next(running):
                         name, need = running.pop(future)
                         free += need
                         self._finish(name, future.result())
@@ -107,9 +125,20 @@ class _Run:
                 complete = all(row["status"] in ("cached", "done") for row in self.steps.values())
                 self.record["status"] = "done" if complete else "incomplete"
                 self._write()
+        for text in sorted({text for row in self.steps.values() for text in row["terms"]}):
+            self.say(f"terms of {', '.join(name for name, row in self.steps.items() if text in row['terms'])}: {text}")
         return self.record
 
     # --- in the main thread ------------------------------------------------------------------------
+
+    def _next(self, running: Collection[Future]) -> set[Future]:
+        """The steps that are over, as soon as one is. Whoever stops the run is heard here alone, where no step is half started."""
+        while True:
+            over = wait(running, timeout=0.1, return_when=FIRST_COMPLETED).done
+            if self.stopped():
+                raise KeyboardInterrupt
+            if over:
+                return over
 
     def _settle(self, ready: list[str]) -> None:
         """Deal with every step that needs no execution, and add those that can run now to `ready`."""
@@ -138,15 +167,39 @@ class _Run:
                     else:
                         ready.append(name)
 
+    def _announce(self) -> None:
+        """Before anything is paid for: which of the steps that are left need graphics cards, and what they draw. One of them may
+        still turn out to be in the store, when the steps before it are done."""
+        rented = []
+        for name, step in self.recipe.steps.items():
+            gpu = step.runtime.gpu or (step.module.items or step.runtime).gpu
+            if gpu and self.steps[name]["status"] == "waiting" and not self._is_local(step):
+                rented.append(f"{name} ({gpu}{self._drawn(step)})")
+        if rented:
+            self.say(f"rents GPUs for {', '.join(rented)}")
+
+    def _drawn(self, step: Step) -> str:
+        """How many frames a step will draw: those that its `pick` or `frames` name, or the whole clip."""
+        if Frames not in step.module.outputs.values():
+            return ""
+        asked = step.module.params | step.params
+        first, last = asked.get("frames") or (0, -1)
+        clips = [len(Clip.load(path)) for (_, output), (path, _) in self.made.items() if output == Clip.TYPE]
+        count = len(asked.get("pick") or ()) or last + 1 - first or max(clips, default=0)
+        return f", {count} frames" if count else ", every frame of the clip"
+
     def _finish(self, name: str, outcome: Entry | dict[str, Any], cached: bool = False) -> None:
         """Take over the outcome of a step: its entry in the store, or what is known about its failure."""
         row = self.steps[name]
         if isinstance(outcome, dict):
             row |= {"status": "failed", **outcome}
             self._report(name, f"{row['error']} (see {self.folder / 'logs' / f'{name}.log'})")
+            if remote.CLOSED.search(row["error"]):
+                raise remote.AccountClosed(row["error"].partition(": ")[2])
             return
         entry = outcome
         row |= {key: entry.record[key] for key in ("key", "seconds", "notes", "outputs")}
+        row["terms"] = self._terms(name)
         if not cached:
             row["cost_usd"] = entry.record["cost_usd"]
         if entry.record["refusal"]:
@@ -156,6 +209,13 @@ class _Run:
         self._keep(name, entry)
         cost = f", {row['cost_usd']:.4f} USD" if row["cost_usd"] else ""
         self._report(name, "" if cached else f"in {entry.record['seconds']:.1f} s{cost}")
+
+    def _terms(self, name: str) -> list[str]:
+        """The licences that reach the result of a step: what its module notes as `terms`, and those of all it was made from."""
+        made = self.record["sources"] | self.steps
+        return stage.binding(
+            self.steps[name]["notes"], *(made[source] for source, _ in self.recipe.steps[name].inputs.values())
+        )
 
     def _refuse(self, name: str, refusal: dict[str, str], more: str = "") -> None:
         self.steps[name] |= {"status": "refused", "refusal": refusal}
@@ -174,6 +234,9 @@ class _Run:
                     (self.folder / f"{result}.json").symlink_to(path / "report.json")
                     if video := Report.load(path).compare:
                         (self.folder / f"{result}{video.suffix}").symlink_to(video)
+                    # the film for people: show.mp4 beside compare.mp4, show2.mp4 beside compare2.mp4
+                    if (film := path / "show.mp4").exists():
+                        (self.folder / f"show{result.removeprefix('compare')}.mp4").symlink_to(film)
 
     def _report(self, name: str, detail: str) -> None:
         self.say(f"{name:{self.width}}  {self.steps[name]['status']} {detail}".rstrip())
@@ -192,6 +255,7 @@ class _Run:
             "status": "waiting",
             "where": "local" if self._is_local(step) else where(step.runtime, step.module.items),
             "inputs": {name: ".".join(ref) for name, ref in step.inputs.items()},
+            "terms": [],
             "seconds": 0.0,
             "cost_usd": 0.0,
         }

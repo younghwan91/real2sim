@@ -1,0 +1,75 @@
+"""Every recipe of the repository is wired right: `r2s check` with a stub in the place of each clip and result that it reads, because
+neither is in the repository."""
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Clip
+from real2sim.core import PROJECT
+from real2sim.core.discover import discover
+from real2sim.core.recipe import RecipeError, load
+
+RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
+COMING: dict[str, set[str]] = {}  # {recipe: modules that it names and that are still to come}
+
+
+@pytest.fixture(scope="module")
+def recipes(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The recipes in a project with nothing else in it than something of the right type wherever one of them reads."""
+    folder = tmp_path_factory.mktemp("project") / "recipes"
+    shutil.copytree(PROJECT / "recipes", folder)
+    for recipe in RECIPES:
+        text = recipe.read_text()
+        for video in re.findall(r'"([\w./-]+\.mp4)"', text):
+            _video((folder / video).resolve())
+        for place in re.findall(r'"\.\./(runs/[^"]+)"', text):
+            _result(folder.parent / place)
+        for place in re.findall(r'"\.\./(data/clips/[^"]+/prediction-\d+)"', text):  # sealed, and fetched with its clip
+            (folder.parent / place).mkdir(parents=True, exist_ok=True)
+            (folder.parent / place / "report.json").write_text("{}")
+        for place in re.findall(r'"stage:([^"]+)"', text):
+            _result(folder.parent / "runs" / "stage" / place)
+    return folder
+
+
+def _video(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(path))  # nobody looks inside, but two clips must not be the same
+    return path
+
+
+def _result(place: Path) -> None:
+    """`place` ends with a type, or with a type and a number."""
+    if place.name.isdigit():
+        folder = place
+    else:
+        folder = place / "000"
+        place.mkdir(parents=True, exist_ok=True)
+        (place / "LATEST").write_text("000")
+        (place / f"{place.name}.json").write_text("{}")  # of a result that lies outside of the stage
+    kind, held_out = folder.parent.name, "take2" in folder.as_posix()
+    if kind == "clip":
+        Clip(_video(folder.with_suffix(".mp4")), (64, 48), np.arange(2) / 30, holdout=held_out).save(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{kind}.json").exists() or (folder / f"{kind}.json").write_text("{}")
+    (folder / "note.json").write_text(json.dumps({"holdout": held_out, "from": {}}))
+
+
+@pytest.mark.parametrize("name", [recipe.stem for recipe in RECIPES])
+def test_a_recipe_is_wired(recipes: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("R2S_RUNS", str(recipes.parent / "runs"))
+    discover()
+    said = ""
+    try:
+        load(recipes / f"{name}.toml", clip=_video(recipes / "any.mp4") if name == "toy" else None)
+    except RecipeError as error:
+        said = str(error)
+    problems = [line.strip() for line in said.splitlines()[1:]]
+    coming = {found[1] for line in problems if (found := re.search(r": unknown module ([\w.]+);", line))}
+    assert coming == COMING.get(name, set()), "take a module out of COMING when it is there"
+    assert not [line for line in problems if ": unknown module" not in line], said

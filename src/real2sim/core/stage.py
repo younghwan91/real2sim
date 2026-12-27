@@ -2,6 +2,7 @@
 
     runs/stage/<clip>/<type>/<NNN>/      an artifact; note.json says who made it, from what, when and how good it is
     runs/stage/<clip>/<type>/LATEST      the number of the newest one
+    runs/stage/<clip>/<type>/LATER.json  {number: what became known about it after it was published}
 
 `runs/` is one directory for all copies of the project. What is published is never changed and no number is used
 twice, so a path stays good. A recipe takes the newest one with `poses = "stage:domino/poses"` and a certain one with
@@ -23,6 +24,7 @@ from typing import Any
 from . import runs
 from .store import NOTE, artifact_type, check_unchanged, is_holdout
 
+LATER = "LATER.json"
 WORLD = {"camera", "assets", "poses", "scene", "rollout"}  # they share one camera, one scale and one origin
 
 
@@ -41,6 +43,8 @@ def publish(
     `made_from={"camera": "001", "assets": "005"}` names the numbers it was made from; those of another clip are
     written "domino/camera/001". Without them nobody notices when it is used beside another camera. Publish what was
     solved together camera first, and name that camera for the rest.
+
+    Licences that reach results go along under `terms`: those of the result and those of everything it was made from.
     """
     given, artifact = Path(artifact).absolute(), Path(artifact).resolve()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", clip) or not artifact.is_dir():
@@ -53,6 +57,7 @@ def publish(
         check_unchanged(artifact, record["outputs"][artifact.name]["key"])
     if not maker and not record:
         raise ValueError(f"{artifact} is not the result of a run: say who made it")
+    bound = [*binding(record.get("notes", {}), note or {}), *_run_terms(given, record.get("key")), *terms(artifact)]
     note = record.get("notes", {}) | (note or {})
     said = made_from or note.get("from") or {}
     named = _places(clip, said)
@@ -69,6 +74,8 @@ def publish(
         "holdout": bool(note.get("holdout")) or is_holdout(artifact) or is_held_out(clip),
         "from": origins,
     }
+    if bound := sorted({*bound, *(text for place in origins.values() for text in terms(at(place)))}):
+        marks["terms"] = bound
     note = marks | note | marks  # they come first, and a note of the same name does not replace them
     folder = runs() / "stage" / clip / kind.TYPE
     part = folder / f".{uuid.uuid4().hex}.part"
@@ -84,13 +91,58 @@ def publish(
     return target
 
 
+def learnt(place: str, **said: Any) -> Path:
+    """Writes down what became known about something after it was published, such as a licence that nobody had noted. What is published
+    stays as it is; this goes into a file beside it."""
+    path = at(place)
+    file, part = path.parent / LATER, path.parent / ".LATER.part"
+    with open(path.parent / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        table = json.loads(file.read_text()) if file.is_file() else {}
+        table[path.name] = table.get(path.name, {}) | said
+        part.write_text(json.dumps(table, indent=1, ensure_ascii=False) + "\n")
+        os.replace(part, file)
+    return file
+
+
+def terms(path: Path) -> list[str]:
+    """The licences that bind what lies at a path: the artifact names them, its note on the stage, what was `learnt` about it, or any of
+    these for something on the stage that it was made from."""
+    found, ways = [], [path.resolve()]
+    for way in ways:  # grows on the way
+        found += [json.loads(file.read_text()) for file in way.glob("*.json")] if way.is_dir() else []
+        if _is_staged(way):
+            later = way.parent / LATER
+            found.append(json.loads(later.read_text()).get(way.name, {}) if later.is_file() else {})
+            ways += [origin for origin in map(Path.resolve, _origins(way)) if origin not in ways]
+    return binding(*(its for its in found if isinstance(its, dict)))
+
+
+def binding(*notes: dict[str, Any]) -> list[str]:
+    """What stands in these notes under `terms`, a text or several. One whose first word is "none" binds nothing."""
+    found: set[str] = set()
+    for said in (its.get("terms", ()) for its in notes):
+        found |= {said} if isinstance(said, str) else set(said)
+    return sorted(text for text in found if text and not re.match(r"none\b", text))
+
+
+def _run_of(artifact: Path) -> dict[str, Any]:
+    """The record of the run in whose folder a result lies."""
+    record = next((file for folder in artifact.parents[:2] if (file := folder / "run.json").is_file()), None)
+    return json.loads(record.read_text()) if record else {}
+
+
+def _run_terms(artifact: Path, key: str | None) -> list[str]:
+    rows = _run_of(artifact).get("steps", {}).values() if key else ()
+    return [text for row in rows if row.get("key") == key for text in row.get("terms", ())]
+
+
 def _of_run(artifact: Path, kind: str, key: str) -> dict[str, str]:
     """What a result was made from, by the record of the run in whose folder it lies: what the recipe took from the stage,
     and what the steps before it made, as far as that has been published."""
-    record = next((file for folder in artifact.parents[:2] if (file := folder / "run.json").is_file()), None)
-    if not record:
+    run = _run_of(artifact)
+    if not run:
         return {}
-    run = json.loads(record.read_text())
     published: dict[str, dict[str, Path]] = {}  # key of a step -> type -> the newest it has on the stage
     for note in sorted((runs() / "stage").glob(f"*/*/[0-9]*/{NOTE}")):
         published.setdefault(json.loads(note.read_text()).get("key"), {})[note.parts[-3]] = note.parent

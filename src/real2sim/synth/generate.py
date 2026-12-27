@@ -48,7 +48,8 @@ LOOK = CameraProfile(vignette=[-0.10, -0.05, 0.0], shutter_s=0.015, readout_s=0.
 STEP_PX, BAND_PX = 2.0, 1.0
 FINE = 4  # A lens with distortion needs outlines on smaller pixels: light can be interpolated, a body's number cannot.
 
-Motion = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]  # clip times (...) -> (..., B, 3), (..., B, 4)
+# Clip times (...) -> poses of all bodies (..., B, 3), (..., B, 4), and the vertices of soft ones, see `Renderer.place`.
+Motion = Callable[[np.ndarray], tuple]
 
 
 def make(
@@ -68,13 +69,21 @@ def make(
     """Write every artifact of one clip under `out`, which must not exist yet.
 
     `take` 1, 2, ... film the same scene again from other start positions and are marked `holdout`, like the side
-    `views`. `frames`: None films until the scene is at rest. `camera` is the look: shutter, readout, blur, noise;
+    `views`. `scene`: one of `scenes.SCENES`, or `pillow`, see `bending`. `frames`: None films until the scene is at rest. `camera` is the look: shutter, readout, blur, noise;
     `dist` the lens distortion k1 k2 p1 p2 k3; `samples` the fewest sub-images per exposure, see `render`.
     """
     if camera.focus_m is not None:
         raise ValueError("the synthetic camera has no focus distance")
     if camera.readout_s > 10 * camera.shutter_s:
         raise ValueError("a rolling shutter needs an exposure of at least a tenth of the readout")
+    if scene == "pillow":
+        from . import bending
+
+        if take or np.any(dist):
+            raise ValueError("the pillow has one take, filmed with a straight lens")
+        return bending.make(
+            out, seed=seed, size=size, fps=fps, frames=frames, camera=camera, views=views, samples=samples
+        )
     out = Path(out)
     out.mkdir(parents=True)
     stage = scenes.build(scene, seed, take)
@@ -209,6 +218,9 @@ def _moved(before: Placed, now: Placed) -> np.ndarray:
     for old, new, limit in zip(before, now, (1e-6, 1e-5)):
         both = np.concatenate([old, new])
         moved |= np.abs(both - both[-1:]).reshape(len(both), len(moved), -1).max((0, 2)) > limit
+    for n, x in now.bent.items():
+        both = np.concatenate([before.bent[n], x])
+        moved[n] |= np.abs(both - both[-1:]).max() > 5e-5
     return moved
 
 

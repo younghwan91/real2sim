@@ -4,14 +4,14 @@
 
 **One video in, a simulation out that looks filmed by the same camera and moves by its own physics.**
 
-You give it a short clip of solid things that fall, slide or hit each other. It measures the scene, computes the motion with a physics engine
-and draws the result as if your camera had filmed it.
+You give it a short clip of things that fall, slide, hit each other or sink into something soft. It measures the scene, computes the motion with a
+physics engine and draws the result as if your camera had filmed it.
 
-[![CI](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml)
+[![CI](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[How it is built](docs/build.md) · [File formats](docs/contract.md) · [Developer tools](docs/dev.md)
+[How it is built](docs/build.md) · [File formats](docs/contract.md) · [Developer tools](docs/dev.md) · [What is new](CHANGELOG.md)
 
 </div>
 
@@ -25,7 +25,7 @@ P. Jaini and R. Geirhos, © 2024 DeepMind Technologies Limited, <a href="https:/
 parts, scaled down, labelled, converted to GIF. In the simulation the empty table and wall are taken from the same recording; blocks, stick, shadows, mirror images and every motion of the blocks are computed.</sub></p>
 
 > [!NOTE]
-> Early days. You cannot run your own clip yet. One clip has been taken from video to film, some of its steps still by hand, and you can
+> Early days. You cannot run your own clip yet. Two clips have been taken from video to film, some of their steps still by hand, and you can
 > still tell which side is the simulation. The goal is that you cannot.
 
 ## Quick start
@@ -40,10 +40,11 @@ This tests the physics part only. The recipe draws a small film of falling block
 start positions and friction to the simulation; none of them is measured from the film. The engine computes the fall, and the fall of a second
 take of which it gets only the first 0.3 seconds. Both are scored against the truth.
 
-You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`, whose halves both show the input film,
-because drawing the simulation needs a container on Modal. `uv run r2s show offline-<time>` prints what every step did.
+You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`: the input film on the left, the
+simulation on the right. Both are drawn by the same simple renderer; the one for real clips needs a container on Modal.
+`uv run r2s show offline-<time>` prints what every step did.
 
-The run takes about 15 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
+The run takes about 20 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
 Ubuntu), [uv](https://docs.astral.sh/uv/) and ffmpeg. macOS and Windows do not work yet.
 
 ## How it works
@@ -60,7 +61,7 @@ video ─► masks ─► camera, sizes, first poses ─► scene ─► physics
 - **One module per function.** A recipe such as [`domino.toml`](recipes/domino.toml) names the modules and what each one reads. You replace a
   technology by changing the `use` line of its step, and its `inputs` when the new module reads something else.
 - **Modules are tested against a known truth.** A synthetic scene supplies the true camera, poses, friction and light, and tests check how well a
-  module finds them. Not covered yet: `register` (camera, sizes, poses) and the segmentation network itself.
+  module finds them. Not covered yet: the segmentation network itself. The tests of `register` and `track` on whole clips are slow and run by hand.
 - **It refuses instead of guessing.** A clip it cannot handle ends with a reason such as `moving_camera` or `no_known_size`.
 
 <p align="center">
@@ -85,12 +86,44 @@ yet. The motion in the film above:
 Friction was fitted on this very recording, so this is no test yet. The test is a second recording of the same scene: it is predicted from its first
 81 frames, and scored at most three times. Its result will stand here, whatever it is.
 
+## The second clip: something soft
+
+<p align="center">
+  <img alt="A kettlebell on a rubber band is let down on a pillow and sinks in: the real video and the simulation side by side, in real time and then three times slower" src="docs/media/pillow.gif" width="860">
+</p>
+
+<p align="center"><sub>A kettlebell of 13.6 kg let down on a pillow by a rubber band. Recording: scene <code>weight-on-pillow</code> (take 1, centre view) of the same benchmark, © 2024 DeepMind
+Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; changed: cropped to its left half, shortened, slowed down in parts, scaled down, labelled, converted to GIF. In the
+simulation wall, table and the paint of cloth and iron, with the folds that the cloth had at the start, are taken from pictures of the same recording; the motion of weight, band, pillow and folds, the light and the
+shadows are computed. Height of the camera and depth of the first picture come from <a href="https://arxiv.org/abs/2611.23144">pi4</a> (Wang et al., 2026, CC BY-NC 4.0): this film is not for commercial use.</sub></p>
+
+The pillow is made as pillows are: two flat panels sewn together and stuffed with a filling that only touches them. [SuperDex](https://github.com/facebookresearch/project_superdex) moves the weight on
+its band and the filling, [ZOZO's contact solver](https://github.com/st-tech/ppf-contact-solver) presses the folds of the cloth afterwards. How stiff the filling is was fitted to this recording, on the frames
+up to 130 of 239. How the hand lets the weight down is read from the frames before the touch; only how much of the weight it keeps at the end is read from the later ones.
+
+**It does not pass yet.** The limits for this clip were frozen twice, because the first version took the rubber band for a stiff strap, and both stay in force
+([how they came about](docs/build.md#for-a-weight-on-a-pillow)). By the second:
+
+| | Kept | What breaks the others |
+|---|---|---|
+| Motion | 15 of 30 (first version: 11 of 26) | the weight lags at first, up to 18 mm, and ends 15 mm too deep; the front of the pillow rises too early and too far |
+| Look | 5 of 15 | no shadow of the weight on the wall to its right; too dark below the seam; behind the weight too dark on the left and too bright on the right |
+| Speed | 0 of 1 | 565 seconds of one processor core for 6.5 seconds of the clip; the limit is real time |
+| Our own check for short cuts | 10 of 11, 7 more not asked | a fold in the corner that the camera does not see moves before anything touches the pillow |
+
+Right are the frame of the touch (88.5, as filmed), the speeds of the weight at that moment and how it stops turning.
+
 ## What you should know
 
-- **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
-- **The domino recipe does not run from a fresh clone yet.** Four of the 13 steps behind this film (`register`, `track`, `fit`, `light`) read stored
-  results that are not in this repository, some of them made by hand.
-- **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD for this film. You need an account of your own there.
+- **Boxes on a table and a weight on a pillow, seen by a camera that stands still.** Balls, cans and other shapes are in work.
+- **Neither recipe has run from end to end yet.** All steps of `domino.toml` and `pillow.toml` are in this repository, but both films were made in parts from
+  stored results, some of them put together by hand. [How it is built](docs/build.md) lists what has not proven itself.
+- **Some models bind what you make with them.** Memor reads a first camera off a picture (`geometry.start`), CoWTracker2 follows places on cloth
+  (`points.track`). Both are for noncommercial research only, and so is every result of a run that uses one of them; `r2s run` says so at its end. pi4, which
+  can take Memor's place, forbids commercial use as well. The recipe of the pillow uses Memor and CoWTracker2, that of the domino none of them. For a free chain let `points.robotracker` follow the places, and
+  take the camera from boxes of known size (`register.solve`) or make it by hand: no module here reads it off a single picture for free use.
+- **Much of it runs on rented computers** through [Modal](https://modal.com): masks and drawing, for the pillow also its fit and its engine. A whole run costs about
+  0.30 USD for the domino and by estimate 1.30 USD for the pillow. You need an account of your own there.
 
 ## Docs
 
@@ -99,15 +132,20 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 | [How it is built](docs/build.md) | modules, wiring, facts about the first clip, all limits |
 | [File formats](docs/contract.md) | what the modules hand to each other |
 | [Developer tools](docs/dev.md) | tests and scripts in containers, spending caps, branches |
+| [Credits](docs/credits.md) | which papers each part of the code follows, software and data with their licences |
 
 ## Built on
 
-- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) computes the motion, [SAM 2.1](https://github.com/facebookresearch/sam2) (Apache-2.0) finds the objects.
+- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) moves rigid things, [SuperDex Physics](https://github.com/facebookresearch/project_superdex) (Apache-2.0) pillows, and
+  [ZOZO's contact solver](https://github.com/st-tech/ppf-contact-solver) (Apache-2.0) presses folds into cloth.
+- [SAM 2.1](https://github.com/facebookresearch/sam2) (Apache-2.0) finds the objects of the domino when its recipe runs; the film at the top was still made with masks from a
+  simple colour classifier, because the network's masks were not ready then. For the pillow it is SAM 3.1 (SAM License), whose weights Meta gives out by hand.
 - [Blender](https://www.blender.org/about/license/) (GPL-3.0-or-later) draws the frames with Cycles. It is fetched from blender.org into a container and is not part of this
   repository. One file, `src/real2sim/render/inside.py`, runs inside Blender and uses its Python API; like the rest it is MIT, which is compatible with the GPL.
-- How the look will be fitted and judged takes ideas from [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026). Its [code](https://github.com/robota-ai/robota) is announced and was
-  not out on 28 December 2026; nothing here was copied from it. Our own modules for both are in work and not in this repository yet.
-- The first clips come from [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark). No clip is in this repository, only frames of one in the two pictures above:
+- Most of the methods come from papers, and [Credits](docs/credits.md) says which part of the code follows which. Three shape the result most:
+  [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026) for how the picture is put together, [GraftRay](https://arxiv.org/abs/2610.37036) (Ai and Nießner, 2026) for
+  shadows that multiply the real table, and [Beaumont et al.](https://doi.org/10.1093/genetics/162.4.2025) (2002) for reading friction off thousands of runs. None of their code is used.
+- The first clips come from [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark). No clip is in this repository, only frames of two in the pictures above:
   `scripts/dev/fetch_clip.py` gets the clips from the source.
 
 ## Contributing
@@ -116,5 +154,5 @@ Found a clip it should handle, or a number that is wrong? Open an issue. Pull re
 
 ## License
 
-[MIT](LICENSE) for the code and the texts. The pictures in `docs/media/` contain frames of [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark) (Copyright 2024 DeepMind Technologies
+[MIT](LICENSE) for the code and the texts. Your results may be bound by the licence of a model that made them, see [What you should know](#what-you-should-know). The film of the pillow is not for commercial use, see its caption. The pictures in `docs/media/` contain frames of [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark) (Copyright 2024 DeepMind Technologies
 Limited, provided "as is" without warranties) and stay under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode); their captions say what was changed.

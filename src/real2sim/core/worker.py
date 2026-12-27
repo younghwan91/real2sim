@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..contract import REGISTRY, Job, Module, Refused, call
+from . import PROJECT
 from .store import not_covered, step_key
 
 ITEM, VALUE = "item.pickle", "value.pickle"
@@ -42,7 +43,7 @@ def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
     (folder / "job.json").write_text(json.dumps(job))
     limit, threads = job["runtime"]["timeout_s"], str(max(1, int(job["runtime"]["cpu"])))
     paths = [str(folder / "code"), *filter(None, sys.path)]
-    env = {"MUJOCO_GL": "egl"} | os.environ | {"PYTHONPATH": os.pathsep.join(paths)}
+    env = {"MUJOCO_GL": "egl"} | os.environ | {"PYTHONPATH": os.pathsep.join(paths), "R2S_PROJECT": str(PROJECT)}
     env |= {f"{library}_NUM_THREADS": threads for library in ("OMP", "OPENBLAS", "MKL", "NUMEXPR")}
     command = [sys.executable, "-u", "-P", "-X", "faulthandler", "-m", "real2sim.core.worker", str(folder)]
     streams = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}

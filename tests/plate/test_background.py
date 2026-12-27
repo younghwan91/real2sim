@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Refused, call, geom
-from real2sim.plate.background import LUMA, background, invent, union
+from real2sim.plate.background import LUMA, background, union
 from real2sim.plate.modules import build
 
 
@@ -26,7 +26,9 @@ def made(truth_domino, tmp_path_factory):
 
 def test_shows_the_scene_without_things(made, truth_domino):
     look, _ = made
-    apart = (levels(look.plate) - levels(truth_domino.load("appearance").plate))[look.plate_count >= 5]
+    truth = truth_domino.load("appearance")
+    apart = (look.camera.to_display(look.plate) - truth.camera.to_display(truth.plate)) * 255
+    apart = apart[look.plate_count >= 5]
     brightness = np.abs(apart @ LUMA)
     assert np.median(brightness) < 1 and np.quantile(brightness, 0.95) < 3
     assert np.median(np.abs(apart)) < 1
@@ -40,6 +42,19 @@ def test_count_is_of_frames_that_show_the_pixel(made, truth_domino):
     assert (look.plate_count[shown == 0] == 0).all()
     assert notes["never_seen"] == pytest.approx((look.plate_count == 0).mean(), abs=1e-3)
     assert notes["largest_hardly_seen"][0]["pixels"] > 100
+
+
+def test_the_plate_is_in_the_numbers_of_the_scene(made, truth_domino):
+    look, _ = made
+    assert look.camera.colors == geom.P3_TO_SRGB
+    recorded = background(truth_domino.load("clip").read(), truth_domino.load("masks")).light
+    assert np.abs(look.camera.to_display(look.plate) * 255 - levels(recorded)).max() < 0.1
+
+
+def test_refuses_colors_it_does_not_know(truth_domino, tmp_path):
+    inputs = {name: truth_domino.dir(name) for name in ("clip", "masks", "poses")}
+    with pytest.raises(Refused, match="unknown_colors"):
+        call(build, inputs, tmp_path, {"colors": "rec2020"})
 
 
 def test_timing_comes_from_the_poses(made):
@@ -65,15 +80,3 @@ def test_a_steady_shift_of_exposure_leaves_no_trace(truth_domino_simple):
     drifted = background(shifted, masks)
     assert drifted.gain[-1] / drifted.gain[0] == pytest.approx(1.1, abs=0.004)
     assert np.quantile(np.abs(levels(drifted.light) - levels(steady.light))[steady.count >= 5], 0.95) < 1.5
-
-
-def test_a_hole_gets_the_grain_of_its_surroundings():
-    x = np.arange(200)
-    stripes = 0.3 + 0.05 * np.sin(x / 2.5) + 0.0005 * x
-    light = np.broadcast_to(stripes[None, :, None], (160, 200, 3)).astype(np.float32)
-    seen = np.ones((160, 200), bool)
-    seen[60:100, 80:110] = False
-    filled = invent(np.where(seen[..., None], light, 0), seen)
-    apart = (levels(filled) - levels(light))[~seen]
-    stripes_alone = (levels(light) - levels(light).mean())[~seen]
-    assert apart.std() < 0.35 * stripes_alone.std()

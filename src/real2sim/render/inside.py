@@ -25,7 +25,7 @@ from mathutils import Matrix
 
 FRAME = 10  # the shutter opens half a Blender frame before this one and closes half a frame after it
 LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Diffuse Color", "Glossy Direct", "Glossy Indirect", "Glossy Color")
-projector: dict = {}  # the camera that saw the pictures which lie on the surfaces, see `_projected`
+projector: dict = {}  # the camera through which pictures are thrown onto the surfaces, see `_picture`
 
 
 def start() -> dict:
@@ -58,7 +58,7 @@ def start() -> dict:
         inside["things"].exclude = layer.name == "without"
         layer.cycles.use_denoising = layer.name == "things"
         if layer.name != "things":
-            layer.use_pass_normal = layer.use_pass_emit = layer.name == "without"
+            layer.use_pass_normal = layer.use_pass_emit = layer.use_pass_object_index = layer.name == "without"
             for name in LIGHT:
                 setattr(layer, "use_pass_" + name.lower().replace(" ", "_"), True)
     return {"blender": bpy.app.version_string, "device": _device(scene)}
@@ -83,10 +83,10 @@ def _device(scene) -> str:
 
 
 def build(camera: dict, plate: dict, parts: list, lamps: list) -> dict:
-    """`parts`: {name, body, mesh (npz), plate: whether the plate shows it, material}. Parts of one body move together.
+    """`parts`: {name, body, mesh (npz), plate: whether the plate shows it, soft, material}. Parts of one body move together.
     `plate`: the camera that saw the plate, {size, K, T}."""
     scene = bpy.context.scene
-    projector.update(plate)
+    projector.update(plate, same=all(plate[k] == camera[k] for k in ("size", "K", "T")))
     for data in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.cameras,
                  bpy.data.lights, bpy.data.worlds, bpy.data.actions):  # fmt: skip
         for item in list(data):
@@ -97,7 +97,14 @@ def build(camera: dict, plate: dict, parts: list, lamps: list) -> dict:
         item["body"] = part["body"]
         item.rotation_mode = "QUATERNION"
         item.cycles.motion_steps = 5  # 33 poses while the shutter is open
-        bpy.data.collections["surfaces" if part["plate"] else "things"].objects.link(item)
+        if part["soft"]:  # Cycles only looks for other shapes of a mesh when a modifier can change it
+            cache = item.modifiers.new("bend", "MESH_CACHE")
+            cache.cache_format, cache.play_mode, cache.time_mode = "PC2", "CUSTOM", "FRAME"
+            cache.interpolation, cache.deform_mode = "LINEAR", "OVERWRITE"
+            cache.forward_axis, cache.up_axis = "POS_Y", "POS_Z"  # as they are
+        group = bpy.data.collections["surfaces" if part["plate"] else "things"].objects
+        group.link(item)
+        item.pass_index = len(group)
     paint({part["name"]: part["material"] for part in parts})
     light(lamps)
     return {}
@@ -145,9 +152,9 @@ def _mesh(name: str, arrays) -> bpy.types.Mesh:
 
 
 def paint(materials: dict) -> dict:
-    """{part: material}, each with a `base_color`, or a `texture` on its mesh, or the picture `paint` and the light `rest` that
-    it gives off by itself, both projected onto it. One that `glows` has that look only for the camera; to everything
-    else it gives off the light of the projected picture `glows` times `strength`."""
+    """{part: material}, each with a `base_color`, a `texture` on its mesh, or the pictures `color`, `shine` and `rest` thrown
+    onto it. One that `glows` has that look only for the camera; to everything else it gives off the light of the picture
+    `glows` times `strength`."""
     for name, m in materials.items():
         item = bpy.data.objects[name]
         old = item.data.materials[0] if item.data.materials else None
@@ -159,20 +166,26 @@ def paint(materials: dict) -> dict:
         for key, value in (("Roughness", m["roughness"]), ("IOR", m["ior"]), ("Metallic", m["metallic"]),
                            ("Coat Weight", m["coat"])):  # fmt: skip
             shader.inputs[key].default_value = value
-        if "paint" in m:
-            tree.links.new(_projected(tree, m["paint"]), shader.inputs["Base Color"])
-            tree.links.new(_projected(tree, m["rest"]), shader.inputs["Emission Color"])
-            shader.inputs["Emission Strength"].default_value = 1.0
-            made.cycles.emission_sampling = "AUTO" if "glows" in m else "NONE"  # too weak to be worth own rays
-        elif "texture" in m:
+        if "texture" in m:
             texture = tree.nodes.new("ShaderNodeTexImage")
             texture.image = bpy.data.images.load(m["texture"], check_existing=True)
             texture.image.colorspace_settings.name = "sRGB"
             tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
-        else:
+            if "own" in m:
+                own = tree.nodes.new("ShaderNodeTexImage")
+                own.image = bpy.data.images.load(m["own"], check_existing=True)
+                own.image.colorspace_settings.name = "sRGB"
+                tree.links.new(own.outputs["Color"], shader.inputs["Emission Color"])
+                shader.inputs["Emission Strength"].default_value = 1.0
+                made.cycles.emission_sampling = "NONE"  # far too weak to be worth rays of its own
+        elif "color" not in m:
             shader.inputs["Base Color"].default_value = (*m["base_color"], 1.0)
+        where = _seen_at(tree) if "color" in m or "glows" in m else None
+        if "color" in m:
+            shader = _painted(tree, shader, m, where)
+            made.cycles.emission_sampling = "AUTO" if "glows" in m else "NONE"  # `rest` is not worth rays of its own
         if "glows" in m:
-            shader = _glowing(tree, shader, m)
+            shader = _glowing(tree, shader, m, where)
         tree.links.new(shader.outputs[0], tree.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
         item.data.materials.clear()
         item.data.materials.append(made)
@@ -181,23 +194,28 @@ def paint(materials: dict) -> dict:
     return {}
 
 
-def _glowing(tree, surface, m: dict):
+def _painted(tree, shader, m: dict, where):
+    """`shader` in the colour of the picture `color`, with `shine` times the light it mirrors, and giving off the light `rest`."""
+    color = _picture(tree, m["color"], where)
+    matte = _shader(tree, "BsdfDiffuse", color)
+    tree.links.new(color, shader.inputs["Base Color"])
+    mixed = _shader(tree, "MixShader", _picture(tree, m["shine"], where), matte.outputs[0], shader.outputs[0])
+    return _shader(
+        tree, "AddShader", mixed.outputs[0], _shader(tree, "Emission", _picture(tree, m["rest"], where)).outputs[0]
+    )
+
+
+def _glowing(tree, surface, m: dict, where):
     """`surface` for the rays of the camera, a glow for all others."""
-    times = _node(tree, "VectorMath", "MULTIPLY", _projected(tree, m["glows"]), m["strength"])
-    glow, both = tree.nodes.new("ShaderNodeEmission"), tree.nodes.new("ShaderNodeMixShader")
+    light = _node(tree, "VectorMath", "MULTIPLY", _picture(tree, m["glows"], where), m["strength"]).outputs["Vector"]
+    glow = _shader(tree, "Emission", light)
     glow.name = "glow"
-    tree.links.new(times.outputs["Vector"], glow.inputs["Color"])
-    tree.links.new(tree.nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"], both.inputs[0])
-    tree.links.new(glow.outputs[0], both.inputs[1])
-    tree.links.new(surface.outputs[0], both.inputs[2])
-    return both
+    seen = tree.nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"]
+    return _shader(tree, "MixShader", seen, glow.outputs[0], surface.outputs[0])
 
 
-def _projected(tree, path: str):
-    """The colour that a picture taken by the `projector` has where it shows the point. Outside, its border goes on. A pixel
-    of the same camera gets exactly its own colour."""
-    texture = tree.nodes.new("ShaderNodeTexImage")
-    texture.image, texture.extension, texture.interpolation = _linear(path), "EXTEND", "Closest"
+def _seen_at(tree):
+    """Where the `projector` sees the point, as the place in its picture."""
     width, height = projector["size"]
     rows = np.array(projector["K"]) @ np.linalg.inv(projector["T"])[:3]
     rows = rows / [[width], [height], [1.0]]
@@ -209,8 +227,24 @@ def _projected(tree, path: str):
     for axis in (0, 1):
         share = _node(tree, "Math", "DIVIDE", sums[axis].outputs[0], sums[2].outputs[0])
         tree.links.new(share.outputs[0], where.inputs[axis])
-    tree.links.new(where.outputs[0], texture.inputs["Vector"])
+    return where.outputs[0]
+
+
+def _picture(tree, path: str, where):
+    """The colour of a picture at `where`; beyond its border the border goes on. Drawn through the projector itself, each
+    pixel gets exactly its own colour."""
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image, texture.extension = _linear(path), "EXTEND"
+    texture.interpolation = "Closest" if projector["same"] else "Linear"
+    tree.links.new(where, texture.inputs["Vector"])
     return texture.outputs["Color"]
+
+
+def _shader(tree, kind: str, *inputs):
+    node = tree.nodes.new("ShaderNode" + kind)
+    for socket, given in zip(node.inputs, inputs):
+        tree.links.new(given, socket)
+    return node
 
 
 def _node(tree, kind: str, operation: str, *inputs):
@@ -226,11 +260,14 @@ def _node(tree, kind: str, operation: str, *inputs):
 
 
 def _linear(path: str):
-    """An (H, W, 3) array of linear light, which Blender takes as an EXR file."""
+    """An array (H, W, 3) or (H, W) of linear values, which Blender takes as an EXR file."""
     exr = path.removesuffix(".npy") + ".exr"
     if not os.path.exists(exr):
-        pixels = np.ascontiguousarray(np.load(path), np.float32)
+        pixels = np.load(path)
         height, width = pixels.shape[:2]
+        pixels = np.ascontiguousarray(
+            np.broadcast_to(pixels.reshape(height, width, -1), (height, width, 3)), np.float32
+        )
         file = oiio.ImageOutput.create(exr)
         file.open(exr, oiio.ImageSpec(width, height, 3, oiio.FLOAT))
         file.write_image(pixels)
@@ -278,18 +315,22 @@ def light(lamps: list, glow: float = 1.0) -> dict:
 # --- pictures ----------------------------------------------------------------------------------------
 
 
-def draw(out: str, layers: list, crop: list, samples: int, seed: int, poses: dict, pinhole: bool = False) -> dict:
-    """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing;
-    a body that is not in it is not drawn. `pinhole`: without the blur of the lens. Writes `out`.npz with the arrays of
-    `crop` = [x0, y0, x1, y1]."""
+def draw(
+    out: str, layers: list, crop: list, samples: int, seed: int, poses: dict, bends: dict, pinhole: bool = False
+) -> dict:
+    """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
+    `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. What is in neither is not drawn.
+    `pinhole`: without the blur of the lens. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
     began = time.perf_counter()
     scene = bpy.context.scene
     scene.cycles.samples, scene.cycles.seed = samples, seed
     camera = scene.camera.data
     camera.dof.use_dof = camera["has_lens"] and not pinhole
     for item in (*bpy.data.collections["things"].objects, *bpy.data.collections["surfaces"].objects):
-        item.hide_render = item["body"] not in poses
-        if not item.hide_render:
+        item.hide_render = item["body"] not in poses and item.name not in bends
+        if item.name in bends:
+            _bend(item, *bends[item.name])
+        elif not item.hide_render:
             _place(item, *poses[item["body"]])
     for layer in scene.view_layers:
         layer.use = layer.name in layers
@@ -324,6 +365,18 @@ def _place(item, positions: list, quaternions: list) -> None:
         item.keyframe_insert("rotation_quaternion", frame=frame)
 
 
+def _bend(item, path: str, moments: int) -> None:
+    item.animation_data_clear()
+    cache = item.modifiers["bend"]
+    cache.filepath, cache.eval_frame = path, 0.0
+    item.cycles.use_deform_motion = moments > 1
+    if moments > 1:
+        item.cycles.motion_steps = (moments - 1).bit_length() - 1  # Cycles takes 2 ** steps + 1 moments
+        for k in range(moments):  # one key for each, or the curve between two of them would decide what comes when
+            cache.eval_frame = k
+            cache.keyframe_insert("eval_frame", frame=FRAME - 0.5 + k / (moments - 1))
+
+
 def _read(path: str, size: list) -> dict:
     """{`<view layer>/<pass>`: (H, W, C)} of a multilayer EXR file."""
     found: dict[str, dict[str, np.ndarray]] = {}
@@ -339,8 +392,8 @@ def _read(path: str, size: list) -> dict:
             layer, _, kind = name.partition(".")
             if "Noisy" not in kind and "Denoising" not in kind:
                 found.setdefault(f"{layer}/{kind}", {})[letter] = pixels[..., index]
-    order = {name: "RGBA" if name.endswith("/Combined") else "RGB" if "R" in found[name] else "XYZ" for name in found}
-    return {name: np.stack([found[name][c] for c in order[name]], -1) for name in found}
+    order = {name: "RGBA" if name.endswith("/Combined") else "RGBXYZ" for name in found}
+    return {name: np.stack([found[name][c] for c in order[name] if c in found[name]], -1) for name in found}
 
 
 def main() -> None:

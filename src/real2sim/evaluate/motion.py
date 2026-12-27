@@ -1,8 +1,8 @@
 """One motion, seen through a camera, and what happens in it: who starts when, who falls when, how it all ends up.
 
-A simulation and a filmed take both become a `Motion`, and one set of detectors reads both, so that a weakness of a detector
-hits both sides alike. Pixels are those of a picture 640 px wide; times are frame numbers of the scored clip, with a fraction
-where a line between two frames gives it.
+A simulation and a filmed take both become a `Motion`, and one set of detectors reads both, so that a weakness of a
+detector hits both sides alike. Pixels are those of a picture 640 px wide; times are frame numbers of the scored clip,
+with a fraction where a line between two frames gives it.
 """
 
 from __future__ import annotations
@@ -13,8 +13,9 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from scipy.interpolate import PchipInterpolator
+from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.optimize import nnls
+from scipy.spatial.transform import Rotation, RotationSpline
 
 from ..contract import Asset, Assets, Camera, Poses, Refused, Rollout, Shape, geom, mesh
 
@@ -35,7 +36,8 @@ class Form:
     ball: bool = False  # no turn shows
 
     def lean(self, turned: np.ndarray, first: np.ndarray) -> np.ndarray:
-        """(...) rad from the orientation (3, 3) before the body started to move to these (..., 3, 3), without what does not show."""
+        """(...) rad from the orientation (3, 3) before the body started to move to these (..., 3, 3), without what
+        does not show."""
         if self.ball:
             return np.zeros(turned.shape[:-2])
         if self.axis is None:
@@ -50,7 +52,8 @@ class Form:
 
 @dataclass(frozen=True, eq=False)
 class Motion:
-    """The dynamic bodies at F frames of a clip; NaN where a body was not seen. Never changed, so each event is looked for once."""
+    """The dynamic bodies at F frames of a clip; NaN where a body was not seen. Never changed, so each event is looked
+    for once."""
 
     ids: tuple[str, ...]
     frame: np.ndarray  # (F,) numbers of the frames
@@ -84,7 +87,7 @@ def film(source: Rollout | Poses, assets: Assets, camera: Camera, frame: np.ndar
     """The motion as the camera sees it in the frames taken at the clip times t."""
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "places in the picture can only be compared through a camera that stands still")
-    ids = tuple(a.id for a in assets.items if a.role == "dynamic")
+    ids = tuple(a.id for a in assets.items if a.role == "dynamic" and not a.soft)  # a soft thing has no pose
     missing = sorted(set(ids) - set(source.pos))
     if missing or not ids:
         raise Refused("missing_body", f"no motion for {', '.join(missing) or 'anything: no body is dynamic'}")
@@ -105,15 +108,40 @@ def film(source: Rollout | Poses, assets: Assets, camera: Camera, frame: np.ndar
     return replace(motion, left=left)
 
 
+def closed(motion: Motion, longest: int = 4) -> Motion:
+    """The same motion with a smooth curve over the holes that a tracker left, where they are no longer than this. In
+    a fall it is a few pixels off: enough to look for a thing in the picture, never to score it."""
+    pos, quat = motion.pos.copy(), motion.quat.copy()
+    for n in range(len(motion.ids)):
+        rows = np.flatnonzero(np.isfinite(motion.pos[:, n, 0]))
+        for k in np.flatnonzero((np.diff(rows) > 1) & (np.diff(rows) <= longest + 1)):
+            near, hole = rows[max(0, k - 1) : k + 3], np.arange(rows[k] + 1, rows[k + 1])
+            turns = Rotation.from_quat(motion.quat[near, n], scalar_first=True)
+            pos[hole, n] = CubicSpline(near, motion.pos[near, n])(hole)
+            quat[hole, n] = RotationSpline(near, turns)(hole).as_quat(scalar_first=True)
+    return replace(motion, pos=pos, quat=quat)
+
+
 def _form(assets: Assets, asset: Asset, corners: np.ndarray) -> Form:
     """From the collision shapes: a pattern on a ball changes how it looks and not how it lies."""
-    pieces = [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
+    pieces = solids(assets, asset)
     only = asset.collision[0] if len(asset.collision) == 1 else None
     if asset.symmetry == "sphere" or only and only.kind == "sphere":
         return Form(tuple(pieces) or (corners,), ball=True)
     axis = geom.quat_to_mat(np.array(only.quat))[:, 2] if only and only.kind in ("cylinder", "capsule") else None
     axis = np.array([0.0, 0, 1]) if axis is None and asset.symmetry == "axis_z" else axis
     return Form(tuple(pieces) or (corners,), axis)
+
+
+def solids(assets: Assets, asset: Asset) -> list[np.ndarray]:
+    """(P, 3) m for each collision shape, in the body's frame: points whose hull it is."""
+    return [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
+
+
+def soft_tables(rollout: Rollout) -> list[tuple[str, str, np.ndarray]]:
+    """Everything that moves of the soft things: id, name of the table in the rollout, and places (S, N, 3). A filling, the cloth of a
+    loose cover, and the drawn vertices of an engine that solves them one by one."""
+    return [(i, name, x) for name in ("soft", "cover", "drawn") for i, x in getattr(rollout, name).items()]
 
 
 def _points(assets: Assets, shape: Shape) -> np.ndarray:
@@ -160,7 +188,8 @@ def _last(motion: Motion) -> int:
 
 @once
 def starts(motion: Motion) -> np.ndarray:
-    """(N,) row in which each body begins to move: the first of three that are away from where it was; F: it never does."""
+    """(N,) row in which each body begins to move: the first of three that are away from where it was; F: it never
+    does."""
     moved = _away(motion, place(motion, slice(1))[0]) > STILL
     three = moved[:-2] & moved[1:-1] & moved[2:]
     return np.where(three.any(0), three.argmax(0), len(moved))
@@ -168,7 +197,8 @@ def starts(motion: Motion) -> np.ndarray:
 
 @once
 def rests(motion: Motion) -> np.ndarray:
-    """(N,) frame from which each body stays where it ends; NaN for one that leaves the picture or still moves at the end."""
+    """(N,) frame from which each body stays where it ends; NaN for one that leaves the picture or still moves at the
+    end."""
     moving = _away(motion, end(motion)[0]) > STILL
     row = np.where(moving.any(0), len(moving) - moving[::-1].argmax(0), 0)
     never = motion.left | (row > len(moving) - _last(motion))
@@ -181,8 +211,8 @@ def _away(motion: Motion, pos: np.ndarray) -> np.ndarray:
 
 
 def lean(motion: Motion) -> np.ndarray:
-    """(F, N) deg between upright and the body's axis that is upright before it starts to move. A ball has none, and what a round
-    body does about its own axis is no lean.
+    """(F, N) deg between upright and the body's axis that is upright before it starts to move. A ball has none, and
+    what a round body does about its own axis is no lean.
 
     Measured from the body's own start, because a calibration may show a standing block a few degrees off."""
     return _leans(motion, motion.quat)
@@ -197,8 +227,9 @@ def _leans(motion: Motion, quat: np.ndarray) -> np.ndarray:
 
 @once
 def passes(motion: Motion, limit: float) -> np.ndarray:
-    """(N,) frame at which each body's lean rises through `limit`; NaN: it never falls. A tilt that comes back does not count:
-    it is the last time before the body has clearly fallen, or, for a limit beyond that, the last time at all."""
+    """(N,) frame at which each body's lean rises through `limit`; NaN: it never falls. A tilt that comes back does
+    not count: it is the last time before the body has clearly fallen, or, for a limit beyond that, the last time at
+    all."""
     angles, out = lean(motion), np.full(len(motion.ids), np.nan)
     for n in range(len(motion.ids)):
         rows = np.flatnonzero(np.isfinite(angles[:, n]))
@@ -213,8 +244,8 @@ def passes(motion: Motion, limit: float) -> np.ndarray:
 
 
 def _crosses(frame: np.ndarray, angle: np.ndarray, k: int, limit: float) -> float:
-    """Where the angle reaches `limit` between two measured rows. Neighbours are joined by a line; over a gap the line would be up
-    to 1.6 frames late, because a fall speeds up, so there a curve through the rows around it is taken."""
+    """Where the angle reaches `limit` between two measured rows. Neighbours are joined by a line; over a gap the line
+    would be up to 1.6 frames late, because a fall speeds up, so there a curve through the rows around it is taken."""
     if frame[k + 1] - frame[k] == 1:
         return frame[k] + (limit - angle[k]) / (angle[k + 1] - angle[k])
     near = slice(max(0, k - 2), k + 4)
@@ -267,7 +298,8 @@ def _shrunk(points: np.ndarray, slack: float) -> np.ndarray:
 
 
 def _nearest(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """From the nearest point of the convex hull of b to that of a: a least-squares mix of the corners, weights summing to 1."""
+    """From the nearest point of the convex hull of b to that of a: a least-squares mix of the corners, weights
+    summing to 1."""
     middle = (a.mean(0) + b.mean(0)) / 2
     rows = np.vstack([np.hstack([(a - middle).T, -(b - middle).T]), np.eye(2).repeat([len(a), len(b)], 1)])
     return rows[:3] @ nnls(rows, np.array([0.0, 0, 0, 1, 1]))[0]

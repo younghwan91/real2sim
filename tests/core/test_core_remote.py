@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import os
 import pickle
 import re
+import signal
+import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
@@ -17,8 +21,9 @@ from typing import Any
 import core_toys
 import modal
 import pytest
-from core_toys import states
+from core_toys import states, was_stopped
 
+from real2sim.cli import main
 from real2sim.contract import REGISTRY, Job, Refused
 from real2sim.core import image, remote
 from real2sim.core.store import content_key
@@ -132,6 +137,86 @@ def test_nothing_starts_when_the_money_is_spent(run: Callable[..., dict], contai
     record = run('[steps.bulk]\nuse = "toy.bulk"\n')
     assert record["steps"]["bulk"]["error"] == "RuntimeError: not started: STOP: pipeline-run is at its cap"
     assert not container["step"].asked
+
+
+def test_a_run_says_first_which_gpus_it_rents(run: Callable[..., dict], container: dict, video: Path) -> None:
+    wanted = {"all": "", "part": "params.frames = [2, 4]", "few": "params.pick = [0, 5]"}
+    text = f'[inputs]\nclip = "{video.name}"\n[steps.watch]\nuse = "toy.watch"\n'
+    text += "".join(
+        f'[steps.{name}]\nuse = "toy.film"\ninputs.clip = "clip"\n{more}\n' for name, more in wanted.items()
+    )
+    said = run(text)["lines"]
+    assert said[0] == "rents GPUs for all (T4, 6 frames), part (T4, 3 frames), few (T4, 2 frames)"
+    run(text, until="few")
+    assert run(text, until="few")["lines"] == ["few  refused no_card: draws nothing (cached)"]
+
+
+class App:
+    """A running app that needs a moment to end. Whoever waits for one of its containers waits until then."""
+
+    def __init__(self, name: str) -> None:
+        self.app_id, self.ended = name, threading.Event()
+
+    def __exit__(self, *_: object) -> None:
+        time.sleep(0.4)
+        self.ended.set()
+        if self.app_id == "ap-odd":
+            raise ConnectionError("no answer")
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_a_stopped_run_leaves_no_app_behind(
+    name: str, write: Callable[..., Path], container: dict, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Also when the signal comes twice, as Ctrl-C does under `uv run`, and when Modal does not answer for one of the apps."""
+    apps = {app_id: App(app_id) for app_id in ("ap-odd", "ap-1")}
+    opened: dict[str, Future] = {app_id: Future() for app_id in apps}
+    for app_id, future in opened.items():
+        future.set_result((apps[app_id], container))
+    monkeypatch.setattr(remote, "_apps", opened)
+    monkeypatch.setattr(remote, "start", lambda runtime, python: opened["ap-1"])
+
+    def wait(*_: Any) -> None:
+        for after in (0.0, 0.2):
+            threading.Timer(after, os.kill, (os.getpid(), getattr(signal, name))).start()
+        assert apps["ap-1"].ended.wait(20)
+        raise ConnectionError("the app is gone")
+
+    container["step"].body = wait
+    before = [signal.getsignal(one) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)]
+    assert main(["run", str(write('[steps.bulk]\nuse = "toy.bulk"\n'))]) == 130
+    assert all(app.ended.is_set() for app in apps.values()) and not remote._apps
+    assert "modal app stop ap-odd" in capsys.readouterr().err
+    assert [signal.getsignal(one) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)] == before
+
+
+@pytest.mark.parametrize("said", ["Workspace ac-1 has exceeded its spend limit", "Workspace ac-1 is disabled"])
+def test_an_account_at_its_limit_ends_the_run(
+    said: str, write: Callable[..., Path], tmp_path: Path, container: dict, capsys
+) -> None:
+    asked = []
+
+    def refuse(*_: Any) -> None:
+        asked.append(1)
+        raise modal.exception.ResourceExhaustedError(said)
+
+    text = '[steps.make]\nuse = "toy.make"\nparams.samples = 300_000\n[steps.bulk]\nuse = "toy.bulk"\ninputs.rollout = "make"\n'
+    text += '[steps.more]\nuse = "toy.bulk"\ninputs.rollout = "bulk"\n[steps.long]\nuse = "toy.wait"\nparams.seconds = 30.0\n'
+    container["step"].body, works = refuse, container["step"].body
+    assert main(["run", str(write(text))]) == 1
+    assert len(asked) == 1
+    (line,) = capsys.readouterr().err.splitlines()
+    assert said in line and "only its owner" in line and "`r2s run` goes on from there" in line
+    assert [words[0] for words in container["spent"]] == ["check"]  # nothing ran, so nothing is booked
+    (folder,) = (tmp_path / "runs").iterdir()
+    record = json.loads((folder / "run.json").read_text())
+    assert states(record) == {"make": "done", "bulk": "failed", "more": "stopped", "long": "stopped"}
+    assert was_stopped(folder, "long")
+
+    container["step"].body = works  # the limit was raised
+    assert main(["run", str(write(text)), "--until", "more"]) == 0
+    assert main(["run", str(write(text)), "--until", "make"]) == 0
+    assert "make  cached" in capsys.readouterr().out
 
 
 def test_a_lost_container_is_paid_for(run: Callable[..., dict], container: dict) -> None:

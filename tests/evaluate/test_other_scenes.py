@@ -17,7 +17,7 @@ from real2sim.evaluate import motion as see
 from real2sim.evaluate.modules import physics, summary
 from real2sim.synth.truth import Truth
 
-SHA = hashlib.sha256(gates.FILE.read_bytes()).hexdigest()
+SHA = hashlib.sha256((gates.FOLDER / "gates.toml").read_bytes()).hexdigest()
 
 
 def simulated(truth: Truth) -> Rollout:
@@ -64,6 +64,7 @@ def test_lines_about_a_fall_and_a_driver_do_not_apply_without_one(truth_slide_bo
         judged = {gate["name"].partition("/")[2] for gate in verdict.gates}
         assert len(idle) == (6 if name == "physics" else 1) and not judged & set(gates.NEEDS)
         assert not any("other real take" in note for note in verdict.notes)
+        assert any("two real takes of the domino" in note for note in verdict.notes)
 
 
 def test_a_box_that_tips_in_the_simulation_alone_is_an_error(truth_slide_bounce: Truth, tmp_path: Path) -> None:

@@ -1,8 +1,16 @@
-"""Closed triangle meshes: the few solids every module needs, OBJ files, mass properties.
+"""Closed triangle meshes: the few solids every module needs, OBJ files, mass properties. And the bodies of soft things.
 
     block = box((0.015, 0.025, 0.075), radius=0.0015)
     volume, com, inertia = solid(block)
     write_obj(path, block)
+
+A soft body is a table of nodes and one of cells between them: tetrahedra of a solid, triangles of a sheet, segments of a
+strand.
+
+    which, weights = hang(points, nodes)  # ties points to the body, once
+    carry(later, which, weights)          # where they are when the nodes have moved
+
+The cloth of a loose cover is a closed sheet of two panels, and `flat` says where each node lay when it was cut.
 
 Every builder gives texture coordinates: a chart for each of the six sides, none overlapping, none mirrored, all at one
 scale. The rounded edges of a box belong to the nearest side. `hull` and what is built on it needs scipy.
@@ -10,6 +18,7 @@ scale. The rounded edges of a box belong to the nearest side. `hull` and what is
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -190,3 +199,147 @@ def normals(mesh: Mesh, crease: float = 0.7) -> np.ndarray:
         near = flat[face] @ flat[face].T > np.cos(crease)
         out[face, corner] = near @ (big[face] * angle[face, corner, None])
     return out / np.maximum(np.linalg.norm(out, axis=-1, keepdims=True), 1e-300)
+
+
+# --- soft bodies: nodes (N, 3) m and cells (C, 4 | 3 | 2) of node numbers -----------------------------------------
+
+
+def sizes(nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """(..., C) of nodes (..., N, 3): the volume of every tetrahedron, below 0 when it is turned inside out; the area of
+    every triangle; the length of every segment."""
+    corners = np.asarray(nodes, float)[..., cells, :]
+    edges = np.moveaxis(corners[..., 1:, :] - corners[..., :1, :], -2, 0)
+    if len(edges) == 1:
+        return np.linalg.norm(edges[0], axis=-1)
+    normal = np.cross(edges[0], edges[1])
+    return np.linalg.norm(normal, axis=-1) / 2 if len(edges) == 2 else (normal * edges[2]).sum(-1) / 6
+
+
+def middle(nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """(3,) the centre of mass at uniform density."""
+    share = sizes(nodes, cells)
+    return share @ np.asarray(nodes, float)[cells].mean(1) / share.sum()
+
+
+def surface(cells: np.ndarray) -> np.ndarray:
+    """(F, 3) the triangles that only one tetrahedron has, counter-clockwise seen from outside. A sheet is its own surface,
+    a strand has none."""
+    if cells.shape[1] != 4:
+        return cells if cells.shape[1] == 3 else np.empty((0, 3), int)
+    faces = cells[:, [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]]].reshape(-1, 3)
+    _, first, count = np.unique(np.sort(faces, 1), axis=0, return_index=True, return_counts=True)
+    return faces[np.sort(first[count == 1])]
+
+
+def turned(flat: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """(G,) twice the area of every triangle of a cloth where it was cut, `flat` (M, 2): above 0 on the upper panel, and below
+    0 on the lower one, which looks down and is laid out as seen from above."""
+    (ax, ay), (bx, by) = (np.moveaxis(flat[faces[:, k]] - flat[faces[:, 0]], 1, 0) for k in (1, 2))
+    return ax * by - ay * bx
+
+
+def seam(faces: np.ndarray, flat: np.ndarray) -> np.ndarray:
+    """(K,) the nodes along which the two panels of a cloth are sewn together: once around, counter-clockwise seen from above,
+    from the one with the lowest number on. ValueError when that is not one closed line."""
+    upper = turned(flat, faces) > 0
+    edges = [np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]) for f in (faces[upper], faces[~upper])]
+    own, other = ({(int(a), int(b)) for a, b in e} for e in edges)
+    rim = {a: b for a, b in own if (b, a) not in own}
+    way = [min(rim)] if rim else []
+    while way and (ahead := rim.get(way[-1])) is not None and ahead != way[0] and len(way) < len(rim):
+        way.append(ahead)
+    below = {(b, a) for a, b in other if (b, a) not in other}
+    if not way or len(way) < len(below) or below != set(zip(way, way[1:] + way[:1])):
+        raise ValueError("the two panels of a cloth must be sewn together along one closed line")
+    return np.array(way)
+
+
+def below(points: np.ndarray, vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """(P,) m, how far straight up from each point the highest triangle is that looks up; 0 where there is none above it."""
+    area = turned(vertices[:, :2], faces)
+    corners, area = vertices[faces[area > 0]], area[area > 0]
+    a, ab, ac = corners[:, 0], corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    out = []
+    for some in np.array_split(
+        np.asarray(points, float), len(points) // 256 + 1
+    ):  # or a fine body would take gigabytes
+        x, y = np.moveaxis(some[:, None, :2] - a[:, :2], -1, 0)
+        u, v = (x * ac[:, 1] - y * ac[:, 0]) / area, (ab[:, 0] * y - ab[:, 1] * x) / area
+        over = np.minimum(np.minimum(u, v), 1 - u - v) > -1e-6
+        out.append(np.where(over, a[:, 2] + u * ab[:, 2] + v * ac[:, 2] - some[:, None, 2], 0).max(1))
+    return np.maximum(np.concatenate(out), 0)
+
+
+def lay(points: np.ndarray, vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The nearest place on a triangle mesh for each of the points (P, 3): the corners of its triangle, (P, 3), and their shares
+    in it, (P, 3), none below 0. Needs scipy."""
+    from scipy.spatial import cKDTree
+
+    points, corners = np.asarray(points, float), np.asarray(vertices, float)[faces]
+    centre = corners.mean(1)
+    wide = np.linalg.norm(corners - centre[:, None], axis=2).max()
+    # The nearest place is no farther than the nearest corner, and the middle of its triangle no farther than `wide` from it
+    within = cKDTree(corners.reshape(-1, 3)).query(points)[0] + wide
+    near = cKDTree(centre).query_ball_point(points, within * (1 + 1e-9))
+    count = np.array([len(n) for n in near])
+    face, point = np.concatenate([np.asarray(n, int) for n in near]), np.repeat(np.arange(len(points)), count)
+    a, b, c = np.moveaxis(corners[face], 1, 0)
+    p = points[point]
+    shares = np.zeros((4, len(face), 3))  # inside the triangle, and on each of its edges
+    ab, ac, ap = b - a, c - a, p - a
+    aa, bb, mixed = (ab * ab).sum(1), (ac * ac).sum(1), (ab * ac).sum(1)
+    one, two, size = (ap * ab).sum(1), (ap * ac).sum(1), np.maximum(aa * bb - mixed**2, 1e-300)
+    shares[0, :, 1], shares[0, :, 2] = (bb * one - mixed * two) / size, (aa * two - mixed * one) / size
+    shares[0, :, 0] = 1 - shares[0, :, 1] - shares[0, :, 2]
+    for k, (i, j) in enumerate(((0, 1), (1, 2), (2, 0)), 1):
+        start, along = corners[face, i], corners[face, j] - corners[face, i]
+        far = ((p - start) * along).sum(1) / np.maximum((along * along).sum(1), 1e-300)
+        shares[k, :, j] = np.clip(far, 0, 1)
+        shares[k, :, i] = 1 - shares[k, :, j]
+    off = np.linalg.norm(np.einsum("kfc,fcx->kfx", shares, corners[face]) - p, axis=2)
+    off[0, shares[0].min(1) < 0] = np.inf
+    best = off.argmin(0)
+    order = np.lexsort((off.min(0), point))
+    first = order[np.r_[0, np.cumsum(count)[:-1]]]
+    return np.asarray(faces)[face[first]], shares[best[first], first]
+
+
+def hang(points: np.ndarray, nodes: np.ndarray, count: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Ties points to a body: the `count` nearest nodes of each, (V, K), and their shares in it, (V, K), every row with the
+    sum 1. Needs scipy. Without `count` it takes 32 nodes of a solid. For a cloth give points and nodes by the places where
+    they lay when it was cut, (V, 2) and (M, 2), one panel after the other, the seam's nodes with both: then it takes 12, which
+    keeps the folds.
+
+    Moving least squares: each point gets the motion, linear plus a little curvature, that fits the nodes around it best,
+    the near ones first. So every linear motion is followed exactly, also outside the body (shares may be below 0), and the
+    way from point to point is smooth: with four shares in one cell a coarse body would be drawn with facets. Below 32 nodes
+    the surface of a solid, which has nodes on one side only, no longer follows a bend. A point beside a flat sheet is tied
+    to the nearest place on it.
+    """
+    from scipy.spatial import cKDTree
+
+    points, nodes = np.asarray(points, float), np.asarray(nodes, float)
+    count = count or (32 if points.shape[1] == 3 else 12)
+    far, which = cKDTree(nodes).query(points, min(count, len(nodes) - 1) + 1)
+    reach = far[:, -1:]  # to the first node that is left out: there the influence ends, so that none jumps in or out
+    near, which = (far[:, :-1] / reach) ** 2, which[:, :-1]
+    influence = (1 - near) ** 2 / (near + 0.2)
+    away = (nodes[which] - points[:, None]) / reach[..., None]
+    one, two = np.triu_indices(points.shape[1])
+    terms = np.concatenate([np.ones((*near.shape, 1)), away, away[..., one] * away[..., two]], -1)
+    moments = np.einsum("vk,vki,vkj->vij", influence, terms, terms)
+    bends = np.arange(1 + points.shape[1], terms.shape[-1])
+    moments[:, bends, bends] += 1e-4 * influence.sum(1, keepdims=True)  # curvature only as far as it shows
+    at_point = np.linalg.pinv(moments, rcond=1e-9, hermitian=True)[:, 0]
+    shares = influence * np.einsum("vki,vi->vk", terms, at_point)
+    return which, shares / shares.sum(1, keepdims=True)  # 1 already, but for points beside a flat sheet
+
+
+def carry(nodes: np.ndarray, which: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """(..., V, 3) where tied points are when the nodes of their body are at `nodes` (..., N, 3)."""
+    return np.einsum("vk,...vkj->...vj", weights, np.asarray(nodes)[..., which, :])
+
+
+def digest(cells: np.ndarray) -> str:
+    """Names a body, so that the number of a node is never looked up in another one."""
+    return hashlib.sha256(np.ascontiguousarray(cells, "<i8").tobytes()).hexdigest()

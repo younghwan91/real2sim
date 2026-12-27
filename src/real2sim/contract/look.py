@@ -14,8 +14,8 @@ from .artifacts import Appearance, CameraProfile
 class Layers:
     """One frame of rendered light: linear, on the clip's grid, blurred by motion and focus, before the lens.
 
-    `lit`, `open`, `gloss0` and `gloss1` describe the surfaces the plate shows. They are drawn as if the simulated things
-    were invisible to the camera, so they are defined under the things too. Every array but `alpha` is a sum over the
+    `lit`, `open`, `gloss0` and `gloss1` describe the surfaces the plate shows. Under the things, where the camera cannot see
+    them, they continue what is next to them, because the lens blur mixes both. Every array but `alpha` is a sum over the
     lamps, so the layers of single lamps can be added, see `mix`.
     """
 
@@ -57,17 +57,23 @@ def behind(layers: Layers, look: Appearance) -> np.ndarray:
     return (look.plate - mirrored) * blur(layers.shadow, p.psf_px) + after * share
 
 
-def finish(layers: Layers, look: Appearance, seed: int) -> np.ndarray:
+def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None) -> np.ndarray:
     """Compose one frame over the plate and add what the camera does. Returns display values 0..1, (H, W, 3) float32.
 
-    The plate gets noise only when the noise of the clip changes from frame to frame.
+    The plate gets noise only when the noise of the clip changes from frame to frame. `frame`: which one of the clip it is;
+    a camera whose exposure moves (`CameraProfile.gain_t`) has to know.
     """
     p = look.camera
     cover = blur(layers.alpha, p.psf_px)[..., None]
     things = sharpen(blur(layers.color * lens(p, layers.alpha.shape), p.psf_px), p.sharpen)
-    light = p.recorded(behind(layers, look) * (1 - cover) + things)  # the noise was measured in the file
+    light = behind(layers, look) * (1 - cover) + things
+    if p.gain_t:
+        if frame is None:
+            raise ValueError("the exposure of this camera moves: say which frame of the clip is drawn")
+        light = light * np.float32(p.gain_t[frame])
+    light = p.recorded(light)  # the noise was measured in the file
     grain = noise(light, p, 0 if p.noise_frozen else seed)
-    return p.encode(light + (grain * cover if p.noise_frozen else grain))
+    return soften_color(p.encode(light + (grain * cover if p.noise_frozen else grain)), cover, p.chroma_px)
 
 
 def lens(p: CameraProfile, shape: tuple[int, int]) -> np.ndarray:
@@ -84,13 +90,17 @@ def vignette(p: CameraProfile, shape: tuple[int, int]) -> np.ndarray:
 
 
 def blur(image: np.ndarray, sigma: float) -> np.ndarray:
-    """Gaussian over the two picture axes, border repeated."""
+    """Gaussian over the two picture axes, border repeated. Below 0.6 px a sampled one would blur too little: 0.42 px gave 0.32.
+    There three weights with exactly the variance that was asked for take its place."""
     image = np.asarray(image, np.float32)
     if sigma <= 0:
         return image
-    reach = max(1, int(np.ceil(3.5 * sigma)))
-    kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
-    kernel = (kernel / kernel.sum()).astype(np.float32)
+    if sigma < 0.6:
+        reach, kernel = 1, np.array([sigma**2 / 2, 1 - sigma**2, sigma**2 / 2], np.float32)
+    else:
+        reach = int(np.ceil(3.5 * sigma))
+        kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
+        kernel = (kernel / kernel.sum()).astype(np.float32)
     for axis in (0, 1):
         pad = [(reach, reach) if a == axis else (0, 0) for a in range(image.ndim)]
         wide = np.pad(image, pad, mode="edge")
@@ -101,6 +111,16 @@ def blur(image: np.ndarray, sigma: float) -> np.ndarray:
 
 def sharpen(image: np.ndarray, amount: float) -> np.ndarray:
     return image if amount == 0 else image + amount * (image - blur(image, 1.0))
+
+
+def soften_color(shown: np.ndarray, cover: np.ndarray, sigma: float) -> np.ndarray:
+    """What a codec does to display values: brightness stays sharp, colour does not. Only on the things and right beside them,
+    where their colour runs into the plate's; the plate has been through the codec already."""
+    if sigma <= 0:
+        return shown
+    grey = shown @ np.float32([0.2126, 0.7152, 0.0722])[:, None]
+    near = blur((cover > 0.01).astype(np.float32), 1.5) > 0.01
+    return np.where(near, np.clip(grey + blur(shown - grey, sigma), 0, 1), shown)
 
 
 def noise(light: np.ndarray, p: CameraProfile, seed: int) -> np.ndarray:

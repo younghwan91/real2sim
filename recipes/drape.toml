@@ -1,0 +1,35 @@
+# The look of the soft clip from what lies on the stage: the empty room, its lamps, what the things are painted with, and the pictures of
+# one run. pillow.toml has the same four steps behind the modules that make their inputs.
+#
+#     r2s check recipes/drape.toml
+#     r2s run recipes/drape.toml # five pictures of the run
+#     r2s run recipes/drape.toml --set frames.pick=[88]
+
+[inputs] # these belong together, so they are named by number
+film = "../runs/stage/physiq-weight-on-pillow/clip/000"
+masks = "../runs/stage/physiq-weight-on-pillow/masks/002"
+camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
+assets = "../runs/stage/physiq-weight-on-pillow-lower10/assets/000"
+poses = "../runs/stage/physiq-weight-on-pillow-lower10/poses/000"
+rollout = "../runs/stage/physiq-weight-on-pillow/rollout/009"
+
+[steps.plate] # on the right a green card is let down on the other pillow. It has no mask, so its colour would leak into the wall
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "poses", camera = "camera", assets = "assets" }
+params = { first = 48, shutter_s = 0.011, readout_s = 0.031, leave_out = [[850, 0, 1280, 420], [760, 270, 1280, 420]] }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.light] # one window: nothing lies still again after the event
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "camera", assets = "assets", poses = "poses", appearance = "plate" }
+params = { still = [[0, 48]] }
+
+[steps.skin] # frame 0 on the pillow; the kettlebell from two frames before it touches
+use = "render.skin"
+inputs = { clip = "film", masks = "masks", camera = "camera", assets = "light", poses = "poses", appearance = "light" }
+params = { photos = [0, 84] }
+
+[steps.frames]
+use = "render.frames"
+inputs = { assets = "light", camera = "camera", appearance = "skin", rollout = "rollout" }
+params = { pick = [47, 88, 130, 200, 239], samples = 48 }

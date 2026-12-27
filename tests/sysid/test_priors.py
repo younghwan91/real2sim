@@ -21,10 +21,8 @@ def test_every_contact_and_every_body_gets_a_guess(truth_domino: Truth, tmp_path
     values = made(truth_domino, tmp_path).values
     pairs = [f"/pairs/block__{other}:" for other in ("block", "stick", "support")]
     blocks = [o.id for o in truth_domino.load("masks").objects if o.role == "dynamic"]
-    wanted = {p + what for p in pairs for what in ("friction", "restitution")} | {
-        f"/objects/{i}:density" for i in blocks
-    }
-    assert set(values) == wanted
+    contact = {p + what for p in pairs for what in ("friction", "restitution")}
+    assert set(values) == contact | {f"/objects/{i}:density" for i in blocks}
     assert all(q.provenance == "estimated" and q.identifiable is None and q.engine is None for q in values.values())
 
 
@@ -55,6 +53,9 @@ def test_the_recipe_names_what_no_label_says(truth_domino: Truth, tmp_path: Path
         ("purple wooden block", "painted wood"),
         ("pointed wooden stick, held by black tape on a turning black disc", "wood"),
         ("glass", "glass"),
+        ("old tennis ball", "tennis ball"),
+        ("left white pillow with dark piping", "pillow"),
+        ("black kettlebell, 30 LB", "metal"),
         ("thing", "unknown"),
     ],
 )
@@ -65,7 +66,6 @@ def test_the_material_is_read_from_the_label(label: str, said: str) -> None:
 def test_every_pair_of_materials_gives_a_valid_wide_guess() -> None:
     for a, b in itertools.product(DENSITY, repeat=2):
         friction, restitution = guess(a, b)
-        assert guess(b, a) == (friction, restitution)
-        assert not friction.check() and not restitution.check()
+        assert guess(b, a) == (friction, restitution) and not friction.check() and not restitution.check()
         assert friction.sigma >= 0.3 and restitution.sigma >= 0.15
     assert guess("unknown", "wood")[0].sigma == OTHER[1] >= max(sigma for _, sigma in PAIRS.values())

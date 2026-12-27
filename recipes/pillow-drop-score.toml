@@ -1,0 +1,64 @@
+# The film against what was said about it before anybody had seen it. For whoever may see the film, and for nobody who still works on it.
+#
+#     python scripts/dev/fetch_clip.py physiq-ball-and-block-fall
+#     r2s run recipes/pillow-drop-score.toml
+#
+# This recipe opens the original clip to its end. `sealed` is what `pillow-drop.toml` had said on 28 December 2026, and its prediction.json must be
+# the file whose sha256 was written down before anybody looked. It is free for noncommercial use only, see the note.json beside it.
+
+[[objects]]
+id = "pillow"
+label = "left white pillow with dark piping"
+role = "dynamic"
+prompt = { frame = 0, box = [0, 447, 698, 720] }
+
+[[objects]]
+id = "pillow_right"
+label = "right white pillow with dark piping"
+role = "dynamic"
+prompt = { frame = 0, box = [695, 431, 1280, 720] }
+
+[[objects]]
+id = "ball"
+label = "brown tennis ball with a white line"
+role = "dynamic"
+prompt = { frame = 0, box = [297, 57, 407, 167] }
+
+[[objects]]
+id = "block"
+label = "red painted wooden block"
+role = "dynamic"
+prompt = { frame = 0, box = [1006, 39, 1058, 161] }
+
+[[objects]]
+id = "gripper"
+label = "black gripper with blue pads"
+role = "background"
+prompt = { frame = 0, box = [292, 5, 439, 120] }
+
+[[objects]]
+id = "gripper_right"
+label = "black gripper with orange pads"
+role = "background"
+prompt = { frame = 0, box = [941, 5, 1068, 78] }
+
+[inputs]
+clip = "../data/clips/physiq-ball-and-block-fall/full-videos/take-1/30FPS/0002_full-videos_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4"
+sealed = "../data/clips/physiq-ball-and-block-fall/prediction-1"
+
+[steps.film] # the camera is checked on the label of the rail, the only thing that nothing can cover or push
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { still_in = [[500, 0, 600, 22]], still_because = "the label hangs on the rail, and the rail shakes by a pixel when the grippers open in frame 84" }
+
+[steps.masks] # look at them before you believe the score: a thing that a pillow hides, or that rolls out of the picture, has none
+use = "segment.track"
+inputs = { clip = "film" }
+
+[steps.score]
+use = "fall.score"
+inputs = { sealed = "sealed", masks = "masks" }
+params = { sha256 = "87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5" }
+
+[results]
+report = "score.report"
