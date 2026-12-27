@@ -21,6 +21,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import cg, splu
 from scipy.spatial import Delaunay, cKDTree
 
+from ...contract import Assets
 from ...contract.mesh import read_obj
 
 GAP = 0.0012  # m between cloth and filling at the start, a little more than where the contact begins
@@ -472,14 +473,14 @@ def moved_aside(
 
 def prepare(assets: Path, poses: Path, coarse: bool = False, loose_depth: float = 0.045) -> dict[str, np.ndarray]:
     """All that `zozo_press` reads. The upper layer is a tenth as stiff in `sag_loose`."""
-    meshes, pose = Path(assets) / "meshes", np.load(Path(poses) / "arrays.npz")
+    given, pose = Assets.load(assets), np.load(Path(poses) / "arrays.npz")
+    meshes = Path(given.meshes)
     origin = np.array([*pose["pos/pillow"][0][:2], 0.0])
     lift = np.array([0, 0, pose["pos/pillow"][0][2]])
     out = cover_of(meshes, coarse)
     for name in ("cover", "drawn", "cut"):
         out[name] = out[name] + lift
-    body = np.load(meshes / "pillow_body.npz")
-    x, cells = body["x"] + lift, body["cells"]
+    x, cells = np.asarray(given.nodes["pillow"], float) + lift, np.asarray(given.cells["pillow"])
     x, cells = filled(*((x, cells) if coarse else cut_in_eight(x, cells)), Closed(out["cover"], out["faces"]))
     loose = looseness(x, out["cover"][out["side"] >= 0], loose_depth)
     share = 1 - 0.9 * loose[cells].mean(1)

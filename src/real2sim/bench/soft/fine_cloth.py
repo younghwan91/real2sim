@@ -19,7 +19,7 @@ from scipy.sparse.linalg import splu
 from scipy.spatial import Delaunay, cKDTree
 
 from ...contract.mesh import read_obj
-from .sewn import turning
+from .sewn import crossings, turning
 from .zozo_press import turned
 
 FILM = 30.0  # frames per second
@@ -165,6 +165,10 @@ def drawn(run: dict, pillow: dict, meshes: Path, t: np.ndarray, touch: float = 8
     print(
         f"{len(t)} samples of {len(skin.place)} vertices; cloth was up to {1e3 * deepest:.1f} mm in the iron and was put back"
     )
+    # the computed cloth never does; the set's may, and then its places carry that into the picture as a ragged spot
+    print(
+        f"in the last sample the drawn cloth goes through itself in {len(crossings(out[-1][skin.pick], pillow['faces']))} places"
+    )
     return out
 
 
@@ -177,7 +181,7 @@ def main() -> None:
     given = parser.parse_args()
     assets, rollout = Assets.load(given.assets), Rollout.load(given.rollout)
     run, pillow = dict(np.load(given.run)), dict(np.load(given.pillow))
-    rollout.drawn = {"pillow": drawn(run, pillow, given.assets / "meshes", np.asarray(rollout.soft_t, float))}
+    rollout.drawn = {"pillow": drawn(run, pillow, Path(assets.meshes), np.asarray(rollout.soft_t, float))}
     rollout.engine += "+zozo-ppf@2026-12-27-20-59"
     rollout.save(given.out)
     if said := Rollout.load(given.out).check():
