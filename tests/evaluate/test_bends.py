@@ -371,3 +371,8 @@ def test_it_refuses_what_means_nothing(made: Made, tmp_path: Path) -> None:
     alone = replace(made.world.run(), contacts=[]).save(tmp_path / "rollout")
     with pytest.raises(Refused, match="nothing_to_measure"):
         call(bends, dirs | {"rollout": alone}, tmp_path / "out")
+    run = made.world.run()  # with something that was simulated apart, as `sheet.join` makes it
+    more = {"soft": {"sheet": np.zeros((len(run.soft_t), 3, 3), np.float32)}, "unloaded": {"sheet": np.zeros((3, 3))}}
+    both = replace(run, **{name: getattr(run, name) | table for name, table in more.items()}).save(tmp_path / "both")
+    with pytest.raises(Refused, match="other_scene: the scene does not know sheet"):
+        call(bends, dirs | {"rollout": both, "scene": made.dirs["scene"]}, tmp_path / "out")
