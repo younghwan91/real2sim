@@ -10,7 +10,7 @@ import pytest
 from core_toys import states, was_stopped
 
 from real2sim.contract import Report, Rollout
-from real2sim.core import runner, stage
+from real2sim.core import PROJECT, runner, stage
 from real2sim.core.store import Store, content_key
 
 CHAIN = """
@@ -44,6 +44,12 @@ def test_only_what_changed_runs_again(run: Callable[..., dict]) -> None:
     assert ran(x=5) == ["make", "sign", "sum"]  # the sign is the same, so nothing that reads only the sign runs
     assert ran(seed=1) == ["make", "sign", "scale", "sum"]
     assert ran() == []
+
+
+def test_a_step_runs_on_a_copy_of_the_code_and_finds_the_project(run: Callable[..., dict]) -> None:
+    said = run('[steps.where]\nuse = "toy.where"\n')["steps"]["where"]["notes"]
+    assert not Path(said["code"]).is_relative_to(PROJECT)
+    assert said["project"] == str(PROJECT) and (Path(said["project"]) / "data" / "clips").is_dir()
 
 
 def test_what_a_run_leaves_behind(run: Callable[..., dict]) -> None:

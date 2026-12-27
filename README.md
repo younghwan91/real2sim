@@ -7,11 +7,11 @@
 You give it a short clip of things that fall, slide, hit each other or sink into something soft. It measures the scene, computes the motion with a
 physics engine and draws the result as if your camera had filmed it.
 
-[![CI](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml)
+[![CI](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[How it is built](docs/build.md) · [File formats](docs/contract.md) · [Developer tools](docs/dev.md)
+[How it is built](docs/build.md) · [File formats](docs/contract.md) · [Developer tools](docs/dev.md) · [What is new](CHANGELOG.md)
 
 </div>
 

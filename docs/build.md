@@ -13,11 +13,20 @@ is the picture of the empty scene. The **stage** is the folder `runs/stage/` wit
 One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. † marks what is not in the
 repository yet. What is there has not all been proven: see "Merged, not proven".
 
-From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account; `domino.toml` and `segment.toml` need one too, and the clip:
-`uv run python scripts/dev/fetch_clip.py physiq-block-domino`. `domino.toml` also needs `--held-out`, because it starts its prediction from the
-first 81 frames of take 2; without it take 2 stays away, as the exam of the clip. `pillow.toml` needs the account, its clip (`physiq-weight-on-pillow`) and the
-weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them. `toy.toml` only explains the
-format. All other recipes try one area on results in the stage, which is not in the repository.
+**What a fresh clone can do** (tried by `.github/workflows/first.yml` on every push to a release branch):
+
+| Recipe | Lacks |
+|---|---|
+| `offline.toml` | nothing |
+| `synthetic-soft.toml`, a weight let down on a drawn pillow | a small file: `uv run python scripts/dev/fetch_clip.py mock-pillow` |
+| `synthetic.toml`; `bench.toml`, with the recordings that `uv run python -m real2sim.bench.fetch` brings | a Modal account |
+| `domino.toml`, `domino-prior.toml`, `segment.toml` | the account and the clip, `fetch_clip.py --held-out physiq-block-domino`. They start a prediction from the first 81 frames of take 2; without `--held-out` take 2 stays away, as the exam of the clip |
+| `pillow.toml` | the account, `fetch_clip.py physiq-weight-on-pillow`, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
+| `mock-pillow.toml`, the same steps on the drawn pillow | the account, `fetch_clip.py mock-pillow` and the weights of Memor |
+| `pillow-drop-score.toml` | the account and `fetch_clip.py physiq-ball-and-block-fall` |
+
+`r2s check` accepts all of these as soon as the files are there. `toy.toml` only explains the format. `pillow-drop.toml` reads a table of numbers from the stage, and all other
+recipes try one area on results there; the stage is not in the repository.
 
 | Area | Modules (inputs → outputs) |
 |---|---|

@@ -8,7 +8,6 @@ from typing import ClassVar
 import modal
 import pytest
 
-from real2sim.contract import Refused
 from real2sim.strong import fetch, makers
 from real2sim.strong.sam31 import model as sam31
 
@@ -84,7 +83,7 @@ def test_a_module_finds_them_or_says_how_to_get_them(bring, monkeypatch, tmp_pat
     _, model = bring()
     assert model.weights() == model.folder
     monkeypatch.setattr(makers, "CACHE", tmp_path / "empty")
-    with pytest.raises(Refused, match=r"no_weights: those of SAM 3\.1 .*strong\.fetch sam31`"):
+    with pytest.raises(FileNotFoundError, match=r"the weights of SAM 3\.1 .*strong\.fetch sam31`"):
         sam31.load()
 
 

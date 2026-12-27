@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parents[3]
+# A step runs on a copy of this package, which lies elsewhere: whoever starts it says where the project is
+PROJECT = Path(os.environ.get("R2S_PROJECT") or Path(__file__).resolve().parents[3])
 
 
 def runs() -> Path:

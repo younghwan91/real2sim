@@ -40,12 +40,13 @@ from ..contract import (
     media,
     mesh,
 )
+from ..core import PROJECT
 from . import generate, physics, pillow, scenes
 from .render import Eye, Renderer
 from .stage import Body, Stage, View, body
 from .truth import Truth
 
-RUN = Path(__file__).resolve().parents[3] / "data" / "clips" / "mock-pillow" / "run-1.npz"
+RUN = PROJECT / "data" / "clips" / "mock-pillow" / "run-1.npz"
 # Not only in its source.json: a new run has to count as new code, or what was made from the old one would be used again.
 RUN_SHA256 = "4b11908b6e02dd51dfd682393abf27cf0eadda3522c1cce7a1a9118e845f8a01"
 CLOTH, PIPING, RUBBER = 0.62, 0.03, (0.02, 0.02, 0.022)  # linear
@@ -58,7 +59,8 @@ def run() -> dict[str, Any]:
     weight and its strap, `pull`, `squeeze`, `overlap`; `soft_t` (S,), `soft` (S, N, 3), `unloaded` (N, 3); and `about`, the
     numbers it was made with."""
     if not RUN.is_file():
-        raise Refused("no_run", f"{RUN.name} is not here: uv run python scripts/dev/fetch_clip.py {RUN.parent.name}")
+        # No refusal: that would be kept as the result of this step, also when the file is there
+        raise FileNotFoundError(f"{RUN.name} is not here: uv run python scripts/dev/fetch_clip.py {RUN.parent.name}")
     if hashlib.sha256(held := RUN.read_bytes()).hexdigest() != RUN_SHA256:
         raise Refused("other_run", f"{RUN} is another run than the one that belongs to this code: move it away")
     kept = np.load(io.BytesIO(held))
