@@ -87,7 +87,9 @@ def check(honest: dict[str, Path], tmp_path: Path) -> Check:
 def test_an_honest_result_passes_every_check(check: Check, truth_domino: Truth) -> None:
     report = check(tracked=truth_domino.dir("poses"))
     found = report.metrics
-    assert found["checks_kept"] == 9 and found["checks_left out"] == 0, report.notes
+    assert found["checks_kept"] == 8 and found["checks_left out"] == 1, report.notes
+    (left,) = [note for note in report.notes if note.startswith("left out")]
+    assert "rollout and tracked poses lie so close" in left  # the true numbers give the true motion again
     assert found["run_again_mm"] == 0 and found["path_changes"] == 0
     assert found["stick/bends_deg"] < 0.01 and found["stick/off_refit_deg"] < 0.1
     assert found["left_in_plate_share"] < 0.06
@@ -231,21 +233,39 @@ def test_a_fourth_exam_is_refused(check: Check) -> None:
 
 
 def test_frames_that_show_the_tracked_poses_are_refused(check: Check, truth_domino: Truth, tmp_path: Path) -> None:
-    """The rollout ends some millimetres beside the true motion, and the frames are drawn from the true motion."""
-    honest = check().metrics["pixels_with_rollout_share"]
+    """With another friction the rollout ends beside the true motion. Its own frames say so, those of the true motion do not."""
+    params, name = truth_domino.load("params"), "/pairs/block__block:friction"
+    params.values[name] = replace(params.values[name], value=params.get(name) * 2)
+    rollout = simulated(truth_domino.load("scene"), params)
+    drawn = painted(rollout, truth_domino, tmp_path / "drawn")
+    honest = check(params=params, rollout=rollout, frames=drawn).metrics["pixels_with_rollout_share"]
     assert honest > 0.95
     stolen = painted(truth_domino.load("poses"), truth_domino, tmp_path / "stolen")
     with pytest.raises(Refused, match="short_cut: pixels: where rollout and tracked poses differ, [0-9]% of the drawn"):
-        check(frames=stolen)
+        check(params=params, rollout=rollout, frames=stolen)
+
+
+def test_outlines_side_by_side_leave_the_question_open(truth_domino: Truth, tmp_path: Path) -> None:
+    """What a drawing shows within two pixels of an edge is its blur: two motions that differ by less look the same in it."""
+    camera, assets, look = (truth_domino.load(name) for name in ("camera", "assets", "appearance"))
+    rows, beside = np.arange(len(camera.t)), truth_domino.load("poses")
+    frames = Frames.load(painted(truth_domino.load("poses"), truth_domino, tmp_path / "drawn"))
+    drawn = see.film(truth_domino.load("poses"), assets, camera, rows, camera.t)
+    said = []
+    for mm in (1.0, 8.0):
+        beside.pos = {body: pos + [1e-3 * mm, 0, 0] for body, pos in truth_domino.load("poses").pos.items()}
+        said.append(
+            look_for.drawn_where_simulated(frames, rows, look, see.film(beside, assets, camera, rows, camera.t), drawn)
+        )
+    assert said[0].kept is None and "could show either" in said[0].said
+    assert said[1].kept is False and said[1].numbers["pixels_with_rollout_share"] < 0.05
 
 
 def test_things_that_the_tracker_finds_elsewhere_are_refused(check: Check, truth_domino: Truth) -> None:
-    late = truth_domino.load("poses")
-    for table in (late.pos, late.quat):
-        for body, rows in table.items():
-            table[body] = np.concatenate([np.repeat(rows[:1], 3, 0), rows[:-3]])
+    beside = truth_domino.load("poses")
+    beside.pos = {body: rows + [0.0, 0.005, 0.0] for body, rows in beside.pos.items()}
     with pytest.raises(Refused, match=r"short_cut: tracker: the tracker finds the drawn things .* px \(median\)"):
-        check(tracked=late)
+        check(tracked=beside)
 
 
 @pytest.mark.parametrize("share", [1.0, 0.3])

@@ -69,9 +69,12 @@ track, and a look put together by a script. It was not drawn again.
   fitted with it. A later run of `register.solve` gave +0.49 ± 0.18°, and friction fitted with that one came out at 0.090 and 0.191. The new checks
   trace this roll to the outline of the turntable's lid, which is rounded; the right value is about 0 ± 0.2°. Neither that camera nor its friction
   is in any film. With the new checks `register.solve` has not run on this clip as a whole.
+- **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
+  `sysid.fit` has not fitted this clip again.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
-- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
+- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
+  stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
 - `shapes.dress` has not run as a step of a recipe in this version.
 - `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
   a thing without a warning. Compare `sheet.jpg` with the list before you go on.
@@ -112,6 +115,27 @@ track, and a look put together by a script. It was not drawn again.
 - In our own test (20 boxes, 2 ms step, one core, our settings; the script is not in this repository) MuJoCo 4.2.0 ran 60–90 times faster than real
   time and Bullet 4 1.2–1.4 times faster than that. With MuJoCo's pyramidal friction cone sliding depends on the direction, so our adapter uses the
   elliptic one. Bullet 4 takes friction, mass and restitution only through its body records.
+- MuJoCo's own solver lifts everything that slides, by friction times slip. Our adapter solves each step until that lift is gone
+  (`engines/mujoco/contact.py`) and is then twice as slow: about 12 times faster than real time for the domino.
+
+## The engine beside measured motion
+
+GAUGE recorded 27 events by motion capture, about 20 times each: cubes, wedges and a ball that slide, tip and fall. `python -m real2sim.bench` repeats
+them with the measured mass, friction and restitution, nothing fitted. The number is the error over the spread of the recordings, as a geometric
+mean; the other three columns are the ones printed in the paper (arXiv 2608.05948).
+
+| | our MuJoCo adapter | Isaac Sim | Genesis | Newton |
+|---|---|---|---|---|
+| all 27 events | 0.84 | 1.06 | 1.27 | 4.47 |
+| without the three in which a cube only has to stay where it is | 1.36 | 1.68 | 1.95 | 3.90 |
+
+- The second line is the one that speaks of motion: in the three events it leaves out, hundredths of a millimetre decide. It is above 1, so nothing here
+  is closer to the recordings than they are to each other.
+- The table says who is close, not who is right. The paper does not name the friction rule or the motor's motion that its simulators were given, so
+  they may have had another start than ours.
+- The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
+  it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before. The rule was repaired once more after that, because a
+  test with a known answer found every rebound 2 % too weak; the two means stayed what they are here.
 
 ## Public functions between areas
 

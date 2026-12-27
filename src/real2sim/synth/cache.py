@@ -22,12 +22,12 @@ from .truth import Truth
 HERE = Path(__file__).resolve().parent
 LINKS = HERE.parents[2] / ".cache" / "synth"
 # Files here and in the contract that do not shape a clip.
-OTHERS = {"__init__.py", "cache.py", "engine.py", "film.py", "module.py", "modules.py", "oracle.py", "truth.py"}
+OTHERS = {"__init__.py", "cache.py", "film.py", "module.py", "modules.py", "oracle.py", "truth.py"}
 
 
 def cached(scene: str, **arguments: Any) -> Truth:
-    """`make(scene, ..., **arguments)` at the first call, the same directory afterwards. A change of the generator or
-    of the contract makes a new one. Several processes may ask at once: one makes it, the others wait."""
+    """`make(scene, ..., **arguments)` at the first call, the same directory afterwards. A change of the generator, of
+    the contract or of the engine makes a new one. Several processes may ask at once: one makes it, the others wait."""
     link = LINKS / f"{scene}-{_key(scene, arguments)}"
     if not link.exists():
         shared = media.cache_dir() / "synth"
@@ -49,8 +49,9 @@ def cached(scene: str, **arguments: Any) -> Truth:
 
 def _key(scene: str, arguments: dict[str, Any]) -> str:
     files = [*HERE.glob("*.py"), *(HERE.parent / "contract").glob("*.py")]
+    engine = (HERE.parent / "engines" / "mujoco").glob("*.py")
     digest = hashlib.sha256()
-    for file in sorted(f for f in files if f.name not in OTHERS):
+    for file in sorted([*(f for f in files if f.name not in OTHERS), *engine]):
         digest.update(file.read_bytes())
     digest.update(json.dumps([scene, arguments, version("mujoco")], sort_keys=True, default=asdict).encode())
     return digest.hexdigest()[:12]

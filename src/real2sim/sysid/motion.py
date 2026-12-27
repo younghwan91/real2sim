@@ -8,7 +8,7 @@ two pixels, a third of a frame along the motion, and how far the engine itself s
 breadth elsewhere.
 
 Two groups count the same: the frames in which something moves, and the places where things come to rest. Times leave the
-friction open, resting places pin it.
+friction open, resting places pin it. A thing that has left the picture has to be outside of it at the end.
 """
 
 from __future__ import annotations
@@ -25,9 +25,12 @@ WIDTH = 640  # pixels: the scale of every error here
 STILL = 1.5  # px: a body closer than this to a place is at that place
 FLOOR = 2.0  # px, of the model everywhere
 LATE = 1 / 3  # frames, of the model along the motion
+SHARED = 0.2  # px that the outlines of a standing thing are off in all frames alike: more frames do not average it out
 ROBUST = 3.0  # sigmas: beyond this an error counts by its size, not by its square
 AFTER = 10  # frames after the last motion that show the resting places
 UNSEEN = 1000.0  # px, for a corner behind the camera or a rollout that blew up
+OUT = 2  # of `Poses.state`: out of the picture
+WEAK = np.diag([1.0] * 3 + [0.1] * 3)  # information of 1 m and 3 rad: a direction that was not observed at all
 
 
 @dataclass
@@ -39,6 +42,7 @@ class Seen:
     rows: np.ndarray  # (N,) into `Motion.frames`
     pixels: np.ndarray  # (N, K, 2)
     white: np.ndarray  # (N, 2K, 2K), W with W' W = inverse of S
+    gone: np.ndarray  # (N,) bool: at rest outside of the picture, so without pixels
 
 
 class Motion:
@@ -69,13 +73,15 @@ class Motion:
         self.rest = rest - start  # row from which on nothing moves
         self.bodies = []
         for i in self.ids:
-            rows = np.flatnonzero(np.isfinite(pictures[i][start:end]).all((1, 2)))
+            seen = np.isfinite(pictures[i][start:end]).all((1, 2))
+            gone = (poses.state[i][start:end] == OUT) & (np.arange(end - start) >= self.rest) & ~seen
+            rows = np.flatnonzero(seen | gone)
             if len(rows):
-                cover = self._cover(poses, i, tracks[i], pictures[i], start + rows)
-                white = np.linalg.inv(np.linalg.cholesky(cover))
-                self.bodies.append(Seen(i, self.points[i], rows, pictures[i][start + rows], white))
-        before = slice(None, max(start, 1))
-        self.start_sigma = {i: np.nanmedian(poses.sigma(i)[before], 0)[[0, 1, 5]] for i in self.ids}  # m, m, rad
+                white = np.tile(np.eye(pictures[i][0].size) / FLOOR, (len(rows), 1, 1))
+                cover = self._cover(poses, i, tracks[i], pictures[i], start + rows[~gone[rows]])
+                white[~gone[rows]] = np.linalg.inv(np.linalg.cholesky(cover))
+                self.bodies.append(Seen(i, self.points[i], rows, pictures[i][start + rows], white, gone[rows]))
+        self.start_sigma = {i: self._start_sigma(scene, poses, i, assets, max(start, 1)) for i in self.ids}  # m, m, rad
         self.size = sum(b.pixels.size for b in self.bodies)  # of a row of residuals
         # variance of each residual when its body is off by one sigma all the time
         self.lasting = np.concatenate(
@@ -92,15 +98,8 @@ class Motion:
     def _cover(self, poses: Poses, i: str, track: tuple, picture: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """(N, 2K, 2K) px^2: S of the docstring above."""
         (pos, quat), frames, size = (x[rows] for x in track), poses.frames[rows], picture[0].size
-        slope = np.empty((len(rows), size, 6))
-        for k, step in enumerate(1e-5 * np.eye(6)):  # 3 m along and 3 rad about the world axes, as `Poses.info`
-            ends = [
-                self.project(self.points[i], pos + d[:3], geom.quat_mul(geom.rotvec_to_quat(d[3:]), quat), frames)
-                for d in (step, -step)
-            ]
-            slope[:, :, k] = (ends[0] - ends[1]).reshape(len(rows), size) / 2e-5
-        weak = np.diag([1.0] * 3 + [0.1] * 3)  # 1 m and 3 rad: a direction that was not observed at all
-        spread = np.linalg.inv(poses.info[i][rows] + weak)
+        slope = self._slope(self.points[i], pos, quat, frames)
+        spread = np.linalg.inv(poses.info[i][rows] + WEAK)
         speed = _speed(picture)[rows].reshape(len(rows), size)  # px per frame
         return (
             np.einsum("nij,njk,nlk->nil", slope, spread, slope)
@@ -108,10 +107,29 @@ class Motion:
             + FLOOR**2 * np.eye(size)
         )
 
+    def _start_sigma(self, scene: Scene, poses: Poses, i: str, assets: Assets, until: int) -> np.ndarray:
+        """(3,) m, m and rad for x, y and yaw of the first state: all frames before the first motion together, and what they share."""
+        corners = box_corners(assets.get(i), assets)
+        slope = self._slope(corners, scene.pos0[i][None], scene.quat0[i][None], poses.frames[:1])[0]
+        shared = np.linalg.inv(slope.T @ slope * 6 / len(slope) / SHARED**2 + WEAK)
+        told = np.linalg.inv(poses.info[i][:until].sum(0) + WEAK)
+        return np.sqrt(np.diag(told + shared))[[0, 1, 5]]
+
+    def _slope(self, points: np.ndarray, pos: np.ndarray, quat: np.ndarray, frames: np.ndarray) -> np.ndarray:
+        """(N, 2K, 6) px per m along and per rad about the world axes, as `Poses.info` counts them."""
+        slope = np.empty((len(pos), 2 * len(points), 6))
+        for k, step in enumerate(1e-5 * np.eye(6)):
+            ends = [
+                self.project(points, pos + d[:3], geom.quat_mul(geom.rotvec_to_quat(d[3:]), quat), frames)
+                for d in (step, -step)
+            ]
+            slope[:, :, k] = (ends[0] - ends[1]).reshape(len(pos), -1) / 2e-5
+        return slope
+
     # --- rollouts against it -------------------------------------------------------------------------
 
     def errors(self, rollouts: Sequence[Rollout | None]) -> list[np.ndarray]:
-        """Per body (R, N, K, 2) px, simulated minus measured."""
+        """Per body (R, N, K, 2) px, simulated minus measured; for one that should be gone how deep in the picture it is."""
         good = [n for n, r in enumerate(rollouts) if r is not None]
         found = [np.full((len(rollouts), *b.pixels.shape), UNSEEN) for b in self.bodies]
         if good:
@@ -127,8 +145,14 @@ class Motion:
                 at = self.project(
                     b.points, pos.reshape(-1, 3), quat.reshape(-1, 4), np.tile(self.frames[b.rows], len(good))
                 )
-                error[good] = at.reshape(len(good), *b.pixels.shape) - b.pixels
+                at = at.reshape(len(good), *b.pixels.shape)
+                error[good] = np.where(b.gone[:, None, None], self._depth(at), at - b.pixels)
         return [np.clip(np.nan_to_num(e, nan=UNSEEN), -UNSEEN, UNSEEN) for e in found]
+
+    def _depth(self, at: np.ndarray) -> np.ndarray:
+        """(..., 2) px from the nearest edge of the picture, for points in it; 0 outside."""
+        size = WIDTH * np.array([1, self.camera.size[1] / self.camera.size[0]])
+        return np.maximum(np.minimum(at, size - at).min(-1, keepdims=True), 0) * [1, 0]
 
     def residuals(self, rollouts: Sequence[Rollout | None]) -> np.ndarray:
         """(R, M): the sum of squares of a row is the loss, 1 when everything is off by one sigma."""
@@ -171,7 +195,7 @@ class Motion:
         every: dict[str, list[np.ndarray]] = {"moving": [], "rest": []}
         for b, error in zip(self.bodies, self.errors(rollouts)):
             far, rest = np.linalg.norm(error, axis=-1), b.rows >= self.rest
-            for name, d in (("moving", far[:, ~rest].ravel()), ("rest", far[:, rest].ravel())):
+            for name, d in (("moving", far[:, ~rest].ravel()), ("rest", far[:, rest & ~b.gone].ravel())):
                 if d.size:
                     table.setdefault(b.id, {})[name] = _rms(d)
                     every[name].append(d)

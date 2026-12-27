@@ -25,7 +25,7 @@ def priors(job: Job) -> None:
     outputs={"params": Params, "shared": Params},
     params={
         "engine": "mujoco",
-        "rollouts": 4800,
+        "rollouts": 4800,  # at most
         "seeds": 3,  # shares of the runs that must agree
     },
     runtime=Runtime(where="modal", cpu=16, memory_gb=16, timeout_s=600),

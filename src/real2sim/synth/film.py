@@ -42,6 +42,7 @@ STEPS = {
         "look": {},  # fields of the camera profile that differ from `generate.LOOK`
     },
     runtime=Runtime(cpu=2),
+    uses=("engines.mujoco",),
 )
 def film(job: Job) -> None:
     """The main camera's clip and the truth that the pipeline has to find in it."""

@@ -61,16 +61,18 @@ def tracked(truth, seed: int) -> tuple[Scene, Poses]:
 
 
 def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
-    params, shared, job = fitted(truth_slide_bounce, tmp_path, rollouts=640)
+    params, shared, job = fitted(truth_slide_bounce, tmp_path, rollouts=480)
     slides, true = params.values["/pairs/box__support:friction"], truth_slide_bounce.load("params")
+    back = params.values["/pairs/ball__support:restitution"]
     assert slides.provenance == "identified" and slides.engine == "mujoco"
     assert abs(np.log(slides.value / true.get("/pairs/box__support:friction"))) < 2 * slides.sigma < 0.3
+    assert abs(back.value - true.get("/pairs/ball__support:restitution")) < 2 * back.sigma < 0.3
     for name in ("/pairs/ball__box:friction", "/objects/box:density", "/objects/ball:density"):  # nothing shows them
         assert params.values[name].identifiable is False, name
         assert params.values[name].provenance == "estimated", name
     assert params.fit["loss"]["fitted"] < params.fit["loss"]["guess"]
-    assert set(shared.values) == {name for name in params.values if name.endswith(("friction", "density"))}
-    assert job.notes["rollouts"] == 640
+    assert set(shared.values) == {n for n in params.values if n.endswith(("friction", "restitution", "density"))}
+    assert 450 < job.notes["rollouts"] <= 480
 
 
 def test_refuses_what_no_friction_explains(truth_domino, tmp_path):

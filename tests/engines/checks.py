@@ -387,8 +387,57 @@ def pushed_out(engine: str, **settings) -> dict[str, float]:
     }
 
 
+def stays_on(engine: str, **settings) -> dict[str, float]:
+    """A cube slides down a board of 30 degrees as far as it should and never leaves it."""
+    angle, friction, middle = np.radians(30), 0.23, np.array([0.5, 0.0, 0.4])
+    tilt = geom.rotvec_to_quat([0, angle, 0])
+    down, _, up = geom.quat_to_mat(tilt).T
+    things = {
+        "board": Thing(box((1.0, 0.2, 0.02), 0), tuple(middle), tuple(tilt), role="static", surface="board"),
+        "cube": Thing(box((0.05,) * 3, 0), tuple(middle + 0.035 * up - 0.3 * down), tuple(tilt)),
+    }
+    pairs = ("block__board", "block__support", "board__support")
+    made = run(engine, things, {f"{p}:friction": friction for p in pairs}, 0.5, **settings)
+    off = made.pos["cube"] - middle
+    way = G / 2 * (np.sin(angle) - friction * np.cos(angle)) * made.t[-1] ** 2
+    return {"way_percent": 100 * ((off[-1] @ down + 0.3) / way - 1), "lift_mm": 1e3 * (off @ up - 0.035).max()}
+
+
+def glancing_blow(engine: str, bounce: float = 0.0, **settings) -> dict[str, float]:
+    """A ball hits a block beside its middle and slides along its side. The table is smooth, so the blow alone decides
+    how the block moves on: the touched point leaves with the ball's speed (more, if it bounces), and friction pulls it
+    sideways with mu times the blow."""
+    mu, along, aside, size, ball, off = 0.3, 0.02, 0.02, (0.03, 0.05, 0.02), 0.005, -0.012
+    hit, gone = 24 / 240, 27 / 240  # s
+
+    def pass_by(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        x = size[0] / 2 + ball + along * np.where(t < gone, hit - t, hit + t - 2 * gone)
+        return np.stack([x, off + aside * (t - hit), np.full(len(t), 0.01)], -1), np.tile(UPRIGHT, (len(t), 1))
+
+    start = tuple(pass_by(np.zeros(1))[0][0])
+    things = {
+        "block": Thing(box(size), (0, 0, 0.01)),
+        "ball": Thing(Shape("sphere", [ball]), start, role="driver", surface="ball", motion=pass_by),
+    }
+    values = {"block__support:friction": 0.0, "ball__block:friction": mu}
+    made = run(engine, things, values, 0.3, bounce=bounce, **settings)
+    turn = mesh.solid(mesh.box(size, 0.001))[2][2, 2]
+    blow = along * (1 + bounce) / (1 + (off**2 + mu * off * size[0] / 2) / turn)  # per mass
+    spin = blow * (off + mu * size[0] / 2) / turn
+    a, b = np.searchsorted(made.t, [0.2, 0.3 - 1e-9])
+    seconds = made.t[b] - made.t[a]
+    way = (made.pos["block"][b] - made.pos["block"][a]) / seconds
+    turned = 2 * (np.arctan2(*made.quat["block"][b, [3, 0]]) - np.arctan2(*made.quat["block"][a, [3, 0]])) / seconds
+    return {
+        "speed_percent": 100 * (way[0] / -blow - 1),
+        "aside_percent": 100 * (way[1] / (mu * blow) - 1),
+        "spin_percent": 100 * (turned / spin - 1),
+    }
+
+
 CHECKS = [
     rest, slide, own_friction, rebound, tip, lean_and_slide, carried, above, turn_and_slide, slide_apart, pushed_out,
+    stays_on, glancing_blow,
 ]  # fmt: skip
 LIMITS: dict[str, dict[str, float]] = {  # by the start of the number's name
     "rest": {"height_mm": 0.5, "drift_mm_per_s": 0.05},
@@ -402,6 +451,8 @@ LIMITS: dict[str, dict[str, float]] = {  # by the start of the number's name
     "turn_and_slide": {"way": 3.0, "turn": 3.0, "aside": 1.0},
     "slide_apart": {"slip": 3.0, "creep": 1.0, "height": 0.5},
     "pushed_out": {"way": 3.0, "gap_to_wall_mm": 1.0},
+    "stays_on": {"way_percent": 3.0, "lift_mm": 0.5},
+    "glancing_blow": {"speed": 5.0, "aside": 5.0, "spin": 5.0},
 }
 
 
