@@ -1,0 +1,43 @@
+# Scores a pillow under a weight that lies on the stage against the first take, with both versions of the lines. Nothing is simulated or fitted.
+#
+#     r2s run recipes/measure.toml
+#
+# Camera, assets, poses, scene and rollout belong together: the rollout's note.json names them. `tracks` has to be tied to the same assets, or
+# it is refused; `false` leaves the points out, and the lines about the pillow's front are then "not measured". With the params of the rollout and
+# `again = true` the engine runs again with other shares in the strap and with other stiffness, which the last lines ask for.
+#
+# Who only wants to know whether a run got better looks at `bends.png` in the folder of the step `bends`: film white and blue, simulation
+# red and green, at a quarter, half and three quarters of the depth and at the end.
+
+[inputs]
+clip = "../runs/stage/physiq-weight-on-pillow/clip/000"
+masks = "../runs/stage/physiq-weight-on-pillow/masks/002"
+camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
+assets = "../runs/stage/physiq-weight-on-pillow/assets/001"
+poses = "../runs/stage/physiq-weight-on-pillow/poses/004"
+scene = "../runs/stage/physiq-weight-on-pillow/scene/002"
+rollout = "../runs/stage/physiq-weight-on-pillow/rollout/002"
+
+[steps.bends_first]
+use = "evaluate.bends"
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = false, params = false, left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+params = { file = "gates-weight-on-pillow.toml", again = false }
+
+[steps.bends]
+use = "evaluate.bends"
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = false, params = false, left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+params = { file = "gates-weight-on-pillow-2.toml", again = false }
+
+[steps.first] # version 1 of the lines, which stays in force
+use = "evaluate.summary"
+inputs = { bends = "bends_first", physics = false, look = false, speed = false, audit = false, compare = false, earlier = false }
+params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "inside"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354", take = "unfitted" }
+
+[steps.lines] # version 2, and both beside each other
+use = "evaluate.summary"
+inputs = { bends = "bends", earlier = "first", physics = false, look = false, speed = false, audit = false, compare = false }
+params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "inside"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b", take = "unfitted" }
+
+[results]
+report = "lines"
+pictures = "bends"

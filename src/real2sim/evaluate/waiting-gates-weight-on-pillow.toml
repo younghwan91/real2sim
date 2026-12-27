@@ -1,0 +1,52 @@
+# Lines for `physiq-weight-on-pillow` that wait for a freeze of their own, taken out of gates-weight-on-pillow.toml on 28 December 2026 before it
+# was frozen. Nothing is scored with them: `evaluate.summary` reads only files whose names begin with "gates".
+#
+#   strap_share_*      how much of the weight the hand still carries at the end is in dispute: one engine needs 0.3 to 0.4 to keep the kettlebell
+#                      upright, mocks 0.05 to 0.08. It is measured from the film (lean, loop, steps, direction of the strap), then the limit follows
+#   the other three    are copied from gates.toml and have not been tried on this clip
+#
+# Whatever becomes ready is added at the end of gates-weight-on-pillow.toml. What is frozen there stays as it is, see frozen.toml.
+
+[[physics]]
+metric = "bends/strap_share_needed"
+op = "<="
+limit = 0.3
+how = "needed share, see above"
+nothing = "not measured"
+control = "mock: stiffness / 2 needs 0.5"
+right = "as above, on the other side"
+source = "as above"
+
+[[physics]]
+metric = "bends/strap_share_end"
+op = "<="
+limit = 0.3
+how = "judged run: the rope's pull at the end over the kettlebell's weight"
+nothing = 1.0
+control = "a pillow half as stiff with a strap that holds the weight at the right height: 0.5"
+right = "the film allows 0 to 0.3"
+source = "without it such a strap passes every line on depth"
+
+[[look]]
+metric = "look/edge_sigma_off_px"
+op = "<="
+limit = 0.3
+how = "how much softer or sharper the outline of kettlebell and strap is against the wall, grid px, by the code that measures it for gates.toml"
+control = "drawn without the blur of the camera"
+source = "gates.toml"
+
+[[look]]
+metric = "look/background_blur_off_share"
+op = "<="
+limit = 0.06
+how = "as in gates.toml, on the table's edges in the crop"
+control = "a plate that was blurred twice"
+source = "gates.toml"
+
+[[look]]
+metric = "look/still_identical_share"
+op = ">="
+limit = 0.9
+how = "as in gates.toml, wall and table in the crop, over the last still frames"
+control = "a drawing with new noise in every frame"
+source = "gates.toml"

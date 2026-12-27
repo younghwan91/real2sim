@@ -75,6 +75,24 @@ def test_a_render_of_some_frames_is_laid_beside_the_same_moments(clip: Path, tmp
         assert x.min() == pytest.approx(left, abs=2) and x.max() == pytest.approx(W + left + 19, abs=2)
 
 
+def test_a_crop_cuts_both_sides_alike(clip: Path, tmp_path: Path) -> None:
+    drawn = rendered(tmp_path, scene(shift=60))
+    box = [40, 20, 160, 100]
+    report = Report.load(compared(clip, drawn, tmp_path / "out", crop=box))
+    seen = media.read_video(report.compare).astype(int)
+    assert seen.shape == (N, 100, 2 * 160, 3) and report.metrics["crop_width"] == 160
+    assert any("columns 40 to 199 and rows 20 to 119" in note for note in report.notes)
+    for f in (6, 12):
+        red = np.flatnonzero(seen[f, 60, :, 0] - seen[f, 60, :, 1] > 120)
+        first = 20 + 4 * f - 40  # of the bar in the left pane; in the right one it lies 60 px further
+        assert red.min() == pytest.approx(max(first, 0), abs=2) and red.max() == pytest.approx(
+            160 + first + 60 + 19, abs=2
+        )
+    for wrong in ([0, 0, 161, 100], [200, 0, 160, 100], [0, -2, 160, 100]):
+        with pytest.raises(Refused, match="bad_crop"):
+            compared(clip, drawn, tmp_path / "out", crop=wrong)
+
+
 def test_the_number_is_drawn_only_when_asked(clip: Path, tmp_path: Path) -> None:
     same = rendered(tmp_path, scene())
     corners = {}
