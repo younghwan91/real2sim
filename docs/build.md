@@ -73,7 +73,8 @@ track, and a look put together by a script. It was not drawn again.
   `sysid.fit` has not fitted this clip again.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
-- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
+- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
+  stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
 - `shapes.dress` has not run as a step of a recipe in this version.
 - `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
   a thing without a warning. Compare `sheet.jpg` with the list before you go on.
