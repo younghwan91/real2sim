@@ -61,10 +61,9 @@ def run_again(rollout: Rollout, made: Rollout | None, engine: str) -> Finding:
         return Finding(False, f"{engine} blows up on this scene with these params, so the rollout is not theirs")
     if set(made.pos) != set(rollout.pos) or len(made.t) != len(rollout.t) or np.abs(made.t - rollout.t).max() > 1e-6:
         return Finding(False, "the engine run again has other bodies or another clock")
-    # Places in m of everything that moves: bodies, nodes, the drawn skin of an engine that has one, both ends of the ropes
-    tables = [
-        (getattr(made, name), getattr(rollout, name)) for name in ("pos", "soft", "drawn", "rope_top", "rope_low")
-    ]
+    # Places in m of everything that moves: bodies, nodes, loose covers, a skin solved by itself, both ends of the ropes
+    moving = ("pos", "soft", "cover", "drawn", "rope_top", "rope_low")
+    tables = [(getattr(made, name), getattr(rollout, name)) for name in moving]
     if any({i: x.shape for i, x in a.items()} != {i: x.shape for i, x in b.items()} for a, b in tables):
         return Finding(False, "the engine run again has other soft things, nodes or ropes")
     mm = max(1e3 * float(np.linalg.norm(a[i] - b[i], axis=-1).max()) for a, b in tables for i in a)
@@ -133,8 +132,8 @@ def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film:
         return Finding(False, "the engine blows up on the scene with its drivers parked")
     motion = film(made)
     px, deg = score.moved(motion, np.ones(len(motion.t), bool), np.ones(len(motion.ids), bool))
-    for nodes in made.soft.values():
-        px = max(px, float(np.linalg.norm(motion.seen(nodes) - motion.seen(nodes[0]), axis=-1).max()))
+    for _, _, places in see.soft_tables(made):
+        px = max(px, float(np.linalg.norm(motion.seen(places) - motion.seen(places[0]), axis=-1).max()))
     without = " and ".join(["the driver parked"] * bool(at) + ["the hand parked"] * bool(hangs)) or "no driver"
     said = f"with {without}, things move by up to {px:.2g} px and {deg:.2g} deg"
     if still := px <= score.MOVED[0] and deg <= score.MOVED[1]:
@@ -410,8 +409,9 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
             f.name for f in fields(Asset) if f.name not in LOOKS and getattr(ours, f.name) != getattr(theirs, f.name)
         ]
         if ours.soft:
-            tables = ("nodes", "cells", "follow_nodes", "follow_weights")
-            names += [t for t in tables if not np.array_equal(getattr(assets, t)[body], getattr(dressed, t)[body])]
+            tables = ("nodes", "cells", "cover_nodes", "cover_faces", "cover_flat", "follow_nodes", "follow_weights")
+            of = [[getattr(its, t).get(body, []) for t in tables] for its in (assets, dressed)]
+            names += [t for t, a, b in zip(tables, *of) if not np.array_equal(a, b)]
         for shape in ours.collision:
             if shape.mesh and _hash(assets, shape.mesh) != _hash(dressed, shape.mesh):
                 names.append(f"collision mesh {shape.mesh}")

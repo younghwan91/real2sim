@@ -16,6 +16,7 @@ from scipy.signal import savgol_filter
 from ..contract import Assets, Camera, Clip, Frames, Params, Poses, Rollout, Scene, geom
 from . import bends, seam
 from .audit_finding import Finding
+from .motion import soft_tables
 
 HAND_MM = 2.0  # how far the upper end of a rope may be from where its rule puts it
 TAUT_MM, BAND = (
@@ -55,11 +56,11 @@ def is_result(scene: Scene, rollout: Rollout, assets: Assets) -> Finding:
 def nobody_holds(scene: Scene, rollout: Rollout) -> Finding:
     """Nodes that stay in place while the thing around them moves."""
     held: dict[str, int] = {}
-    for i, nodes in rollout.soft.items():
+    for i, table, nodes in soft_tables(rollout):
         moved = np.linalg.norm(nodes - nodes[0], axis=-1).max(0)
         free = nodes[0][:, 2] > nodes[0][:, 2].min() + 5e-3  # cloth that lies on the table may stand still
         if np.median(moved) > MOVING and (n := int(((moved < STILL) & free).sum())):
-            held[i] = n
+            held[i if table == "soft" else f"{i}'s {table}"] = n
     used = {(r.body, r.patch) for r in scene.ropes}
     loose = sorted(f"{i}/{name}" for i, s in scene.soft.items() for name in s.patches if (i, name) not in used)
     said = (
@@ -176,7 +177,8 @@ def built_from_the_start(scene: Scene, camera: Camera, assets: Assets, poses: Po
             rope.stretch,
         )
     mm = [np.linalg.norm(made.pos0[i] - scene.pos0[i]) for i in scene.pos0]
-    mm += [np.linalg.norm(made.soft0[i] - scene.soft0[i], axis=1).max() for i in scene.soft0]
+    for ours, theirs in ((made.soft0, scene.soft0), (made.cover0, scene.cover0)):
+        mm += [np.linalg.norm(ours[i] - theirs[i], axis=1).max() for i in theirs]
     mm += [np.linalg.norm(np.subtract(a.upper(scene.t0), b.upper(scene.t0))) for a, b in zip(made.ropes, scene.ropes)]
     deg = [np.degrees(geom.quat_angle(made.quat0[i], scene.quat0[i])) for i in scene.quat0]
     fast = [1e3 * np.linalg.norm(made.linvel0[i] - scene.linvel0[i]) for i in scene.linvel0]
@@ -189,10 +191,14 @@ def built_from_the_start(scene: Scene, camera: Camera, assets: Assets, poses: Po
 
 
 def starts_as_shaped(scene: Scene, assets: Assets) -> Finding:
-    """Nodes that were bent on their way from the shape to the scene."""
+    """Nodes that were bent on their way from the shape to the scene, or a cover that was moved against its filling."""
     off = {}
     for i, nodes in scene.soft0.items():
-        a, b = assets.nodes[i] - assets.nodes[i].mean(0), nodes - nodes.mean(0)
+        a, b = (
+            np.concatenate([x, c[i]]) if i in c else x
+            for x, c in ((assets.nodes[i], assets.cover_nodes), (nodes, scene.cover0))
+        )
+        a, b = a - a.mean(0), b - b.mean(0)
         u, _, v = np.linalg.svd(a.T @ b)
         turn = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ v))]) @ v
         off[i] = 1e3 * float(np.linalg.norm(a @ turn - b, axis=1).max())

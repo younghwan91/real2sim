@@ -279,7 +279,7 @@ def bends(job: Job) -> None:
     weight, thing, rope = at.who(rollout, scene, p["thing"])
     film = at.Film(rules, clip, given["masks"], given["poses"], camera, thing, weight, given.get("tracks"))
     look = at.Look(assets, camera, film.columns, thing, weight, rope)
-    scorer = at.Scorer(film, look, given.get("tracks"), rollout.nodes(thing, float(rollout.t[0])))
+    scorer = at.Scorer(film, look, given.get("tracks"), rollout.surface(assets, thing, float(rollout.t[0])))
     params = given.get("params")
     load = None
     if params is not None:
