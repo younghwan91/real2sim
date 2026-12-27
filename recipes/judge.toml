@@ -1,0 +1,44 @@
+# The blind screen: ten fresh judges look at pairs of still pictures and say which side is the simulation. The rules, and why they
+# are as they are: src/real2sim/judge/protocol.py. A screen can fail a build; it never passes one.
+#
+#   1. r2s run recipes/judge.toml --until sheets --set sheets.seed=$RANDOM$RANDOM      the pictures and the sealed key
+#   2. python -m real2sim.judge deal runs/<run> --folder F \
+#          --clip C --masks M --clip2 C2 --masks2 M2                                   a folder and a prompt for each judge; the path F
+#                                                                                      must say nothing about us
+#   3. Ten fresh agents, model opus, get one prompt each and nothing else. Take the agent type Explore: the others are shown
+#      CLAUDE.md and the memory of the project before the question, and a judge must not know what we are building.
+#   4. python -m real2sim.judge collect A --folder F 1=<transcript> ... 10=<transcript>   their answers, as the artifact A. A judge
+#                                                                                      who did anything else is void: ask a fresh one
+#   5. python -m real2sim.judge read runs/<run> A R                                    counts, controls, reasons, as the report R
+#   6. rm -r F
+#
+# Take 2 is held out, so no step here names it. Half of the controls show it, beside take 1 or beside a damaged copy of itself (docs/build.md,
+# "What may be read from take 2"): step 2 draws those pairs from C2 and M2 straight into the judges' folder, and step 6 takes them away.
+#
+# Only when a screen finds nothing: once more with its seed and `--set sheets.swapped=true`, the same pairs for ten other judges with every
+# side changed. It is read by the same rule, and a failure of either is a failure.
+#
+# `--until rehearsal` makes the controls alone, from real footage; `deal` and `read` then need `--step rehearsal`.
+# `--until viewer` makes two minutes for a human viewer; `python -m real2sim.judge viewer <key> LRLLRRLRLR` reads the ten letters.
+#
+# `parent`: ten pairs from the project page of Narcissus, for the same judges and counted apart ("When a pick has lost" in
+# docs/build.md), with ten of ours at their size and compression. Made once from the pairs that were cut out of that page:
+# `python -m real2sim.judge parent runs/parents/narcissus/pairs A`, then `r2s stage publish narcissus A`.
+
+[inputs]
+clip = "stage:domino/clip"
+masks = "stage:domino/masks"
+frames = "stage:domino/frames"
+parent = "stage:narcissus/report"
+
+[steps.rehearsal]
+use = "judge.sheets"
+inputs = { clip = "clip", masks = "masks", clip2 = false, masks2 = false, frames = false, frames2 = false, parent = false }
+
+[steps.sheets]
+use = "judge.sheets"
+inputs = { clip = "clip", masks = "masks", clip2 = false, masks2 = false, frames = "frames", frames2 = false, parent = "parent" }
+
+[steps.viewer]
+use = "judge.viewer_video"
+inputs = { clip = "clip", masks = "masks", clip2 = false, masks2 = false, frames = "frames", frames2 = false }

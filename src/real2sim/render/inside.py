@@ -58,7 +58,7 @@ def start() -> dict:
         inside["things"].exclude = layer.name == "without"
         layer.cycles.use_denoising = layer.name == "things"
         if layer.name != "things":
-            layer.use_pass_normal = layer.use_pass_emit = layer.name == "without"
+            layer.use_pass_normal = layer.use_pass_emit = layer.use_pass_object_index = layer.name == "without"
             for name in LIGHT:
                 setattr(layer, "use_pass_" + name.lower().replace(" ", "_"), True)
     return {"blender": bpy.app.version_string, "device": _device(scene)}
@@ -97,7 +97,9 @@ def build(camera: dict, plate: dict, parts: list, lamps: list) -> dict:
         item["body"] = part["body"]
         item.rotation_mode = "QUATERNION"
         item.cycles.motion_steps = 5  # 33 poses while the shutter is open
-        bpy.data.collections["surfaces" if part["plate"] else "things"].objects.link(item)
+        group = bpy.data.collections["surfaces" if part["plate"] else "things"].objects
+        group.link(item)
+        item.pass_index = len(group)
     paint({part["name"]: part["material"] for part in parts})
     light(lamps)
     return {}
@@ -362,8 +364,8 @@ def _read(path: str, size: list) -> dict:
             layer, _, kind = name.partition(".")
             if "Noisy" not in kind and "Denoising" not in kind:
                 found.setdefault(f"{layer}/{kind}", {})[letter] = pixels[..., index]
-    order = {name: "RGBA" if name.endswith("/Combined") else "RGB" if "R" in found[name] else "XYZ" for name in found}
-    return {name: np.stack([found[name][c] for c in order[name]], -1) for name in found}
+    order = {name: "RGBA" if name.endswith("/Combined") else "RGBXYZ" for name in found}
+    return {name: np.stack([found[name][c] for c in order[name] if c in found[name]], -1) for name in found}
 
 
 def main() -> None:

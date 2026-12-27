@@ -28,6 +28,10 @@ none yet.
   Your area's own image is not used, and there is no `nvcc`.
 - **Exit status:** pytest's own; 70 no verdict, the run broke; 75 refused, it does not fit the cap; 124 stopped at
   `--timeout`.
+- **Slow tests.** Those marked `slow` run nowhere by themselves, GitHub leaves them out too: `register` and `track` on whole synthetic clips, the
+  spread of the fit in `sysid`. Run them when you change one of these areas, about 0.03 USD each:
+  `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
+- **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
 
 ## A script in a container: offload.py
 

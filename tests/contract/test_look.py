@@ -96,6 +96,31 @@ def test_frozen_noise_stands_still_and_spares_the_plate() -> None:
     assert out[10:30, 20:40].std() > 0.02
 
 
+@pytest.mark.parametrize("sigma", [0.2, 0.42, 0.59, 0.61, 1.0, 2.5])
+def test_a_blur_is_as_wide_as_asked(sigma: float) -> None:
+    point = np.zeros((41, 41), np.float32)
+    point[20, 20] = 1
+    row = look.blur(point, sigma).sum(0)
+    assert row.sum() == pytest.approx(1, abs=1e-5)
+    assert np.sqrt((row * (np.arange(41) - 20) ** 2).sum()) == pytest.approx(sigma, rel=0.02)
+
+
+def test_colour_is_softer_than_brightness_as_a_codec_keeps_it() -> None:
+    alpha = np.zeros((H, W), np.float32)
+    alpha[:, 30:] = 1
+    made = layers(color=alpha[..., None] * geom.srgb_to_linear(np.array([0.7, 0.3, 0.35])), alpha=alpha)
+    sharp, soft = (look.finish(made, scene(psf_px=0.5, chroma_px=c), 0) for c in (0.0, 0.85))
+    grey = np.array([0.2126, 0.7152, 0.0722])
+    np.testing.assert_allclose(soft @ grey, sharp @ grey, atol=1e-5)
+    widths = []
+    for picture in (sharp, soft):
+        step = np.diff((picture[..., 0] - picture @ grey)[20])  # of the red over the grey, across the edge
+        at = np.arange(len(step))
+        widths.append(np.average((at - np.average(at, weights=step)) ** 2, weights=step))
+    assert widths[1] - widths[0] == pytest.approx(0.85**2, rel=0.03)
+    np.testing.assert_array_equal(soft[:, :20], sharp[:, :20], err_msg="the plate has been through the codec already")
+
+
 def test_a_measured_curve_is_inverted() -> None:
     p = CameraProfile(curve=list((np.arange(256) / 255) ** 2.2))
     levels = np.arange(256) / 255

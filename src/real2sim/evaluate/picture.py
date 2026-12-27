@@ -1,7 +1,8 @@
 """What gives a drawn picture away beside a filmed one, in the numbers the gates use.
 
-A `Side` is the film or the drawing. Every number is measured on both by the same function, and what counts is the difference: a
-flaw of the measuring is the same on both. Lengths in pixels hold for a picture 1280 wide and grow with it.
+A `Side` is the film or the drawing. Every number is measured on both by the same function, and what counts is the
+difference: a flaw of the measuring is the same on both. Lengths in pixels hold for a picture 1280 wide and grow with
+it.
 """
 
 from __future__ import annotations
@@ -12,17 +13,20 @@ from functools import cached_property, lru_cache
 
 import cv2
 import numpy as np
-from scipy.optimize import least_squares
 from scipy.spatial import ConvexHull
-from scipy.special import ndtr
 
 from ..contract import Assets, Camera, Masks, geom, mesh
+from . import soft
 from .motion import Motion
 
 STILL = 12  # pictures that a picture at rest is the median of
+STEP = 15, 8  # levels between body and background that an outline needs: of brightness, of colour
 FLAT = 0.97  # cosine: triangles of a hull that belong to one face
-FAST = 12.0  # px in a frame: an edge that is slower is not smeared enough to measure
-SHARP = 2.7  # px: how wide a sharp edge looks, from 15 to 85 % and made whole
+SLOW, FAST = 4.0, 12.0  # px in a frame: what is slower than the first shows no smear, and than the second no bend
+# How fast a thing moves in the middle one of five frames, and how much faster from frame to frame. Three frames are
+# not enough: a block that falls doubles its speed from one to the next, and would seem 14 % too fast.
+SPEED, GAIN = np.array([1, -8, 0, 8, -1]) / 12, np.array([-1, 16, -30, 16, -1]) / 12
+EXPOSURE_KNOWN, READOUT_KNOWN = 0.07, 0.15  # one sigma, as a share and in frames; less well known is not known
 
 
 @dataclass(frozen=True)
@@ -35,7 +39,8 @@ class Face:
 
 @dataclass(frozen=True, eq=False)
 class Side:
-    """The film, or the drawing. The rows of its motion are the frames of the clip, all of them; its pictures may be fewer."""
+    """The film, or the drawing. The rows of its motion are the frames of the clip, all of them; its pictures may be
+    fewer."""
 
     motion: Motion
     read: Callable[[np.ndarray], np.ndarray]  # frames of the clip -> (n, H, W, 3) uint8
@@ -83,7 +88,8 @@ Numbers = dict[str, float | None]  # None: these pictures do not show it, which 
 
 
 def compare(real: Side, drawn: Side, masks: Masks, assets: Assets, frames: np.ndarray) -> tuple[Numbers, list[str]]:
-    """Every number of the drawing beside the film's, and a line for people about each. `frames`: those that were drawn."""
+    """Every number of the drawing beside the film's, and a line for people about each. `frames`: those that were
+    drawn."""
     blocks, driver, open_view = _ever(real, drawn, masks)
     said: list[str] = []
     out: Numbers = {}
@@ -115,7 +121,8 @@ def compare(real: Side, drawn: Side, masks: Masks, assets: Assets, frames: np.nd
 
     # things at rest
     standing = real.standing is not None and drawn.standing is not None
-    out |= dict.fromkeys(("face_colour_off", "top_front_off", "edge_sigma_off_px", "background_blur_off_share"))
+    out |= dict.fromkeys(("face_colour_off", "top_front_off", "edge_sigma_off_px", "edge_colour_off_px"))
+    out["background_blur_off_share"] = None
     if standing:
         colour = [{(f.body, f.name): f for f in colours(s, s.grown(driver, 3))} for s in (real, drawn)]
         pairs = {k: (f, colour[1][k]) for k, f in colour[0].items() if k in colour[1]}
@@ -124,13 +131,11 @@ def compare(real: Side, drawn: Side, masks: Masks, assets: Assets, frames: np.nd
             off("top_front_off", _shine(pairs))
             for (body, name), (a, b) in pairs.items():
                 said.append(f"{body} {name}: film {_rgb(a.color)}, drawing {_rgb(b.color)}")
-        sharp = [edges(s, s.grown(driver, 8)) for s in (real, drawn)]
-        apart = {k: (v, sharp[1][k]) for k, v in sharp[0].items() if k in sharp[1]}
-        if apart:
-            off("edge_sigma_off_px", np.median([abs(a - b) for a, b in apart.values()]) / real.px)
-            said += [
-                f"{k[0]} outline {k[1]}-{k[2]}: sigma film {a:.2f}, drawing {b:.2f} px" for k, (a, b) in apart.items()
-            ]
+        needs = softer(real, drawn, real.grown(driver, 8))
+        found = [soft.together([n[k] for n in needs.values() if n[k] is not None]) for k in (0, 1)]
+        for name, need in zip(("edge_sigma_off_px", "edge_colour_off_px"), found):
+            off(name, None if need is None else abs(soft.pixels(need[0])) / real.px)
+        said += _softness(needs, found)
         sharper = background_blur(real, drawn, open_view)
         off("background_blur_off_share", abs(sharper - 1) if sharper else None)
 
@@ -144,7 +149,8 @@ def compare(real: Side, drawn: Side, masks: Masks, assets: Assets, frames: np.nd
         wrong, strip = np.abs(maps[0] - maps[1]), below(real)
         for name, where in (("table_light_off", open_view & top), ("table_light_near_off", open_view & top & strip)):
             off(name, wrong[where].mean(0).max() if where.sum() > 100 else None)
-        dark = open_view & top & (maps[0].mean(-1) < 0.9)
+        # beside the things only: below them the table mirrors them
+        dark = open_view & top & ~strip & (maps[0].mean(-1) < 0.9)
         out["shadow_px"] = float(dark.sum() / real.px**2)
         if out["shadow_px"] >= 300:
             left = [m[dark].mean(0) for m in maps]
@@ -157,6 +163,19 @@ def compare(real: Side, drawn: Side, masks: Masks, assets: Assets, frames: np.nd
     out["driver_px"] = float(driver.sum())
     off("driver_off_share", None if share is None else share.max())
     return out, said
+
+
+def _softness(needs: dict[tuple[str, str], tuple[Need, Need | None]], found: list[Need | None]) -> list[str]:
+    def px(need: Need | None) -> str:
+        return "-" if need is None else f"{soft.pixels(need[0]):+.2f}"
+
+    def known(need: Need | None) -> str:
+        return "cannot be told" if need is None else f"{px(need)} px ({need[0]:+.2f} ± {need[1]:.2f} px²)"
+
+    return [
+        f"outlines: the blur the drawing needs to look like the film {known(found[0])}, its colour {known(found[1])}",
+        "each: " + ", ".join(f"{body} {side} {px(g)} / {px(c)}" for (body, side), (g, c) in needs.items()),
+    ]
 
 
 def _rgb(color: np.ndarray) -> str:
@@ -179,7 +198,8 @@ def _shine(pairs: dict[tuple[str, str], tuple[Face, Face]]) -> float | None:
 
 
 def _ever(real: Side, drawn: Side, masks: Masks) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(H, W) bool each: where a body ever is on either side, where the driver ever is, and what of the background nothing touches."""
+    """(H, W) bool each: where a body ever is on either side, where the driver ever is, and what of the background
+    nothing touches."""
     blocks, driver = np.zeros(real.shape, bool), np.zeros(real.shape, bool)
     for side in (real, drawn):
         blocks |= covered(side.motion, np.arange(0, len(side.motion.t), 2))
@@ -194,8 +214,8 @@ def free(real: Side, drawn: Side, masks: Masks) -> np.ndarray:
 
 
 def background(side: Side, film: Side, driver: np.ndarray) -> np.ndarray:
-    """(H, W, 3) linear light of what is behind the bodies, NaN where one is before and after the motion. A drawing without still
-    frames has the film's."""
+    """(H, W, 3) linear light of what is behind the bodies, NaN where one is before and after the motion. A drawing
+    without still frames has the film's."""
     side = side if side.standing is not None or side.fallen is not None else film
     out = np.full((*side.shape, 3), np.nan, np.float32)
     for picture, row in ((side.fallen, len(side.motion.t) - 1), (side.standing, 0)):
@@ -291,7 +311,8 @@ def _side(normal: np.ndarray, camera: Camera) -> str:
 
 
 def colours(side: Side, hidden: np.ndarray) -> list[Face]:
-    """The mean colour of every face that is large enough to have one, without its rim. `hidden`: where something passes in front."""
+    """The mean colour of every face that is large enough to have one, without its rim. `hidden`: where something
+    passes in front."""
     shown, names = side.shown
     rim = max(2, round(3 * side.px))  # colour may be stored at half the resolution
     out = []
@@ -304,70 +325,94 @@ def colours(side: Side, hidden: np.ndarray) -> list[Face]:
     return out
 
 
-def edges(side: Side, hidden: np.ndarray) -> dict[tuple[str, int, int], float]:
-    """Sigma in px of every long outline between a standing body and the background, for which a blurred step explains the picture."""
-    motion, row, px = side.motion, 0, side.px
-    shown, names = side.shown
-    whose = np.array([""] + [names[k][0] for k in sorted(names)])[shown]
-    whose[hidden] = "?"
-    picture = light(side.standing)
-    out = {}
-    for n, form in enumerate(motion.forms):
-        turned = geom.quat_to_mat(motion.quat[row, n])
-        seen = [motion.camera.project(p @ turned.T + motion.pos[row, n])[0] for p in form.pieces]
-        for points in seen:
-            if not np.isfinite(points).all():
+Need = tuple[float, float]  # see soft.needed
+
+
+def softer(real: Side, drawn: Side, hidden: np.ndarray) -> dict[tuple[str, str], tuple[Need, Need | None]]:
+    """The blur that the drawing needs at every long outline between a standing body and the background to look like
+    the film: that of brightness and that of colour, which video keeps apart. Below zero where the film needs it."""
+    owners, px = [], real.px
+    for side in (real, drawn):
+        shown, names = side.shown
+        owners.append(np.array([""] + [names[k][0] for k in sorted(names)])[shown])
+        owners[-1][hidden] = "?"
+    film, drawing = (soft.split(side.standing) for side in (real, drawn))
+    out: dict[tuple[str, str], tuple[Need, Need | None]] = {}
+    size: dict[tuple[str, str], float] = {}
+    for n, form in enumerate(real.motion.forms):
+        for piece in form.pieces:
+            seen = [_seen(side.motion, n, piece) for side in (real, drawn)]
+            if not all(np.isfinite(points).all() for points in seen):
                 continue
-            ring = cv2.convexHull(points.astype(np.float32), returnPoints=False)[:, 0]
-            middle = points[ring].mean(0)
+            ring = cv2.convexHull(seen[0].astype(np.float32), returnPoints=False)[:, 0]
             for a, b in zip(ring, np.roll(ring, -1)):
-                if np.linalg.norm(points[b] - points[a]) >= 40 * px:
-                    sigma = _step_width(picture, whose, motion.ids[n], points[a], points[b], middle, px)
-                    if sigma is not None:
-                        out[motion.ids[n], *sorted((int(a), int(b)))] = sigma
+                cut = _beside(seen, a, b, seen[0][ring].mean(0), owners, real.motion.ids[n], px)
+                if cut is None:
+                    continue
+                window, strip, length = cut
+                steps = [_step(part[window], strip) for part in (*film, *drawing)]
+                key = real.motion.ids[n], _where(strip.normal)
+                if min(steps[0], steps[2]) >= STEP[0] and length > size.get(key, 0):
+                    blurs = [soft.needed(d[window], f[window], strip) for f, d in zip(film, drawing)]
+                    out[key] = blurs[0], blurs[1] if min(steps[1], steps[3]) >= STEP[1] else None
+                    size[key] = length
     return out
 
 
-def _step_width(
-    picture: np.ndarray, whose: np.ndarray, body: str, a: np.ndarray, b: np.ndarray, middle: np.ndarray, px: float
-) -> float | None:
-    """Sigma of the blurred step across the middle of the straight edge from a to b, from all pixels beside it as they are:
-    the edge crosses the pixel rows at a slant, so together they sample the step finely."""
-    reach, length = 8 * px, np.linalg.norm(b - a)
-    along = (b - a) / length
+def _seen(motion: Motion, n: int, piece: np.ndarray) -> np.ndarray:
+    """(P, 2) px: the corners of a piece of body n before anything moves."""
+    return motion.camera.project(piece @ geom.quat_to_mat(motion.quat[0, n]).T + motion.pos[0, n])[0]
+
+
+def _step(part: np.ndarray, strip: soft.Strip) -> float:
+    """How many levels the inside is apart from the outside."""
+    values, far = part[strip.y, strip.x], 0.5 * np.abs(strip.inside).max()
+    return float(np.linalg.norm(values[strip.inside > far].mean(0) - values[strip.inside < -far].mean(0)))
+
+
+def _where(normal: np.ndarray) -> str:
+    if abs(normal[0]) >= abs(normal[1]):
+        return "left" if normal[0] > 0 else "right"
+    return "top" if normal[1] > 0 else "bottom"
+
+
+def _beside(
+    seen: list[np.ndarray], a: int, b: int, middle: np.ndarray, owners: list[np.ndarray], body: str, px: float
+) -> tuple[tuple[slice, slice], soft.Strip, float] | None:
+    """The pixels beside the outline from corner a to b, half way between where the film and where the drawing have
+    it. Only stretches where nothing but this body and the background is near."""
+    start, end = (sum(points[k] for points in seen) / 2 for k in (a, b))
+    length, reach = float(np.linalg.norm(end - start)), max(8 * px, 5)
+    if length < max(40 * px, 12):
+        return None
+    along = (end - start) / length
     inward = np.array([-along[1], along[0]])
-    inward = inward if (middle - a) @ inward > 0 else -inward
-    low, high = np.floor(np.minimum(a, b) - reach).astype(int), np.ceil(np.maximum(a, b) + reach).astype(int)
-    height, width = whose.shape
+    inward = inward if (middle - start) @ inward > 0 else -inward
+    low, high = np.minimum(start, end) - reach, np.maximum(start, end) + reach
+    low, high = np.floor(low).astype(int), np.ceil(high).astype(int)
+    height, width = owners[0].shape
     if (low < 0).any() or high[0] >= width or high[1] >= height:
         return None
     y, x = np.mgrid[low[1] : high[1], low[0] : high[0]].reshape(2, -1)
-    off = np.stack([x, y], -1) + 0.5 - a
+    off = np.stack([x, y], -1) + 0.5 - start
     s, d = off @ along / length, off @ inward
+    ends = [[(points[k] - middle_of) @ inward for k, middle_of in ((a, start), (b, end))] for points in seen]
+    apart = np.subtract(ends[0], ends[1])  # film minus drawing, at both ends
     use = (np.abs(d) < reach) & (s > 0.12) & (s < 0.88)
     x, y, s, d = x[use], y[use], s[use], d[use]
-    good = np.where(d > 2 * px, whose[y, x] == body, np.where(d < -2 * px, whose[y, x] == "", True))
+    rim = 2 * px + np.abs(apart).max() / 2
+    good = np.all([np.where(d > rim, w[y, x] == body, np.where(d < -rim, w[y, x] == "", True)) for w in owners], 0)
     bins = np.clip((s * 40).astype(int), 0, 39)
-    whole = np.bincount(bins, ~good, 40) == 0  # stretches of the edge that nothing else touches
+    whole = np.bincount(bins, ~good, 40) == 0
     keep = whole[bins]
-    if keep.sum() < 150 * min(1, px) or whole[5:35].mean() < 0.4:
+    if keep.sum() < 100 or whole[5:35].mean() < 0.4:
         return None
-    s, d, values = s[keep], d[keep], picture[y[keep], x[keep]]
-    inside, outside = (values[w].mean(0) for w in (d > 0.6 * reach, d < -0.6 * reach))
-    step = inside - outside
-    size = np.linalg.norm(step)
-    if size < 0.03:
-        return None
-    v = (values - outside) @ step / size**2
-
-    def off_by(p: np.ndarray) -> np.ndarray:
-        shift, slant, sigma, low0, low1, high0, high1 = p
-        share = ndtr((d - shift - slant * (s - 0.5)) / max(abs(sigma), 0.05))
-        return (low0 + low1 * np.minimum(d, 0)) * (1 - share) + (high0 + high1 * np.maximum(d, 0)) * share - v
-
-    found = least_squares(off_by, [0, 0, px, 0, 0, 1, 0], loss="soft_l1", f_scale=0.03, max_nfev=60)
-    left = float(np.sqrt(np.mean(off_by(found.x) ** 2)))
-    return float(abs(found.x[2])) if left < 0.05 and abs(found.x[0]) < 3 * px else None
+    room = 8  # px around, for the blur
+    top, left = max(low[1] - room, 0), max(low[0] - room, 0)
+    window = np.s_[top : high[1] + room, left : high[0] + room]
+    s = s[keep]
+    strip = soft.Strip(y[keep] - top, x[keep] - left, s, d[keep], inward, apart[0] + (apart[1] - apart[0]) * s)
+    return window, strip, length
 
 
 # --- what never moves ------------------------------------------------------------------------------
@@ -398,7 +443,8 @@ def table(camera: Camera, assets: Assets) -> np.ndarray:
 
 
 def _reaches(points: np.ndarray, camera: Camera) -> np.ndarray:
-    """(H, W) how far each pixel's ray goes until it enters the hull of these points, in steps of the ray; inf where it misses."""
+    """(H, W) how far each pixel's ray goes until it enters the hull of these points, in steps of the ray; inf where
+    it misses."""
     eye, ways = rays(camera)
     enter, leave = np.zeros(ways.shape[:2]), np.full(ways.shape[:2], np.inf)
     if (
@@ -416,8 +462,9 @@ def _reaches(points: np.ndarray, camera: Camera) -> np.ndarray:
 
 
 def ratio(side: Side, free: np.ndarray, still: np.ndarray) -> np.ndarray:
-    """(H, W, 3) how bright the background is with the things standing against how bright with them fallen, without noise.
-    `still`: pixels far from the things; a camera that opens up a little during the clip shows there, and is taken out."""
+    """(H, W, 3) how bright the background is with the things standing against how bright with them fallen, without
+    noise. `still`: pixels far from the things; a camera that opens up a little during the clip shows there, and is
+    taken out."""
     weight = free.astype(np.float32)
 
     def smooth(picture: np.ndarray) -> np.ndarray:
@@ -482,78 +529,98 @@ class _Edge:
 
 
 def shutter(side: Side, bare: np.ndarray) -> Shutter:
-    """How long the camera was open, from the smear of fast outlines divided by their speed, and how long it took to read its
-    rows, from their bend: a row further down shows the outline later, so one that turns is bent. `bare`: the background in
-    linear light, NaN where a body always stands. A pose that is a little off moves or tilts an outline, but does not bend it."""
+    """How long the camera was open and how long it took to read its rows, from the outlines that move. `bare`: the
+    background in linear light, NaN where a body always stands."""
     found = []
     for frame in side.during:
-        fast = list(_fast_edges(side, int(frame)))
-        if fast:
+        moving = list(_moving_edges(side, int(frame)))
+        if moving:
             picture = light(side.read(np.array([frame]))[0].astype(np.float32))
             shown = faces(side.motion, int(frame))
-            found += [(edge, *seen) for edge in fast if (seen := _measure(edge, picture, bare, shown, side))]
+            found += [(edge, *seen) for edge in moving if (seen := _measure(edge, picture, bare, shown, side))]
+    readout, error = _readout([f for f in found if np.abs(f[0].speed).max() >= FAST * side.px], side)
+    exposure = _exposure(found, readout or 0.0, side)
+    return Shutter(exposure, readout, error, len(found), sum(int(good.sum()) for *_, good in found))
+
+
+def _readout(found: list, side: Side) -> tuple[float | None, float | None]:
+    """Frames from the first to the last row, and its error, from the bend: a row further down shows an outline later,
+    so one that turns is bent. A pose that is a little off moves or tilts an outline, but does not bend it."""
     if not found:
-        return Shutter(None, None, None, 0, 0)
-    height = side.shape[0]
-    bend, off, weight = [], [], []
+        return None, None
+    height, bend, off = side.shape[0], [], []
     for edge, x, width, good in found:
         y, w = edge.y[good], 1 / (0.6 * side.px + 0.03 * width[good])
         line = np.stack([np.ones_like(y), (y - y.mean()) / height], -1) * w[:, None]
         for values, out in ((edge.speed[good] * (y / height - 0.5), bend), ((x - edge.x)[good], off)):
             out.append(values * w - line @ np.linalg.lstsq(line, values * w, rcond=None)[0])
-        weight.append(np.ones(len(y)))
-    bend, off, trust = (np.concatenate(v) for v in (bend, off, weight))
-    readout = 0.0
-    for _ in range(20):
-        readout = float((trust * bend * off).sum() / max((trust * bend * bend).sum(), 1e-9))
-        left = off - readout * bend
-        trust = 1 / (1 + (left / (2 * max(np.median(np.abs(left)) * 1.48, 1e-6))) ** 2)
-    # Rows beside each other share their error: about ten of them make one measurement.
-    error = float(np.sqrt(10 * (trust * left**2).sum() / trust.sum() / max((trust * bend * bend).sum(), 1e-9)))
-    open_for = []
-    for edge, _, width, good in found:
-        speed = np.abs(edge.speed + edge.gain * readout * (edge.y / height - 0.5))
-        use = good & (speed >= FAST * side.px)
-        open_for.append(np.sqrt(np.maximum(width[use] ** 2 - (SHARP * side.px) ** 2, 0)) / speed[use])
-    open_for = np.concatenate(open_for)
-    known = float(np.sqrt((bend**2).sum())) * side.px > 1  # enough bend to see a readout at all
-    return Shutter(
-        float(np.median(open_for)) if len(open_for) >= 20 else None,
-        readout if known else None,
-        error if known else None,
-        len(found),
-        len(bend),
-    )
+    bend, off = np.concatenate(bend), np.concatenate(off)
+    _, (readout,), (error,) = _fitted(bend[:, None], off)
+    return (readout, error) if error < READOUT_KNOWN else (None, None)
 
 
-def _fast_edges(side: Side, frame: int):
-    """The outlines in this frame that move fast enough and are longer down than across."""
+def _exposure(found: list, readout: float, side: Side) -> float | None:
+    """Frames for which the shutter is open: smear² = sharp² + (open · speed)², where sharp is how wide the outline of a
+    thing at rest looks. Both come from the same rows, because the film's outlines are not as sharp as the drawing's."""
+    if not found:
+        return None
+    speed = np.concatenate([(e.speed + e.gain * readout * (e.y / side.shape[0] - 0.5))[ok] for e, _, _, ok in found])
+    smear = np.concatenate([width[ok] for _, _, width, ok in found])
+    use = np.abs(speed) > SLOW * side.px
+    if use.sum() < 100:
+        return None
+    speed, smear = speed[use], smear[use]
+    wide, out = np.maximum(smear, side.px), None
+    for _ in range(
+        5
+    ):  # a wide smear is known less well than a narrow one, and how wide it is comes from the line itself
+        weight = 1 / (2 * wide * (0.6 * side.px + 0.05 * wide))
+        _, (sharp, out), (_, error) = _fitted(np.stack([weight, weight * speed**2], 1), weight * smear**2)
+        wide = np.sqrt(np.maximum(sharp + out * speed**2, side.px**2))
+    return float(np.sqrt(out)) if out > 0 and error / out < 2 * EXPOSURE_KNOWN else None
+
+
+def _fitted(rows: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """What of each value is left, the factors of the least squares that outliers do not move, and their errors. Rows
+    of a picture beside each other share theirs: about ten of them make one measurement."""
+    trust, factors = np.ones(len(values)), np.zeros(rows.shape[1])
+    for _ in range(30):
+        inverse = np.linalg.pinv((rows * trust[:, None]).T @ rows)
+        factors = inverse @ (rows * trust[:, None]).T @ values
+        left = values - rows @ factors
+        trust = 1 / (1 + (left / (2 * max(np.median(np.abs(left)) * 1.48, 1e-9))) ** 2)
+    spread = 10 * (trust * left**2).sum() / trust.sum()
+    return left, factors, np.sqrt(np.diag(inverse) * spread)
+
+
+def _moving_edges(side: Side, frame: int):
+    """The outlines in this frame that move, evenly enough to know how fast, and are longer down than across."""
     motion, px, height = side.motion, side.px, side.shape[0]
-    if not 0 < frame < len(motion.t) - 1:
+    if not 1 < frame < len(motion.t) - 2:
         return
+    five = slice(frame - 2, frame + 3)
     for n, form in enumerate(motion.forms):
-        turned = geom.quat_to_mat(motion.quat[frame - 1 : frame + 2, n])
+        turned = geom.quat_to_mat(motion.quat[five, n])
         for piece in form.pieces:
-            seen = motion.camera.project(
-                np.einsum("fij,pj->fpi", turned, piece) + motion.pos[frame - 1 : frame + 2, n, None]
-            )[0]
+            seen = motion.camera.project(np.einsum("fij,pj->fpi", turned, piece) + motion.pos[five, n, None])[0]
             if not np.isfinite(seen).all():
                 continue
-            ring = cv2.convexHull(seen[1].astype(np.float32), returnPoints=False)[:, 0]
-            middle = seen[1][ring].mean(0)
+            ring = cv2.convexHull(seen[2].astype(np.float32), returnPoints=False)[:, 0]
+            middle = seen[2][ring].mean(0)
             for a, b in zip(ring, np.roll(ring, -1)):
-                (x0, y0), (x1, y1) = seen[1, a], seen[1, b]
+                (x0, y0), (x1, y1) = seen[2, a], seen[2, b]
                 down = np.abs(seen[:, b, 1] - seen[:, a, 1])
-                if down[1] < 40 * px or down.min() < 20 * px or abs(x1 - x0) > abs(y1 - y0):
+                if down[2] < 40 * px or down.min() < 20 * px or abs(x1 - x0) > abs(y1 - y0):
                     continue
                 low, high = sorted((y0, y1))
                 y = np.arange(max(np.ceil(low + 0.05 * (high - low)), 1), min(high - 0.05 * (high - low), height - 1))
                 y = y[:: max(1, round(2 * px))] + 0.5
                 x = np.stack([p[a, 0] + (y - p[a, 1]) * (p[b, 0] - p[a, 0]) / (p[b, 1] - p[a, 1]) for p in seen])
-                speed = (x[2] - x[0]) / 2
-                if len(y) >= 12 and np.abs(speed).max() >= FAST * px:
-                    inward = 1 if middle[0] > np.interp(middle[1], y, x[1]) else -1
-                    yield _Edge(y, x[1], speed, x[2] - 2 * x[1] + x[0], inward, n)
+                speed, rough = SPEED @ x, (x[3] - x[1]) / 2
+                even = np.abs(speed - rough) < 0.2 * np.abs(speed) + px
+                if len(y) >= 12 and even.all() and np.abs(speed).max() >= SLOW * px:
+                    inward = 1 if middle[0] > np.interp(middle[1], y, x[2]) else -1
+                    yield _Edge(y, x[2], speed, GAIN @ x, inward, n)
 
 
 def _measure(
@@ -561,8 +628,8 @@ def _measure(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """Where each row of the picture has this outline, how wide it is smeared there, and which rows can be believed.
 
-    A smeared pixel is a mixture of the background and the body. Its share of the body, summed over the row, says where the
-    middle of the smear is, and the way from 15 to 85 % how wide it is."""
+    A smeared pixel is a mixture of the background and the body. Its share of the body, summed over the row, says
+    where the middle of the smear is, and the way from 15 to 85 % how wide it is."""
     px, width = side.px, side.shape[1]
     ids, names = shown
     own = np.array([-1] + [side.motion.ids.index(names[k][0]) for k in sorted(names)])[ids]
@@ -580,15 +647,17 @@ def _measure(
     for _ in range(5):
         q = edge.inward * (columns + 0.5 - middle[:, None])
         half = wide[:, None] / 2 + 3 * px
-        outside = known & (q < -half) & (q > -half - 16 * px) & (whose == -1)
+        outside = there & (q < -half) & (q > -half - 16 * px) & (whose == -1)
         inside = there & (q > half) & (q < half + 10 * px) & (whose == edge.body)
         good = (outside.sum(1) >= max(3, 6 * px)) & (inside.sum(1) >= max(2, 5 * px))
         ramp = (np.abs(q) <= half) & there
-        good &= (known | ~ramp).all(1) & (ramp.sum(1) >= 3) & _one_face(face, inside)
+        good &= (ramp.sum(1) >= 3) & _one_face(face, inside)
         if good.sum() < 10:
             return None
         gain = _over(outside, seen * behind) / np.maximum(_over(outside, behind * behind), 1e-9)
-        back, body = behind * gain[:, None], _over(inside, seen) / np.maximum(inside.sum(1), 1)[:, None]
+        beside, body = (_over(w, seen) / np.maximum(w.sum(1), 1)[:, None] for w in (outside, inside))
+        bare_seen = (known | ~(ramp | outside)).all(1)[:, None, None]
+        back = np.where(bare_seen, behind * gain[:, None], beside[:, None])
         step = body[:, None] - back
         size = (step**2).sum(-1)
         share = ((seen - back) * step).sum(-1) / np.maximum(size, 1e-9)

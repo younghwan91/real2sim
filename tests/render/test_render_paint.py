@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
-from render_truth import Table, block, rests
+from render_truth import Moves, Table, block, coverage, rests
 
 from real2sim.contract import Camera, CameraProfile, Light, Material, Refused, call, geom
 from real2sim.contract.look import finish
@@ -104,6 +105,30 @@ def test_drawn_and_real_surfaces_look_alike(truth_domino) -> None:
         around, things = (np.sqrt((off[m] ** 2).mean()) for m in (near, now.alpha > 0.99))
         print(f"frame {frame}: {around:.2f} levels rms in the shadows, {things:.2f} on the things")
         assert around < 2 and things < 2
+
+
+def test_another_camera_sees_no_image_of_what_stood_there(tmp_path) -> None:
+    """A black box hid a part of an even table from the camera of the plate. From the side the table is even there as well, and
+    beside the plate."""
+    box = block((0.06, 0.06, 0.08))
+    box.vertices += [0.0, 0.45, 0.04]
+    table = Table(tmp_path, {}, background={"box": box})
+    side = geom.look_at(np.array([-0.35, 0.25, 0.3]), np.array([0.0, 0.45, 0.0]))
+    other = Camera(table.size, table.camera.K, side, table.camera.t)
+    still = Moves({"box": rests((0.0, 0.0, 0.0))})
+    hidden, stands = (coverage(c, {"box": box}, still, 0.0, table.profile) for c in (table.camera, other))
+    table.look.plate[hidden > 0] = 0.01
+    light = layers(*table.given(), 0.0).open
+    table.look.plate = np.where(hidden[..., None] > 0, 0.01, 0.5 * light).astype(np.float32)
+    paint = fit_paint(*table.given(), samples=64)
+    even = replace(paint, color=np.full_like(paint.color, 0.5))
+    now, plain = (
+        layers(table.assets, other, table.look, table.motion, 0.0, paint=p).open[..., 1] for p in (paint, even)
+    )
+    near = cv2.blur(stands, (5, 5))
+    around, on_box = (now / plain)[near == 0], (now / plain)[near > 0.999]
+    print(f"table {around.min():.3f} to {around.max():.3f} of its colour, the box at most {on_box.max():.3f}")
+    assert np.abs(around - 1).max() < 0.05 and on_box.max() < 0.2
 
 
 def test_frames_without_a_pixel_of_the_video(truth_domino, tmp_path) -> None:

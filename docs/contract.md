@@ -92,6 +92,7 @@ The table is a weak mirror as well as a matte surface. A shadow takes away scatt
 changed as `(plate − gloss0) · shadow + gloss1`, where `shadow = lit / open` is the scattered light with the things over the
 scattered light without them. The plate went through the real lens: no blur, no vignette. When the clip's
 codec freezes the noise of still areas (`CameraProfile.noise_frozen`), the plate keeps its own noise and gets no new one.
+Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does the same to the drawn things and the pixels beside them.
 
 ## Objects
 
@@ -106,6 +107,8 @@ every clip. Every other module copies the role from `masks`.
 - `support` is the table top or floor. It may appear in `masks` (role static), never in `assets`, `poses` or
   `Scene.roles`.
 - `Appearance.materials` is keyed by object id, `support`, or `<object>/<group>` for a `usemtl` group of its mesh.
+- A texture belongs to one mesh. Whoever paints one writes `Assets.mesh_sha256` of that mesh into `Appearance.painted_on`, and
+  `render.layers` refuses any other (`other_mesh`).
 - Objects of one `surface` share contact values: six equal blocks need `/pairs/block__block`, `/pairs/block__support` and
   `/pairs/block__stick`, not 27 pairs.
 

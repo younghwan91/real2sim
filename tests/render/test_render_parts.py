@@ -92,6 +92,16 @@ def test_an_unknown_thing_is_refused(tmp_path) -> None:
     assert refused.value.code == "no_material"
 
 
+def test_textures_painted_on_another_mesh_are_refused(tmp_path) -> None:
+    table = Table(tmp_path, {"box": (block(), rests((0.0, 0.42, 0.06)))})
+    table.look.painted_on = {"box": table.assets.mesh_sha256("box")}
+    assert "box" in _scene(*table.given()).corners
+    write_obj(tmp_path / "box.obj", block((0.03, 0.03, 0.11)))
+    with pytest.raises(Refused, match="other_mesh"):
+        _scene(*table.given())
+    assert "box" not in _scene(*table.given(), hide=("box",)).corners  # what is not drawn may have any mesh
+
+
 def test_shares_of_a_finished_picture() -> None:
     """A thing on the left quarter, its shadow on the next one."""
     plate, clear, dim = np.full((8, 16, 3), 0.4, np.float32), np.zeros((8, 16, 3), np.float32), np.ones((8, 16, 3))

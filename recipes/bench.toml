@@ -1,9 +1,10 @@
 # Is the physics right? GAUGE (arXiv 2608.05948) let cubes, wedges and a ball slide and fall about 20 times each and recorded them by
 # motion capture; its paper prints how far Isaac Sim, Genesis and Newton are from that. Here our engine stands beside them.
 #
-#     R2S_SPEND=bench uv run r2s run recipes/bench.toml          about 80 s, 0.06 USD
+#     uv run r2s run recipes/bench.toml          about 80 s, in containers without a GPU
 #
 # table/table.md in the run's folder has all 27 events. The recordings come from `uv run python -m real2sim.bench.fetch`, once.
+# `uv run python -m real2sim.bench` makes the table beside the published engines alone, here and in a few seconds.
 
 # ---- one event step by step, with the measured numbers: a plastic cube let go on a wooden board at 30 degrees ----
 

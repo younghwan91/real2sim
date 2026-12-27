@@ -16,6 +16,7 @@ on the clip's working grid `Clip.size`. The time of a frame is the middle of its
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -449,6 +450,10 @@ class Assets(Artifact):
 
     def visual_path(self, object_id: str) -> Path:
         return Path(self.meshes) / self.get(object_id).visual
+
+    def mesh_sha256(self, object_id: str) -> str:
+        """Of its visual mesh, texture coordinates included."""
+        return hashlib.sha256(self.visual_path(object_id).read_bytes()).hexdigest()
 
     @classmethod
     def _restore(cls, name: str, value: Any) -> Any:
@@ -927,6 +932,7 @@ class CameraProfile:
     shutter_s: float = 0.0  # exposure time; motion blur
     readout_s: float = 0.0  # rolling shutter, first to last row; bends fast things, see `geom.row_time`
     psf_px: float = 0.0  # gaussian sigma of lens and debayering blur
+    chroma_px: float = 0.0  # gaussian sigma by which the file's colour is softer than its brightness, as codecs keep it
     sharpen: float = 0.0  # unsharp amount of the camera's own processing
     noise: list[float] = field(default_factory=lambda: [0.0, 0.0])  # variance = a*x + b, linear
     noise_corr_px: float = 0.0  # gaussian sigma of the noise's spatial correlation
@@ -962,6 +968,7 @@ class CameraProfile:
 
 
 MATERIAL_NAME = re.compile(rf"{_ID}(?:/{_ID})?")
+SHA256 = re.compile("[0-9a-f]{64}")
 
 
 @dataclass
@@ -975,6 +982,9 @@ class Appearance(Artifact):
     # that changes in time: the scene without the moving objects, their shadows and their reflections
     plate_count: np.ndarray | None = _array(default=None)  # (H, W) int: frames that showed the pixel; 0 = filled in
     textures: Path | None = _file(default=None)  # directory named `textures`
+    # object id -> `Assets.mesh_sha256` of the mesh its textures were painted on: on another mesh every piece of them would lie
+    # in the wrong place, so a renderer refuses that
+    painted_on: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def _restore(cls, name: str, value: Any) -> Any:
@@ -996,6 +1006,7 @@ class Appearance(Artifact):
         colors = np.asarray(self.camera.colors, float)
         if colors.size and (colors.shape != (3, 3) or not np.allclose(colors.sum(1), 1, atol=1e-3)):
             p.append("camera.colors needs 3 rows of 3 that add up to 1: white stays white")
+        p += [f"painted_on[{k!r}] is no sha256" for k, v in self.painted_on.items() if not SHA256.fullmatch(v)]
         return p
 
 

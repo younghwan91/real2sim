@@ -57,6 +57,19 @@ def test_the_simulated_path_is_the_recorded_one(make: Callable[[Path], Event], t
         assert np.median(off) < 2e-3 and off.max() < (2e-3 if event.part else 6e-3)
 
 
+@pytest.mark.parametrize("make", [cube_on_board, ball])
+def test_the_last_digit_stays_out_of_the_start(make: Callable[[Path], Event], tmp_path: Path) -> None:
+    """It depends on the computer. Starts that differed in it gave paths that were up to 22 mm apart."""
+    event = make(tmp_path)
+    take = event.trials[0]
+    other = Take(*({i: np.nextafter(x, 9) for i, x in table.items()} for table in (take.pos, take.quat)))
+    a, b = (replay.scene(event, replay.measured(event, t), tmp_path) for t in (take, other))
+    assert a.t0 == b.t0
+    for table in ("pos0", "quat0", "linvel0", "angvel0"):
+        for i, x in getattr(a, table).items():
+            assert x.tobytes() == getattr(b, table)[i].tobytes()
+
+
 def test_until_the_release_it_is_held(tmp_path: Path) -> None:
     event = cube_on_board(tmp_path, releases=(0.09,))
     true = compare.contact(event, FRICTION, 0.0)
