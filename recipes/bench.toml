@@ -1,0 +1,70 @@
+# Is the physics right? GAUGE (arXiv 2608.05948) let cubes, wedges and a ball slide and fall about 20 times each and recorded them by
+# motion capture; its paper prints how far Isaac Sim, Genesis and Newton are from that. Here our engine stands beside them.
+#
+#     R2S_SPEND=bench uv run r2s run recipes/bench.toml          about 80 s, 0.06 USD
+#
+# table/table.md in the run's folder has all 27 events. The recordings come from `uv run python -m real2sim.bench.fetch`, once.
+
+# ---- one event step by step, with the measured numbers: a plastic cube let go on a wooden board at 30 degrees ----
+
+[steps.gauge]
+use = "bench.gauge"
+params = { event = "slope_slider_2_plastic" }
+
+[steps.scene]
+use = "scene.build"
+inputs = { poses = "gauge.poses" }
+
+[steps.roll]
+use = "engines.mujoco.rollout"
+inputs = { params = "gauge" }
+
+[steps.score]
+use = "bench.score"
+inputs = { poses = "gauge.trials" }
+
+# ---- the way of a real clip: friction from recording 2 alone, then recording 14 is predicted from its first samples ----
+# In both the cube slides already when the recording begins, so `t0` is 0.
+
+[steps.prior]
+use = "sysid.priors"
+
+[steps.take2]
+use = "bench.gauge"
+params = { event = "slope_slider_2_plastic", take = 2 }
+
+[steps.scene2]
+use = "scene.build"
+inputs = { camera = "take2", assets = "take2", poses = "take2.poses" }
+
+[steps.fit]
+use = "sysid.fit"
+inputs = { scene = "scene2", params = "prior", poses = "take2.poses", camera = "take2", assets = "take2" }
+
+[steps.take14]
+use = "bench.gauge"
+params = { event = "slope_slider_2_plastic", take = 14 }
+
+[steps.scene14]
+use = "scene.build"
+inputs = { camera = "take14", assets = "take14", poses = "take14.poses" }
+
+[steps.roll14]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene14", params = "fit.shared" }
+
+[steps.predicted]
+use = "bench.score"
+inputs = { poses = "gauge.trials", rollout = "roll14" }
+params = { take = 14 }
+
+# ---- all events, also with fitted and guessed numbers; its `slope_slider_2_plastic/paper` is what `score` says ----
+
+[steps.table]
+use = "bench.compare"
+params = { engine = "mujoco" }
+
+[results]
+score = "score"
+predicted = "predicted"
+table = "table"
