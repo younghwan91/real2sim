@@ -120,6 +120,11 @@ inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", c
 params = { file = "gates-weight-on-pillow-2.toml" }
 runtime = { where = "modal", cpu = 8 }
 
+[steps.cloth] # light, folds, what comes into view and shadows: 15 lines, alike in both versions
+use = "evaluate.cloth"
+inputs = { rollout = "roll", clip = "film", frames = "frames", masks = "masks", poses = "follow", camera = "shape", assets = "shape", scene = "scene" }
+runtime = { where = "modal", cpu = 2 }
+
 [steps.speed] # with the first guess, as for the domino
 use = "evaluate.speed"
 inputs = { scene = "scene", params = "prior" }
@@ -131,13 +136,13 @@ params = { rope_frames = [60, 84], fit_until = 130, declared = ["the frame of th
 
 [steps.first]
 use = "evaluate.summary"
-inputs = { bends = "bends_first", speed = "speed", physics = false, look = false, audit = false, compare = false, earlier = false }
-params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "fitted", "inside", "speed"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354" }
+inputs = { bends = "bends_first", speed = "speed", look = "cloth", physics = false, audit = false, compare = false, earlier = false }
+params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354" }
 
 [steps.lines]
 use = "evaluate.summary"
-inputs = { bends = "bends", speed = "speed", compare = "compare", earlier = "first", physics = false, look = false, audit = false }
-params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "fitted", "inside", "speed"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b" }
+inputs = { bends = "bends", speed = "speed", look = "cloth", compare = "compare", earlier = "first", physics = false, audit = false }
+params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b" }
 
 [results]
 compare = "compare"

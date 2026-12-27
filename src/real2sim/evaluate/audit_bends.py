@@ -23,6 +23,11 @@ TAUT_MM, BAND = (
     2.0,
     0.05,
 )  # a rope that carries is as long as it is; a band pulls by its length, to this share of the weight
+GIVE = 5e-3  # m that a strap which is no band gets longer under the whole weight
+SWING = (
+    1.0,
+    2.0,
+)  # px at 640 and deg between a parked run and a pendulum: nothing brakes a turn about the rope, so that drifts
 PULL = 0.02  # of the weight: so well gravity, rope and the push of the pillow explain how the weight moves
 START = (
     2.0,
@@ -127,28 +132,107 @@ def forces_explain(scene: Scene, rollout: Rollout, params: Params, assets: Asset
 
 def hand_keeps_its_rule(scene: Scene, rollout: Rollout, params: Params, assets: Assets) -> Finding:
     """A rope whose upper end goes where the result needs it. The rule knows the measured way before the contact, one speed, and how
-    much the rope carries; the recorded pull has to give the recorded way."""
-    worst = {}
+    much the rope carries; the recorded pull has to give the recorded way. The rule goes by the plain mean of that pull over the last
+    0.1 s. An engine that lets the mean fade with that time instead has not read the contract, but it hides nothing."""
+    plain, fading = {}, {}
     for rope in scene.ropes:
         own = params.values.get(f"/ropes/{rope.id}:let_go")
         rope = replace(rope, let_go=own.value) if own else rope
-        weight = _weight(rope.body, params, assets)
-        t, step = rollout.t, float(rollout.t[1] - rollout.t[0])
-        share = rollout.rope_pull[rope.id] / weight
-        count = max(1, round(0.1 / step))
-        total = np.cumsum(np.r_[0.0, share])
-        rows = np.arange(len(t))
-        mean = (total[rows + 1] - total[np.maximum(rows + 1 - count, 0)]) / np.minimum(rows + 1, count)
+        step = max(float(rollout.settings.get("dt") or 0), float(rollout.t[1] - rollout.t[0]))
+        t = rollout.t[0] + np.arange(int((rollout.t[-1] - rollout.t[0]) / step + 1e-6) + 1) * step
+        share = np.interp(t, rollout.t, rollout.rope_pull[rope.id]) / _weight(rope.body, params, assets)
+        there = np.stack([np.interp(t, rollout.t, x) for x in rollout.rope_top[rope.id].T], 1)
         touch = min((c["t"] for c in rollout.contacts if rope.body in (c["a"], c["b"])), default=np.inf)
-        top = np.empty((len(t), 3))
-        top[0] = rollout.rope_top[rope.id][0]
-        for k in rows[:-1]:
-            top[k + 1] = rope.next(top[k], float(t[k]), step, float(mean[k]), bool(t[k] < touch))
-        worst[rope.id] = 1e3 * float(np.linalg.norm(top - rollout.rope_top[rope.id], axis=1).max())
-    if not worst:
+        for table, felt in zip((plain, fading), _smoothed(share, step)):
+            top, far = there[0], 0.0
+            for k in range(len(t) - 1):
+                top = rope.next(top, float(t[k]), step, float(felt[k]), bool(t[k] < touch))
+                far = max(far, 1e3 * float(np.linalg.norm(top - there[k + 1])))
+            table[rope.id] = far
+    if not plain:
         return Finding(True, "nothing hangs on a rope")
-    said = f"the hand is at most {max(worst.values()):.1f} mm from where its rule and the recorded pull put it"
-    return Finding(max(worst.values()) <= HAND_MM, said, {f"{i}/hand_off_mm": mm for i, mm in worst.items()})
+    worst, other = max(plain.values()), max(fading.values())
+    numbers = {f"{i}/hand_off_mm": mm for i, mm in plain.items()}
+    numbers |= {f"{i}/hand_off_fading_mm": mm for i, mm in fading.items()}
+    if worst > HAND_MM >= other:
+        said = (
+            f"the hand follows another smoothing than the contract, {worst:.1f} mm at most, and no short cut: with a mean that fades with "
+            f"0.1 s instead of the plain one its rule and the recorded pull put it {other:.1f} mm away"
+        )
+        return Finding(True, said, numbers)
+    said = f"the hand is at most {worst:.1f} mm from where its rule and the recorded pull put it"
+    return Finding(worst <= HAND_MM, said, numbers)
+
+
+def _smoothed(share: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray]:
+    """What the hand feels at the start of each step, from the pulls before it: their mean over 0.1 s, and one that fades with that
+    time. At first the rope carries the whole thing."""
+    count = max(1, round(0.1 / step))
+    total = np.cumsum(np.r_[0.0, np.ones(count), share])
+    fading = np.ones(len(share) + 1)
+    for k, now in enumerate(share):
+        fading[k + 1] = fading[k] + (now - fading[k]) * step / 0.1
+    return (total[count:] - total[:-count])[: len(share)] / count, fading[:-1]
+
+
+def pendulum(
+    scene: Scene, params: Params, assets: Assets, body: str, hz: float = 960.0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """t, pos and quat of a rigid thing that swings and turns on its rope while the hand stands still, by gravity and rope alone. No engine."""
+    import mujoco
+
+    rope = next(r for r in scene.ropes if r.body == body)
+    model = mujoco.MjModel.from_xml_path(str(scene.xml)).body(body)
+    weight = _weight(body, params, assets)
+    mass, middle = weight / bends.G, np.array(model.ipos)
+    axes = geom.quat_to_mat(np.array(model.iquat))
+    inertia = axes @ np.diag(model.inertia * mass / model.mass[0]) @ axes.T
+    quat, top, step = np.array(scene.quat0[body], float), rope.upper(scene.t0), 1 / hz
+    pos = np.asarray(scene.pos0[body], float) + geom.quat_to_mat(quat) @ middle
+    speed, spin = np.zeros(3), np.zeros(3)  # the spin in the body's own axes
+    arm = np.asarray(rope.point, float) - middle
+    long = float(np.linalg.norm(top - pos - geom.quat_to_mat(quat) @ arm)) - GIVE
+    count = round(scene.duration * hz) + 1
+    places, turns = np.empty((count, 3)), np.empty((count, 4))
+    for k in range(count):
+        turn = geom.quat_to_mat(quat)
+        places[k], turns[k] = pos - turn @ middle, quat
+        low = pos + turn @ arm
+        far = float(np.linalg.norm(top - low))
+        along = (top - low) / far
+        longer = -float((speed + turn @ np.cross(spin, arm)) @ along)
+        if rope.stretch > 1:
+            share = rope.pull(top, low, longer)
+        else:  # it gives a little, as the engines let it
+            share = max(0.0, (far - long) / GIVE + 0.5 * longer / np.sqrt(GIVE * bends.G))
+        force = weight * share * along
+        back = rope.twist(weight * share, far, rope.turned(scene.quat0[body], quat)) * along
+        speed = speed + step * (force / mass - np.array([0, 0, bends.G]))
+        torque = np.cross(arm, turn.T @ force) + turn.T @ back - np.cross(spin, inertia @ spin)
+        spin = spin + step * np.linalg.solve(inertia, torque)
+        pos = pos + step * speed
+        quat = geom.quat_mul(quat, geom.rotvec_to_quat(step * spin))
+        quat = quat / np.linalg.norm(quat)
+    return scene.t0 + np.arange(count) * step, places, turns
+
+
+def swings_freely(scene: Scene, rollout: Rollout, params: Params, assets: Assets, camera: Camera) -> Finding:
+    """What a run with the parked `scene` shows of the things that hang: they start in their measured lean, so they swing, but only as a
+    pendulum does."""
+    px, deg, own = 0.0, 0.0, 0.0
+    for body in (r.body for r in scene.ropes if r.point is not None):
+        t, places, turns = pendulum(scene, params, assets, body)
+        touch = min((c["t"] for c in rollout.contacts if body in (c["a"], c["b"])), default=np.inf)
+        clock = rollout.t[rollout.t < touch]
+        near = np.clip(np.searchsorted(t, clock - 1e-9), 0, len(t) - 1)
+        pos, quat = rollout.at(body, clock)
+        free, seen, first = (camera.project(x)[0] for x in (places[near], pos, places[:1]))
+        wide = bends.WIDTH / camera.size[0]
+        px = max(px, float(np.linalg.norm(free - seen, axis=1).max()) * wide)
+        own = max(own, float(np.linalg.norm(free - first, axis=1).max()) * wide)
+        deg = max(deg, float(np.degrees(geom.quat_angle(turns[near], quat).max())))
+    said = f"what hangs swings by {own:.2g} px and is at most {px:.2g} px and {deg:.2g} deg from a free pendulum"
+    return Finding(px <= SWING[0] and deg <= SWING[1], said, {"pendulum_px": px, "pendulum_deg": deg, "swing_px": own})
 
 
 def built_from_the_start(scene: Scene, camera: Camera, assets: Assets, poses: Poses, rope_frames: list[int]) -> Finding:

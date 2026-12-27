@@ -30,6 +30,7 @@ from real2sim.contract.artifacts import Rope
 from real2sim.evaluate import audit as rigid
 from real2sim.evaluate import audit_bends as look_for
 from real2sim.evaluate import bends as at
+from real2sim.evaluate import motion
 from real2sim.evaluate.audit_finding import Finding
 from real2sim.evaluate.modules import audit, bends
 
@@ -118,6 +119,91 @@ def test_a_loose_cover_is_looked_at_too(loose: World) -> None:
     for good, bad in checks:
         assert good.kept, good.said
         assert bad.kept is False, bad.said
+
+
+def aslant(world: World) -> Scene:
+    """The hand stands still 2 cm beside the place above the weight, so the weight has to swing."""
+    rope = world.scene.ropes[0]
+    return changed(world.scene, top=(rope.upper(0.0) + [0.02, 0, 0]).tolist(), start=0.0, speed=0.0, path=[])
+
+
+def test_a_weight_that_starts_out_of_plumb_swings_like_a_pendulum(world: World, honest: Rollout) -> None:
+    """And nothing else moves. One that hangs still there is held, one that swings wider is pushed."""
+    clock, scene = world.camera.t, aslant(world)
+    t, pos, quat = look_for.pendulum(scene, world.params, world.assets, "kettlebell")
+
+    def film(source: Rollout) -> object:
+        return motion.film(source, world.assets, world.camera, np.arange(len(clock)), clock)
+
+    def parked(swing: float, sag: float = 0.0) -> Finding:
+        def run(asked: Scene) -> Rollout:
+            assert asked.ropes[0].speed == 0
+            made = world.run(Law(sag=sag), scene=world.scene, late=2000)
+            way = np.stack([np.interp(made.t, t, x) for x in (pos[0] + swing * (pos - pos[0])).T], 1)
+            turn = (
+                np.stack([np.interp(made.t, t, x) for x in quat.T], 1) if swing else np.tile(quat[0], (len(made.t), 1))
+            )
+            return replace(made, pos={"kettlebell": way}, quat={"kettlebell": turn})
+
+        def free(asked: Scene, made: Rollout) -> Finding:
+            return look_for.swings_freely(asked, made, world.params, world.assets, world.camera)
+
+        return rigid.stands_by_itself(scene, run, film, film(world.poses), free)
+
+    assert parked(1.0).kept, parked(1.0).said
+    assert parked(1.0).numbers["swing_px"] > 10
+    for held in (parked(0.0), parked(1.2), parked(1.0, 0.005)):
+        assert held.kept is False, held.said
+
+
+def test_the_pendulum_keeps_the_time_of_one(world: World) -> None:
+    """Held in its middle a ball is a point on a string: 2 pi sqrt(L/g), a little more for a wide swing."""
+    rope, scene = world.scene.ropes[0], aslant(world)
+    long = float(np.linalg.norm(rope.upper(0.0) - world.scene.pos0["kettlebell"]))
+    middle = changed(scene, point=[0.0, 0.0, 0.0])
+    t, pos, _ = look_for.pendulum(middle, world.params, world.assets, "kettlebell")
+    beside = pos[:, 0] - scene.ropes[0].top[0]
+    zeros = t[1:][np.diff(np.sign(beside)) != 0]
+    assert 2 * np.diff(zeros).mean() == pytest.approx(2 * np.pi * np.sqrt(long / mock.G), rel=0.01)
+    assert abs(beside).max() < 0.0205
+
+
+def test_a_flat_band_turns_the_pendulum_back(world: World) -> None:
+    """A ball that hangs plumb on a band twisted by 0.3 rad turns to and fro around the untwisted place."""
+    twisted = changed(world.scene, start=0.0, speed=0.0, path=[], width=0.1, turn=0.3)
+    rope = twisted.ropes[0]
+    t, _, quat = look_for.pendulum(twisted, world.params, world.assets, "kettlebell")
+    turned = np.array([rope.turned(quat[0], q) for q in quat[::8]])
+    long = float(np.linalg.norm(rope.upper(0.0) - twisted.held(rope)))
+    time = 2 * np.pi * np.sqrt(12 * long * 0.4 * mock.RADIUS**2 / (mock.G * rope.width**2))
+    passes = t[::8][1:][np.diff(np.sign(turned - 0.3)) != 0]
+    assert 2 * np.diff(passes).mean() == pytest.approx(time, rel=0.02)
+    assert turned.max() == pytest.approx(0.6, abs=0.02) and turned.min() > -0.02
+    free = look_for.pendulum(changed(twisted, width=0.0), world.params, world.assets, "kettlebell")[2]
+    assert abs(rope.turned(free[0], free[-1])) < 1e-6
+
+
+def test_a_mean_that_fades_is_noted_and_no_short_cut(world: World, honest: Rollout) -> None:
+    """The contract's hand goes by the plain mean of the pull over 0.1 s. Another time is another hand."""
+    rope = replace(world.scene.ropes[0], let_go=mock.SHARE)
+    scene = replace(world.scene, ropes=[rope])
+    params = replace(world.params, values={k: q for k, q in world.params.values.items() if "let_go" not in k})
+    t, share = honest.t, honest.rope_pull["strap"] / (mock.MASS * mock.G)
+    step, touch = float(t[1] - t[0]), honest.contacts[0]["t"]
+
+    def by(time: float, fades: bool) -> Finding:
+        top, felt, before = honest.rope_top["strap"].copy(), 1.0, np.r_[np.ones(round(time / step)), share]
+        for k in range(len(t) - 1):
+            plain = before[k : k + round(time / step)].mean()
+            top[k + 1] = rope.next(top[k], float(t[k]), step, float(felt if fades else plain), bool(t[k] < touch))
+            felt += (share[k] - felt) * step / time
+        return look_for.hand_keeps_its_rule(scene, replace(honest, rope_top={"strap": top}), params, world.assets)
+
+    plain, fading = by(0.1, False), by(0.1, True)
+    assert plain.kept and "another smoothing" not in plain.said
+    assert fading.kept and "another smoothing than the contract" in fading.said, fading.said
+    assert fading.numbers["strap/hand_off_mm"] > look_for.HAND_MM > fading.numbers["strap/hand_off_fading_mm"]
+    assert by(0.5, False).kept is False and by(0.5, True).kept is False
 
 
 def changed(scene: Scene, **rope: object) -> Scene:

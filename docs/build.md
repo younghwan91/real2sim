@@ -32,7 +32,7 @@ on results in the stage, which is not in the repository.
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
-| `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.bends`: `rollout`, `clip`, `masks`, `poses`, `camera`, `assets`, and `tracks`, `scene`, `params` when they are there → `report`: a thing that bends beside the film; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
+| `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.bends`: `rollout`, `clip`, `masks`, `poses`, `camera`, `assets`, and `tracks`, `scene`, `params` when they are there → `report`: a thing that bends beside the film; `evaluate.cloth`: `frames`, `rollout`, `clip`, `masks`, `camera`, `assets`, `poses`, and `scene` when it is there → `report`: how it looks beside the film; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
 | `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
@@ -215,7 +215,7 @@ over the moving frames next to real against real (about 11–13 px rms) and to a
 the unfitted first guess and of the fit with both frictions × 1.5, render time per frame, the whole time from video to result, how many
 numbers were fitted. Every score on take 2 is counted; at most three.
 
-`evaluate.audit` checks for short cuts; no recipe runs it yet. It runs the engine again and compares every sample; it tracks the rendered frames and
+`evaluate.audit` checks for short cuts, in `domino.toml` and `pillow.toml`. It runs the engine again and compares every sample; it tracks the rendered frames and
 compares them with the rollout; it renders with all things hidden and finds no block; it refits the driver on frames 4–80; it
 sends real frames through the same picture path and gets them back unchanged.
 
@@ -232,7 +232,13 @@ the hand decides when.
   says of which one.
 - `frozen.toml` holds the sha256 of what may not change any more. `gates.read` refuses a file in which a frozen line was touched.
 - Every line has a control: a mistake that breaks it, tried on a drawn pillow or on the film itself.
-- The lines on the look have no code yet, so the look of such a film is "not measured", which passes nothing. No result is claimed.
+- `evaluate.cloth` reads the 15 lines on the look: light and folds of the front, the back that comes into view beside the weight, the weight's parts, and
+  shadows. One of them asks too much: in `look/strap_off_share` the film itself breaks the limit when its strap hangs half a pixel aside. It stays as frozen;
+  `strap_off_between` beside it does not have that fault. No film that somebody called good has tried these limits yet.
+- A weight on a rope swings before it touches anything. The audit lets the engine run with the hand held still and asks whether the weight swings and turns
+  as a pendulum does that no engine computed.
+- For every broken line the report says whether the frames a fit may see (up to 130) show it already. Only those may lead to a change.
+- No result is claimed.
 
 ## When a pick has lost
 

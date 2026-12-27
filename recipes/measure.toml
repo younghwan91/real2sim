@@ -4,39 +4,48 @@
 #
 # Camera, assets, poses, scene and rollout belong together: the rollout's note.json names them. `tracks` has to be tied to the same assets, or
 # it is refused; `false` leaves the points out, and the lines about the pillow's front are then "not measured". With the params of the rollout and
-# `again = true` the engine runs again with other shares in the strap and with other stiffness, which the last lines ask for.
+# `again = true` the engine runs again with other shares in the strap and with other stiffness, which the last lines ask for: seven to ten runs.
+# The two side views are there for scoring only. No step that makes a shape or a fit may read them.
 #
 # Who only wants to know whether a run got better looks at `bends.png` in the folder of the step `bends`: film white and blue, simulation
-# red and green, at a quarter, half and three quarters of the depth and at the end.
+# red and green, at a quarter, half and three quarters of the depth and at the end. The notes of the report say which of the broken lines
+# the frames up to 130 show already. Only those may lead to a change.
 
 [inputs]
 clip = "../runs/stage/physiq-weight-on-pillow/clip/000"
 masks = "../runs/stage/physiq-weight-on-pillow/masks/002"
 camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
-assets = "../runs/stage/physiq-weight-on-pillow/assets/001"
-poses = "../runs/stage/physiq-weight-on-pillow/poses/004"
-scene = "../runs/stage/physiq-weight-on-pillow/scene/002"
-rollout = "../runs/stage/physiq-weight-on-pillow/rollout/002"
+assets = "../runs/stage/physiq-weight-on-pillow-lower10/assets/000"
+poses = "../runs/stage/physiq-weight-on-pillow-lower10/poses/000"
+tracks = "../runs/stage/physiq-weight-on-pillow-lower10/tracks/000"
+scene = "../runs/stage/physiq-weight-on-pillow/scene/005"
+rollout = "../runs/stage/physiq-weight-on-pillow/rollout/007"
+left_clip = "../runs/stage/physiq-weight-on-pillow-left/clip/000"
+left_camera = "../runs/stage/physiq-weight-on-pillow-left/camera/000"
+right_clip = "../runs/stage/physiq-weight-on-pillow-right/clip/000"
+right_camera = "../runs/stage/physiq-weight-on-pillow-right/camera/000"
 
 [steps.bends_first]
 use = "evaluate.bends"
-inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = false, params = false, left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = false, left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
 params = { file = "gates-weight-on-pillow.toml", again = false }
+runtime = { where = "modal", cpu = 2, memory_gb = 8 }
 
 [steps.bends]
 use = "evaluate.bends"
-inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = false, params = false, left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = false, left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
 params = { file = "gates-weight-on-pillow-2.toml", again = false }
+runtime = { where = "modal", cpu = 2, memory_gb = 8 }
 
 [steps.first] # version 1 of the lines, which stays in force
 use = "evaluate.summary"
 inputs = { bends = "bends_first", physics = false, look = false, speed = false, audit = false, compare = false, earlier = false }
-params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "inside"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354", take = "unfitted" }
+params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "fitted", "inside"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354" }
 
 [steps.lines] # version 2, and both beside each other
 use = "evaluate.summary"
 inputs = { bends = "bends", earlier = "first", physics = false, look = false, speed = false, audit = false, compare = false }
-params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "inside"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b", take = "unfitted" }
+params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "fitted", "inside"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b" }
 
 [results]
 report = "lines"

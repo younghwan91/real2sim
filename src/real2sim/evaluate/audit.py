@@ -102,10 +102,17 @@ def only_geometry(scene: Scene) -> Finding:
     return Finding(not strange, said)
 
 
-def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film: Film, real: Motion | None) -> Finding:
+def stands_by_itself(
+    scene: Scene,
+    run: Callable[[Scene], Rollout | None],
+    film: Film,
+    real: Motion | None,
+    swings: Callable[[Scene, Rollout], Finding] | None = None,
+) -> Finding:
     """A lean or a speed at the start, used as a timer. With its drivers and hands parked, a scene at rest has to stay at rest.
 
-    What hangs on a rope may move at the start: `audit_bends.built_from_the_start` looks at its speed."""
+    What hangs on a rope may move at the start, `audit_bends.built_from_the_start` looks at its speed, and it swings from its
+    measured lean when the hand stands still: `swings` tells whether it does so by itself."""
     hangs = {r.body for r in scene.ropes}
     moves = {i for i in scene.pos0 if np.any(scene.linvel0[i]) or np.any(scene.angvel0[i])} - hangs
     measured = {body for body, row in zip(real.ids, see.starts(real)) if row <= 2} - hangs if real else set()
@@ -131,13 +138,20 @@ def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film:
     if made is None:
         return Finding(False, "the engine blows up on the scene with its drivers parked")
     motion = film(made)
-    px, deg = score.moved(motion, np.ones(len(motion.t), bool), np.ones(len(motion.ids), bool))
+    stands = np.array([i not in hangs for i in motion.ids], bool)
+    px, deg = score.moved(motion, np.ones(len(motion.t), bool), stands) if stands.any() else (0.0, 0.0)
     for _, _, places in see.soft_tables(made):
         px = max(px, float(np.linalg.norm(motion.seen(places) - motion.seen(places[0]), axis=-1).max()))
     without = " and ".join(["the driver parked"] * bool(at) + ["the hand parked"] * bool(hangs)) or "no driver"
-    said = f"with {without}, things move by up to {px:.2g} px and {deg:.2g} deg"
-    if still := px <= score.MOVED[0] and deg <= score.MOVED[1]:
-        return Finding(still, said, {"parked_px": px, "parked_deg": deg})
+    said = f"with {without}, {'whatever does not hang moves' if hangs else 'things move'} by up to {px:.2g} px and {deg:.2g} deg"
+    numbers = {"parked_px": px, "parked_deg": deg}
+    if hangs and swings:
+        free = swings(parked, made)
+        said, numbers = f"{said}; {free.said}", numbers | free.numbers
+        if free.kept is False:
+            return Finding(False, said, numbers)
+    if px <= score.MOVED[0] and deg <= score.MOVED[1]:
+        return Finding(True, said, numbers)
     return Finding(
         False if real else None, said + ("" if real else "; without poses nobody knows whether the clip shows that")
     )
