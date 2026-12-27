@@ -107,6 +107,7 @@ def _track(job: Job, tracker: str) -> None:
             object=of,
             start=start,
             moves=(far & seen).sum(0) >= 3,
+            terms=terms,
         ),
     )
     each = [(thing, of == n) for n, thing in enumerate(things)]

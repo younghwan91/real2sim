@@ -32,7 +32,7 @@ from .artifacts import (
     Tracks,
     rescale,
 )
-from .engine import Simulator, load_engine, placed
+from .engine import Simulator, load_engine, only_simulated, placed
 from .module import REGISTRY, Job, Module, Refused, Runtime, call, module
 
 __all__ = [
@@ -76,6 +76,7 @@ __all__ = [
     "look",
     "media",
     "module",
+    "only_simulated",
     "placed",
     "rescale",
 ]

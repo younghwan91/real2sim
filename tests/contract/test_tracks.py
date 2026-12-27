@@ -38,6 +38,7 @@ def test_tracks_come_back_as_they_were_saved(tmp_path) -> None:
     again = Tracks.load(some().save(tmp_path / "tracks"))
     np.testing.assert_array_equal(again.uv, some().uv)
     assert again.objects == ["ball", "card"] and again.nodes is None and again.size == (64, 48)
+    assert again.terms == "" and Tracks.load(replace(some(), terms="research").save(tmp_path / "t")).terms == "research"
     np.testing.assert_array_equal(Tracks.load(tied().save(tmp_path / "tied")).weights, tied().weights)
 
 

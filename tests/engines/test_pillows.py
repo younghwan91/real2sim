@@ -286,6 +286,9 @@ def test_what_it_cannot_do_it_refuses(tmp_path: Path) -> None:
     assert refusal(good, lacking("/pairs/foam__support:friction")) == "no_friction"
     assert refusal(good, full, {"/materials/foam:poisson": 0.49}) == "impossible_value"
     assert refusal(good, full, {"/materials/wool:young": 1.0}) == "unknown_parameter"
+    assert refusal(good, full, {"/materials/foam:toe": 0.13}) == "not_simulated"
+    loose = dataclasses.replace(good, soft={"block": Soft("solid", 3e-4, "foam", cover="loose")})
+    assert refusal(loose, full) == "not_simulated"
     sheet = dataclasses.replace(good, soft={"block": Soft("sheet", 1e-3, "foam")}, cells={"block": mesh.surface(cells)})
     assert refusal(sheet, full) == "not_a_solid"
     held = Soft("solid", material="foam", patches={"grip": [7]})

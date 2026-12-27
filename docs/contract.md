@@ -135,8 +135,25 @@ every clip. Every other module copies the role from `masks`.
 - **`tension`** makes a filling weak when it is pulled, as loose fibres are. Written with the main stretches l1, l2, l3 the law is
   w(l1) + w(l2) + w(l3) + U(J), where w(l) = mu/2 (l² − 1 − 2 ln l) and U is the volume part. A term counts `tension` times where its l, or J,
   is above 1. All of them are 0 and flat at 1, so the force does not jump. 1 is the law as above, loose fibres have about 0.01.
+- **`toe`** is for the first press of a fresh filling: it gives way by this share of its height before it really pushes. Below 1 a term W1(l) = w(l)
+  becomes 0.1 w(l) + 0.9 (1 − toe) w(g), with g = 1 − r ln(1 + exp((1 − l / (1 − toe)) / r)) and r = 0.15 toe / (1 − toe): that is the smaller of 1
+  and l / (1 − toe), with its corner rounded. U(J) is treated in the same way, with J for l and the same `toe`. `young` is then the slope of a
+  filling that was pressed before; at l = 1 it is a tenth of it. For a test, a column with fixed sides, young 2400 Pa, exponent 3, toe 0.13,
+  pressure on the unloaded area in Pa:
+
+  | l | 1.05 | 0.95 | 0.90 | 0.87 | 0.80 | 0.60 | 0.30 |
+  |---|---|---|---|---|---|---|---|
+  | poisson 0 | −117.1 | 12.3 | 27.0 | 50.4 | 231.9 | 949.2 | 3123.6 |
+  | poisson 0.2 | −127.9 | 14.0 | 31.2 | 58.4 | 270.6 | 1281.4 | 8081.6 |
 - **The cover** of a solid pulls along each of its two main directions with `cover` · (l / (1 + `slack`) − 1) newtons per metre of cloth, when
-  that is positive, and never pushes: pressed cloth folds. `slack` is the share by which it may lengthen before it pulls.
+  that is positive, and never pushes: pressed cloth folds. `Soft.cover` says how it sits.
+  - `tied`: it shares the nodes of the solid's surface, and l counts from the unloaded filling. `slack` is the share by which it may lengthen first.
+  - `loose`: a cloth of its own that only touches the filling, with the friction `rub`; it is fine enough to fold. Its unloaded shape does not depend on
+    the filling's stiffness: it is the panels as they were cut (`cover_flat`), with a seam sewn shorter by `Soft.gathered`, or else the shape that
+    is seen at t0; either is scaled by 1 + `slack`, which is small then, −0.05 to 0.05, and below 0 holds the filling together. The cloth's mesh is
+    `cover_nodes` and `cover_faces`; without them the engine cuts one from the solid's surface. An engine may cut it finer. It writes the
+    length of its edges into `Rollout.settings` and the surface that is seen into `Rollout.drawn`; `Rollout.soft` stays the filling.
+    An engine that cannot do this refuses the scene.
 - **`loss`** is the share of the work of one push that does not come back, not a time. An adapter that has only a damping time takes 0.05 times
   the length of the push for a loss of one half, and says so in `Rollout.settings`.
 - **The drawn mesh** is finer than the body and hangs on its nodes: `Assets.drawn(id, nodes)` gives its vertices. `mesh.hang` makes the
@@ -177,6 +194,7 @@ every clip. Every other module copies the role from `masks`.
 - No friction, `solref`, contact pair or solver option.
 - The adapter moves a driver along `driver_*` **and gives the solver its velocity**. In MuJoCo a mocap body counts as
   standing still; use a heavy free body whose `qpos` and `qvel` are set before every step.
+- An adapter calls `contract.only_simulated` with the names it computes with: what it would pass over in silence is refused (`not_simulated`).
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
   (in MuJoCo: explicit `<pair>`s). The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.

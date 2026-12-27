@@ -35,7 +35,7 @@ from collections.abc import Mapping, Sequence
 import mujoco
 import numpy as np
 
-from ...contract import Params, Refused, Rollout, Scene, geom, placed
+from ...contract import Params, Refused, Rollout, Scene, geom, only_simulated, placed
 from ...contract.artifacts import PARAM_NAME
 from . import contact, helpers
 
@@ -66,6 +66,8 @@ class Settings:
 
 class Simulator:
     engine = f"{NAME}@{mujoco.__version__}"
+    # What it computes with, see `contract.only_simulated`.
+    reads: tuple[str, ...] = ("friction", "restitution", "density")
 
     def __init__(self, scene: Scene, params: Params, settings: Settings, threads: int | None) -> None:
         for name, q in params.values.items():
@@ -168,6 +170,7 @@ class Simulator:
             low, high = POSSIBLE.get(name.rpartition(":")[2], (-math.inf, math.inf))
             if not (math.isfinite(value) and low <= value <= high):
                 raise Refused("impossible_value", f"{name} = {value:g} is not a number from {low:g} to {high:g}")
+        only_simulated(self.scene, values, self.reads)
         missing = sorted({f"{name}:friction" for name in self.needed} - set(values))
         if missing:
             raise Refused("no_friction", f"these surfaces can touch and have no value: {', '.join(missing)}")

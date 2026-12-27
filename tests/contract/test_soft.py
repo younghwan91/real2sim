@@ -16,6 +16,7 @@ from real2sim.contract import (
     Params,
     Poses,
     Quantity,
+    Refused,
     Rollout,
     Rope,
     Scene,
@@ -23,9 +24,11 @@ from real2sim.contract import (
     Soft,
     geom,
     mesh,
+    only_simulated,
     placed,
     rescale,
 )
+from real2sim.synth import pillow
 
 SIZE = np.array([0.3, 0.2, 0.1])
 WHERE = np.array([0.4, 1.0, 0.05])  # the pillow's centre of mass, it lies on the table
@@ -214,6 +217,8 @@ REFUSED = {
         "patch 'corner' must be a name for some": lambda a: soft(a, patches={"corner": [0, 36]}),
         "bad material name": lambda a: soft(a, material="Fibre"),
         "a solid with a thickness": lambda a: soft(a, thickness=-1.0),
+        "only a solid has a loose cover": lambda a: soft(a, cover="loose", thickness=0.0),
+        "gathered 0.1 is a share": lambda a: soft(a, gathered=0.1),
         "expected one of": lambda a: soft(a, kind="jelly"),
         "counter-clockwise": lambda a: setattr(a, "support", a.support[::-1]),
         "support has shape": lambda a: setattr(a, "support", [[0.0, 0.0, 0.0]] * 4),
@@ -420,14 +425,59 @@ def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) 
 def test_names_of_materials_and_ropes(tmp_path) -> None:
     number = Quantity(0.1, "1", 0.1, 0, 2, "estimated", "test")
     shared = ("/materials/fibre:young", "/materials/fibre:poisson", "/materials/fibre:exponent",
-              "/materials/fibre:tension", "/materials/fibre:loss", "/materials/fibre:cover", "/materials/fibre:slack",
-              "/materials/paper:bending")  # fmt: skip
+              "/materials/fibre:tension", "/materials/fibre:toe", "/materials/fibre:loss", "/materials/fibre:cover",
+              "/materials/fibre:slack", "/materials/fibre:rub", "/materials/paper:bending")  # fmt: skip
     one_take = ("/ropes/strap:let_go", "/ropes/strap:stretch", "/objects/pillow:dx")
     params = Params(dict.fromkeys((*shared, *one_take), number))
     assert set(Params.load(params.save(tmp_path / "p")).shared().values) == set(shared)
     for wrong in ("/objects/pillow:young", "/materials/fibre:density", "/ropes/strap:speed"):
         with pytest.raises(ArtifactError, match="bad parameter name"):
             Params({wrong: number}).save(tmp_path / "q")
+
+
+def cloth() -> dict[str, np.ndarray]:
+    """A cover of two halves, and a cut that lays each of them flat."""
+    skin = pillow.skin(6, 24)
+    return {"nodes": skin.vertices, "faces": skin.faces, "flat": 1.2 * skin.vertices[:, :2]}
+
+
+def covered(value: Assets | Scene, **more: object) -> None:
+    """The pillow with a loose cover."""
+    soft(value, cover="loose", **more)
+    for name, table in cloth().items():
+        at = "cover0" if name == "nodes" and isinstance(value, Scene) else f"cover_{name}"
+        getattr(value, at)["pillow"] = table + WHERE if at == "cover0" else table
+
+
+def test_a_loose_cover_has_a_mesh_and_a_cut_of_its_own(assets: Assets, scene: Scene, tmp_path) -> None:
+    for value in (assets, scene):
+        covered(value, gathered=0.08)
+        back = type(value).load(value.save(tmp_path / value.TYPE))
+        assert vars(back.items[0].soft if value is assets else back.soft["pillow"])["gathered"] == 0.08
+        np.testing.assert_array_equal(back.cover_flat["pillow"], value.cover_flat["pillow"])
+        for table in (value.cover_flat, back.cover_flat):
+            table.clear()
+        assert "gathers need cover_flat" in value.check()[0]
+        soft(value, gathered=0.0)
+        assert value.check() == [], "the shape that is seen may be all that is known"
+        value.cover_faces["pillow"] = value.cover_faces["pillow"][:, ::-1]
+        assert "must all look outwards" in value.check()[0]
+        soft(value, cover="tied")
+        assert "belongs to a loose cover" in value.check()[0]
+    moved = placed(scene, {"/objects/pillow:dx": 0.02})
+    np.testing.assert_allclose(moved.cover0["pillow"], scene.cover0["pillow"] + [0.02, 0, 0])
+
+
+def test_an_engine_refuses_what_it_would_pass_over(scene: Scene) -> None:
+    reads = {"young", "poisson", "density"}
+    fine = {"/materials/fibre:young": 3e3, "/materials/fibre:toe": 0.0, "/materials/fibre:tension": 1.0}
+    only_simulated(scene, fine | {"/ropes/strap:let_go": 0.3, "/objects/weight:dx": 0.01}, reads)
+    with pytest.raises(Refused, match="nothing with /materials/fibre:toe = 0.13"):
+        only_simulated(scene, fine | {"/materials/fibre:toe": 0.13}, reads)
+    covered(scene)
+    with pytest.raises(Refused, match="loose is that of pillow"):
+        only_simulated(scene, fine, reads)
+    only_simulated(scene, fine, reads, loose=True)
 
 
 def test_rescale_knows_bodies_covers_tables_and_point_maps(assets: Assets, tmp_path) -> None:

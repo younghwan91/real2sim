@@ -89,8 +89,11 @@ def scene(
         driver_pos={i: pos for i, (pos, _) in driven.items()},
         driver_quat={i: quat for i, (_, quat) in driven.items()},
         soft={i: dataclasses.replace(a.soft, material=a.soft.material or i) for i, a in soft.items()},
-        soft0={i: _nodes(assets, i, states[i]) for i in soft},
+        soft0={i: _in_world(assets.nodes[i], states[i]) for i in soft},
         cells={i: assets.cells[i] for i in soft},
+        cover0={i: _in_world(x, states[i]) for i, x in assets.cover_nodes.items()},
+        cover_faces=dict(assets.cover_faces),
+        cover_flat=dict(assets.cover_flat),
         ropes=ropes,
         soft_hz=soft_hz,
         support=assets.support,
@@ -128,7 +131,7 @@ def _soft_start(
     far off its height may be measured."""
     if state.info is None:
         raise Refused("soft_thing_moves", f"{i} moves at the start; its nodes are its shape at rest")
-    nodes = _nodes(assets, i, state)
+    nodes = _in_world(assets.nodes[i], state)
     low = nodes[start.over(assets.support, nodes), 2].min(initial=np.inf)
     if abs(low) > max(start.NEAR, unsure):
         return state, notes
@@ -138,6 +141,5 @@ def _soft_start(
     return laid, notes | {"on_table": True, "lift_mm": -1e3 * low, "moved_px": moved}
 
 
-def _nodes(assets: Assets, i: str, state: start.State) -> np.ndarray:
-    """(N, 3) in the world."""
-    return assets.nodes[i] @ geom.quat_to_mat(state.quat).T + state.pos
+def _in_world(points: np.ndarray, state: start.State) -> np.ndarray:
+    return points @ geom.quat_to_mat(state.quat).T + state.pos
