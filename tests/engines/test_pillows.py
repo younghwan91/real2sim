@@ -179,6 +179,20 @@ def test_an_end_that_hangs_over_the_edge_starts_where_it_was_seen(cloth: dict, t
     assert moved(made, "pillow") < 5e-4
 
 
+def test_a_pillow_seen_with_an_uneven_underside_is_laid_flat(tmp_path: Path) -> None:
+    """Shapes from a film stand on two or three nodes, with the others up to 2 mm above the table. Nothing soft can stand
+    like that, so these nodes go down; the rest must stay where it was seen."""
+    nodes, cells = cushion()
+    low = np.flatnonzero(nodes[:, 2] == 0)
+    nodes[low, 2] = np.random.default_rng(0).uniform(0, 2e-3, len(low)) * (np.arange(len(low)) > 1)
+    foam = {"young": 3500.0, "poisson": 0.1, "exponent": 0.0, "loss": 0.15}
+    made = simulate(scene(tmp_path, 0.5, {"pillow": (nodes, cells)}), foam, ROUGH, {"pillow": 35.0})
+    off = np.linalg.norm(made.soft["pillow"][0] - nodes, axis=1)
+    assert off[low].max() < 2.5e-3
+    assert np.delete(off, low).max() < 5e-4
+    assert moved(made, "pillow") < 5e-4
+
+
 def test_two_pillows_that_touch_stand_still(tmp_path: Path) -> None:
     pillows = {"left": cushion(at=(0, 0)), "right": cushion(at=(0.5001, 0))}
     foam = {"young": 1500.0, "poisson": 0.1, "loss": 0.5}

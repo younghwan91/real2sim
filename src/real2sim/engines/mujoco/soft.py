@@ -9,9 +9,10 @@ What is different from the rigid scenes of `__init__.py`:
 - **The shape without load** is found before each run (`_unloaded`), from the shape as it is seen and the numbers of the
   candidate, and kept for candidates with the same numbers. A pillow then starts within 0.2 mm of the seen shape and
   moves by less than half a millimetre in the next seconds, also where it hangs over the edge of a table, as long as the
-  shapes in the scene do not overlap and what lies on the table lies flat on it. Where the cover is cut 3 % larger than the
-  solid and the filling is weak in tension, it creeps by 1.5 mm. What does not lie still where it was seen, because it
-  falls, hangs or rocks on an uneven underside, would start somewhere else: such a run is given up, with a warning.
+  shapes in the scene do not overlap. Where the cover is cut 3 % larger than the solid and the filling is weak in tension, it
+  creeps by 1 mm. An underside that is seen up to 2.5 mm above the table is laid flat on it, because nothing soft can stand
+  on the two or three nodes that are lowest. What does not lie still where it was seen, because it falls or hangs, would
+  start somewhere else: such a run is given up, with a warning.
 - **Triangles touch, not tetrahedra.** MuJoCo 4.2.0 loses contacts between the tetrahedra of a flex and any other shape,
   each for a single step: between a cube of foam and a plate in 13 of 235 steps, at most 4 of 25. A node that is pressed
   and has lost its contact is millimetres deep in the other thing one step later, 7.3 mm there. The triangles of the
@@ -50,18 +51,19 @@ from .filling import Cover, Filling, Law
 TOUCH = 2  # contact bit of flexes: they touch each other and all geoms, geoms still meet only through pairs
 # The search for the unloaded shape
 LONG = 0.05  # s; in one step of this length nothing swings, and every node goes where the forces on it push
-SETTLE = 5  # such steps, after which a thing shows where it stands
+SETTLE = 10, 0.025  # steps and s per step, after which a thing shows where it stands
 TRIES, ROUNDS = 3, 12  # at most so often the rounds and the settling are done, and so many rounds each time
 MEMORY = 8  # rounds that the next shape is mixed from
 BALANCED = 2e-5  # m; a long step that moves no node further than this ends the rounds
-CLOSE = 1e-4  # m; when neither the last round nor settling moves a node further than this, the search is over
+CLOSE = 2e-4  # m; when neither the last round nor settling moves a node further than this, the search is over
 LOOSE = 0.02  # share of a cover's stiffness that the solver sees in the search where the cloth hangs loose
-GRIP = 0.5  # share of the friction that the search counts on: what needs all of it slips a little at the start of a run
-SINK = 1e-4  # m; how deep a thing lies in what carries it when the search begins
+GRIP = 0.25  # share of the friction that the rounds count on: what needs all of it slips a little at the start of a run
+SINK = 1e-4  # m; how deep a thing lies in the table when it begins to settle, so that it touches from the first step on
+NEARBY = 2.5e-3  # m; what is seen this close above the table lies on it
 AWAY = 5e-3  # m; what has to start further than this from where it was seen does not lie still there
 PUSH, STOP = 20.0, 100.0  # of contacts, in units of the step: overlaps go within some 5 steps and nothing bounces
 SLIDES = 0.02  # m/s
-LIFT = 10.0  # m; rigid things are taken this far away while the unloaded shape is looked for
+LIFT, FAR = 10.0, 100.0  # m; so far away are rigid things while the unloaded shape is looked for; nothing is out there
 SKIN = 1e-4  # m; the triangles of a surface touch at this distance, and the table lies lower by as much for them
 THICK = 0.05  # m, half of a table top
 SKEW = 0.02  # m; how far the corners of a table top may be from those of a rectangle
@@ -149,7 +151,7 @@ class SoftSimulator(Simulator):
                 raise Refused("no_material", f"nobody says how stiff it is: {', '.join(lacking)}")
 
     def _fill(self, model: mujoco.MjModel, values: Mapping[str, float]) -> None:
-        self._harden(model, STOP / self.dt)
+        self._harden(model, STOP / self.dt, PUSH / self.dt**2)
         model.geom_solimp[:, :2] = model.flex_solimp[:, :2] = 1 - self.settings.give
         surface = {"world": "support"} | self.scene.surfaces
         for i in self.scene.soft:
@@ -162,9 +164,9 @@ class SoftSimulator(Simulator):
             Thing(self, model, i, self.scene.soft0[i], values).fill(model)
         self.light = np.flatnonzero(model.body_mass[model.dof_bodyid] < rope.MASS)
 
-    def _harden(self, model: mujoco.MjModel, damping: float) -> None:
-        """How contacts act on an overlap: acceleration per metre, and per m/s."""
-        model.geom_solref[:] = model.flex_solref[:] = model.pair_solref[:] = [-PUSH / self.dt**2, -damping]
+    def _harden(self, model: mujoco.MjModel, damping: float, push: float) -> None:
+        """How contacts act on an overlap: acceleration per m/s, and per metre."""
+        model.geom_solref[:] = model.flex_solref[:] = model.pair_solref[:] = [-push, -damping]
 
     # --- running -----------------------------------------------------------------------------------
 
@@ -174,7 +176,7 @@ class SoftSimulator(Simulator):
         things = [Thing(self, model, i, nodes, values) for i, nodes in scene.soft0.items()]
         starts = self._unloaded(model, data, things, values)
         for thing, start in zip(things, starts):
-            if (off := _most(start - thing.seen)) > AWAY:
+            if not (off := _most(start - thing.seen)) <= AWAY:
                 why = f"{thing.name} does not lie still where it was seen and would start {1e3 * off:.0f} mm away"
                 warnings.warn(f"a run is given up: {why}", stacklevel=2)
                 return None
@@ -211,47 +213,62 @@ class SoftSimulator(Simulator):
     ) -> list[np.ndarray]:
         """Gives every thing its shape without load and returns the places of its nodes at the start.
 
-        In every round the thing is laid down as it is seen, with a shape without load to try, and one long step tells where
-        its nodes are pushed. The next shape is mixed from those of the last rounds so that the pushes cancel (`_mix`). When
-        hardly any push is left the thing may settle for a moment. What it moves as a whole, onto what carries it, is added
-        to the start, and if it still bends, the rounds begin again from there. The start is where it stood in the end."""
+        In every round the things are laid down as they are seen, with shapes without load to try, and one long step tells
+        where their nodes are pushed. The next shapes are mixed from those of the last rounds so that the pushes cancel
+        (`_mix`). When hardly any push is left the things may settle for a moment. Nodes that touch something then are laid
+        down where they came to it, and the rounds begin again, until hardly anything moves or it gets worse. The start is
+        where the things stood after the best try."""
         if not things:
             return []
         key = tuple(sorted((k, v) for k, v in values.items() if not k.startswith("/ropes/")))
         if key not in self.found:
             option, changed = model.opt, (model.flex_damping, model.geom_friction, model.flex_friction)
             numbers, arrays = (option.timestep, option.iterations, option.tolerance), [x.copy() for x in changed]
-            option.timestep, option.iterations, option.tolerance = LONG, 200, 1e-7
-            for x, share in zip(changed, (0, GRIP, GRIP)):
-                x *= share
-            # Critically damped contacts: with the damping of the run they would still be on their way.
-            self._harden(model, 2 * PUSH**0.5 / self.dt)
+            option.iterations, option.tolerance, model.flex_damping[:] = 200, 1e-7, 0
             cuts = np.cumsum([len(thing.seen) for thing in things])[:-1]
-            starts = [thing.seen - [0, 0, SINK] for thing in things]
-            shape = np.concatenate([thing.seen for thing in things])
+            starts = [self._laid(thing) for thing in things]
+            shape, best = np.concatenate(starts), None
             for _ in range(TRIES):
                 tried, pushed = [], []
+                model.geom_friction[:], model.flex_friction[:] = (GRIP * x for x in arrays[1:])
                 for _ in range(ROUNDS):
-                    _, push = self._moves(model, data, things, starts, np.split(shape, cuts), 1)
-                    if _most(push) < BALANCED:
+                    push = self._moves(model, data, things, starts, np.split(shape, cuts))
+                    if not _most(push) >= BALANCED:
                         break
                     tried.append(shape)
                     pushed.append(-push)
                     shape = _mix(tried, pushed)
                     if any(thing.folds(part) for thing, part in zip(things, np.split(shape, cuts))):
                         shape = tried[-1] - push
-                wholes, bend = self._moves(model, data, things, starts, np.split(shape, cuts), SETTLE)
-                starts = [start + whole for start, whole in zip(starts, wholes)]
-                if max(_most(push), _most(bend)) < CLOSE:
+                model.geom_friction[:], model.flex_friction[:] = arrays[1:]
+                settled = self._moves(model, data, things, starts, np.split(shape, cuts), *SETTLE)
+                if best and not _most(settled) < best[0]:
                     break
-            self.found[key] = [(part, thing.nodes(data)) for thing, part in zip(things, np.split(shape, cuts))]
+                best = _most(settled), [(x, thing.nodes(data)) for thing, x in zip(things, np.split(shape, cuts))]
+                if max(_most(push), best[0]) < CLOSE:
+                    break
+                starts = [thing.lay(data, *x) for thing, *x in zip(things, starts, np.split(settled, cuts))]
+            self.found[key] = best[1]
             option.timestep, option.iterations, option.tolerance = numbers
             for x, was in zip(changed, arrays):
                 x[:] = was
-            self._harden(model, STOP / self.dt)
+            self._harden(model, STOP / self.dt, PUSH / self.dt**2)
         for thing, (shape, _) in zip(things, self.found[key]):
             thing.rest(shape)
         return [start for _, start in self.found[key]]
+
+    def _laid(self, thing: Thing) -> np.ndarray:
+        """The seen shape with its underside flat on the table. Seen shapes are a millimetre or two uneven there, and on the
+        few nodes that are lowest nothing soft can stand."""
+        nodes, low = thing.seen.copy(), np.unique(thing.cover.faces)
+        if self.scene.support:
+            middle, turn, half = _board(np.asarray(self.scene.support, float))
+            way = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+            low = low[(np.abs((nodes[low, :2] - middle) @ way) <= half).all(1)]
+        if len(low) and nodes[low, 2].min() < NEARBY:
+            nodes[:, 2] -= max(0, nodes[low, 2].min())
+            nodes[low, 2] = np.where(nodes[low, 2] < NEARBY, 0, nodes[low, 2])
+        return nodes
 
     def _moves(
         self,
@@ -260,22 +277,30 @@ class SoftSimulator(Simulator):
         things: Sequence[Thing],
         starts: Sequence[np.ndarray],
         shapes: Sequence[np.ndarray],
-        steps: int,
-    ) -> tuple[list[np.ndarray], np.ndarray]:
-        """How the nodes of soft things move that lie at `starts` with `shapes` as their shapes without load, rigid things far
-        away: each thing as a whole, and the rest, by which it bends, for all of them in one array."""
+        steps: int = 1,
+        dt: float = LONG,
+    ) -> np.ndarray:
+        """How far the nodes of all soft things go that lie at `starts` with `shapes` as their shapes without load, the rigid
+        things far away. In a single step contacts only hold what they touch, in several they push overlaps apart."""
         mujoco.mj_resetData(model, data)
         for i in [*self.dynamic, *self.scene.driver_t]:
             data.qpos[self._places(i)[2]] += LIFT
+        model.opt.timestep = dt
+        # Critically damped contacts: with the damping of the run they would still be on their way.
+        self._harden(model, 2 * PUSH**0.5 / self.dt, 0 if steps == 1 else PUSH / self.dt**2)
         for thing, start, shape in zip(things, starts, shapes):
             thing.rest(shape)
-            thing.put(data, start)
+            thing.put(data, start if steps == 1 else start - [0, 0, SINK])
             thing.loosen(steps == 1)
+            model.flex_margin[thing.sheet] = SKIN if steps == 1 else 0
         for _ in range(steps):
             _step(model, data, things)
+            if not np.abs(data.qpos).max() < FAR:  # it has blown up
+                return np.full((sum(map(len, starts)), 3), np.nan)
         moves = [thing.nodes(data) - start for thing, start in zip(things, starts)]
-        wholes = [_whole(start, move) for start, move in zip(starts, moves)]
-        return wholes, np.concatenate([move - whole for move, whole in zip(moves, wholes)])
+        if steps == 1:  # under its weight the thing sinks a little into soft contacts, as a whole
+            moves = [move - _whole(start, move) for move, start in zip(moves, starts)]
+        return np.concatenate(moves)
 
 
 class Thing:
@@ -333,6 +358,15 @@ class Thing:
         so there it takes all of it to be taut."""
         share = np.maximum(self.cover.taut(self.seen) ** 2, LOOSE) if on else np.ones(1)
         self.sheet_stiffness[:] = self.taut * share[:, None]
+
+    def lay(self, data: mujoco.MjData, start: np.ndarray, move: np.ndarray) -> np.ndarray:
+        """The next start after the thing has settled: nodes that touch something stay where they came to it, the others go
+        back to where they were, or as much lower as all those that touch have come down."""
+        held = np.linalg.norm(data.qfrc_constraint[self.dofs], axis=1) > 0
+        if not held.any():
+            return start + move
+        least = move[held][np.linalg.norm(move[held], axis=1).argmin()]
+        return np.where(held[:, None], start + move, start + least)
 
     def folds(self, unloaded: np.ndarray) -> bool:
         """Whether a cell of this shape would have hardly any volume, or be inside out."""
