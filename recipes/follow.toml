@@ -1,0 +1,39 @@
+# The start of a scene in which a weight hangs, its way in all frames, and the followed places of the cloth on the pillow's body.
+# It reads results in runs/stage, which is not in the repository.
+#
+#     r2s run recipes/follow.toml
+#
+# `place` finds the weight from its mask and its mesh alone and reads no frame after 84; the scene is built from it. `follow` goes
+# on from there to the last frame and is for the fit and the score only. The print "30 LB" tells how far the weight is turned, its
+# outline hardly does. Exposure and readout: the blur of moving edges against still ones says 11 ms (+-3), the stretch of the
+# outline while it sinks 31 ms (+-5).
+#
+# Another take needs no other numbers: `place` with its clip and masks, `last` before its contact, and the first take as
+# `known_clip`, `known_masks` and `known_poses`, from which the print is taken.
+
+[inputs]
+clip = "../runs/stage/physiq-weight-on-pillow/clip/000"
+masks = "../runs/stage/physiq-weight-on-pillow/masks/001"
+camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
+assets = "../runs/stage/physiq-weight-on-pillow/assets/002"
+lying = "../runs/stage/physiq-weight-on-pillow/poses/005" # where the pillows lay when their shape was made
+points = "../runs/stage/physiq-weight-on-pillow/tracks/000"
+
+[steps.place]
+use = "track.place"
+inputs = { clip = "clip", masks = "masks", camera = "camera", assets = "assets", poses = "lying" }
+params = { last = 84, print = { frame = 84, box = [472, 198, 546, 236] }, exposure_s = 0.011, readout_s = 0.031 }
+
+[steps.follow]
+use = "track.hanging"
+inputs = { clip = "clip", masks = "masks", camera = "camera", assets = "assets", poses = "place" }
+params = { print = { frame = 84, box = [472, 198, 546, 236] }, exposure_s = 0.011, readout_s = 0.031 }
+
+[steps.tied]
+use = "track.tie"
+inputs = { tracks = "points", camera = "camera", assets = "assets", poses = "place" }
+
+[results]
+start = "place"
+poses = "follow"
+tracks = "tied"
