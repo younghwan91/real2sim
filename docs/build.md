@@ -21,7 +21,7 @@ on results in the stage, which is not in the repository.
 |---|---|
 | `ingest` | `ingest.clip`: file → `clip` |
 | `segment` | `segment.track`: `clip` → `masks` |
-| `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
+| `register` | `register.solve`: `clip`, `masks`, optional `first` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`. `first` is a camera to start from; it counts only while the blocks, asked without it, agree within 3 sigmas; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
 | `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |

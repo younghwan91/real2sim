@@ -91,7 +91,9 @@ def _badness(placed: Placed) -> float:
 
 @module(
     "register.solve",
-    inputs={"clip": Clip, "masks": Masks},
+    # `first`: a camera to start from, with its sigmas beside its points, as `geometry.start` and `geometry.refine` make it
+    inputs={"clip": Clip, "masks": Masks, "first": Camera},
+    optional=("first",),
     outputs={"camera": Camera, "assets": Assets, "poses": Poses},
     params={
         "objects": [],  # the recipe's list; boxes need `kind = "box"` and `size_m`
@@ -138,8 +140,9 @@ def solve(job: Job) -> None:
         lean=np.radians(job.params["lean_sigma_deg"]), radius=rounding, radius_sigma=box.get("rounding_sigma_m", ROUNDING[1]),
         lid_lean=np.radians(job.params["lid_lean_sigma_deg"]),
     )  # fmt: skip
-    guesses = start.standing([outlines[i] for i in ids], sizes, clip.size, keep=6)
-    state, rough = _first_fit([_state(g, sizes[0], clip.size, rounding) for g in guesses], pictures[0], prior)
+    prior, state, rough, first_camera = _started(
+        [outlines[i] for i in ids], sizes, job.load("first"), clip.size, pictures[0], prior
+    )
     sights = [s for i in drivers for g, f in enumerate((before, last)) for s in _sights(clip, masks, i, f, g)]
     if drivers:
         blocks = [(state.solid(b), *pose) for b, pose in state.poses(0).items()]
@@ -147,7 +150,7 @@ def solve(job: Job) -> None:
     state.rest = _lying(_outlines(masks, ids, last[1] - 1), ids, state, pictures[1])
     low = {b: calibrate.touch(state.edges, state.radius, *pose)[0].min() for b, pose in state.rest.items()}
     state.touching = tuple(b for b, height in low.items() if height < NEAR)
-    cues, turning, boxes_only = {}, None, replace(prior, lid=calibrate.FOLLOWS)
+    cues, turning, boxes_only = {"first": first_camera}, None, replace(prior, lid=calibrate.FOLLOWS)
     result = calibrate.fit(state, pictures, boxes_only)
     lost = {s.box for s in result.seen if s.picture and s.found.ok[~s.lines.crease].mean() < FAIR}
     if lost:  # read the wrong way; it must not pull the camera
@@ -215,6 +218,50 @@ def solve(job: Job) -> None:
         still=list(first), rest=list(last), driver=list(before), lying_unsure=unsure,
         wall_foot_px=None if foot is None else np.round(foot[:, 1], 1).tolist(),
     )  # fmt: skip
+
+
+def _started(
+    outlines: list, sizes: np.ndarray, camera: Camera | None, size: tuple[int, int], picture: Picture, prior: calibrate.Prior
+):  # fmt: skip
+    """The boxes in the first picture, from a first camera if there is one that can be used and the boxes agree with it,
+    otherwise from their outlines alone: the prior from then on, the state, what `_first_fit` notes, and a note on that camera."""
+
+    def fitted(prior: calibrate.Prior) -> tuple[calibrate.State, list]:
+        guesses = start.standing(outlines, sizes, size, keep=6, near=prior.camera)
+        return _first_fit([_state(g, sizes[0], size, prior.radius) for g in guesses], picture, prior)
+
+    if camera is None:
+        return prior, *fitted(prior), None
+    known, why_not = _first(camera, size)
+    if known is None:
+        return prior, *fitted(prior), {"used": False, "why": why_not}
+    helped = replace(prior, camera=known)
+    state, rough = fitted(helped)
+    # Asked with that camera let go: as long as it holds them, the boxes seem to agree with any camera that claims to be sure.
+    boxes = calibrate.fit(state, [picture], prior, reach=(4, 2.5, 1.5))
+    there, sure = (x[calibrate.FIRST] for x in (boxes.state.camera, boxes.sigma()))
+    off = np.abs(there - known[0]) / np.hypot(known[1], sure)
+    note = {"sigmas_off": dict(zip(np.array(calibrate.CAMERA)[calibrate.FIRST].tolist(), off.round(1).tolist()))}
+    if off.max() < UNLIKE:
+        return helped, state, rough, {"used": True} | note
+    return prior, *fitted(prior), {"used": False, "why": "the boxes say otherwise"} | note
+
+
+def _first(camera: Camera, size: tuple[int, int]) -> tuple[tuple[np.ndarray, np.ndarray] | None, str]:
+    """Log focal length, pitch, roll and log height of a first camera, and their sigmas; or why it cannot be used. Its height
+    must be metric, because it decides which side of a box is down."""
+    if tuple(camera.size) != tuple(size) or camera.T_world_cam.ndim != 2:
+        raise Refused("other_camera", "the first camera must have the size of the clip and stand still")
+    if not camera.metric:
+        return None, "its height is not in metres"
+    if camera.points is None:
+        return None, "it has no sigmas"
+    with np.load(camera.points) as beside:
+        if "sigma" not in beside:
+            return None, "it has no sigmas"
+        sigma = beside["sigma"].astype(float)
+    up = camera.T()[2]
+    return (np.array([np.log(camera.K[0, 0]), np.arcsin(-up[2]), np.arctan2(-up[0], -up[1]), np.log(up[3])]), sigma), ""
 
 
 def _asked(boxes: calibrate.Fit, helped: calibrate.Fit) -> tuple[calibrate.Fit, dict[str, Any]]:

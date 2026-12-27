@@ -4,8 +4,8 @@ import drawn
 import numpy as np
 import pytest
 
-from real2sim.contract import geom
-from real2sim.register import calibrate, disc, modules
+from real2sim.contract import Camera, Refused, geom
+from real2sim.register import calibrate, disc, modules, start
 from real2sim.register.fit import Picture, moved
 
 PRIOR = calibrate.Prior(
@@ -116,3 +116,54 @@ def test_the_lean_of_a_standing_box_is_kept_apart():
     assert not apart[np.ix_(place, lean)].any()
     at_height = np.linalg.inv(info[np.ix_([0, 1, 5, 3, 4], [0, 1, 5, 3, 4])])
     np.testing.assert_allclose(np.linalg.inv(apart[np.ix_(place, place)]), at_height[:3, :3])
+
+
+def first_camera(true, folder, off, sigma, **changes) -> Camera:
+    """The true camera, `off` by so many of the `sigma` it states for log focal length, pitch, roll and log height."""
+    change = np.zeros(6)
+    change[calibrate.FIRST] = np.multiply(off, sigma)
+    np.savez(folder / "points.npz", sigma=np.array(sigma))
+    return replace(true.view(change), metric=True, points=folder / "points.npz", **changes)
+
+
+def outlines_of(true) -> list:
+    """From masks of the drawn picture: every block has a hue of its own."""
+    image = drawn.photo(replace(true, disc=None))
+    hue = image / np.linalg.norm(image, axis=-1, keepdims=True)
+    known = np.r_[drawn.COLORS, drawn.WOOD[None]]
+    nearest = np.argmax(hue @ (known / np.linalg.norm(known, axis=1, keepdims=True)).T, -1)
+    return [start.outline(nearest == b, (nearest != b) & (nearest < 4)) for b in range(4)]
+
+
+def test_a_first_camera_is_read_with_its_sigmas(tmp_path):
+    true, sigma = drawn.state(), np.array([0.1, 0.05, 0.02, 0.1])
+    (numbers, stated), _ = modules._first(first_camera(true, tmp_path, np.zeros(4), sigma), true.size)
+    np.testing.assert_allclose(numbers, true.camera[calibrate.FIRST], atol=1e-9)
+    np.testing.assert_allclose(stated, sigma)
+
+
+@pytest.mark.parametrize("changes, why", [({"metric": False}, "metres"), ({"points": None}, "no sigmas")])
+def test_a_first_camera_that_cannot_be_used_says_why(tmp_path, changes, why):
+    camera = replace(first_camera(drawn.state(), tmp_path, np.zeros(4), np.full(4, 0.1)), **changes)
+    known, reason = modules._first(camera, (640, 360))
+    assert known is None and why in reason
+
+
+def test_a_first_camera_of_another_size_is_refused(tmp_path):
+    with pytest.raises(Refused, match="other_camera"):
+        modules._first(first_camera(drawn.state(), tmp_path, np.zeros(4), np.full(4, 0.1)), (1280, 720))
+
+
+@pytest.mark.parametrize(
+    "off, sigma, used",
+    [([1, -1, 1, 1], [0.12, 0.07, 0.03, 0.12], True), ([15, 0, 0, 0], [0.03, 0.03, 0.02, 0.03], False)],
+)
+def test_a_first_camera_counts_while_the_boxes_agree(tmp_path, off, sigma, used):
+    true = drawn.state()
+    picture, sizes = Picture(drawn.photo(true), true.size, blur=0.7), np.tile(drawn.SIZE, (4, 1))
+    camera = first_camera(true, tmp_path, off, sigma)
+    _, found, _, note = modules._started(outlines_of(true), sizes, camera, true.size, picture, PRIOR)
+    assert note["used"] is used
+    assert abs(found.camera[0] - true.camera[0]) < 0.1 and np.abs(
+        found.camera[3:5] - true.camera[3:5]
+    ).max() < np.radians(2)
