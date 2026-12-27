@@ -96,11 +96,11 @@ def terms(path: Path) -> list[str]:
 
 
 def binding(*notes: dict[str, Any]) -> list[str]:
-    """What stands in these notes under `terms`, a text or several. One that begins with "none" binds nothing."""
+    """What stands in these notes under `terms`, a text or several. One whose first word is "none" binds nothing."""
     found: set[str] = set()
     for said in (its.get("terms", ()) for its in notes):
         found |= {said} if isinstance(said, str) else set(said)
-    return sorted(text for text in found if text and not text.startswith("none"))
+    return sorted(text for text in found if text and not re.match(r"none\b", text))
 
 
 def _run_of(artifact: Path) -> dict[str, Any]:
