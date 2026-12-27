@@ -10,7 +10,8 @@ import os
 import random
 import signal
 import sys
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -91,27 +92,21 @@ def _run(args: argparse.Namespace) -> int:
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
     store = Store(folder / "store" if args.from_scratch else None)
-    with _stoppable():
-        record = runner.run(recipe, store, folder, args.local, _say)
+    with _stoppable() as stopped:
+        record = runner.run(recipe, store, folder, args.local, _say, stopped)
     _say(f"{folder}: {_sum(record)}")
     return 0 if record["status"] == "done" else 1
 
 
 @contextlib.contextmanager
-def _stoppable() -> Iterator[None]:
-    """Whoever stops the run, its containers end with it. That takes a few seconds, in which a second signal does nothing: Ctrl-C
-    reaches this process twice under `uv run`, and the second one would leave the containers running."""
-
-    def stop(*_: Any) -> None:
-        for one in before:
-            signal.signal(one, signal.SIG_IGN)
-        raise KeyboardInterrupt
-
-    before = {one: signal.getsignal(one) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-    for one in before:
-        signal.signal(one, stop)
+def _stoppable() -> Iterator[Callable[[], bool]]:
+    """Whoever stops the run, its containers end with it. So a signal is only noted, and the runner asks whether there was one: an
+    exception in the wrong place would leave a container running, and so would one from the second signal, which `uv run`
+    sends after every Ctrl-C."""
+    asked = threading.Event()
+    before = {one: signal.signal(one, lambda *_: asked.set()) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
-        yield
+        yield asked.is_set
     finally:
         for one, handler in before.items():
             signal.signal(one, handler)

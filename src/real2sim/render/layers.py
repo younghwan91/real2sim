@@ -98,13 +98,13 @@ class Scene:
 
     camera: Camera
     optics: dict[str, Any]  # the camera as `inside.py` takes it
-    projector: dict[str, Any]  # the camera that saw the plate, likewise
+    projector: dict[str, Any]  # the camera from which `plate` and `paint` are thrown onto the surfaces, likewise
     parts: list[dict[str, Any]]  # {name, body, mesh, plate: whether the plate shows it, material}, see `inside.py`
     corners: dict[str, np.ndarray]  # part -> (8, 3) corners of its box, in the frame of its body
     lamps: list[dict[str, Any]]
     still: Poses
     plate: np.ndarray  # (H, W, 3) the light that came from there, before the lens; background objects glow with it
-    paint: Paint | None
+    paint: dict[str, dict[str, np.ndarray]] | None  # part -> its pictures `color`, `shine` and `rest`, see `paint.py`
 
 
 def _resized(camera: Camera, size: tuple[int, int]) -> Camera:
@@ -120,7 +120,7 @@ def _scene(
     hide: tuple[str, ...] = (),
     paint: Paint | None = None,
 ) -> Scene:
-    eye = paint.camera if paint else camera  # what saw the plate
+    eye, pictures = paint.seen_from(camera) if paint else (camera, None)
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "one plate cannot serve a camera that moves")
     if np.abs(camera.dist).max() > 0.01:
@@ -159,7 +159,10 @@ def _scene(
     lamps = [{"kind": x.kind, **{k: np.asarray(getattr(x, k), float).tolist() for k in ("radiance", "pos", "quat", "size")}}
              for x in look.lights]  # fmt: skip
     light = (look.plate / lens(look.camera, look.plate.shape[:2])).astype(np.float32)
-    return Scene(camera, optics, projector, parts, corners, lamps, still, light, paint)
+    if paint:  # which may go on beyond the borders of the plate
+        above, aside = ((n - m) // 2 for n, m in zip(eye.size[::-1], light.shape))
+        light = np.pad(light, ((above, above), (aside, aside), (0, 0)), "edge")
+    return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures)
 
 
 @functools.lru_cache(64)
@@ -287,6 +290,7 @@ class Bare:
     rest: np.ndarray  # (H, W, 3) light it gives off by itself
     normal: np.ndarray  # (H, W, 3)
     surface: np.ndarray  # (H, W) share of the pixel that shows a surface
+    shows: np.ndarray  # (H, W) which surface, counted from 1; 0: none
 
 
 @functools.cache
@@ -314,9 +318,9 @@ class Studio:
             name: {**m, "texture": self._texture(m["texture"])} for name, m in materials.items() if "texture" in m
         }
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
-        if scene.paint:
-            files = {name: str(self._store(name, getattr(scene.paint, name))) for name in ("color", "shine", "rest")}
-            materials |= {p["name"]: materials[p["name"]] | files for p in scene.parts if p["plate"]}
+        for name, pictures in (scene.paint or {}).items():
+            files = {kind: str(self._store(kind, picture)) for kind, picture in pictures.items()}
+            materials[name] = materials[name] | files
         shape = _digest(
             scene.optics, scene.projector, [[p[k] for k in ("name", "body", "plate", "mesh")] for p in scene.parts]
         )
@@ -379,7 +383,8 @@ class Studio:
                 if scene.paint and scene.optics["focus_m"]:  # the plate, and so the paint, was out of focus already
                     arrays = self._draw(["without"], whole, 4, 0, scene.still, pinhole=True)
                 shares = (arrays[f"without/{name}"] for name in ("Diffuse Color", "Glossy Color", "Emission"))
-                self.bare[key] = Bare(*light, *shares, normal, surface)
+                shows = arrays["without/Object Index"][..., 0].round().astype(np.uint8)
+                self.bare[key] = Bare(*light, *shares, normal, surface, shows)
             if len(self.bare) > KEPT:
                 del self.bare[next(iter(self.bare))]
         return self.bare[key]

@@ -84,13 +84,17 @@ def vignette(p: CameraProfile, shape: tuple[int, int]) -> np.ndarray:
 
 
 def blur(image: np.ndarray, sigma: float) -> np.ndarray:
-    """Gaussian over the two picture axes, border repeated."""
+    """Gaussian over the two picture axes, border repeated. Below 0.6 px a sampled one would blur too little: 0.42 px gave 0.32.
+    There three weights with exactly the variance that was asked for take its place."""
     image = np.asarray(image, np.float32)
     if sigma <= 0:
         return image
-    reach = max(1, int(np.ceil(3.5 * sigma)))
-    kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
-    kernel = (kernel / kernel.sum()).astype(np.float32)
+    if sigma < 0.6:
+        reach, kernel = 1, np.array([sigma**2 / 2, 1 - sigma**2, sigma**2 / 2], np.float32)
+    else:
+        reach = int(np.ceil(3.5 * sigma))
+        kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
+        kernel = (kernel / kernel.sum()).astype(np.float32)
     for axis in (0, 1):
         pad = [(reach, reach) if a == axis else (0, 0) for a in range(image.ndim)]
         wide = np.pad(image, pad, mode="edge")

@@ -106,6 +106,7 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
             ["[results] a: pair can be pair.rollout or", "[results] b: there is no step"],
         ),
         (MAKE + "[results]\nlogs = 'make'", ["a result cannot be called 'logs'"]),
+        (MAKE + "[steps.other]\nuse = false", ["there is no step 'other' to leave out; so far: make"]),
         ('extends = "r.toml"', ["extends itself"]),
         ('extends = "none.toml"', ["none.toml"]),
     ],
@@ -178,6 +179,8 @@ def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path
     child += "\n[results]\nlast = 'pair'"
     assert load(write(child, "sub/child.toml")).results == {"first": ("make", "rollout"), "last": ("pair", "rollout")}
     assert load(tmp_path / "sub/child.toml", until="make").results == {"first": ("make", "rollout")}
+    less = 'extends = "base.toml"\nresults = { last = "make" }\n[steps.pair]\nuse = false'
+    assert list(load(write(less, "less.toml")).steps) == ["make"]
     sets = ["make.x=4.5", "seed = 9", "make.samples=6", "pair.seed=2", "pair.factor=1e-3"]
     steps = load(tmp_path / "sub/child.toml", sets=sets).steps
     assert steps["make"].params == {"x": 4.5, "samples": 6} and steps["pair"].params == {"factor": 1e-3}

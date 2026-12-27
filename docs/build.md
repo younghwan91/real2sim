@@ -9,30 +9,31 @@ is the picture of the empty scene. The **stage** is the folder `runs/stage/` wit
 
 ## Areas and modules
 
-One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. While a module is
-in work (†), its step takes the result from the stage: `runs/stage/<clip>/`, results of earlier runs, the first ones made by hand in places.
+One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. † marks what is not in the
+repository yet. What is there has not all been proven: see "Merged, not proven".
 
-The stage is not in the repository. From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account, and so does `segment.toml` after
-`uv run python scripts/dev/fetch_clip.py physiq-block-domino` (82 MB). `toy.toml` only explains the format. All other recipes need the stage.
+From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account; `domino.toml` and `segment.toml` need one too, and the clip:
+`uv run python scripts/dev/fetch_clip.py physiq-block-domino` (82 MB). `toy.toml` only explains the format. All other recipes try one area
+on results in the stage, which is not in the repository.
 
 | Area | Modules (inputs → outputs) |
 |---|---|
 | `ingest` | `ingest.clip`: file → `clip` |
 | `segment` | `segment.track`: `clip` → `masks` |
 | `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
-| `track` † | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` → `poses` |
+| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
-| `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
-| `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
+| `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
+| `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
-| `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
+| `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
 | `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead; the agent's page `docs/new-clip.md` † |
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
-| `parents` † | the technologies we build on, on the same test |
+| `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
 
@@ -54,6 +55,28 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
 - **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
 - Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
+
+## Merged, not proven
+
+Since 28 December 2026 every step of `domino.toml` is a module of this repository. The recipe has not run from end to end: a run costs money on rented
+computers, and the next clip comes first. `r2s check` accepts it, `offline.toml` runs the same wiring with stand-ins in every test.
+
+The film on the front page was drawn that day, before the last modules were there: from masks of a simple colour classifier, a first rough
+track, and a look put together by a script. It was not drawn again.
+
+- **The camera of this clip.** The film uses a camera with a roll of +0.08 ± 0.14°, and its friction numbers (0.108 between blocks, 0.179 on the table) were
+  fitted with it. A later run of `register.solve` gave +0.49 ± 0.18°, and friction fitted with that one came out at 0.090 and 0.191. The new checks
+  trace this roll to the outline of the turntable's lid, which is rounded; the right value is about 0 ± 0.2°. Neither that camera nor its friction
+  is in any film. With the new checks `register.solve` has not run on this clip as a whole.
+- `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
+- `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
+- `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
+- `shapes.dress` has not run as a step of a recipe in this version.
+- `r2s new` (`intake`) does not find the same things on every computer: of its tests on synthetic clips all pass on one, and on GitHub two to four fail, not
+  always the same ones; a hand or a pale block is then missed. Why is not known. Look at the picture sheet before you trust a draft.
+- `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
+  weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
+  front page, its stick and tape are farther.
 
 ## Facts about the clip, all measured
 
@@ -119,6 +142,7 @@ mean; the other three columns are the ones printed in the paper (arXiv 2608.0594
 | `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |
 | `register.fit`: residuals and solver for a known body in a picture | register | track |
+| `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
 
 ## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
@@ -200,5 +224,6 @@ One change of the contract, then one task per area. Nothing here changes a resul
 
 Order: sizes and shapes first (without them far stops at `register`), then the table's edge and late entry (far has no motion without them), then rolling, then hollow.
 
-Another clip names a gate file of its own, written before anything of it was simulated. The one for `physiq-dominos-with-space` is not in the repository
-yet. Its sha256 stands here so that a later change would show: `eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52`.
+Another clip names a gate file of its own, written before anything of it was simulated. The one for `physiq-dominos-with-space` is
+`src/real2sim/evaluate/gates-dominos-with-space.toml`, sha256 `cd202c33ba2a7bf933b0c473f0ef4b298996c7f1258f9d65ebe6e1c6ee9ebd0d`. Its limits are those of 28 December 2026,
+01:03 (`eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52`); only the words of its comments were changed since.

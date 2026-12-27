@@ -6,19 +6,73 @@
 [inputs]
 film = "stage:domino/clip"
 masks = "stage:domino/masks"
+camera = "../runs/stage/domino/camera/002" # these three belong together, so they are named by number
+assets = "../runs/stage/domino/assets/009"
+poses = "../runs/stage/domino/poses/006"
 film2 = "stage:domino-take2/clip"
 masks2 = "stage:domino-take2/masks"
 
 [steps.plate]
 use = "plate.build"
-inputs = { clip = "film", masks = "masks" }
+inputs = { clip = "film", masks = "masks", poses = "poses", camera = "camera", assets = "assets" } # camera and assets: focus, clean table
 params = { shutter_s = 0.015, readout_s = 0.031 } # measured on this clip; `poses = "track"` will know them
+runtime = { where = "modal", cpu = 4 } # 77 CPU-seconds and 2.3 GB for the real clip
 
 [steps.plate2]
 use = "plate.regain"
 inputs = { clip = "film2", masks = "masks2", appearance = "plate" }
 params = { frames = [0, 81] } # the stick arrives at frame 88
 
+[steps.look]
+use = "plate.look"
+inputs = { clip = "film", masks = "masks" }
+
+# Where the look check list measures, in px of the 1280 x 720 grid (x, y; boxes as x, y, width, height; frames as first, last + 1).
+[steps.look.params.places]
+standing = [0, 60]
+fallen = [215, 240]
+encoded = [150, 198]
+not_table = [[0, 0, 1280, 235], [930, 0, 350, 470]] # the wall, the turntable
+driver_window = [860, 100, 415, 235]
+driver_frames = [0, 95, 150, 239]
+
+[steps.look.params.places.edges] # the two ends of a straight edge
+red_left = [[378, 333.3], [388.7, 466.7]]
+green_left = [[624, 333.3], [624.7, 466.7]]
+purple_right = [[896.7, 316.7], [892.7, 383.3]]
+wall_line = [[366.7, 216.7], [566.7, 220.3]]
+lid_far_rim = [[950, 171], [1016.7, 170.3]]
+
+[steps.look.params.places.faces]
+yellow_front = [[246, 300], [292, 300], [308, 515], [276, 515]]
+yellow_top = [[252, 280], [272, 262], [308, 262], [296, 282]]
+red_front = [[382, 300], [420, 300], [434, 520], [401, 520]]
+red_top = [[388, 284], [402, 267], [434, 267], [422, 284]]
+pink_front = [[505, 310], [543, 310], [550, 528], [510, 528]]
+pink_top = [[508, 293], [520, 274], [556, 274], [546, 293]]
+green_front = [[630, 310], [670, 310], [668, 530], [632, 530]]
+green_top = [[632, 290], [634, 272], [670, 272], [670, 290]]
+blue_front = [[738, 310], [784, 310], [778, 530], [738, 530]]
+blue_top = [[744, 293], [742, 275], [778, 275], [782, 293]]
+purple_front = [[842, 315], [888, 315], [880, 535], [842, 535]]
+purple_top = [[848, 298], [842, 277], [884, 277], [890, 298]]
+
+[steps.look.params.places.sheen] # top minus front
+green = [[[632, 290], [634, 272], [670, 272], [670, 290]], [[630, 310], [670, 310], [668, 530], [632, 530]]]
+
+[steps.look.params.places.smear.yellow] # the left edge as it falls: upper end, lower end, blur length at both
+103 = [[238, 311], [268, 507], 12, 3]
+104 = [[186, 331], [275, 507], 31, 7]
+105 = [[150, 427], [260, 507], 47, 27]
+
+[steps.look.params.places.shadow]
+left_of_row = [20, 408, 180, 24]
+
+[steps.look.params.places.still]
+wall = [100, 60, 700, 130]
+table = [900, 560, 340, 140]
+
 [results]
+look = "look"
 plate = "plate"
 plate2 = "plate2"

@@ -16,12 +16,11 @@ import numpy as np
 from ..core import PROJECT
 
 MODEL = PROJECT / "recipes" / "domino.toml"
-# What stands behind the stand-ins of the domino recipe, see the comments there.
-REAL = Path(__file__).with_name("real_steps.toml")
 # Phases of the domino clip: nothing but the stick moves up to frame 80, the blocks move in 88 to 128, all rest from 160 on.
 STILL, BEGIN, END, REST, COUNT = 81, 88, 128, 160, 240
 FRAMES = {"still", "driver", "driver_frames", "rest", "event", "sheet"}  # params that are frames of the clip
-OWN = {"tape", "pieces", "credit", "wall"}  # params that describe the domino clip and mean nothing here
+# Params that describe the domino clip and mean nothing here.
+OWN = {"tape", "pieces", "rounding_mm", "credit", "wall", "exposure_s", "readout_s"}
 
 DRAFTED = "# Drafted by `r2s new`"
 HEAD = f"""\
@@ -35,6 +34,10 @@ HEAD = f"""\
 """
 NEEDED = "# needed: label, surface", "# needed: label, surface, kind, size_m"
 SUPPORT = 'needed: params = {{ materials = {{ support = "..." }} }}, what the table or floor is made of; in the domino it is {}'
+SHUTTER = (
+    "needed: exposure_s and readout_s among the params, in seconds: how long the shutter was open, and how much later the last row "
+    "was read than the first. The smear and the bend of fast edges show them; in the domino they are 0.015 and 0.031"
+)
 WALL = "wall = true, when a wall stands behind the table and its foot is the strongest line above the things"
 LIMITS = "The limits are the domino's. A clip that needs others gets a file gates-<clip>.toml beside them, before its first result."
 
@@ -77,6 +80,8 @@ def missing(recipe: Path) -> list[str]:
     for name, step in raw.get("steps", {}).items():
         if step.get("use") == "sysid.priors" and "support" not in step.get("params", {}).get("materials", {}):
             gaps.append(f"step {name}: params.materials.support (what the table or floor is made of)")
+        if step.get("use") == "track.poses" and not {"exposure_s", "readout_s"} <= step.get("params", {}).keys():
+            gaps.append(f"step {name}: params.exposure_s and params.readout_s (the comment there says what they are)")
     return gaps
 
 
@@ -99,14 +104,8 @@ def _thing(thing: dict[str, Any]) -> list[str]:
 
 
 def _steps(facts: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-    model, real = (tomllib.loads(path.read_text()) for path in (MODEL, REAL))
-    steps: dict[str, dict[str, Any]] = {}
-    for name, step in model["steps"].items():
-        if step["use"].startswith("synth."):
-            steps |= {other: real["steps"][other] for other in (*real["before"].get(name, ()), name)}
-        else:
-            steps[name] = step
-    steps = _without(steps, {name for name in model["inputs"] if name != "clip"})
+    model = tomllib.loads(MODEL.read_text())
+    steps = _without(model["steps"], {name for name in model["inputs"] if name != "clip"})
     drivers = [thing["id"] for thing in facts["things"] if thing["role"] == "driver"]
     if not drivers and "dress" in steps:  # it gives a turning stick its looks
         del steps["dress"]
@@ -150,7 +149,7 @@ def _for_clip(step: dict[str, Any], facts: dict[str, Any], drivers: list[str]) -
             params[name] = value
     if step["use"] == "shapes.dress":
         params["thing"] = drivers[0]
-    remarks += {"register.solve": [WALL], "evaluate.summary": [LIMITS]}.get(step["use"], [])
+    remarks += {"register.solve": [WALL], "track.poses": [SHUTTER], "evaluate.summary": [LIMITS]}.get(step["use"], [])
     return step | {"params": params, "remarks": remarks}
 
 

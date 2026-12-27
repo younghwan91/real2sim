@@ -96,6 +96,15 @@ def test_frozen_noise_stands_still_and_spares_the_plate() -> None:
     assert out[10:30, 20:40].std() > 0.02
 
 
+@pytest.mark.parametrize("sigma", [0.2, 0.42, 0.59, 0.61, 1.0, 2.5])
+def test_a_blur_is_as_wide_as_asked(sigma: float) -> None:
+    point = np.zeros((41, 41), np.float32)
+    point[20, 20] = 1
+    row = look.blur(point, sigma).sum(0)
+    assert row.sum() == pytest.approx(1, abs=1e-5)
+    assert np.sqrt((row * (np.arange(41) - 20) ** 2).sum()) == pytest.approx(sigma, rel=0.02)
+
+
 def test_colour_is_softer_than_brightness_as_a_codec_keeps_it() -> None:
     alpha = np.zeros((H, W), np.float32)
     alpha[:, 30:] = 1

@@ -20,13 +20,36 @@ inputs = { masks = "truth", clip = "film" }
 use = "synth.segment"
 inputs = { masks = "truth2", clip = "start2" }
 
+[steps.register]
+use = "synth.register"
+inputs = { camera = "truth", assets = "truth", poses = "truth" }
+
+[steps.track]
+use = "synth.track"
+inputs = { poses = "truth" }
+
+[steps.place2]
+use = "synth.place"
+inputs = { poses = "truth2" }
+params = { frames = [0, 8] }
+
 [steps.fit]
 use = "synth.fit"
 inputs = { params = "truth" }
+
+[steps.plate]
+use = false
+
+[steps.light]
+use = "synth.light"
+inputs = { assets = "truth", appearance = "truth" }
 
 [steps.frames]
 use = "synth.draw"
 inputs = { rollout = "roll", camera = "register" }
 
 [steps.compare]
+runtime = { where = "local" }
+
+[steps.look]
 runtime = { where = "local" }

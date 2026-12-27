@@ -7,15 +7,13 @@ import numpy as np
 import pytest
 
 from real2sim import cli
-from real2sim.contract import REGISTRY
 from real2sim.core import PROJECT, discover
-from real2sim.core.recipe import RecipeError, load
+from real2sim.core.recipe import load
 from real2sim.intake import missing, new, recipe
 
 BY_HAND = tomllib.loads((PROJECT / "recipes" / "domino.toml").read_text())
 FIRST_TAKE = recipe._without(BY_HAND["steps"], {"take2"})
 DOMINO = PROJECT / "recipes" / BY_HAND["inputs"]["clip"]
-IN_WORK = {"track.poses", "shapes.dress", "light.fit"}  # modules that docs/build.md names and that are not merged yet
 
 
 @pytest.fixture(scope="module")
@@ -34,6 +32,8 @@ def completed(path):
         said += "" if stick else 'kind = "box"\nsize_m = [0.015, 0.025, 0.075]\n'
         text = text.replace(f'id = "{thing["id"]}"\n', f'id = "{thing["id"]}"\n{said}')
     text = text.replace("# needed: params", "params").replace('support = "..." } }', 'support = "laminate" } } #')
+    track = text.index("params = { ", text.index('use = "track.poses"')) + len("params = { ")
+    text = text[:track] + "exposure_s = 0.015, readout_s = 0.031, " + text[track:]
     path.with_name("completed.toml").write_text(text)
     return path.with_name("completed.toml")
 
@@ -46,7 +46,7 @@ def same_step(drafted, by_hand, apart=5):
     """The same module, inputs and params; frame numbers may differ a little."""
     assert (drafted["use"], drafted.get("inputs")) == (by_hand["use"], by_hand.get("inputs"))
     mine, theirs = drafted.get("params", {}), by_hand.get("params", {})
-    assert set(theirs) - recipe.OWN == set(mine) - {"thing"}
+    assert set(theirs) - recipe.OWN == set(mine) - recipe.OWN - {"thing"}
     for name, value in theirs.items():
         if name in recipe.FRAMES:
             assert np.abs(np.subtract(frames_of(mine[name]), frames_of(value))).max() <= apart, (name, mine[name])
@@ -57,22 +57,14 @@ def same_step(drafted, by_hand, apart=5):
 def test_a_draft_names_what_it_lacks(draft):
     gaps = "\n".join(missing(draft.recipe))
     assert "driver: label" in gaps and "purple, blue, green, pink, red, yellow: label" in gaps
-    assert all(word in gaps for word in ("kind", "size_m", "support"))
+    assert all(word in gaps for word in ("kind", "size_m", "support", "exposure_s"))
     assert missing(completed(draft.recipe)) == []
     assert all(missing(path) == [] for path in (PROJECT / "recipes").glob("*.toml"))
 
 
 def test_a_completed_draft_is_a_recipe(draft):
     discover.discover()
-    path = completed(draft.recipe)
-    unknown = {step["use"] for step in tomllib.loads(path.read_text())["steps"].values()} - set(REGISTRY)
-    assert unknown <= IN_WORK
-    if unknown:
-        with pytest.raises(RecipeError) as error:
-            load(path)
-        assert all(any(name in line for name in unknown) for line in str(error.value).splitlines()[1:]), error.value
-    else:
-        assert set(load(path).results) == {"compare", "report", "audit"}
+    assert set(load(completed(draft.recipe)).results) == {"compare", "report", "look", "audit"}
 
 
 @pytest.mark.skipif(not DOMINO.exists(), reason="scripts/dev/fetch_clip.py physiq-block-domino")
@@ -100,10 +92,7 @@ def test_the_real_domino_gets_the_recipe_that_was_written_by_hand(tmp_path):
 
     assert raw["inputs"].keys() == {"clip"}  # nothing of the domino's stage, nothing of its second take
     for name, step in FIRST_TAKE.items():
-        if not step["use"].startswith("synth."):
-            same_step(raw["steps"][name], step)
-    solve = tomllib.loads((PROJECT / "recipes" / "register.toml").read_text())["steps"]["solve"]
-    same_step(raw["steps"]["register"], solve | {"inputs": {"clip": "film", "masks": "masks"}})
+        same_step(raw["steps"][name], step)
 
 
 def test_every_param_of_the_domino_recipe_has_a_rule():

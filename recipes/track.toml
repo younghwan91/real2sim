@@ -1,0 +1,23 @@
+# Every block and the stick in every frame of the domino's main take. It reads results in runs/stage, which is not in the
+# repository.
+#
+#     r2s run recipes/track.toml
+#
+# The inputs name their numbers because they belong together: sizes and start poses hold only with the camera they were measured
+# with. Exposure and readout were read off the smear and the bend of the fastest blocks; the module does not measure them. The
+# second take is the exam: whoever scores it runs the same module on it, without `rest`, for its start poses end before the event.
+
+[inputs]
+clip = "../runs/stage/domino/clip/001"
+masks = "../runs/stage/domino/masks/005"
+camera = "../runs/stage/domino/camera/002"
+assets = "../runs/stage/domino/assets/009"
+start = "../runs/stage/domino/poses/007" # of register: frames 0-80 and 160-239
+
+[steps.track]
+use = "track.poses"
+inputs = { clip = "clip", masks = "masks", camera = "camera", assets = "assets", poses = "start" }
+params = { still = [0, 81], rest = [160, 240], driver = [4, 81], exposure_s = 0.015, readout_s = 0.031 } # [first, stop) frames
+
+[results]
+poses = "track"

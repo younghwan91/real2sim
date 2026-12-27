@@ -1,0 +1,51 @@
+"""`light.fit`: the lamps, paints and gloss of the real scene, and the plate freed of shadows and reflections."""
+
+from __future__ import annotations
+
+from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, module
+
+
+@module(
+    "light.fit",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, "appearance": Appearance},
+    outputs={"assets": Assets, "appearance": Appearance},
+    params={
+        "still": None,  # [[first, end], [first, end]]: frames in which only the driver moves, before and after the event
+        "rounds": 2,  # of drawing and solving; 0: only what the shadows and the mean colours tell
+        "clean": 10,  # frames of each window from which the plate is worked out again
+    },
+    runtime=Runtime(where="modal", image="render", gpu="T4", cpu=4, memory_gb=12, timeout_s=900),
+    uses=("render",),
+)
+def light_fit(job: Job) -> None:
+    """The things are drawn at their measured poses before and after the event; one unknown strength per lamp and one factor
+    per paint make the drawings equal to the two still pictures, and the empty scene equal to the plate. Of `appearance` only
+    the plate and the camera are used: lamps and materials are found from nothing. `assets` goes through as it came; the
+    textures are in `appearance` and hold only for these meshes."""
+    from . import fit
+
+    clip, masks, camera, assets, poses, look = (job.load(name) for name in job.module.inputs)
+    if not job.params["still"]:
+        raise Refused("no_still_frames", "the param `still` names the frames in which only the driver moves")
+    if look.plate is None:
+        raise Refused("no_plate", "the look has no picture of the empty scene")
+    bench = fit.bench(clip, masks, camera, assets, poses, look, job.params["still"])
+    look, lens = fit.focused(bench, look)
+    look, found = fit.first(bench, look)
+    look, above = fit.bounded(bench, look)
+    job.note(lens=lens, search=found, exposure=round(bench.exposure, 4))
+    for n in range(job.params["rounds"]):
+        look, errors = fit.relight(bench, look, fit.views(bench, look))
+        look, above = fit.bounded(bench, look)
+        job.note(**{f"round_{n + 1}": errors})
+    look, paints = fit.repaint(bench, look, job.scratch / "textures")
+    look, plate = fit.scrub(bench, look, job.params["clean"])
+    job.save("appearance", look)
+    job.save("assets", assets)
+    job.note(
+        **plate,
+        photographs=paints,
+        mirrors_more_than_the_plate_shows=above,
+        lamps=fit.described(bench, look),
+        spent_s=bench.seconds,
+    )

@@ -1,0 +1,84 @@
+# The technologies we build on, each alone on take 1 of the domino clip, beside our own twin.
+#
+#     r2s run recipes/parents.toml
+#
+#   robosimstudio            the twin that an agent built from take 1 with RoboSimStudio and its documents, src/real2sim/parents/__init__.py
+#   robosimstudio_unfitted   the same scene with the physics values it had before any run was compared with the clip
+#   table_values             our scene in our engine with friction from tables, nothing fitted
+#   mujoco_defaults          our scene in MuJoCo with the settings it comes with
+#   ours                     our scene in our engine with the numbers of sysid.fit
+#
+# All of them are scored by one call against one track. Two of the five, robosimstudio and ours, were fitted to this very take, so the scores say
+# how well each can be made to follow a clip, not which one predicts better.
+#
+# Camera, sizes, starts, track and fit belong together: with a newer camera all of their numbers change at once. Everything under runs/ is a stored
+# result and not in the repository.
+
+[inputs]
+masks = "../runs/stage/domino/masks/005"
+camera = "../runs/stage/domino/camera/002"
+assets = "../runs/stage/domino/assets/009"
+start = "../runs/stage/domino/poses/007" # register.solve
+track = "../runs/stage/domino/poses/008" # track.poses, all frames of take 1: for the scores only
+fit = "../runs/stage/domino/params/005" # sysid.fit
+handed_over = "../runs/parents/robosimstudio/take1/rollout" # both by python -m real2sim.parents.world
+handed_over_unfitted = "../runs/parents/robosimstudio/take1_untuned/rollout"
+
+[steps.scene]
+use = "scene.build"
+inputs = { camera = "camera", assets = "assets", poses = "start" }
+params = { driver_frames = [4, 80] }
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "assets" }
+params = { materials = { support = "laminate" } }
+
+[steps.robosimstudio]
+use = "parents.align"
+inputs = { rollout = "handed_over", poses = "start", assets = "assets" }
+
+[steps.robosimstudio_unfitted]
+use = "parents.align"
+inputs = { rollout = "handed_over_unfitted", poses = "start", assets = "assets" }
+
+[steps.table_values]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "prior" }
+
+[steps.mujoco_defaults]
+use = "parents.mujoco_defaults"
+inputs = { scene = "scene" }
+
+[steps.ours]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "fit" }
+
+# No scene and no params go in: the controls that need them belong to a fit of ours.
+
+[steps.score_robosimstudio]
+use = "evaluate.physics"
+inputs = { rollout = "robosimstudio", poses = "track", camera = "camera", assets = "assets", scene = false, params = false, prior = false, other_poses = false, other_camera = false }
+
+[steps.score_robosimstudio_unfitted]
+use = "evaluate.physics"
+inputs = { rollout = "robosimstudio_unfitted", poses = "track", camera = "camera", assets = "assets", scene = false, params = false, prior = false, other_poses = false, other_camera = false }
+
+[steps.score_table_values]
+use = "evaluate.physics"
+inputs = { rollout = "table_values", poses = "track", camera = "camera", assets = "assets", scene = false, params = false, prior = false, other_poses = false, other_camera = false }
+
+[steps.score_mujoco_defaults]
+use = "evaluate.physics"
+inputs = { rollout = "mujoco_defaults", poses = "track", camera = "camera", assets = "assets", scene = false, params = false, prior = false, other_poses = false, other_camera = false }
+
+[steps.score_ours]
+use = "evaluate.physics"
+inputs = { rollout = "ours", poses = "track", camera = "camera", assets = "assets", scene = false, params = false, prior = false, other_poses = false, other_camera = false }
+
+[results]
+robosimstudio = "score_robosimstudio"
+robosimstudio_unfitted = "score_robosimstudio_unfitted"
+table_values = "score_table_values"
+mujoco_defaults = "score_mujoco_defaults"
+ours = "score_ours"

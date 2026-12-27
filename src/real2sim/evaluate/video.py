@@ -1,4 +1,5 @@
-"""Real and simulated beside each other. In the video both panes are one picture, through one encoder and nothing else."""
+"""Real and simulated beside each other. In the video both panes are one picture, through one encoder and nothing
+else."""
 
 from __future__ import annotations
 
@@ -25,8 +26,9 @@ def same_moments(clip: Clip, frames: Frames) -> np.ndarray:
 
 
 def reader(source: Clip | Frames, number: np.ndarray | None = None, like: Clip | None = None) -> Callable:
-    """Pictures by the clip's frame numbers, (n, H, W, 3). `number`: which frame of the clip each drawn one belongs to. `like`: a
-    film, whose file keeps colour more coarsely than brightness; the pictures get their colours as coarse as it."""
+    """Pictures by the clip's frame numbers, (n, H, W, 3). `number`: which frame of the clip each drawn one belongs
+    to. `like`: a film, whose file keeps colour more coarsely than brightness; the pictures get their colours as
+    coarse as it."""
     coarse = _colour_grid(like) if like else None
 
     def read(frames: np.ndarray) -> np.ndarray:
@@ -66,8 +68,8 @@ def unbroken(frames: np.ndarray, count: int) -> np.ndarray:
 def identical(
     real: np.ndarray, drawn: np.ndarray, still: np.ndarray, folder: Path, fps: float, crf: int
 ) -> tuple[float, float]:
-    """Share of the `still` pixels, film and drawing, that do not change from one frame to the next once both have gone through one
-    encoder beside each other, as in the video that people see."""
+    """Share of the `still` pixels, film and drawing, that do not change from one frame to the next once both have
+    gone through one encoder beside each other, as in the video that people see."""
     path, width = folder / "still.mp4", real.shape[2]
     media.write_video(path, np.concatenate([real, drawn], 2), fps, crf)
     green = media.read_video(path, (2 * width, real.shape[1]))[..., 1]
@@ -76,7 +78,8 @@ def identical(
 
 
 def pairs(clip: Clip, frames: Frames, which: np.ndarray | None = None) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
-    """The clip's frame number, the real picture and the drawn one, pair after pair: `which` of the drawn frames, or all of them."""
+    """The clip's frame number, the real picture and the drawn one, pair after pair: `which` of the drawn frames, or
+    all of them."""
     index = same_moments(clip, frames)
     which = np.arange(len(index)) if which is None else which
     for part in (which[k : k + AT_ONCE] for k in range(0, len(which), AT_ONCE)):

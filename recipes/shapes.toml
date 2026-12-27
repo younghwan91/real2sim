@@ -1,0 +1,65 @@
+# The stick of the domino clip with the tape that holds it: `shapes.dress` on what `register.solve` measured, taken from the stage.
+#
+#     uv run r2s run recipes/shapes.toml
+#
+# By hand in here, read off the frames seen from straight above: which strips of tape there are, roughly where each one ends, what it
+# folds over, and the broken piece of wood beside the stick. The module moves the outlines onto the edges it measures.
+# All in mm, in the frame that turns with the stick: x along the bare wood next to the tape, y to its left, z up from the disc.
+
+[inputs]
+clip = "../runs/stage/domino/clip/001"
+masks = "../runs/stage/domino/masks/005"
+camera = "../runs/stage/domino/camera/002"
+assets = "../runs/stage/domino/assets/009"
+poses = "../runs/stage/domino/poses/008"
+
+[steps.dress]
+use = "shapes.dress"
+inputs = { clip = "clip", masks = "masks", camera = "camera", assets = "assets", poses = "poses" }
+
+[steps.dress.params]
+still = [[0, 84], [130, 240]]
+rounding_mm = 0.8
+check = { frames = [0, 95, 150, 239], window = [860, 100, 1275, 335] }
+
+# In the order in which they were stuck on, each one over those before it.
+# across: from right to left over the sheet; `y` from the axis or `beside` the middle of the stick, `z` from the disc or `over` its top
+
+[[steps.dress.params.tape]]
+name = "strip"
+along = [10, 44.5]
+knots = [
+  { y = [[10.4, -10.8], [31.7, -10.0], [39.9, -7.0], [43.9, -6.8]], over = -0.7 },
+  { y = [[10.4, -10.3], [31.7, -9.5], [39.9, -6.0], [43.9, -5.8]], over = 0.2 },
+  { beside = 1.9, over = 0.25 }, { beside = 3.3, over = -1.6 }, { beside = 4.4, z = 0.15 },
+]
+outline = [[9.9, -13.9], [34.3, -12.9], [42.1, -4.5], [44.0, -2.4], [43.7, 4.7], [9.2, 3.4]]
+
+[[steps.dress.params.tape]]
+name = "inner"
+along = [-6, 18]
+knots = [
+  { y = -24.5, z = 0.1 }, { y = -15.4, z = 0.1 }, { y = -10.8, over = -0.1 },
+  { beside = 1.8, over = 0.3 }, { beside = 5.3, z = 0.1 }, { y = 17.5, z = 0.1 },
+]
+outline = [[-0.1, -15.3], [0.0, -21.4], [0.4, -22.5], [3.6, -22.7], [9.2, -20.4], [15.4, -19.9], [16.8, -18.8], [16.3, -14.7], [14.6, 0.5], [12.7, 5.0], [11.8, 14.6], [10.4, 15.8], [-4.4, 13.4], [-4.7, 11.0], [-3.7, 4.2], [-1.8, -0.1], [-0.7, -6.2], [-0.2, -11.2]]
+
+[[steps.dress.params.tape]]
+name = "outer"
+along = [33.5, 58]
+knots = [
+  { y = -38, z = 0.1 }, { beside = -5.3, z = 0.1 }, { beside = -2.1, over = 0.3 },
+  { beside = 2.1, over = 0.3 }, { beside = 4.5, z = 0.1 }, { y = 18, z = 0.1 },
+]
+outline = [[41.2, -13.7], [41.5, -29.3], [42.2, -35.2], [45.6, -31.0], [50.4, -23.4], [52.2, -20.9], [55.8, -20.3], [55.8, -9.2], [55.4, 3.5], [55.3, 16.2], [46.0, 16.0], [39.8, 16.8], [41.0, 9.7], [40.5, 2.9], [38.5, -1.6], [35.1, -6.8]]
+
+[[steps.dress.params.pieces]]
+name = "stub"
+along = [9.3, 34.8]
+y = [[9.3, -8.5], [34.8, -7.5]]
+z = [[9.3, 1.9], [34.8, 2.4]]
+width = 3.7
+height = 3.5
+
+[results]
+assets = "dress"
