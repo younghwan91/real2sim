@@ -413,8 +413,18 @@ def cloth(job: Job) -> None:
     metrics = look_at.compare(real, drawn, rules, table, seen)
     notes = [f"drawn by {frames.renderer} ({frames.mode}), frames {number[0]} to {number[-1]} of the clip"]
     if around:
+        t = clip.t[number[-1]]
+        deeper = float(
+            run.sunk[(run.rollout.t > t - rules.end_s) & (run.rollout.t <= t)].mean() / film.sunk[around].mean() - 1
+        )
+        metrics["end_deeper_share"] = deeper
         notes.append(
-            f"the end of the drawing is held against frames {around[0]} to {around[-1]} of the film, in which the weight is as deep"
+            f"the end of the drawing is held against frames {around[0]} to {around[-1]} of the film, in which the weight is "
+            + (
+                "as deep"
+                if abs(deeper) < 0.02
+                else f"nearest in depth: the drawing is {abs(deeper):.0%} {'deeper' if deeper > 0 else 'less deep'}"
+            )
         )
     job.save("report", Report(metrics, notes=notes))
     if around:

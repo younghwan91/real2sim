@@ -30,6 +30,7 @@ BLUE, FEW, COAT, PRINT = (
 )  # the print: levels bluer than red, pixels in a row, brightest coat, rows it is high
 PARTS = {"coat": bends.COAT, "steel": bends.STEEL}  # materials of the weight's mesh
 INSIDE = 4  # px from the border of a part
+AROUND_CORD = 14  # rows on either side of the cord in which the cloth's brightness is read
 WALL, SHADE, GAP, STRAP = (
     3,
     (4, 110),
@@ -204,6 +205,8 @@ def back(film: Shown, other: Shown, rules: Rules) -> Numbers:
             folds(s, rules, m)[cv2.erode(m.astype(np.uint8), np.ones((5, 5))) > 0].std()
             for s, m in ((film, real), (other, made))
         ]
+        out |= {f"back_{side}_light_film": float(bright[0]), f"back_{side}_light_drawn": float(bright[1])}
+        out |= {f"back_{side}_folds_film": float(strong[0]), f"back_{side}_folds_drawn": float(strong[1])}
         found["back_light_off"].append(abs(bright[1] / bright[0] - 1))
         found["back_folds_off"].append(abs(np.log2(max(strong[1], 1e-3) / strong[0])))
     for name, values in found.items():
@@ -238,12 +241,29 @@ def parts(film: Shown, other: Shown) -> Numbers:
         if seen[1] is None:  # not drawn
             return {"parts_level_off": None, "parts_spread_off": None}
         out |= {f"{name}_level_film": float(seen[0][1]), f"{name}_level_drawn": float(seen[1][1])}
+        out |= {f"{name}_spread_film": float(np.ptp(seen[0])), f"{name}_spread_drawn": float(np.ptp(seen[1]))}
         off.append(abs(seen[1][1] - seen[0][1]))
         spread.append(abs(np.log2(max(np.ptp(seen[1]), 0.5) / max(np.ptp(seen[0]), 0.5))))
     return out | {
         "parts_level_off": float(max(off)) if off else None,
         "parts_spread_off": float(max(spread)) if spread else None,
     }
+
+
+def cord_wide(shown: Shown) -> float | None:
+    """px, how thick the dark cord looks: rows darker than halfway between it and the cloth around it, mean over the columns. No line
+    asks for it, but the eye does."""
+    line, grey, wide = seam.in_picture(levels(shown.light), shown.cloth), shown.grey, []
+    for x in np.flatnonzero(np.isfinite(line)):
+        first = max(int(line[x]) - AROUND_CORD, 0)
+        part = grey[first : int(line[x]) + AROUND_CORD + 1, x]
+        middle = int(line[x]) - first
+        half = (np.percentile(part, 80) + part[max(middle - 1, 0) : middle + 2].min()) / 2
+        light = np.flatnonzero(part >= half)
+        above, below = light[light < middle], light[light > middle]
+        if part[middle] < half and len(above) and len(below):
+            wide.append(below[0] - above[-1] - 1)
+    return float(np.mean(wide)) if len(wide) >= 50 else None
 
 
 def strap(film: Shown, other: Shown) -> Numbers:
@@ -351,12 +371,17 @@ def compare(film: Moments, other: Moments, rules: Rules, table: np.ndarray, star
         out["start_off"] = float(off[start_seen].mean())
         if other.before is not None:
             out["weight_shadow_off"] = weight_shadow((film.start, film.before), (other.start, other.before))
+            hanging = parts(film.before, other.before)
+            out |= {
+                f"hanging_{name}": value for name, value in hanging.items() if "_level_" in name or "_spread_" in name
+            }
         if other.end is not None:
             out["wall_light_off"] = wall((film.start, film.end), (other.start, other.end))
     if other.end is not None:
         out |= front(film.end, other.end, rules) | back(film.end, other.end, rules) | parts(film.end, other.end)
         seen = [print_seen(s) for s in (film.end, other.end)]
         out |= {"print_seen_film": seen[0], "print_seen_drawn": seen[1], "print_seen_off": abs(seen[1] - seen[0])}
+        out |= {"cord_wide_film": cord_wide(film.end), "cord_wide_drawn": cord_wide(other.end)}
         out["table_gap_off"] = table_gap(film.end, other.end, table)
         out |= strap(film.end, other.end)
     return out

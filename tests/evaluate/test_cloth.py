@@ -46,6 +46,7 @@ class Painted:
     print_: bool = True
     coat: float = 1.0
     glint: float = 0.8  # of the bare iron
+    cord: float = 5.0  # px thick
     strap: bool = True
     band: float = 0.8  # light on the wall right of the weight, where a shadow lies at the end
     shadow: float = 0.3  # of the hanging weight on the pillow
@@ -70,7 +71,7 @@ class Painted:
         if near:
             cloth_ = cloth_ * (1 - self.shadow * np.exp(-((X - 400) ** 2 + (Y - 340) ** 2) / 70**2))
         light = np.where(seen, cloth_, light)
-        light = np.where(seen & (np.abs(Y - 500 - 10 * np.sin(X / 60)) < 2.5), 0.002, light)
+        light = np.where(seen & (np.abs(Y - 500 - 10 * np.sin(X / 60)) < self.cord / 2), 0.002, light)
         light = np.where(steel, 0.03 * (1 + self.glint * np.sin(X / 4)), light)
         light = np.where(body, 0.007 * self.coat * (1 + 0.3 * np.sin(X / 9)), light)
         light = np.where(strap & self.strap, 0.02, light)
@@ -160,6 +161,19 @@ def test_every_mistake_breaks_its_line(mistake: str) -> None:
 def test_every_line_has_its_mistake() -> None:
     asked = {line["metric"].partition("/")[2] for line in gates.lines(FILE, "look")}
     assert asked == set().union(*(expected for _, expected in WRONG.values()))
+
+
+def test_numbers_beside_the_lines_say_which_part_it_is() -> None:
+    same, made = score(Painted()), score(Painted(cord=9.0, coat=2.0, back_folds=0.03))
+    assert same["cord_wide_film"] == pytest.approx(5, abs=0.4) and same["cord_wide_drawn"] == pytest.approx(5, abs=0.4)
+    assert made["cord_wide_drawn"] == pytest.approx(9, abs=0.5)
+    assert (
+        made["coat_level_drawn"] > 1.3 * made["coat_level_film"]
+        and made["hanging_coat_level_drawn"] > 1.3 * made["hanging_coat_level_film"]
+    )
+    assert made["steel_level_drawn"] == pytest.approx(made["steel_level_film"], rel=0.05)
+    for side in ("left", "right"):
+        assert made[f"back_{side}_folds_drawn"] < 0.6 * made[f"back_{side}_folds_film"]
 
 
 def test_what_is_not_drawn_is_not_measured() -> None:
