@@ -48,7 +48,7 @@ def cached(scene: str, **arguments: Any) -> Truth:
 
 
 def _key(scene: str, arguments: dict[str, Any]) -> str:
-    files = [*HERE.glob("*.py"), *(HERE.parent / "contract").glob("*.py")]
+    files = [*HERE.glob("*.py"), *(HERE / "pillow_run").glob("*"), *(HERE.parent / "contract").glob("*.py")]
     engine = (HERE.parent / "engines" / "mujoco").glob("*.py")
     digest = hashlib.sha256()
     for file in sorted([*(f for f in files if f.name not in OTHERS), *engine]):

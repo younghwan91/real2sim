@@ -58,3 +58,15 @@ def truth_slide_bounce(synth: Callable[..., Truth]) -> Truth:
 def truth_stack_push(synth: Callable[..., Truth]) -> Truth:
     """A driver pushes and turns a textured bracket of three convex pieces that carries a can. Held-out view `right`."""
     return synth("stack_push", size=SMALL, views=("right",))
+
+
+@pytest.fixture(scope="session")
+def truth_pillow(synth: Callable[..., Truth]) -> Truth:
+    """A hand lets a weight down on a pillow, 2 s: soft nodes, a strap, and `tracks` on the cloth. 11 ms exposure, all rows
+    at once. Main view only."""
+    from real2sim.synth.bending import RUN
+
+    if not (RUN / "about.json").exists():
+        pytest.skip("the kept run of the pillow, src/real2sim/synth/pillow_run, is not in the repository yet")
+    camera = CameraProfile(vignette=[-0.10, -0.05, 0.0], shutter_s=0.011, noise=[1.5e-4, 2e-6])
+    return synth("pillow", size=SMALL, frames=60, views=(), camera=camera)

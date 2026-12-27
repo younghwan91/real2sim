@@ -55,6 +55,32 @@ def film(job: Job) -> None:
         truth.dir(name).rename(job.outputs[name])
 
 
+@module(
+    "synth.pillow",
+    inputs={},
+    outputs={name: TYPES[name] for name in (*TRUTH, "tracks")},
+    params={
+        "seed": 0,  # light, table, pattern of the cloth, followed places
+        "size": (640, 360),
+        "fps": 30.0,
+        "frames": None,  # None: all of the kept run, 4 s
+        "samples": 8,
+        "look": {"shutter_s": 0.011, "readout_s": 0.0},  # fields of the camera profile that differ from `generate.LOOK`
+    },
+    runtime=Runtime(cpu=2),
+)
+def pillow(job: Job) -> None:
+    """A weight let down on a pillow, with its truth and followed places on the cloth."""
+    from . import bending
+    from .generate import LOOK
+
+    p = dict(job.params)
+    look = dataclasses.replace(LOOK, **p.pop("look"))
+    truth = bending.make(job.scratch / "film", camera=look, views=(), **p | {"size": tuple(p["size"])})
+    for name in job.outputs:
+        truth.dir(name).rename(job.outputs[name])
+
+
 @module("synth.segment", inputs={"masks": Masks, "clip": Clip}, outputs={"masks": Masks})
 def segment(job: Job) -> None:
     """For `segment.track`: the masks of the frames that the clip has. A held-out take is cut before anything looks at it."""
