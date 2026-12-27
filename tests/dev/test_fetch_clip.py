@@ -69,3 +69,16 @@ def test_a_path_cannot_leave_the_folder(box, capsys):
     assert tool.main(["falling"]) == 1
     assert "outside the clip's folder" in capsys.readouterr().out
     assert not (folder.parent / "outside.mp4").exists()
+
+
+def test_take_2_comes_only_when_it_is_asked_for(box, capsys):
+    tool, folder, _, _ = box
+    source = json.loads((folder / "source.json").read_text())
+    (one,) = source["files"]
+    source["files"] = [one | {"path": f"full/{name}.mp4"} for name in ("take-1_a", "take-2_a", "take-20_a")]
+    (folder / "source.json").write_text(json.dumps(source))
+    assert tool.main(["falling"]) == 0
+    assert {file.name for file in (folder / "full").iterdir()} == {"take-1_a.mp4", "take-20_a.mp4"}
+    assert "2 of 2 files here, 1 of take 2 left out (--held-out)" in capsys.readouterr().out
+    assert tool.main(["--held-out", "falling"]) == 0
+    assert (folder / "full/take-2_a.mp4").exists() and "3 of 3 files here\n" in capsys.readouterr().out

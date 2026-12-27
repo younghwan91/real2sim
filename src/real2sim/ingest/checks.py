@@ -78,6 +78,25 @@ def camera_motion(frames: np.ndarray, picks: Sequence[int]) -> np.ndarray:
     return motion
 
 
+def motion_in(frames: np.ndarray, picks: Sequence[int], boxes: Sequence[Sequence[int]]) -> np.ndarray:
+    """How far what lies in the boxes has moved since the first frame, in pixels, for each frame of `picks`: the median of
+    the boxes, right up to about 2 px. NaN when a box has no edges in two directions. For a clip in which nearly everything
+    moves; the boxes lie on things that cannot."""
+    parts = [np.s_[y0:y1, x0:x1] for x0, y0, x1, y1 in boxes]
+    grey = [cv2.cvtColor(np.asarray(frames[i]), cv2.COLOR_RGB2GRAY).astype(np.float32) for i in (0, *picks)]
+    first, *later = (cv2.GaussianBlur(g, (0, 0), 1.0) for g in grey)
+    motion = np.empty((len(boxes), len(picks)))
+    for b, part in enumerate(parts):
+        slopes = np.stack([(g - g.mean()).ravel() for g in np.gradient(first[part])])
+        if np.linalg.eigvalsh(slopes @ slopes.T)[0] < 0.1 * slopes.shape[1]:  # as `strong` in `camera_motion`
+            motion[b] = np.nan
+            continue
+        for n, now in enumerate(later):
+            change = (now[part] / now[part].mean() - first[part] / first[part].mean()) * first[part].mean()
+            motion[b, n] = np.hypot(*np.linalg.solve(slopes @ slopes.T, slopes @ change.ravel()))
+    return np.median(motion, 0)
+
+
 def _texture(frame: np.ndarray, scale: int) -> np.ndarray:
     """Grey values of a smaller picture without the slow changes that shadows make."""
     grey = cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2GRAY).astype(np.float32)

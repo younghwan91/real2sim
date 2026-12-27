@@ -153,3 +153,25 @@ def test_noise_is_that_of_the_file_whatever_the_scene_colours() -> None:
 def test_rows_are_exposed_one_after_another_around_the_frame_time() -> None:
     t = geom.row_time(1.0, np.array([0.5, 360.0, 719.5]), 720, 0.03)
     np.testing.assert_allclose(t, [1 - 0.015, 1.0, 1 + 0.015], atol=5e-5)
+
+
+def test_a_clip_whose_exposure_drifts_comes_back() -> None:
+    drift = 1 + 0.13 * np.linspace(0, 1, 5)[:, None] * [1.0, 0.98, 1.02]
+    alpha = np.zeros((H, W), np.float32)
+    alpha[10:30, 20:40] = 1
+    made = layers(color=alpha[..., None] * [0.5, 0.3, 0.1], alpha=alpha)
+    still = scene(psf_px=0.42, vignette=[-0.1, 0, 0], gain=[0.9, 1.0, 1.1], colors=geom.P3_TO_SRGB)
+    moving = scene(**{**vars(still.camera), "gain_t": drift.tolist()})
+    steady = linear(made, still)
+    for f, gain in enumerate(drift):
+        shown = moving.camera.to_linear(look.finish(made, moving, 0, frame=f))
+        np.testing.assert_allclose(shown / gain, steady, atol=1e-4, err_msg="plate and things alike")
+    with pytest.raises(ValueError, match="say which frame"):
+        look.finish(made, moving, 0)
+    np.testing.assert_array_equal(look.finish(made, still, 0, frame=3), look.finish(made, still, 0))
+
+
+def test_an_exposure_is_a_positive_colour_for_every_frame() -> None:
+    assert scene(gain_t=[[1.0, 1, 1], [1.1, 1.1, 1.1]]).check() == []
+    assert scene(gain_t=[[1.0, 1, 0]]).check() == ["camera.gain_t must be positive"]
+    assert "camera.gain_t has shape" in scene(gain_t=[[1.0, 1]]).check()[0]

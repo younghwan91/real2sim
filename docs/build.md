@@ -13,7 +13,8 @@ One area of the code, one job. Areas meet only in the contract types and in the 
 repository yet. What is there has not all been proven: see "Merged, not proven".
 
 From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account; `domino.toml` and `segment.toml` need one too, and the clip:
-`uv run python scripts/dev/fetch_clip.py physiq-block-domino` (82 MB). `toy.toml` only explains the format. All other recipes try one area
+`uv run python scripts/dev/fetch_clip.py physiq-block-domino`. `domino.toml` also needs `--held-out`, because it starts its prediction from the
+first 81 frames of take 2; without it take 2 stays away, as the exam of the clip. `toy.toml` only explains the format. All other recipes try one area
 on results in the stage, which is not in the repository.
 
 | Area | Modules (inputs → outputs) |
@@ -31,7 +32,7 @@ on results in the stage, which is not in the repository.
 | `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
-| `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead; the agent's page `docs/new-clip.md` † |
+| `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
@@ -74,8 +75,8 @@ track, and a look put together by a script. It was not drawn again.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3.
 - `shapes.dress` has not run as a step of a recipe in this version.
-- `r2s new` (`intake`) does not find the same things on every computer: of its tests on synthetic clips all pass on one, and on GitHub two to four fail, not
-  always the same ones; a hand or a pale block is then missed. Why is not known. Look at the picture sheet before you trust a draft.
+- `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
+  a thing without a warning. Compare `sheet.jpg` with the list before you go on.
 - `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
   weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
   front page, its stick and tape are farther.

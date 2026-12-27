@@ -14,8 +14,8 @@ from .artifacts import Appearance, CameraProfile
 class Layers:
     """One frame of rendered light: linear, on the clip's grid, blurred by motion and focus, before the lens.
 
-    `lit`, `open`, `gloss0` and `gloss1` describe the surfaces the plate shows. They are drawn as if the simulated things
-    were invisible to the camera, so they are defined under the things too. Every array but `alpha` is a sum over the
+    `lit`, `open`, `gloss0` and `gloss1` describe the surfaces the plate shows. Under the things, where the camera cannot see
+    them, they continue what is next to them, because the lens blur mixes both. Every array but `alpha` is a sum over the
     lamps, so the layers of single lamps can be added, see `mix`.
     """
 
@@ -57,15 +57,21 @@ def behind(layers: Layers, look: Appearance) -> np.ndarray:
     return (look.plate - mirrored) * blur(layers.shadow, p.psf_px) + after * share
 
 
-def finish(layers: Layers, look: Appearance, seed: int) -> np.ndarray:
+def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None) -> np.ndarray:
     """Compose one frame over the plate and add what the camera does. Returns display values 0..1, (H, W, 3) float32.
 
-    The plate gets noise only when the noise of the clip changes from frame to frame.
+    The plate gets noise only when the noise of the clip changes from frame to frame. `frame`: which one of the clip it is;
+    a camera whose exposure moves (`CameraProfile.gain_t`) has to know.
     """
     p = look.camera
     cover = blur(layers.alpha, p.psf_px)[..., None]
     things = sharpen(blur(layers.color * lens(p, layers.alpha.shape), p.psf_px), p.sharpen)
-    light = p.recorded(behind(layers, look) * (1 - cover) + things)  # the noise was measured in the file
+    light = behind(layers, look) * (1 - cover) + things
+    if p.gain_t:
+        if frame is None:
+            raise ValueError("the exposure of this camera moves: say which frame of the clip is drawn")
+        light = light * np.float32(p.gain_t[frame])
+    light = p.recorded(light)  # the noise was measured in the file
     grain = noise(light, p, 0 if p.noise_frozen else seed)
     return soften_color(p.encode(light + (grain * cover if p.noise_frozen else grain)), cover, p.chroma_px)
 

@@ -3,6 +3,9 @@
 
     fetch_clip.py                        # the clips there are, their size, licence and how much of each is here
     fetch_clip.py physiq-block-domino
+    fetch_clip.py --held-out physiq-block-domino       # take 2 as well: for the exam only
+
+Take 2 of a clip is held out for scoring: its files stay where they are unless they are asked for.
 
 Media stays out of git; its address, size and sha256 are in git. A file that is there already with the right
 hash is left alone, one with another hash is named and not replaced. Nothing downloaded is executed.
@@ -13,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +24,10 @@ from functools import partial
 from pathlib import Path
 
 CLIPS = Path(__file__).resolve().parents[2] / "data" / "clips"
+
+
+def held_out(path: str) -> bool:
+    return re.search(r"take-0*2(?!\d)", path) is not None
 
 
 def digest(path: Path) -> str | None:
@@ -56,7 +64,8 @@ def fetch(folder: Path, entry: dict) -> str | None:
     return None
 
 
-def main(names: list[str]) -> int:
+def main(words: list[str]) -> int:
+    whole, names = "--held-out" in words, [word for word in words if word != "--held-out"]
     if not names:
         for file in sorted(CLIPS.glob("*/source.json")):
             source = json.loads(file.read_text())
@@ -70,10 +79,12 @@ def main(names: list[str]) -> int:
     failed = []
     for name in names:
         folder = CLIPS / name
-        entries = json.loads((folder / "source.json").read_text())["files"]
+        listed = json.loads((folder / "source.json").read_text())["files"]
+        entries = [entry for entry in listed if whole or not held_out(entry["path"])]
         with ThreadPoolExecutor(8) as pool:
             problems = [problem for problem in pool.map(partial(fetch, folder), entries) if problem]
-        print(f"{name}: {len(entries) - len(problems)} of {len(entries)} files here")
+        left = f", {len(listed) - len(entries)} of take 2 left out (--held-out)" if len(entries) < len(listed) else ""
+        print(f"{name}: {len(entries) - len(problems)} of {len(entries)} files here{left}")
         failed += problems
     print("\n".join(failed), end="\n" if failed else "")
     return bool(failed)

@@ -380,7 +380,7 @@ LOOKS = {"visual", "texture", "method"}  # what may differ between a thing as it
 def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
     """A thing that is drawn elsewhere, or in another shape, than it is simulated. What is only `background` is never simulated."""
     wrong = []
-    simulated, drawn = ({a.id: a for a in s.items if a.role != "background"} for s in (assets, dressed))
+    simulated, drawn = ({a.id: a for a in s.items if a.role not in ("background", "drawn")} for s in (assets, dressed))
     if set(simulated) != set(drawn):
         return Finding(False, f"simulated are {', '.join(simulated)}, drawn {', '.join(drawn)}")
     if assets.metric != dressed.metric or assets.size_sigma != dressed.size_sigma:
