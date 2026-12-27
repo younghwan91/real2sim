@@ -172,7 +172,8 @@ every clip. Every other module copies the role from `masks`.
   under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. With a `width` it also resists
   turning: a flat band of width w that is l long and pulls with T newtons turns the body back with T w² / (12 l) newton metres per radian, about the line up
   to the hand (`Rope.twist`), because a twisted band lifts what hangs on it. `turn` is how far the body has to turn from its first state until the
-  band is flat. An engine that does not apply this refuses a scene whose rope has a width (`only_simulated`). A loop counts as wider than its band: a cord whose two halves are a apart below and b apart above as √(3 a b). The hand lets its end down at a constant speed, slows down when the thing below
+  band is flat. An engine that does not apply this refuses a scene whose rope has a width (`only_simulated`). A loop counts as wider than its band: with its two strands a apart below and b above the moment is T a b / (4 l), that of
+  a flat band √(3 a b) wide. Around a bar they are as far apart as the bar is thick. The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
   where `pull` is its plain mean over the last 0.1 s and not a fading one (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
   something. Before that the hand is an outside driver like any other: its upper end may follow the way that was measured (`path`), up to

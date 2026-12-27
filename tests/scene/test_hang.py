@@ -343,6 +343,12 @@ def test_a_band_turns_the_weight_back(truth: Path, tmp_path: Path, told: float |
     assert first + rope.turn == pytest.approx(0, abs=np.radians(3)), "there the band is flat"
 
 
+def test_a_loop_is_as_wide_as_the_bar_it_runs_around(truth: Path, tmp_path: Path) -> None:
+    """Two strands, d apart, resist with T d^2 / (4 l), a flat band w wide with T w^2 / (12 l)."""
+    (rope,) = built(truth, tmp_path, rope_width="bar").ropes
+    assert rope.width == pytest.approx(np.sqrt(3) * 2 * pillow.HANDLE[2], rel=0.03)
+
+
 def test_without_a_band_that_resists_none_is_found(truth: Path, tmp_path: Path) -> None:
     (rope,) = built(truth, tmp_path, t0=1.15, rope_width="seen").ropes
     assert (rope.width, rope.turn) == (0, 0)

@@ -57,11 +57,11 @@ inputs = { tracks = "points", camera = "shape", assets = "shape", poses = "place
 
 # ---- how it moves by itself ----
 
-[steps.scene] # the band: 0.66 m from the bar to the hand and 1.34 times its own length, while it carries the whole kettlebell. It resists
-# turning; as it is a loop, how much is read from the way in which the kettlebell's turning slows down
+[steps.scene] # the band: 0.66 m from the bar to the hand and 1.34 times its own length, while it carries the whole kettlebell. It is a
+# loop around the bar and so resists turning. The step also notes how much it would have to by the way in which the turning slows down
 use = "scene.build"
 inputs = { camera = "shape", assets = "shape", poses = "place" }
-params = { t0 = 1.5, rope_frames = [60, 84], rope_m = 0.66, rope_stretch = 1.34, rope_width = "seen" }
+params = { t0 = 1.5, rope_frames = [60, 84], rope_m = 0.66, rope_stretch = 1.34, rope_width = "bar" }
 
 [steps.prior] # `measured`: what the band says about the hand, read off its width
 use = "sysid.priors"

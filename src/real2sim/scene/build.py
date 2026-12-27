@@ -32,7 +32,7 @@ def scene(
     rope_frames: list[int] | None,
     rope_m: float,
     rope_stretch: float,
-    rope_width: float | Literal["seen"] | None = None,
+    rope_width: float | Literal["bar", "seen"] | None = None,
 ) -> tuple[Scene, dict[str, Any]]:
     if not camera.metric == assets.metric == poses.metric:
         raise Refused("mixed_scale", "camera, assets and poses must agree on whether lengths are metres")

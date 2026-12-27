@@ -37,7 +37,7 @@ def hang(
     t0: float,
     length: float,
     stretch: float,
-    width: float | Literal["seen"],
+    width: float | Literal["bar", "seen"],
     first: float,
     series: tuple[np.ndarray, ...],
 ) -> tuple[start.State, Rope, dict[str, Any]]:
@@ -63,14 +63,18 @@ def hang(
     # 1/s^2 for a band 1 m wide: `Rope.twist` under the whole weight over the thing's inertia about the upward axis
     back = geom.GRAVITY / (12 * length * (up @ axes) ** 2 @ asset.inertia)
     used = t >= t0 - 1e-9
-    (yaw, spin, flat), width, uneven_turn = _turning(t[used] - t0, np.unwrap(off[used, 2]), even[used], back, width)
+    above, thick = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
+    # A loop around a bar hangs in two strands as far apart as the bar is thick, see `Rope.width`
+    told = float(np.sqrt(3) * thick) if width == "bar" else width
+    seen = t[used] - t0, np.unwrap(off[used, 2]), even[used], back
+    (yaw, spin, flat), width, uneven_turn = _turning(*seen, told)
     if uneven_turn > TURNS:
         raise Refused(
             "starts_too_early", f"{asset.id} turns by {np.degrees(uneven_turn):.0f} degrees unevenly from t0 on"
         )
     turned = geom.quat_mul(geom.rotvec_to_quat([0, 0, yaw]), turned)
     up = geom.quat_to_mat(turned)[2]
-    above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
+    above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)[0]
     rows = np.append(t0, t[t > t0 + 1e-6])
     hand = Rope(rope, asset.id, (up * above).tolist(), [], 0.0, float(rows[-1]), width=width, turn=flat,
                 **({"stretch": stretch, "length": length} if stretch > 1 else {}))  # fmt: skip
@@ -118,7 +122,8 @@ def hang(
     )
     notes = {"speed_mm_s": 1e3 * speed, "drift_mm_s": (1e3 * velocity[:2]).round(1).tolist(), "uneven_mm": 1e3 * float(uneven),
              "measured_until_s": float(rows[-1]), "turns_deg_s": np.degrees(spin), "uneven_turn_deg": np.degrees(uneven_turn),
-             "band_width_mm": 1e3 * width, "band_is_flat_after_deg": np.degrees(flat),
+             "band_width_mm": 1e3 * width, "band_width_by_the_turning_mm": 1e3 * _turning(*seen, "seen")[1],
+             "band_is_flat_after_deg": np.degrees(flat),
              "lean_deg": np.degrees(np.arccos(up[2])), "held_above_mm": 1e3 * above, "frames": int(even.sum())}  # fmt: skip
     return start.State(at[0], turned, speeds[0], np.array([0, 0, spin]), int(even.sum())), hand, notes
 
@@ -171,17 +176,32 @@ def _local(t: np.ndarray, pos: np.ndarray, now: float, swings: np.ndarray) -> tu
     return *found[:3], errors @ errors.swapaxes(1, 2), (left**2).sum(0) / max(len(near) - 4, 1)
 
 
-def _held(shape: mesh.Mesh, up: np.ndarray) -> float:
+def _held(shape: mesh.Mesh, up: np.ndarray) -> tuple[float, float]:
     """How far above the centre of mass the strap holds: at the underside of the highest bar on the vertical through it, or
-    on top of a thing without one. There the thing hangs still in the tilt that was measured."""
-    a, b, c = np.moveaxis(shape.vertices[shape.faces], 1, 0)
-    side = np.cross(b - a, c - a)
-    through = side @ up
-    ahead = np.divide((side * a).sum(1), through, out=np.full(len(a), -1.0), where=np.abs(through) > 1e-12)
-    p = ahead[:, None] * up
-    inside = [(np.cross(y - x, p - x) * side).sum(1) >= 0 for x, y in ((a, b), (b, c), (c, a))]
-    hit = np.all(inside, axis=0) & (ahead > 0)
-    under, over = ahead[hit & (through < 0)], ahead[hit & (through > 0)]
+    on top of a thing without one. There the thing hangs still in the tilt that was measured. And how thick that bar is from one
+    side to the other, m; 0 without one."""
+    levels = _crossings(shape, np.zeros(3), up)
+    levels = levels[levels[:, 0] > 0]
+    under, over = levels[levels[:, 1] < 0, 0], levels[levels[:, 1] > 0, 0]
     if not len(over):
         raise Refused("not_held", "the drawn mesh does not enclose its centre of mass")
-    return float(under.max() if len(under) else over.max())
+    if not len(under):
+        return float(over.max()), 0.0
+    middle, one = (under.max() + over.max()) / 2 * up, np.cross(up, np.eye(3)[np.abs(up).argmin()])
+    one, thick = one / np.linalg.norm(one), []
+    for turn in np.radians(np.arange(0, 180, 3)):
+        sides = _crossings(shape, middle, np.cos(turn) * one + np.sin(turn) * np.cross(up, one))[:, 0]
+        thick.append(sides[sides > 0].min(initial=np.inf) - sides[sides < 0].max(initial=-np.inf))
+    return float(under.max()), float(min(thick))
+
+
+def _crossings(shape: mesh.Mesh, start: np.ndarray, way: np.ndarray) -> np.ndarray:
+    """(N, 2) where a line crosses a closed mesh: how far from its start, m, and above 0 where it leaves the solid."""
+    a, b, c = np.moveaxis(shape.vertices[shape.faces] - start, 1, 0)
+    side = np.cross(b - a, c - a)
+    through = side @ way
+    ahead = np.divide((side * a).sum(1), through, out=np.full(len(a), np.nan), where=np.abs(through) > 1e-12)
+    p = ahead[:, None] * way
+    inside = [(np.cross(y - x, p - x) * side).sum(1) >= 0 for x, y in ((a, b), (b, c), (c, a))]
+    hit = np.all(inside, axis=0) & np.isfinite(ahead)
+    return np.stack([ahead[hit], through[hit]], 1)

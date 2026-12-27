@@ -69,8 +69,11 @@ def test_a_loose_cover_is_woven() -> None:
     shear = "/materials/pillow:cover_shear"
     assert shear not in numbers() and set(numbers(cover="loose")) == set(numbers()) | {shear}
     q = numbers(cover="loose")[shear]
-    assert q.value == 45 and q.log and q.lo < 17 and q.hi > 230
-    assert np.abs(np.log([17 / q.value, 230 / q.value]) / q.sigma).max() < 2.6, "what was measured is likely"
+    cotton = (
+        np.array([0.45, 0.52, 1.75, 2.65]) * 9.80665 * np.degrees(1) / 100 * 10
+    )  # four plain weaves, gf/(cm deg) -> N/m
+    assert q.log and q.value == pytest.approx(np.exp(np.log(cotton).mean()), rel=0.02)
+    assert np.abs(np.log(cotton / q.value) / q.sigma).max() < 2.1, "every one that was measured is likely"
 
 
 def test_a_pillow_that_only_stands_there_needs_friction_and_no_mass() -> None:
