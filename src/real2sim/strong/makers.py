@@ -36,14 +36,13 @@ class Gated:
         return CACHE / self.repo.split("/")[1] / self.revision[:12]
 
     def weights(self) -> Path:
-        """Their folder, for a module's container. When nobody has brought them yet, a refusal that says how to."""
+        """Their folder, for a module's container. When nobody has brought them yet, an error that says how to, and no refusal: that would be
+        kept as the result of the step, also when they are there."""
         if all((self.folder / name).is_file() for name in self.files):
             return self.folder
-        from ..contract import Refused  # not above: `fetch.py` runs where only Python's own library is
-
         name = next(name for name, model in MODELS.items() if model is self)
         how = f"`python -m real2sim.strong.fetch {name}` brings them, `python -m real2sim.strong.probe` says who may"
-        raise Refused("no_weights", f"those of {self.title} are given out by hand: {how}")
+        raise FileNotFoundError(f"the weights of {self.title} are given out by hand: {how}")
 
     def address(self, name: str) -> str:
         return f"{self.repo}/resolve/{self.revision}/{name}"
