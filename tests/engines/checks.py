@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +28,7 @@ from real2sim.scene import mjcf
 G = geom.GRAVITY
 UPRIGHT = (1.0, 0.0, 0.0, 0.0)
 BLOCK, ROUND = (0.015, 0.025, 0.075), 0.001  # m: the blocks of the first real clip
+FLAT = (0.05, 0.05, 0.02)
 
 
 @dataclasses.dataclass
@@ -319,7 +320,76 @@ def _lasting(values: np.ndarray, samples: int) -> float:
     return float(windows.min(-1).max())
 
 
-CHECKS = [rest, slide, own_friction, rebound, tip, lean_and_slide, carried, above]
+def turn_and_slide(engine: str, **settings) -> dict[str, float]:
+    """A flat tile slides and spins at once. Friction at each corner points against that corner's own way, so the two
+    motions share it: a tile that spins slides further."""
+    mu, speed, spin, size, r = 0.3, 0.6, 20.0, (0.06, 0.06, 0.004), 0.0005
+    corners = (size[0] / 2 - r) * np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]])
+    _, _, inertia = mesh.solid(mesh.box(size, r))
+
+    def motion(_, s: np.ndarray) -> list[float]:
+        c, d = np.cos(s[2]), np.sin(s[2])
+        at = corners @ np.array([[c, d], [-d, c]])
+        way = s[3:5] + s[5] * np.stack([-at[:, 1], at[:, 0]], -1)
+        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-5)
+        load = np.full(4, G / 4)
+        for _ in range(4):  # friction below the middle of the tile presses its front corners down
+            pull = -mu * load[:, None] * way
+            load = G / 4 - at @ pull.sum(0) * size[2] / 2 / (4 * corners[0, 0] ** 2)
+        return [*s[3:], *pull.sum(0), (at[:, 0] * pull[:, 1] - at[:, 1] * pull[:, 0]).sum() / inertia[2, 2]]
+
+    exact = solve_ivp(motion, (0, 1), [0, 0, 0, speed, 0, spin], method="LSODA", rtol=1e-8, atol=1e-10).y[:, -1]
+    tile = Thing(box(size, r), (0, 0, size[2] / 2), linvel=(speed, 0, 0), angvel=(0, 0, spin))
+    made = run(engine, {"tile": tile}, {"block__support:friction": mu}, 1.0, **settings)
+    quat = made.quat["tile"]
+    turned = np.unwrap(2 * np.arctan2(quat[:, 3], quat[:, 0]))[-1]
+    return {
+        "way_percent": 100 * (made.pos["tile"][-1, 0] / exact[0] - 1),
+        "turn_percent": 100 * (turned / exact[2] - 1),
+        "aside_mm": 1e3 * (made.pos["tile"][-1, 1] - exact[1]),
+    }
+
+
+def slide_apart(engine: str, **settings) -> dict[str, float]:
+    """The lower of two blocks is given a speed: it slides out from under the upper one until both go at one speed. Then
+    they slide on together, and the upper one, held by half of what friction can do, must not creep."""
+    table, top, speed = 0.1, 0.2, 0.5
+    pile = {"low": Thing(box(FLAT), (0, 0, 0.01), linvel=(speed, 0, 0)), "high": Thing(box(FLAT), (0, 0, 0.03))}
+    made = run(engine, pile, {"block__support:friction": table, "block__block:friction": top}, 0.6, **settings)
+    rate = 2 * (top + table) * G  # at which the two speeds approach each other
+    apart = made.pos["low"][:, 0] - made.pos["high"][:, 0]
+    one_speed = float(np.interp(speed / rate, made.t, apart))
+    return {
+        "slip_percent": 100 * (one_speed / (speed**2 / (2 * rate)) - 1),
+        "creep_mm": 1e3 * (apart[-1] - one_speed),
+        "height_mm": 1e3 * (made.pos["high"][-1, 2] - 0.03),
+    }
+
+
+def pushed_out(engine: str, **settings) -> dict[str, float]:
+    """A wall pushes the lower of two blocks away. The upper one is dragged along by friction alone: it has gone
+    mu g t^2 / 2 as long as it slips, however hard the wall hits."""
+    top, speed, seconds = 0.2, 0.25, 0.1
+
+    def push(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        x = speed * np.maximum(t, 0) - 0.03
+        return np.stack([x, np.zeros(len(t)), np.full(len(t), 0.0085)], -1), np.tile(UPRIGHT, (len(t), 1))
+
+    wall = Thing(box((0.01, 0.06, 0.013), 0.0), (-0.03, 0, 0.0085), role="driver", surface="wall", motion=push)
+    things = {"low": Thing(box(FLAT), (0, 0, 0.01)), "high": Thing(box(FLAT), (0, 0, 0.03)), "wall": wall}
+    values = {"block__support:friction": 0.1, "block__block:friction": top, "block__wall:friction": 0.1}
+    made = run(engine, things, values, seconds, **settings)
+    assert speed / (top * G) > seconds, "the upper block must still slip at the end"
+    gap = made.pos["low"][:, 0] - made.pos["wall"][:, 0] - 0.03
+    return {
+        "way_percent": 100 * (made.pos["high"][-1, 0] / (top * G * seconds**2 / 2) - 1),
+        "gap_to_wall_mm": 1e3 * np.abs(gap[made.t > seconds / 2]).max(),
+    }
+
+
+CHECKS = [
+    rest, slide, own_friction, rebound, tip, lean_and_slide, carried, above, turn_and_slide, slide_apart, pushed_out,
+]  # fmt: skip
 LIMITS: dict[str, dict[str, float]] = {  # by the start of the number's name
     "rest": {"height_mm": 0.5, "drift_mm_per_s": 0.05},
     "slide": {"distance": 3.0, "sideways": 1.0},
@@ -329,13 +399,19 @@ LIMITS: dict[str, dict[str, float]] = {  # by the start of the number's name
     "lean_and_slide": {"foot": 3.0, "angle": 3.0},
     "carried": {"lag_deg": 1.0, "outward_mm": 0.5, "twist_deg": 1.0, "gap_to_wall_mm": 0.5},
     "above": {"at_rest_mm": 0.5, "for_10ms_mm": 2.0},
+    "turn_and_slide": {"way": 3.0, "turn": 3.0, "aside": 1.0},
+    "slide_apart": {"slip": 3.0, "creep": 1.0, "height": 0.5},
+    "pushed_out": {"way": 3.0, "gap_to_wall_mm": 1.0},
 }
 
 
-def demand(check: Callable[..., dict[str, float]], engine: str, **settings) -> dict[str, float]:
+def demand(
+    check: Callable[..., dict[str, float]], engine: str, bounces: Sequence[float] = (0.0, 0.3), **settings
+) -> dict[str, float]:
     """Run a check, plain and with things that bounce, and fail with the numbers that are over their limit."""
-    numbers = check(engine, **settings)
-    numbers |= {f"{k}, bouncing": v for k, v in check(engine, bounce=0.3, **settings).items()}
+    numbers = {}
+    for bounce in bounces:
+        numbers |= {f"{k}, bouncing" if bounce else k: v for k, v in check(engine, bounce=bounce, **settings).items()}
     limits = LIMITS[check.__name__]
     over = {k: round(float(v), 3) for k, v in numbers.items() if not abs(v) <= _limit(k, limits)}
     assert not over, f"{check.__name__} on {engine}: {over} over {limits}"
