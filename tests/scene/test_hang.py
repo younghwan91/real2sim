@@ -1,6 +1,8 @@
 """`scene.build` on a pillow and a weight that a hand lets down on a strap: a scene whose truth is a formula."""
 
+from dataclasses import replace
 from pathlib import Path
+from shutil import copytree
 
 import numpy as np
 import pytest
@@ -192,6 +194,33 @@ def test_a_pillow_lies_where_it_was_seen_and_on_the_table(truth: Path, tmp_path:
     np.testing.assert_array_equal(scene.cells["pillow"], assets.cells["pillow"])
     assert scene.soft["pillow"].material == "fibre" and "pillow" not in scene.pos0
     assert 'name="pillow"' not in scene.xml.read_text() and 'name="weight"' in scene.xml.read_text()
+
+
+def test_of_a_pillow_with_a_loose_cover_the_cloth_lies_on_the_table(truth: Path, tmp_path: Path) -> None:
+    """The filling ends 2 mm inside of it, on the underside too."""
+    assets = Assets.load(truth / "assets")
+    skin = pillow.skin(12, 48)
+    half = len(skin.vertices) // 2
+    own = np.arange(2 * half)
+    own[-48:] = own[half - 48 : half]  # the halves are sewn together: the last ring of both is one
+    assets.items = [
+        replace(a, soft=replace(a.soft, thickness=5e-4, cover="loose")) if a.soft else a for a in assets.items
+    ]
+    nodes = assets.nodes["pillow"]
+    assets.cover_nodes["pillow"] = 1.02 * skin.vertices[:-48] * [1, 1, 0] + skin.vertices[:-48] * [0, 0, 1.0]
+    assets.cover_nodes["pillow"][:, 2] *= (0.002 - nodes[:, 2].min()) / skin.vertices[:, 2].max()
+    assets.cover_faces["pillow"] = own[skin.faces]
+    which, shares = mesh.hang(skin.vertices, assets.cover_nodes["pillow"])
+    assets.follow_nodes["pillow"], assets.follow_weights["pillow"] = which, shares
+    seen = mesh.carry(assets.cover_nodes["pillow"], which, shares)
+    assets.meshes = tmp_path / "meshes"
+    copytree(truth / "assets" / "meshes", assets.meshes)
+    mesh.write_obj(assets.meshes / "pillow.obj", replace(skin, vertices=seen))
+    inputs = {name: truth / name for name in ("camera", "poses")} | {"assets": assets.save(tmp_path / "assets")}
+    call(build, inputs, tmp_path, {"t0": 1.0, "rope_frames": ROPE})
+    scene = Scene.load(tmp_path / "scene")
+    assert scene.cover0["pillow"][:, 2].min() == pytest.approx(0, abs=1e-9)
+    assert scene.soft0["pillow"][:, 2].min() == pytest.approx(0.002, abs=1e-6)
 
 
 def test_only_what_is_over_the_table_top_lies_on_it(truth: Path, tmp_path: Path) -> None:
