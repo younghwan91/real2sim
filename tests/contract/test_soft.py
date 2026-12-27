@@ -241,6 +241,7 @@ REFUSED = {
         "let_go 1.0": lambda s: rope(s, let_go=1.0),
         "upper end must be above": lambda s: rope(s, top=[0.4, 1.0, 0.1]),
         "top must be a place": lambda s: rope(s, top=[0.4, 1.0]),
+        "drift a speed": lambda s: rope(s, drift=[0.0, 0.0, 0.1]),
     },
     "rollout": {
         "pushes with up to 5 N": lambda r: r.rope_pull.update(strap=edit(r.rope_pull["strap"], 7, to=-5.0)),
@@ -324,6 +325,7 @@ def test_the_hand_and_the_length_of_its_strap(scene: Scene) -> None:
     np.testing.assert_allclose(scene.held(strap), WHERE + [0, 0, 0.42])
     np.testing.assert_allclose([strap.upper(t)[2] for t in (0.0, 0.2, 0.7)], [1.47, 1.47, 1.42])
     np.testing.assert_allclose([strap.pace(share) for share in (1.0, 0.2, 0.125, 0.05, 0.0)], [0.1, 0.1, 0.05, 0, 0])
+    np.testing.assert_allclose(dataclasses.replace(strap, drift=[0.02, -0.03]).upper(0.7), [0.41, 0.985, 1.42])
     by_corner = dataclasses.replace(strap, body="pillow", point=None, patch="corner")
     np.testing.assert_allclose(scene.held(by_corner), scene.soft0["pillow"][:2].mean(0))
 

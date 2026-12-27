@@ -141,7 +141,8 @@ every clip. Every other module copies the role from `masks`.
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
 - **A rope** (`Rope`) is a strap of fixed length in a hand. The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
-  with the pull smoothed over 0.1 s (`Rope.pace`). It pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
+  with the pull smoothed over 0.1 s (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
+  something. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
   of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` replaces the
   scene's value and does not go to another take.
 - The rollout keeps both ends and the pull of every rope. `Rollout.at(rope id, t)` is the pose of the `drawn` asset with the same id: its

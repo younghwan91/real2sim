@@ -1017,9 +1017,9 @@ def _of_one_take(name: str) -> bool:
 class Rope:
     """A strap of fixed length that a hand lets down: it pulls the body it holds and never pushes.
 
-    Its upper end rests at `top` until `start` and then goes straight down, at `pace`: slower while the thing below carries
-    part of the weight, and not at all when the hand feels no more than `let_go` of it. The length is the distance between
-    its two ends at the first state.
+    Its upper end rests at `top` until `start` and then goes down at `pace`: slower while the thing below carries part of the
+    weight, and not at all when the hand feels no more than `let_go` of it. On the way it may `drift` sideways, until the body
+    first touches something. The length is the distance between its two ends at the first state.
     """
 
     id: str  # also the id of the `drawn` asset that shows it, if there is one
@@ -1029,9 +1029,8 @@ class Rope:
     speed: float  # m/s, downwards
     start: float  # s, clip time
     let_go: float = 0.05  # share of the body's weight
-    patch: str | None = (
-        None  # by which of `Soft.patches` it holds a soft thing: each of these nodes takes an equal share
-    )
+    patch: str | None = None  # which of `Soft.patches` it holds of a soft thing; each node takes an equal share
+    drift: list[float] = _later(default_factory=lambda: [0.0, 0.0])  # m/s along world x and y
 
     def pace(self, share: float) -> float:
         """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
@@ -1040,7 +1039,7 @@ class Rope:
 
     def upper(self, t: float) -> np.ndarray:
         """(3,) m, the upper end at clip time t as long as the rope has carried the whole weight."""
-        return np.asarray(self.top, float) - [0.0, 0.0, self.speed * max(0.0, t - self.start)]
+        return np.asarray(self.top, float) + np.array([*self.drift, -self.speed]) * max(0.0, t - self.start)
 
 
 @dataclass
@@ -1157,8 +1156,8 @@ class Scene(Artifact):
                 return [f"it needs one of the patches of {r.body}, {sorted(self.soft[r.body].patches)}, and no point"]
         elif r.patch is not None or np.shape(r.point) != (3,) or not np.isfinite(r.point).all():
             return [f"it needs a point (3,) of {r.body}, and no patch"]
-        if np.shape(r.top) != (3,) or not np.isfinite([*r.top, r.start]).all():
-            return ["top must be a place (3,) and start a time"]
+        if np.shape(r.top) != (3,) or np.shape(r.drift) != (2,) or not np.isfinite([*r.top, *r.drift, r.start]).all():
+            return ["top must be a place (3,), drift a speed (2,) and start a time"]
         p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
         if not r.upper(self.t0)[2] > self.held(r)[2]:
             p.append("its upper end must be above the place where it holds")
