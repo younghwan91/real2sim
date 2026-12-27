@@ -63,8 +63,9 @@ def step(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarray, np.nda
     if speed.min() < -CALM:
         bounce = -restitution * speed
         meets = (bounce > 0) & (speed < -CALM) & (gap + h * speed < 0)
-        if meets.any():
-            apart, blow = np.where(meets, np.maximum(apart, bounce), apart), meets
+        apart = np.where(meets, np.maximum(apart, bounce), apart)
+        if (bounce[meets] > CALM).any():  # MuJoCo reads a restitution of 0 as 1e-5
+            blow = meets
     goal = data.efc_aref.reshape(-1, 3)  # accelerations, like all that follows, in MuJoCo's own memory
     np.multiply(before, -1 / h, out=goal)  # along the surface the slip should end
     unlifted = goal[:, 0] + apart / h
