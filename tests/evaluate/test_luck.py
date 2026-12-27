@@ -85,6 +85,6 @@ def test_the_share_that_true_numbers_reach(truth_domino: Truth, tmp_path: Path) 
         ]  # fmt: skip
         runs = load_engine("mujoco", score.until_rest(scene, real), params).run(starts)
         shares.append(
-            np.mean([score.ends_right(real, see.film(run, assets, camera, frames, camera.t)) for run in runs])
+            np.mean([score.ends_right(real, see.film(run, assets, camera, frames, camera.t), 0.04) for run in runs])
         )
     assert np.mean(shares) == pytest.approx(score.BEST, abs=0.05), shares

@@ -30,6 +30,9 @@ inputs = { assets = "truth", appearance = "truth" }
 [steps.compare]
 params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59] }
 
+[steps.audit]
+params = { driver_frames = [0, 8] }
+
 # ---- the second take, held out: predicted from its first 0.3 s ----
 # Take 6, because its end does not hang on a hair. In take 1 purple falls flat or stays leaning on blue when the blocks start a
 # tenth of a millimetre elsewhere, so no engine can promise its place.

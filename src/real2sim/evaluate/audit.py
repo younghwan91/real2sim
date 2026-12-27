@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 
 import cv2
 import numpy as np
+from scipy.spatial import ConvexHull
 
 from ..contract import (
     Appearance,
@@ -39,8 +40,9 @@ from .motion import Motion
 SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
 DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show
 SEEN_PX = 1.0  # at 640 px width: the median distance of the drawn things from the rollout
-LEFT = 0.1  # share of a thing's own contrast against its surroundings that the plate may still show
-DRAWN_MM = 1.0  # a side of the drawn shape may lie this much inside the simulated one
+LEFT = 0.1  # share of a thing's own colour against its surroundings that the plate may still show
+COLOURED = 0.015  # linear light, rms: a colour step below this drowns in noise
+DRAWN = 0.02  # of the longest side: how far a side of the drawn shape may lie from the simulated one
 EXAMS = 3
 
 Film = Callable[[Rollout | Poses], Motion]
@@ -48,7 +50,7 @@ Film = Callable[[Rollout | Poses], Motion]
 
 @dataclass
 class Finding:
-    kept: bool
+    kept: bool | None  # None: these inputs cannot tell
     said: str
     numbers: dict[str, float] = field(default_factory=dict)
 
@@ -106,8 +108,10 @@ def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film:
     measured = {body for body, row in zip(real.ids, see.starts(real)) if row <= 2} if real else set()
     if moves - measured:
         return Finding(False, f"{', '.join(sorted(moves - measured))} starts with a speed that nobody measured")
-    if moves:
-        return Finding(True, f"{', '.join(sorted(moves))} moves at the start, as in the clip, so nothing was parked")
+    if measured:
+        return Finding(
+            None, f"{', '.join(sorted(measured))} moves from the first frame on in the clip, whatever drives it"
+        )
     at = {i: int(np.searchsorted(t, scene.t0)) for i, t in scene.driver_t.items()}
     parked = replace(
         scene,
@@ -119,14 +123,18 @@ def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film:
         return Finding(False, "the engine blows up on the scene with its drivers parked")
     motion = film(made)
     px, deg = score.moved(motion, np.ones(len(motion.t), bool), np.ones(len(motion.ids), bool))
-    said = (
-        f"with {'the driver parked' if at else 'no driver'}, nothing moves by more than {px:.2g} px and {deg:.2g} deg"
+    said = f"with {'the driver parked' if at else 'no driver'}, things move by up to {px:.2g} px and {deg:.2g} deg"
+    if still := px <= score.MOVED[0] and deg <= score.MOVED[1]:
+        return Finding(still, said, {"parked_px": px, "parked_deg": deg})
+    return Finding(
+        False if real else None, said + ("" if real else "; without poses nobody knows whether the clip shows that")
     )
-    return Finding(px <= score.MOVED[0] and deg <= score.MOVED[1], said, {"parked_px": px, "parked_deg": deg})
 
 
 def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, frames: tuple[int, int]) -> Finding:
     """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show."""
+    if not scene.driver_t:
+        return Finding(True, "nothing drives this scene")
     first, last = clock[frames[0]], clock[frames[1]]
     numbers: dict[str, float] = {}
     for body, t in scene.driver_t.items():
@@ -251,7 +259,7 @@ def drawn_where_simulated(frames: Frames, rows: np.ndarray, look: Appearance, si
             shows = np.abs(frames.read(at[0], at[0] + 1)[0].astype(int) - empty).max(-1) > 30
             votes += (shows == ours)[ours ^ theirs].sum(), (shows == theirs)[ours ^ theirs].sum()
     if votes.sum() < 1000:
-        return Finding(True, "rollout and tracked poses lie so close that the frames could show either")
+        return Finding(None, "rollout and tracked poses lie so close that the frames could show either")
     share = float(votes[0] / votes.sum())
     said = f"where rollout and tracked poses differ, {share:.0%} of the drawn pixels follow the rollout"
     return Finding(share > 0.5, said, {"pixels_with_rollout_share": share})
@@ -275,28 +283,40 @@ def _empty(look: Appearance) -> np.ndarray:
 
 
 def nothing_left(look: Appearance, clip: Clip, masks: Masks) -> Finding:
-    """A real block, or a tint of one, left in the plate: across the outline of a thing the picture without things may not step
-    the way the real one does."""
-    empty = cv2.GaussianBlur(_empty(look), (0, 0), 1).astype(np.float32)
+    """A real block, or a tint of one, left in the plate: across the outline of a thing the picture without things may not change
+    its colour the way the real one does. Brightness does not count, because grain, shadows and dark things behind change it too."""
+
+    def light(picture: np.ndarray) -> np.ndarray:
+        return look.camera.to_linear(cv2.GaussianBlur(picture.astype(np.float32), (0, 0), 1) / 255)
+
+    empty, pictures = light(_empty(look)), {}
     left: dict[str, float] = {}
+    alike = []
     for body in masks.ids("dynamic"):
         shown = masks.mask(body)
         seen = np.flatnonzero(shown.sum((1, 2)) > 3e-4 * shown[0].size)
         for k in seen[np.linspace(0, len(seen) - 1, 5).astype(int)] if len(seen) else []:
-            frame = clip.read(int(masks.frames[k]), int(masks.frames[k]) + 1)[0]
-            real, ours = (_steps(p, shown[k]) for p in (cv2.GaussianBlur(frame, (0, 0), 1).astype(np.float32), empty))
-            left[body] = max(left.get(body, 0.0), float((real * ours).sum() / max((real * real).sum(), 1.0)))
+            if k not in pictures:
+                pictures[k] = light(clip.read(int(masks.frames[k]), int(masks.frames[k]) + 1)[0])
+            (within, beside), (ours, around) = (_sides(p, shown[k]) for p in (pictures[k], empty))
+            grey = beside / np.maximum(np.linalg.norm(beside, axis=-1, keepdims=True), 1e-6)
+            real, made = (
+                step - (step * grey).sum(-1, keepdims=True) * grey for step in (within - beside, ours - around)
+            )
+            if np.sqrt((real * real).sum(-1).mean()) > COLOURED:
+                left[body] = max(left.get(body, 0.0), float((real * made).sum() / (real * real).sum()))
+        if len(seen) and body not in left:
+            alike.append(body)
+    but = f"; {', '.join(alike)} cannot be told from the background by colour" if alike else ""
     if not left:
-        raise Refused(
-            "nothing_masked", "the masks show no dynamic thing, so nobody can say whether one is left in the plate"
-        )
+        return Finding(None, "the masks show no dynamic thing" if not alike else but.removeprefix("; "))
     worst = max(left, key=left.__getitem__)
-    said = f"with everything hidden, {left[worst]:.1%} of the contrast of {worst} is left at its outline, and less of the others"
-    return Finding(left[worst] <= LEFT, said, {"left_in_plate_share": left[worst]})
+    said = f"with everything hidden, {left[worst]:.1%} of the colour of {worst} is left at its outline, and less of the others"
+    return Finding(left[worst] <= LEFT, said + but, {"left_in_plate_share": left[worst]})
 
 
-def _steps(picture: np.ndarray, mask: np.ndarray, reach: float = 4.0) -> np.ndarray:
-    """(P, 3) inside minus outside, `reach` px from every pixel of the mask's outline."""
+def _sides(picture: np.ndarray, mask: np.ndarray, reach: float = 4.0) -> tuple[np.ndarray, np.ndarray]:
+    """(P, 3) each: the picture `reach` px inside and as far outside of every pixel of the mask's outline."""
     soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 2)
     slope = np.stack([cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1)], -1)
     y, x = np.nonzero(mask & (cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0))
@@ -304,8 +324,9 @@ def _steps(picture: np.ndarray, mask: np.ndarray, reach: float = 4.0) -> np.ndar
     sides = [np.stack([x, y], -1) + sign * reach * inward for sign in (1, -1)]
     height, width = mask.shape
     keep = np.all([(s >= 0).all(-1) & (s < (width - 1, height - 1)).all(-1) for s in sides], 0)
-    within, without = (cv2.remap(picture, s[keep].astype(np.float32)[None], None, cv2.INTER_LINEAR)[0] for s in sides)
-    return within - without
+    whole = picture.astype(np.float32)
+    within, beside = (cv2.remap(whole, s[keep].astype(np.float32)[None], None, cv2.INTER_LINEAR)[0] for s in sides)
+    return within, beside
 
 
 def same_path(look: Appearance, clip: Clip) -> Finding:
@@ -348,33 +369,68 @@ def _bytes(folder: Path | None) -> dict[str, str]:
 LOOKS = {"visual", "texture", "method"}  # what may differ between a thing as it is simulated and as it is drawn
 
 
-def only_looks(assets: Assets, dressed: Assets) -> Finding:
-    """A thing that is drawn elsewhere, or in another shape, than it is simulated."""
+def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
+    """A thing that is drawn elsewhere, or in another shape, than it is simulated. What is only `background` is never simulated."""
     wrong = []
-    if [a.id for a in assets.items] != [a.id for a in dressed.items]:
-        return Finding(False, f"simulated are {[a.id for a in assets.items]}, drawn {[a.id for a in dressed.items]}")
+    simulated, drawn = ({a.id: a for a in s.items if a.role != "background"} for s in (assets, dressed))
+    if set(simulated) != set(drawn):
+        return Finding(False, f"simulated are {', '.join(simulated)}, drawn {', '.join(drawn)}")
     if assets.metric != dressed.metric or assets.size_sigma != dressed.size_sigma:
         wrong.append("the scale")
-    for ours, theirs in zip(assets.items, dressed.items):
+    numbers: dict[str, float] = {}
+    for body, ours in simulated.items():
+        theirs = drawn[body]
         names = [
             f.name for f in fields(Asset) if f.name not in LOOKS and getattr(ours, f.name) != getattr(theirs, f.name)
         ]
         for shape in ours.collision:
             if shape.mesh and _hash(assets, shape.mesh) != _hash(dressed, shape.mesh):
                 names.append(f"collision mesh {shape.mesh}")
-        if ours.role != "background":
-            a, b = (mesh.read_obj(x.visual_path(ours.id)).vertices for x in (assets, dressed))
-            inside = 1e3 * float(np.maximum(b.min(0) - a.min(0), a.max(0) - b.max(0)).max())
-            if inside > DRAWN_MM:
-                names.append(f"drawn {inside:.1f} mm inside its simulated shape, or beside it")
+        if ours.collision:
+            solid = np.concatenate(see.solids(assets, ours))
+            look = mesh.read_obj(dressed.visual_path(body))
+            shown = look.vertices
+            short = max((shown.min(0) - solid.min(0)).max(), (solid.max(0) - shown.max(0)).max())
+            wide = max((solid.min(0) - shown.min(0)).max(), (shown.max(0) - solid.max(0)).max())
+            numbers[f"{body}/drawn_beyond_mm"] = 1e3 * float(max(wide, 0))
+            # What drives may wear more than what touches, like the tape on the stick, but not where it touches. What falls may not.
+            off = max(short, wide if ours.role == "dynamic" else 0.0)
+            if off > DRAWN * np.ptp(solid, axis=0).max():
+                names.append(f"drawn {1e3 * off:.1f} mm beside its simulated shape")
+            if ours.role == "driver" and (deep := _drawn_into(body, look, assets, rollout)):
+                numbers[f"{body}/drawn_into_mm"] = 1e3 * deep[1]
+                if deep[1] > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[deep[0]])), axis=0).max():
+                    names.append(f"drawn {1e3 * deep[1]:.1f} mm inside {deep[0]} when they first touch")
         if names:
-            wrong.append(f"{ours.id} ({', '.join(names)})")
+            wrong.append(f"{body} ({', '.join(names)})")
     said = (
         f"changed: {'; '.join(wrong)}"
         if wrong
         else "the drawn things differ from the simulated ones in visual mesh and texture only"
     )
-    return Finding(not wrong, said)
+    return Finding(not wrong, said, numbers)
+
+
+def _drawn_into(driver: str, look: mesh.Mesh, assets: Assets, rollout: Rollout) -> tuple[str, float] | None:
+    """The first dynamic thing that the driver touches, and how deep (m) the drawn driver is inside it at that moment."""
+    roles = {a.id: a.role for a in assets.items}
+    pairs = [(c["t"], c["b"] if c["a"] == driver else c["a"]) for c in rollout.contacts if driver in (c["a"], c["b"])]
+    touched = min(((t, other) for t, other in pairs if roles.get(other) == "dynamic"), default=None)
+    if touched is None:
+        return None
+    t, other = touched
+    (pos, quat), (its_pos, its_quat) = (rollout.at(i, np.array([t])) for i in (driver, other))
+    ends = look.vertices[
+        np.unique(np.sort(np.concatenate([look.faces[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1), axis=0)
+    ]
+    steps = (
+        np.ceil(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1) / 1e-3).astype(int) + 1
+    )  # a point for every mm of an edge
+    along = np.concatenate([np.linspace(0, 1, n) for n in steps])[:, None]
+    points = np.repeat(ends[:, 0], steps, 0) * (1 - along) + np.repeat(ends[:, 1], steps, 0) * along
+    there = (points @ geom.quat_to_mat(quat[0]).T + pos[0] - its_pos[0]) @ geom.quat_to_mat(its_quat[0])
+    walls = [ConvexHull(piece).equations for piece in see.solids(assets, assets.get(other))]
+    return other, max(0.0, max(float(-(there @ w[:, :3].T + w[:, 3]).max(1).min()) for w in walls))
 
 
 def _hash(assets: Assets, name: str) -> str:

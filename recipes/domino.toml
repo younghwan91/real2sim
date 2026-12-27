@@ -96,10 +96,19 @@ params = { sheet = [84, 92, 98, 102, 108, 120, 135, 239] } # beside the video: s
 use = "evaluate.physics"
 inputs = { rollout = "roll", poses = "track", camera = "register", assets = "register", scene = "scene", params = "fit.params", prior = "prior", other_poses = false, other_camera = false }
 
-[steps.summary] # speed and look join when they are there: gates = ["physics", "speed", "look"]
+[steps.speed] # with the first guess: a value fitted for one engine is refused by every other
+use = "evaluate.speed"
+inputs = { scene = "scene", params = "prior" }
+
+[steps.summary] # the look joins when it is there: gates = ["physics", "speed", "look"]
 use = "evaluate.summary"
-inputs = { physics = "physics", compare = "compare" }
-params = { gates = ["physics"], take = "fitted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
+inputs = { physics = "physics", speed = "speed", compare = "compare" }
+params = { gates = ["physics", "speed"], take = "fitted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
+
+[steps.audit] # was it simulated and drawn, or taken from the video? A step of its own: when it refuses, the scores can still be read
+use = "evaluate.audit"
+inputs = { scene = "scene", params = "fit.params", rollout = "roll", camera = "register", assets = "register", poses = "track", clip = "film", masks = "masks", frames = "frames", appearance = "light", dressed = "light", fitted = false, tracked = false, regained = false }
+params = { driver_frames = [4, 80] }
 
 # ---- take 2: the row set up again, predicted with the numbers of take 1 ----
 # It is cut first: for these steps nothing after frame 80 exists, and in frame 80 the stick has not arrived yet.
@@ -135,3 +144,4 @@ inputs = { rollout = "roll2", camera = "register", assets = "register" }
 [results]
 compare = "compare"
 report = "summary"
+audit = "audit"

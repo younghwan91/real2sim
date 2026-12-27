@@ -11,10 +11,10 @@ from . import motion as see
 from .motion import Motion
 
 WRONG = 1.5
-REST = 0.04  # the limit of gate 5 in gates.toml
 MOVED = 1.0, 0.5  # px at 640 px width and deg, the limits of gate 1
-# Runs that end right when only the starts are scattered, by 0.1 mm and 0.1 deg, and every number is the true one: 196 of 256 over
-# eight takes of the synthetic domino, from 1 to 32 of 32 per take. tests/evaluate/test_luck.py measures it again.
+# Runs that end right (resting places within 4 %) when only the starts are scattered, by 0.1 mm and 0.1 deg, and every number is
+# the true one: 196 of 256 over eight takes of the synthetic domino, from 1 to 32 of 32 per take. Measured again by
+# tests/evaluate/test_luck.py.
 BEST = 0.77
 Numbers = dict[str, float | None]  # None: it could not be measured, which passes no gate
 
@@ -29,7 +29,7 @@ def compare(real: Motion, other: Motion) -> Numbers:
     since = np.abs(late[1:] - late[0])  # counted from the first that tips
     flat = (see.passes(other, see.FLAT) - see.passes(real, see.FLAT))[order]
 
-    share = rest_apart(real, other)
+    share, turned = rest_apart(real, other), rest_turned(real, other)
     begin = [m.frame[np.minimum(see.starts(m), len(m.t) - 1)] for m in (real, other)]
     rows = see.window(real)
     track, still = distance(real, other)[rows], distance(real, see.standing_still(real))[rows]
@@ -46,6 +46,7 @@ def compare(real: Motion, other: Motion) -> Numbers:
         "rest_rms_share": _known(_rms(share[:, 0])),
         "rest_max_share": _known(np.abs(share[:, 0]).max(initial=0) if len(share) else np.nan),
         "rest_seen_rms_share": _known(_rms(np.linalg.norm(share, axis=1))),
+        "rest_turned_deg": _known(np.nanmax(turned)) if np.isfinite(turned).any() else None,
         "first_flat_frames": _known(abs(flat[0])) if len(flat) else None,
         "all_rest_frames": _known(abs(see.all_rest(other) - see.all_rest(real))),
         "starts_within_2_frames": float((np.abs(begin[1] - begin[0]) <= 2).mean()),
@@ -62,6 +63,14 @@ def rest_apart(real: Motion, other: Motion) -> np.ndarray:
     stays = ~real.left & ~other.left
     shift = (see.end(other)[0] - see.end(real)[0]) @ real.camera.T()[:3, :2]
     return (shift / real.size[:, None])[stays]
+
+
+def rest_turned(real: Motion, other: Motion) -> np.ndarray:
+    """(N,) deg between how a body lies at the end and how the real one does: about the vertical, or on another of its sides, which
+    neither its place nor its lean shows. NaN for one that left the picture and for round ones: how far they rolled shows nowhere."""
+    turned = np.degrees(geom.quat_angle(see.end(other)[1], see.end(real)[1]))
+    plain = np.array([not f.ball and f.axis is None for f in real.forms])
+    return np.where(plain & ~real.left & ~other.left, turned, np.nan)
 
 
 def distance(a: Motion, b: Motion) -> np.ndarray:
@@ -165,9 +174,9 @@ def until_rest(scene: Scene, real: Motion) -> Scene:
     return replace(scene, duration=min(scene.duration, seconds))
 
 
-def ends_right(real: Motion, other: Motion) -> bool:
+def ends_right(real: Motion, other: Motion, limit: float) -> bool:
     """Gates 4 and 5: the same final arrangement, and the resting places within the limit."""
-    return see.arrangement(real) == see.arrangement(other) and _rms(rest_apart(real, other)[:, 0]) <= REST
+    return see.arrangement(real) == see.arrangement(other) and _rms(rest_apart(real, other)[:, 0]) <= limit
 
 
 # --- for people ------------------------------------------------------------------------------------
@@ -188,11 +197,14 @@ def table(motions: dict[str, Motion]) -> list[str]:
     found = {what: [event(m) for m in seen] for what, event in events.items()}
     lies = [see.arrangement(m) for m in seen]
     ends = [see.end(m)[0] @ m.camera.T()[:3, 0] for m in seen]
+    turned = [rest_turned(seen[1], m) for m in seen]
     for n, body in enumerate(seen[0].ids):
         lines += [f"{body} {what}: {' | '.join(_frame(v[n]) for v in values)}" for what, values in found.items()]
         lines.append(f"{body} ends: {' | '.join(state[body] for state in lies)}")
         away = [f"{1e3 * (x[n] - ends[1][n]):+.1f}" for x in ends]
         lines.append(f"{body} ends, mm to the right of the real one: {' | '.join(away)}")
+        if np.isfinite(turned[0][n]):
+            lines.append(f"{body} ends, deg turned from the real one: {' | '.join(f'{x[n]:.1f}' for x in turned)}")
     return lines
 
 
