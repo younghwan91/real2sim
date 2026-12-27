@@ -28,10 +28,10 @@ The stage is not in the repository. From a fresh clone `offline.toml` runs. `syn
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
 | `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
-| `judge` † | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.owner_video`: ten numbered pairs in two minutes |
+| `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
 | `intake` † | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet; the agent's page `docs/new-clip.md` |
-| `bench` | `bench.score`: real trials measured by motion capture (GAUGE), `rollout` → `report`; our engines beside the published simulators |
+| `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
 | `parents` † | the technologies we build on, on the same test |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
@@ -137,10 +137,12 @@ Written down before the measurements. The pick is replaced by its fallback, and 
 | camera | on the synthetic clip, known corners miss by more than 1 px or the focal length by more than 1 % |
 | masks, pose | IoU below 0.95 at rest or two objects swapped; pose worse than 2 mm / 1.5°, or worse than the fallback on the same clip |
 | shape, robot placement | box size off by more than 1 %; for generated meshes and robots, outline error in pixels larger than the fallback's |
-| look | judges spot our render at least as often as a plain paste of the real things on the plate, on the same clip |
 | first physics values | friction no better than the table, or its error range misses the measured value |
 | fitting | at equal rollouts the agent does not beat the fixed order by more than the spread over seeds |
 | engine | it does not build; or it misses a test that MuJoCo passes by more than 0.5 mm of resting height, 3 % of sliding distance or 10 % of rebound; or it is more than 20 % slower for one scene and slower for many; or a change of a parameter costs more than the rollout; or, fitted, its error on take 2 is above 1.1 times MuJoCo's |
+
+A row for the look, our render against a plain paste of the real things on the plate, was struck out before anything was measured: no step makes such
+frames. The look stands or falls with gate 8 and with the judges.
 
 That this works better than the projects it builds on may be said only when both hold: predicting take 2, tipping times **and** resting places are
 closer than those of a domino that an agent builds with RoboSimStudio; and the same judges spot the simulation less often in our pairs than in the
