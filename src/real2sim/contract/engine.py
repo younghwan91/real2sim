@@ -13,7 +13,7 @@ from typing import Protocol
 
 import numpy as np
 
-from . import geom
+from . import geom, mesh
 from .artifacts import Params, Rollout, Scene
 
 
@@ -32,15 +32,32 @@ def load_engine(name: str, scene: Scene, params: Params, **settings: object) -> 
 
 
 def placed(scene: Scene, values: Mapping[str, float]) -> Scene:
-    """The scene with the values that belong to one take applied: start offsets and driver delays.
+    """The scene with the values that belong to one take applied: start offsets, driver delays, the hands on the ropes.
 
-    Every engine adapter calls this, so that they all mean the same by it. Other names in `values` are left alone.
+    Every engine adapter calls this, so that they all mean the same by it. Other names in `values` are left alone. A soft
+    thing turns about the vertical through its centre of mass, as a rigid one does; a rope moves with the thing on it.
     """
-    pos0, quat0, driver_t = dict(scene.pos0), dict(scene.quat0), dict(scene.driver_t)
-    for i in scene.pos0:
+    pos0, quat0, soft0, driver_t = dict(scene.pos0), dict(scene.quat0), dict(scene.soft0), dict(scene.driver_t)
+    ropes = [
+        dataclasses.replace(r, let_go=values.get(f"/ropes/{r.id}:let_go", r.let_go), top=list(r.top))
+        for r in scene.ropes
+    ]
+    for i in [*scene.pos0, *scene.soft0]:
         dx, dy, yaw = (values.get(f"/objects/{i}:{k}", 0.0) for k in ("dx", "dy", "dyaw"))
-        pos0[i] = scene.pos0[i] + [dx, dy, 0.0]
-        quat0[i] = geom.quat_mul(np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]), scene.quat0[i])
+        turn = np.array([np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)])
+        if i in scene.pos0:
+            centre = scene.pos0[i]
+            pos0[i] = scene.pos0[i] + [dx, dy, 0.0]
+            quat0[i] = geom.quat_mul(turn, scene.quat0[i])
+        else:
+            centre = mesh.middle(scene.soft0[i], scene.cells[i])
+        if dx or dy or yaw:
+            moved = lambda x: (np.asarray(x) - centre) @ geom.quat_to_mat(turn).T + centre + [dx, dy, 0.0]  # noqa: B023
+            if i in scene.soft0:
+                soft0[i] = moved(scene.soft0[i])
+            for r in ropes:
+                if r.body == i:
+                    r.top = moved(r.top).tolist()
     for i in scene.driver_t:
         driver_t[i] = scene.driver_t[i] + values.get(f"/drivers/{i}:delay", 0.0)
-    return dataclasses.replace(scene, pos0=pos0, quat0=quat0, driver_t=driver_t)
+    return dataclasses.replace(scene, pos0=pos0, quat0=quat0, soft0=soft0, driver_t=driver_t, ropes=ropes)

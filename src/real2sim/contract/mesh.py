@@ -1,8 +1,14 @@
-"""Closed triangle meshes: the few solids every module needs, OBJ files, mass properties.
+"""Closed triangle meshes: the few solids every module needs, OBJ files, mass properties. And the bodies of soft things.
 
     block = box((0.015, 0.025, 0.075), radius=0.0015)
     volume, com, inertia = solid(block)
     write_obj(path, block)
+
+A soft body is a table of nodes and one of cells between them: tetrahedra of a solid, triangles of a sheet, segments of a
+strand.
+
+    which, weights = hang(points, nodes)  # ties points to the body, once
+    carry(later, which, weights)          # where they are when the nodes have moved
 
 Every builder gives texture coordinates: a chart for each of the six sides, none overlapping, none mirrored, all at one
 scale. The rounded edges of a box belong to the nearest side. `hull` and what is built on it needs scipy.
@@ -10,6 +16,7 @@ scale. The rounded edges of a box belong to the nearest side. `hull` and what is
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -190,3 +197,72 @@ def normals(mesh: Mesh, crease: float = 0.7) -> np.ndarray:
         near = flat[face] @ flat[face].T > np.cos(crease)
         out[face, corner] = near @ (big[face] * angle[face, corner, None])
     return out / np.maximum(np.linalg.norm(out, axis=-1, keepdims=True), 1e-300)
+
+
+# --- soft bodies: nodes (N, 3) m and cells (C, 4 | 3 | 2) of node numbers -----------------------------------------
+
+
+def sizes(nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """(..., C) of nodes (..., N, 3): the volume of every tetrahedron, below 0 when it is turned inside out; the area of
+    every triangle; the length of every segment."""
+    corners = np.asarray(nodes, float)[..., cells, :]
+    edges = np.moveaxis(corners[..., 1:, :] - corners[..., :1, :], -2, 0)
+    if len(edges) == 1:
+        return np.linalg.norm(edges[0], axis=-1)
+    normal = np.cross(edges[0], edges[1])
+    return np.linalg.norm(normal, axis=-1) / 2 if len(edges) == 2 else (normal * edges[2]).sum(-1) / 6
+
+
+def middle(nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """(3,) the centre of mass at uniform density."""
+    share = sizes(nodes, cells)
+    return share @ np.asarray(nodes, float)[cells].mean(1) / share.sum()
+
+
+def surface(cells: np.ndarray) -> np.ndarray:
+    """(F, 3) the triangles that only one tetrahedron has, counter-clockwise seen from outside. A sheet is its own surface,
+    a strand has none."""
+    if cells.shape[1] != 4:
+        return cells if cells.shape[1] == 3 else np.empty((0, 3), int)
+    faces = cells[:, [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]]].reshape(-1, 3)
+    _, first, count = np.unique(np.sort(faces, 1), axis=0, return_index=True, return_counts=True)
+    return faces[np.sort(first[count == 1])]
+
+
+def hang(points: np.ndarray, nodes: np.ndarray, count: int = 32) -> tuple[np.ndarray, np.ndarray]:
+    """Ties points to a body: the `count` nearest nodes of each, (V, K), and their shares in it, (V, K), every row with the
+    sum 1. Needs scipy.
+
+    Moving least squares: each point gets the motion, linear plus a little curvature, that fits the nodes around it best,
+    the near ones first. So every linear motion is followed exactly, also outside the body (shares may be below 0), and the
+    way from point to point is smooth: with four shares in one cell a coarse body would be drawn with facets. Below 32 nodes
+    the surface of a solid, which has nodes on one side only, no longer follows a bend. A point beside a flat sheet is tied
+    to the nearest place on it.
+    """
+    from scipy.spatial import cKDTree
+
+    points, nodes = np.asarray(points, float), np.asarray(nodes, float)
+    far, which = cKDTree(nodes).query(points, min(count, len(nodes) - 1) + 1)
+    reach = far[:, -1:]  # to the first node that is left out: there the influence ends, so that none jumps in or out
+    near, which = (far[:, :-1] / reach) ** 2, which[:, :-1]
+    influence = (1 - near) ** 2 / (near + 0.2)
+    away = (nodes[which] - points[:, None]) / reach[..., None]
+    one, two = np.triu_indices(3)
+    terms = np.concatenate([np.ones((*near.shape, 1)), away, away[..., one] * away[..., two]], -1)
+    moments = np.einsum("vk,vki,vkj->vij", influence, terms, terms)
+    moments[:, range(4, 10), range(4, 10)] += 1e-4 * influence.sum(
+        1, keepdims=True
+    )  # curvature only as far as it shows
+    at_point = np.linalg.pinv(moments, rcond=1e-9, hermitian=True)[:, 0]
+    shares = influence * np.einsum("vki,vi->vk", terms, at_point)
+    return which, shares / shares.sum(1, keepdims=True)  # 1 already, but for points beside a flat sheet
+
+
+def carry(nodes: np.ndarray, which: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """(..., V, 3) where tied points are when the nodes of their body are at `nodes` (..., N, 3)."""
+    return np.einsum("vk,...vkj->...vj", weights, np.asarray(nodes)[..., which, :])
+
+
+def digest(cells: np.ndarray) -> str:
+    """Names a body, so that the number of a node is never looked up in another one."""
+    return hashlib.sha256(np.ascontiguousarray(cells, "<i8").tobytes()).hexdigest()

@@ -110,6 +110,14 @@ def slerp(a: np.ndarray, b: np.ndarray, u: np.ndarray) -> np.ndarray:
     return quat_mul(a, rotvec_to_quat(rel * np.asarray(u, dtype=np.float64)[..., None]))
 
 
+def up_to(direction: np.ndarray) -> np.ndarray:
+    """(..., 3) -> (..., 4): the shortest turn that takes +z to this direction, which must not be -z."""
+    d = np.asarray(direction, dtype=np.float64)
+    d = d / np.linalg.norm(d, axis=-1, keepdims=True)
+    q = np.stack([1 + d[..., 2], -d[..., 1], d[..., 0], np.zeros(d.shape[:-1])], -1)
+    return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+
 def pose_to_mat(pos: np.ndarray, quat: np.ndarray) -> np.ndarray:
     R = quat_to_mat(quat)
     T = np.zeros(R.shape[:-2] + (4, 4))
