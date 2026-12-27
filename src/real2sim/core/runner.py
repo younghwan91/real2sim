@@ -1,7 +1,7 @@
 """Runs a recipe: every step as soon as what it needs is there, unless the store already has its result.
 
 Steps on this computer share its cores by the `cpu` they declare; steps on Modal all start at once. A step that
-refuses or fails stops only what depends on it. The run's directory holds
+refuses or fails stops only what depends on it; only an account that is closed ends the run. The run's directory holds
 
     run.json                      what every step did, rewritten after each change
     logs/<step>.log               what the step printed
@@ -167,6 +167,8 @@ class _Run:
         if isinstance(outcome, dict):
             row |= {"status": "failed", **outcome}
             self._report(name, f"{row['error']} (see {self.folder / 'logs' / f'{name}.log'})")
+            if remote.CLOSED.search(row["error"]):
+                raise remote.AccountClosed(row["error"].partition(": ")[2])
             return
         entry = outcome
         row |= {key: entry.record[key] for key in ("key", "seconds", "notes", "outputs")}

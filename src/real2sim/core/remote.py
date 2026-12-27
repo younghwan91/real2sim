@@ -10,7 +10,8 @@ A small artifact travels inside the call. A large one goes through the volume `r
 content, once, whoever needs it. `/cache` in every container is the volume `r2s-cache`, for model weights.
 
 What a step used is written to the project's spend log under `$R2S_SPEND` (default `pipeline-run`), and nothing starts
-once the cap of that item is reached. `modal` is imported inside the functions: most uses of the runner never need it.
+once the cap of that item is reached. When the account itself is at its limit, `AccountClosed` ends the run: every further
+call would be refused as well. `modal` is imported inside the functions: most uses of the runner never need it.
 """
 
 from __future__ import annotations
@@ -45,12 +46,24 @@ GPUS_AT_ONCE = 4  # containers of one kind, so that one run leaves GPUs to the o
 SPEND = PROJECT / "scripts" / "research" / "spend.py"
 UNPACKED = Path("/tmp/r2s-inputs")  # in a container: the inputs of its calls, by content key
 
+CLOSED = re.compile(r"exceeded its spend limit|workspace\b.*\bdisabled", re.IGNORECASE)  # Modal's words
+
 Parcel = tuple[str, bytes | None]  # content key of an artifact; the artifact packed, or None: it is on the volume
 Use = tuple[dict[str, Any], str, float]  # runtime of a call, its container, seconds
 
 _apps: dict[tuple[str, str], Future] = {}
 _lock = threading.Lock()
 _stored: set[str] = set()  # content keys known to be on the volume
+
+
+class AccountClosed(RuntimeError):
+    """Modal starts nothing more for this account, whoever asks and however often."""
+
+    def __init__(self, said: str) -> None:
+        super().__init__(
+            f"Modal starts nothing more for this account, and only its owner can change that: {said}. "
+            "What is finished is kept: the same `r2s run` goes on from there."
+        )
 
 
 # --- here ------------------------------------------------------------------------------------------
@@ -124,8 +137,9 @@ def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
     began = time.monotonic()
     try:
         result = _sized(function, runtime).remote(job | {"item": item.object_id}, inputs)
-    except BaseException:  # its container is lost or the run was interrupted, and nobody says what was used
-        _record([(job["runtime"], "lost", time.monotonic() - began)], job["module"])
+    except BaseException as error:  # its container is lost or the run was interrupted, and nobody says what was used
+        if not CLOSED.search(str(error)):
+            _record([(job["runtime"], "lost", time.monotonic() - began)], job["module"])
         raise
     log.write_text(result.pop("log"))
     result["cost_usd"] = _record(result.pop("used"), job["module"])

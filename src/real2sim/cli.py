@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract import REGISTRY, Report
-from .core import discover, runner, runs, stage
+from .core import discover, remote, runner, runs, stage
 from .core.recipe import Recipe, load
 from .core.store import Store
 
@@ -27,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     except (LookupError, ValueError, FileNotFoundError) as error:
         print(error, file=sys.stderr)
         return 2
+    except remote.AccountClosed as error:
+        print(error, file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130

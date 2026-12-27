@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pickle
 import re
@@ -187,6 +188,34 @@ def test_a_stopped_run_leaves_no_app_behind(
     assert all(app.ended.is_set() for app in apps.values()) and not remote._apps
     assert "modal app stop ap-odd" in capsys.readouterr().err
     assert [signal.getsignal(one) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)] == before
+
+
+@pytest.mark.parametrize("said", ["Workspace ac-1 has exceeded its spend limit", "Workspace ac-1 is disabled"])
+def test_an_account_at_its_limit_ends_the_run(
+    said: str, write: Callable[..., Path], tmp_path: Path, container: dict, capsys
+) -> None:
+    asked = []
+
+    def refuse(*_: Any) -> None:
+        asked.append(1)
+        raise modal.exception.ResourceExhaustedError(said)
+
+    text = '[steps.make]\nuse = "toy.make"\nparams.samples = 300_000\n[steps.bulk]\nuse = "toy.bulk"\ninputs.rollout = "make"\n'
+    text += '[steps.more]\nuse = "toy.bulk"\ninputs.rollout = "bulk"\n[steps.long]\nuse = "toy.wait"\nparams.seconds = 30.0\n'
+    container["step"].body, works = refuse, container["step"].body
+    began = time.monotonic()
+    assert main(["run", str(write(text))]) == 1
+    assert time.monotonic() - began < 25 and len(asked) == 1
+    (line,) = capsys.readouterr().err.splitlines()
+    assert said in line and "only its owner" in line and "`r2s run` goes on from there" in line
+    assert [words[0] for words in container["spent"]] == ["check"]  # nothing ran, so nothing is booked
+    (record,) = ((json.loads(path.read_text())) for path in (tmp_path / "runs").glob("*/run.json"))
+    assert states(record) == {"make": "done", "bulk": "failed", "more": "stopped", "long": "stopped"}
+
+    container["step"].body = works  # the limit was raised
+    assert main(["run", str(write(text)), "--until", "more"]) == 0
+    assert main(["run", str(write(text)), "--until", "make"]) == 0
+    assert "make  cached" in capsys.readouterr().out
 
 
 def test_a_lost_container_is_paid_for(run: Callable[..., dict], container: dict) -> None:
