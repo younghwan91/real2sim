@@ -163,7 +163,8 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
 
 
 def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, Any]:
-    """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it."""
+    """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it, and `use = false`
+    leaves it out."""
     _check(new, TOP, where)
     for info in new.get("objects", []):
         whole = isinstance(info, dict) and {"id", "label", "role"} <= set(info)
@@ -171,6 +172,10 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
             raise RecipeError(f"{where}: an object needs an id, a label and a role {get_args(Role)}, not {info}")
     steps = dict(base["steps"])
     for name, step in new.get("steps", {}).items():
+        if isinstance(step, dict) and step.get("use") is False:
+            if steps.pop(name, None) is None:
+                raise RecipeError(f"{where}: there is no step {name!r} to leave out; so far: {', '.join(steps)}")
+            continue
         _check(step, STEP, f"{where}: step {name}")
         old = {} if "use" in step else steps.get(name)
         if old is None or not re.fullmatch(NAME, name):

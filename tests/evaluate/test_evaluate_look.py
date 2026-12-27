@@ -130,6 +130,28 @@ def test_a_blur_put_on_the_drawing_is_the_number_of_the_outlines(inputs: dict, t
     assert seen["table_light_off"] is None and seen["drawn/exposure_frames"] is None  # these pictures do not show it
 
 
+def test_each_line_is_broken_by_its_own_fault(inputs: dict, truth_domino: Truth, tmp_path) -> None:
+    """A plate that went through the lens twice, noise that changes from frame to frame, no driver, thinner shadows."""
+    masks, support = truth_domino.load("masks"), table(truth_domino.load("camera"), truth_domino.load("assets"))
+    frames, still = truth_domino.load("frames"), [*range(8), *range(52, 60)]
+
+    def spoil(picture: np.ndarray, frame: int) -> np.ndarray:
+        things, driver = (np.any([masks.mask(b)[frame] for b in masks.ids(role)], 0) for role in ("dynamic", "driver"))
+        behind = frames.read(30, 31)[0].astype(np.float32)  # the driver has gone on by then
+        picture = np.where(driver[..., None], behind, picture)
+        if frame < 10:
+            near = cv2.distanceTransform((~things).astype(np.uint8), cv2.DIST_L2, 5) < 40
+            picture[near & support & ~things] *= 1.1
+        picture = np.where(things[..., None], picture, cv2.GaussianBlur(picture, (0, 0), 0.8))
+        return picture + np.random.default_rng(frame).normal(0, 2, picture.shape)
+
+    drawing = drawn(truth_domino, tmp_path, still, spoil)
+    seen = Report.load(call(look, inputs | {"frames": drawing}, tmp_path / "out").outputs["report"]).metrics
+    assert seen["background_blur_off_share"] > 0.06 and seen["still_identical_share"] < 0.9
+    assert seen["driver_off_share"] > 0.025 and seen["table_light_near_off"] > 0.05
+    assert seen["top_front_off"] < 0.008  # the things themselves are whole
+
+
 # --- an earlier drawing beside it ------------------------------------------------------------------
 
 

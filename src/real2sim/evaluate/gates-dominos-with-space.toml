@@ -1,0 +1,168 @@
+# The lines a result on the clip `physiq-dominos-with-space` has to keep. Written on 28 December 2026, 01:03, before anything of
+# this clip had been simulated.
+#
+# Made from gates.toml. Changed is only what belongs to another clip:
+#   - times: the same share of the wave as there. The domino's last block tips 14.7 frames after the first and may be 1.6 (rms) and
+#     2.0 (at most) off; here the third and last piece tips 7.6 frames after the first, which makes 0.8 and 1.0.
+#   - resting places: 4 % of the height, as there, or 1.5 times what the two real takes differ by, whichever is more. Over the
+#     three pieces that fall the takes differ by 3.7 %, so 5.4 %; the number is taken over all seven, of which four never move: 3.5 %.
+#   - new: the four pieces behind the gap have to stay standing.
+#
+#   real     what the second real take scores against the first, measured once on tracked masks when the clip was chosen, and not
+#            yet by the code that scores a result. The second take is this clip's exam: nobody opens it before the prediction is there.
+#
+# Only the wording differs from the file that was written then (sha256 eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52);
+# every limit is the same.
+
+# --- the scene was filmed twice: numbers fitted on one take predict the other -----------------------
+
+[[physics]]
+metric = "physics/before_contact_px"
+op = "<="
+limit = 1.0
+source = "as gates.toml: until the stick touches the first piece nothing moves by more than 1 px at 640 px width"
+
+[[physics]]
+metric = "physics/before_contact_deg"
+op = "<="
+limit = 0.5
+source = "as gates.toml"
+
+[[physics]]
+metric = "physics/first_tips_frames"
+op = "<="
+limit = 2.0
+real = 0.4
+source = "as gates.toml: the first piece passes 3 deg of lean within 2 frames of the real one"
+
+[[physics]]
+metric = "physics/same_order"
+op = ">="
+limit = 1.0
+real = 1.0
+source = "as gates.toml: the same three fall, in the same order"
+
+[[physics]]
+metric = "physics/others_rms_frames"
+op = "<="
+limit = 0.8
+real = 0.2
+source = "gates.toml's 1.6 of 14.7 frames, here of 7.6"
+
+[[physics]]
+metric = "physics/others_max_frames"
+op = "<="
+limit = 1.0
+real = 0.2
+source = "gates.toml's 2.0 of 14.7 frames, here of 7.6"
+
+[[physics]]
+metric = "physics/starts_within_2_frames"
+op = ">="
+limit = 1.0
+real = 1.0
+source = "new: all seven, so a piece behind the gap that starts to move breaks it"
+
+[[physics]]
+metric = "physics/same_arrangement"
+op = ">="
+limit = 1.0
+source = "as gates.toml: every piece ends in the same posture, on the same things"
+
+[[physics]]
+metric = "physics/rest_rms_share"
+op = "<="
+limit = 0.035
+real = 0.024
+source = "resting places along the row, rms over seven; a scene that never moves scores 0.40"
+
+[[physics]]
+metric = "physics/overlap_above_1mm_ms"
+op = "<="
+limit = 10.0
+source = "as gates.toml; 1 mm is an eighth of these pieces' thickness, so it is the looser line here"
+
+[[physics]]
+metric = "physics/wrong_friction_fails"
+op = ">="
+limit = 1.0
+source = "as gates.toml: with every friction times 1.5 at least one of the lines above must break"
+
+# --- speed ------------------------------------------------------------------------------------------
+
+[[speed]]
+metric = "speed/real_time_factor"
+op = ">="
+limit = 1.0
+source = "one scene, physics only, with loading, at the settings that ship"
+
+# --- the picture ------------------------------------------------------------------------------------
+# Copied from gates.toml: each compares the render with its own clip by the same code, so the limits do not belong to the domino.
+# One warning: `driver_off_share` says something only if drawing no stick breaks it. The domino's stick covers 0.05 to 0.10; this skewer is
+# thinner. Whoever scores the look here measures the picture without a stick first and halves the limit until that one fails.
+
+[[look]]
+metric = "look/shutter_off_share"
+op = "<="
+limit = 0.15
+source = "smear of fast edges within 15 %; divided by their speed, so a fall that comes later is no error of the look"
+
+[[look]]
+metric = "look/readout_off_share"
+op = "<="
+limit = 0.2
+source = "bow of fast edges within 1 px of the 5.0 px in frame 104; divided by their speed too"
+
+[[look]]
+metric = "look/table_light_off"
+op = "<="
+limit = 0.03
+source = "map of standing over fallen, mean error of the worst channel; drawing no effect gives 0.07 to 0.13"
+
+[[look]]
+metric = "look/table_light_near_off"
+op = "<="
+limit = 0.05
+source = "the same within 80 px below the feet; drawing no effect gives 0.12 to 0.14"
+
+[[look]]
+metric = "look/shadow_off"
+op = "<="
+limit = 0.03
+source = "strength and colour of the shadow beside the standing things, worst channel"
+
+[[look]]
+metric = "look/top_front_off"
+op = "<="
+limit = 0.008
+source = "top minus front of the darkest block, linear light, where a shine shows most"
+
+[[look]]
+metric = "look/edge_sigma_off_px"
+op = "<="
+limit = 0.3
+source = "blur of block edges at rest"
+
+[[look]]
+metric = "look/background_blur_off_share"
+op = "<="
+limit = 0.06
+source = "0.1 px of the 1.5 to 1.8 px at the wall line and the lid's rim; more means the plate was blurred twice"
+
+[[look]]
+metric = "look/face_colour_off"
+op = "<="
+limit = 3.0
+source = "mean colour of every visible face at rest, worst channel, in display levels"
+
+[[look]]
+metric = "look/driver_off_share"
+op = "<="
+limit = 0.025
+source = "pixels around the stick and its tape off by more than 10 levels; nothing drawn gives 0.05 to 0.10"
+
+[[look]]
+metric = "look/still_identical_share"
+op = ">="
+limit = 0.9
+source = "still pixels that do not change from frame to frame after the encoder; the real side has 0.96 to 0.98"

@@ -61,7 +61,7 @@ video ─► masks ─► camera, sizes, first poses ─► scene ─► physics
 - **One module per function.** A recipe such as [`domino.toml`](recipes/domino.toml) names the modules and what each one reads. You replace a
   technology by changing the `use` line of its step, and its `inputs` when the new module reads something else.
 - **Modules are tested against a known truth.** A synthetic scene supplies the true camera, poses, friction and light, and tests check how well a
-  module finds them. Not covered yet: `register` (camera, sizes, poses) and the segmentation network itself.
+  module finds them. Not covered yet: the segmentation network itself. The tests of `register` and `track` on whole clips are slow and run by hand.
 - **It refuses instead of guessing.** A clip it cannot handle ends with a reason such as `moving_camera` or `no_known_size`.
 
 <p align="center">
@@ -89,8 +89,8 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 ## What you should know
 
 - **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
-- **The domino recipe does not run from a fresh clone yet.** Three of its steps (`register`, `track`, `light`) read stored results that are not in
-  this repository, some of them made by hand.
+- **The domino recipe has not run from end to end yet.** All of its steps are in this repository now, but the film above was still made in parts from
+  stored results, some of them put together by hand. [How it is built](docs/build.md) lists what has not proven itself.
 - **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD per film. You need an account of your own there.
 
 ## Docs
