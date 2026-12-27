@@ -34,6 +34,7 @@ on results in the stage, which is not in the repository.
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
 | `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
+| `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
@@ -136,6 +137,15 @@ mean; the other three columns are the ones printed in the paper (arXiv 2608.0594
 - The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
   it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before. The rule was repaired once more after that, because a
   test with a known answer found every rebound 2 % too weak; the two means stayed what they are here.
+
+## What the benchmark of our clips says
+
+The domino and the pillow are scenes of Physics-IQ. `python -m real2sim.iq` scores a film with the code of Physics-IQ Verified, unchanged, in a
+container. On `weight-on-pillow` the published scores come out: within 0.0004 in every view for the two films that know nothing (a picture held still,
+the input in a loop), within 0.008 for the four films of Laplace, an agent that rebuilds each clip.
+
+Our film of the domino gets 0.980 on the centre view of the first release, the films of Laplace 0.594 on the same files. **Ours is no fair entry**: an entry may
+use only the first 3 seconds of a clip, and friction, look and places of ours come from the whole take. No entry of ours exists yet.
 
 ## Public functions between areas
 
