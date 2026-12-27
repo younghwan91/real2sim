@@ -91,7 +91,7 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 - **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
 - **The domino recipe does not run from a fresh clone yet.** Three of its steps (`register`, `track`, `light`) read stored results that are not in
   this repository, some of them made by hand.
-- **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD for this film. You need an account of your own there.
+- **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD per film. You need an account of your own there.
 
 ## Docs
 
@@ -100,14 +100,18 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 | [How it is built](docs/build.md) | modules, wiring, facts about the first clip, all limits |
 | [File formats](docs/contract.md) | what the modules hand to each other |
 | [Developer tools](docs/dev.md) | tests and scripts in containers, spending caps, branches |
+| [Credits](docs/credits.md) | which papers each part of the code follows, software and data with their licences |
 
 ## Built on
 
-- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) computes the motion, [SAM 2.1](https://github.com/facebookresearch/sam2) (Apache-2.0) finds the objects.
+- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) computes the motion.
+- [SAM 2.1](https://github.com/facebookresearch/sam2) (Apache-2.0) finds the objects when the recipe runs; the film at the top was still made with masks from a simple colour
+  classifier, because the network's masks were not ready then.
 - [Blender](https://www.blender.org/about/license/) (GPL-3.0-or-later) draws the frames with Cycles. It is fetched from blender.org into a container and is not part of this
   repository. One file, `src/real2sim/render/inside.py`, runs inside Blender and uses its Python API; like the rest it is MIT, which is compatible with the GPL.
-- How the look will be fitted and judged takes ideas from [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026). Its [code](https://github.com/robota-ai/robota) is announced and was
-  not out on 28 December 2026; nothing here was copied from it. Our own modules for both are in work and not in this repository yet.
+- Most of the methods come from papers, and [Credits](docs/credits.md) says which part of the code follows which. Three shape the result most:
+  [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026) for how the picture is put together, [GraftRay](https://arxiv.org/abs/2610.37036) (Ai and Nießner, 2026) for
+  shadows that multiply the real table, and [Beaumont et al.](https://doi.org/10.1093/genetics/162.4.2025) (2002) for reading friction off thousands of runs. None of their code is used.
 - The first clips come from [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark). No clip is in this repository, only frames of one in the two pictures above:
   `scripts/dev/fetch_clip.py` gets the clips from the source.
 
