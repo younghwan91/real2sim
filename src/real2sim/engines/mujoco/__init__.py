@@ -49,7 +49,7 @@ POSSIBLE = {
     "friction": (0.0, math.inf), "restitution": (0.0, 0.95), "density": (1e-3, math.inf),
     "young": (1e-3, math.inf), "poisson": (0.0, 0.45), "exponent": (0.0, 10.0), "loss": (0.0, 1.0),
     "cover": (0.0, math.inf), "bending": (0.0, math.inf), "let_go": (0.0, 0.99), "tension": (0.0, 1.0),
-    "slack": (0.0, 1.0), "stretch": (1.0, 5.0),
+    "slack": (0.0, 1.0), "stretch": (1.0, 5.0), "leads": (0.0, math.inf),
 }  # fmt: skip
 
 

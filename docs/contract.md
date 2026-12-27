@@ -33,8 +33,8 @@ clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─►
 ## Rules that keep the result honest
 
 1. **Physics runs free.** `scene` holds the state at `t0` and the motion of `driver` objects only. A driver is moved by
-   something outside the scene (the motor that turns the stick) and is not affected by it. No other pose measured after
-   `t0` may reach the engine. No weld, no replay, no switched-off gravity.
+   something outside the scene (the motor that turns the stick) and is not affected by it, but for a hand that lays something
+   down (`/drivers/<id>:leads`). No other pose measured after `t0` may reach the engine. No weld, no replay, no switched-off gravity.
 2. **The fit may look at the whole fit clip**, but its result is one constant set of numbers.
 3. **Held-out data.** A clip marked `holdout` may pass through `ingest`, `segment`, `register.place` and `track` with the
    camera, sizes and settings of the main clip. `scene.build` gets its start from `register.place`, which reads only the frames
@@ -102,7 +102,8 @@ Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does th
 The recipe lists the objects (`id`, `label`, `role`, `surface`, known size if any); `segment` gets the same list for
 every clip. Every other module copies the role from `masks`.
 
-- `dynamic`: physics moves it. `driver`: moves before anything touches it, and its motion does not change at contacts.
+- `dynamic`: physics moves it. `driver`: moves before anything touches it, and its motion does not change at contacts, but for a
+  hand that lays something down (`/drivers/<id>:leads`).
   `static`: touched, never moves. `background`: never touched, only there to be reflected or to shade; its mesh is in
   world coordinates and it appears in `assets` and nowhere else. Its light is the plate seen through the camera, times the `base_color`
   of its material (1 when it has none); outside the picture the plate goes on with the value at its border.
@@ -185,6 +186,10 @@ every clip. Every other module copies the role from `masks`.
 - A fit may move a thing as a `driver` along the way that was measured, to ask what a soft thing pushes back with:
   `Rollout.driver_force` is the sum of the contact forces on it. That is a question to the material, never a result: in what is judged,
   the thing is `dynamic`.
+- **A hand that lays something down.** A patch of a soft thing that bears the id of a driver is held by it: its nodes move with it. With
+  `/drivers/<id>:leads` above 0 that driver goes its own way only until what it holds first touches something. From then on the thing leads
+  it sideways, at `leads` metres a second for every newton, while it goes on down at the pace of its way and slows down before it arrives.
+  Without `leads` it goes its way like a machine. How a hand is led belongs to one take, and `evaluate.audit` names it.
 - The rollout keeps both ends and the pull of every rope. `Rollout.at(rope id, t)` is the pose of the `drawn` asset with the same id: its
   mesh starts at the origin, where the rope holds the thing, and goes up along +z.
 
@@ -209,7 +214,7 @@ every clip. Every other module copies the role from `masks`.
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
   (in MuJoCo: explicit `<pair>`s). The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.
-- Start offsets (`dx`, `dy`, `dyaw`), driver delays and the hands on the ropes belong to one take: the fit needs them, because an
+- Start offsets (`dx`, `dy`, `dyaw`), driver delays, how a hand is led and the hands on the ropes belong to one take: the fit needs them, because an
   error of the start would otherwise end up in friction. `contract.placed(scene, values)` applies them for every engine;
   `Params.shared()` is what may be used on another take. Sizes and rounding are not parameters: a wrong one goes back to `register`.
 - The settings an adapter ships with must keep the domino scene inside the overlap gate; the speed is measured with exactly

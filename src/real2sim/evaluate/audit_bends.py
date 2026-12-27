@@ -50,12 +50,32 @@ def is_result(scene: Scene, rollout: Rollout, assets: Assets) -> Finding:
         return Finding(
             False, f"{', '.join(led)} is led as a driver and is none: this run asks for a force, it shows no result"
         )
-    if rollout.driver_force:
+    if asked := sorted(i for i in rollout.driver_force if roles.get(i) != "driver"):
         return Finding(
-            False,
-            f"the rollout holds the force on {', '.join(rollout.driver_force)}: it asks for a force, it shows no result",
+            False, f"the rollout holds the force on {', '.join(asked)}: it asks for a force, it shows no result"
         )
     return Finding(True, "nothing that moves by itself is led")
+
+
+def led_hands(scene: Scene, rollout: Rollout, params: Params) -> list[str]:
+    """What the report has to say of hands that lay something down: from the first touch on they are no outside drivers any more."""
+    said = []
+    for i, clock in scene.driver_t.items():
+        leads = params.values.get(f"/drivers/{i}:leads")
+        if leads is None or not leads.value:
+            continue
+        held = {i, *(name for name, what in scene.soft.items() if i in what.patches)}
+        touches = [c["t"] for c in rollout.contacts if len(held & {c["a"], c["b"]}) == 1]
+        if not touches:
+            said.append(f"the hand {i} would be led sideways by what it holds, but that never touches anything")
+            continue
+        way = np.stack([np.interp(rollout.t, clock, x) for x in scene.driver_pos[i].T], 1)
+        off = 1e3 * float(np.linalg.norm((rollout.pos[i] - way)[:, :2], axis=1).max())
+        said.append(
+            f"the hand {i} is an outside driver only until its first touch, at {min(touches):.2f} s. From then on what it lays down leads "
+            f"it sideways, {leads.value:g} m/s for every newton, by up to {off:.0f} mm from its own way, and it slows down before it arrives"
+        )
+    return said
 
 
 def nobody_holds(scene: Scene, rollout: Rollout) -> Finding:

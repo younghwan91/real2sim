@@ -1047,9 +1047,11 @@ PARAMETERS = {
     "docs/contract.md; loose fibres about 0.01; absent = 1",
     "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
     "with its stretch stiffness and thickness",
-    # These belong to one take and never move to another, see `Params.shared`; all but the first are applied by `engine.placed`:
+    # These belong to one take and never move to another, see `Params.shared`; all but the first two are applied by `engine.placed`:
     "/objects/<id>:fluffed": "m; so deep below its upper surface a solid is loose that was shaken up and that nobody has "
     "pressed since, see `engine.firmness`; absent = 0",
+    "/drivers/<id>:leads": "m/s per N; how fast a hand that lays something down is led sideways by it, from the first touch on, "
+    "see docs/contract.md; absent = 0",
     "/objects/<id>:dx": "m; the body starts this much further along world x",
     "/objects/<id>:dy": "m; the same along y",
     "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
@@ -1060,7 +1062,7 @@ PARAMETERS = {
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
     rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
-    rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
+    rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:(?:delay|leads)|ropes/{_ID}:(?:let_go|stretch)))"
 )
 
 
@@ -1077,7 +1079,7 @@ class Params(Artifact):
         return self.values[name].value
 
     def shared(self) -> Params:
-        """What holds for every take of the scene: without start offsets, driver delays and the hands on the ropes."""
+        """What holds for every take of the scene: without start offsets, driver delays and how a hand lets go or is led."""
         return dataclasses.replace(self, values={k: q for k, q in self.values.items() if not _of_one_take(k)})
 
     @classmethod
