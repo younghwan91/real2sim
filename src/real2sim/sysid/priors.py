@@ -147,9 +147,15 @@ def better(
     return Params(values)
 
 
-def table(masks: Masks, assets: Assets, materials: Mapping[str, str], objects: Sequence[Mapping] = ()) -> Params:
+def table(
+    masks: Masks,
+    assets: Assets,
+    materials: Mapping[str, str],
+    objects: Sequence[Mapping] = (),
+    fluffed: Sequence[str] = (),
+) -> Params:
     """`materials` names a surface's material where the label does not: {"support": "laminate"}. `objects` is the recipe's
-    list; `mass_kg` in it is a mass that somebody knows."""
+    list; `mass_kg` in it is a mass that somebody knows. `fluffed`: soft things that were shaken up before the take."""
     unknown = set(materials.values()) - set(DENSITY)
     if unknown:
         raise Refused("unknown_material", f"{', '.join(sorted(unknown))}; there are {', '.join(DENSITY)}")
@@ -157,6 +163,8 @@ def table(masks: Masks, assets: Assets, materials: Mapping[str, str], objects: S
     weighed = {o["id"]: o["mass_kg"] for o in objects if "mass_kg" in o}
     if lost := sorted(set(weighed) - {a.id for a in assets.items}):
         raise Refused("no_such_thing", f"`objects` gives a mass to {', '.join(lost)}, which `assets` does not have")
+    if lost := sorted(set(fluffed) - {a.id for a in assets.items if a.soft}):
+        raise Refused("no_such_thing", f"`fluffed` names {', '.join(lost)}, which is no soft thing in `assets`")
     touched = [a for a in assets.items if a.role not in ("background", "drawn")]
     surface = {a.id: a.surface or a.id for a in touched}
     made_of = {"support": "unknown"}
@@ -165,6 +173,7 @@ def table(masks: Masks, assets: Assets, materials: Mapping[str, str], objects: S
         if said != "unknown" or surface[a.id] not in made_of:
             made_of[surface[a.id]] = said
     made_of |= dict(materials)
+    woven = {a.soft.material or a.id for a in touched if a.soft and a.id in assets.cover_flat}
     values = {}
     for a, b in itertools.combinations([*touched, None], 2):  # None: the support
         if a.role == "dynamic" or (b and b.role == "dynamic"):
@@ -177,6 +186,6 @@ def table(masks: Masks, assets: Assets, materials: Mapping[str, str], objects: S
         if a.role == "dynamic":
             values[f"/objects/{a.id}:density"] = density(a, made_of[surface[a.id]], weighed.get(a.id))
         if a.soft:
-            values |= soft(a, made_of[surface[a.id]])
+            values |= soft(a, made_of[surface[a.id]], (a.soft.material or a.id) in woven, a.id in fluffed)
     values |= {f"/ropes/{a.id}:let_go": LET_GO for a in assets.items if a.role == "drawn"}
     return Params(values)

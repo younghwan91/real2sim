@@ -1,0 +1,216 @@
+diff -ruN a/superdex_physics/libraries/mochi/mochi_core/src/materials/batched_active_neo_hookean.cpp b/superdex_physics/libraries/mochi/mochi_core/src/materials/batched_active_neo_hookean.cpp
+--- a/superdex_physics/libraries/mochi/mochi_core/src/materials/batched_active_neo_hookean.cpp
++++ b/superdex_physics/libraries/mochi/mochi_core/src/materials/batched_active_neo_hookean.cpp
+@@ -23,6 +23,8 @@
+ #include <mochi_core/utils/decomposition_utils.h>
+ #include <mochi_core/utils/simd.h>
+ 
++#include "filling.h"
++
+ namespace mochi::materials {
+ 
+ template <int kBatchSize>
+@@ -39,6 +41,15 @@
+   using Vd = BatchDouble<kBatchSize>;
+   using V3x3 = BatchReal3x3<kBatchSize>;
+ 
++  // real2sim: a fibre without stiffness stands for the filling of a pillow. Its length is the exponent of the law. Of its
++  // direction, 1 0 0 unless somebody sets it, the first number is the tension and the second the smallest volume.
++  if (AllTrue<kBatchSize>(params.aniso.alpha <= BatchReal<kBatchSize>{0_r})) {
++    FillingResponse<kBatchSize>(
++        params.lame, params.aniso.length, params.aniso.anisoDir[0], params.aniso.anisoDir[1], F, outEnergy, outPK1, outTangent,
++        projectPsd);
++    return;
++  }
++
+   // Passive isotropic component (Smith Neo-Hookean).
+   BatchedSmithNeoHookeanConstitutiveResponse<kBatchSize>(
+       params.lame, F, outEnergy, outPK1, outTangent, projectPsd);
+diff -ruN a/superdex_physics/libraries/mochi/mochi_core/src/materials/filling.h b/superdex_physics/libraries/mochi/mochi_core/src/materials/filling.h
+--- a/superdex_physics/libraries/mochi/mochi_core/src/materials/filling.h
++++ b/superdex_physics/libraries/mochi/mochi_core/src/materials/filling.h
+@@ -0,0 +1,184 @@
++// Added by real2sim, Apache-2.0 like the file it follows, batched_kim_neo_hookean.cpp (Copyright Meta Platforms, Inc.).
++// The filling of a pillow: a mass of fibres that stiffens without end as it is squeezed and hardly pulls.
++//
++//   W = w(l1) + w(l2) + w(l3) + U(J),   w(l) = mu/2 (l^2 - 1 - 2 ln l),   pressure -U'(J) = lambda/n (J^-n - 1),   n = 0: -lambda ln J
++//
++// with the main stretches l and the volume J. A term counts `tension` times where its l, or J, is above 1. With Poisson's
++// ratio 0 there is no U; n = 3 is van Wyk's mass of fibres (1946). With tension 1 it is mu/2 (Ic - 3 - 2 ln J) + U(J).
++
++#pragma once
++
++#include <mochi_core/materials/batched_lame_params.h>
++#include <mochi_core/materials/material_params_utils.h>
++#include <mochi_core/materials/material_utils.h>
++#include <mochi_core/utils/batch_types.h>
++#include <mochi_core/utils/decomposition_utils.h>
++#include <mochi_core/utils/matrix_utils.h>
++#include <mochi_core/utils/simd.h>
++
++namespace mochi::materials {
++
++// Below the share `smallest` of its volume, or this one if nobody says, a cell goes on along the tangent, so that one turned
++// inside out finds its way back.
++inline constexpr real kSmallestVolume = 0.03_r;
++
++template <int kBatchSize>
++void FillingResponse(
++    BatchLameParams<kBatchSize> const& lame,
++    BatchReal<kBatchSize> const& exponent,
++    BatchReal<kBatchSize> const& tension,
++    BatchReal<kBatchSize> const& smallest,
++    BatchReal3x3<kBatchSize> const& F,
++    BatchDouble<kBatchSize>* outEnergy,
++    BatchReal3x3<kBatchSize>* outPK1,
++    NdArray<BatchReal3x3<kBatchSize>, 3, 3>* outTangent,
++    bool projectPsd) {
++  using V = BatchReal<kBatchSize>;
++  using Vd = BatchDouble<kBatchSize>;
++  using V3 = BatchReal3<kBatchSize>;
++  using V6 = BatchReal6<kBatchSize>;
++  using V9 = BatchReal9<kBatchSize>;
++  using V3x3 = BatchReal3x3<kBatchSize>;
++
++  V const mu = lame.mu;
++  V const lambda = lame.lambda;
++  V const zero = 0_r;
++  V const one = 1_r;
++  V const isLog = exponent < V{1e-3_r};
++  V const n = Select(isLog, one, exponent);
++  V const off = one - tension; // what is missing where it is pulled
++  bool const loose = !AllTrue<kBatchSize>(off <= zero);
++  bool const project = projectPsd && lame.psdStrategy != MaterialPsdStrategy::None;
++
++  // Everything that depends on J alone: g(J) = -mu ln J + U(J), its slope g1 and its curvature g2.
++  V const J = Det(F);
++  V const least = Select(smallest > zero, smallest, V{kSmallestVolume});
++  V const Jc = Max(J, least);
++  V const inv = one / Jc;
++  V const lnJ = Ln(Jc);
++  V const power = Exp(-n * lnJ); // J^-n
++  V const la = Select(J > one, tension, one) * lambda;
++  V const g2 = mu * inv * inv + la * inv * Select(isLog, one, power);
++  V const g1 = la * Select(isLog, lnJ, (one - power) / n) - mu * inv + g2 * (J - Jc);
++
++  // The pulled stretches: how far each is above 1, and w' and w'' there. They are taken off `off` times.
++  V3x3 U MOCHI_NO_INIT, VT MOCHI_NO_INIT;
++  V3 s MOCHI_NO_INIT, pull MOCHI_NO_INIT, stiff MOCHI_NO_INIT;
++  if (loose || (outTangent && project)) {
++    BatchedRotationVariantSvd3x3<kBatchSize>(F, U, s, VT);
++    for (int i = 0; i < 3; ++i) {
++      V const back = one / Max(s[i], one);
++      pull[i] = mu * Max(s[i] - one, zero) * (one + back);
++      stiff[i] = Select(s[i] > one, mu * (one + back * back), zero);
++    }
++  }
++
++  if (outEnergy) {
++    // In double: the line search compares energies that differ in the seventh digit.
++    NdArray<Vd, 3, 3> Fd MOCHI_NO_INIT;
++    for (int i = 0; i < 3; ++i) {
++      for (int j = 0; j < 3; ++j) {
++        Fd[i][j] = StaticCast<Vd>(F[i][j]);
++      }
++    }
++    Vd const oned{1.0};
++    Vd const mud = StaticCast<Vd>(mu);
++    Vd const nd = StaticCast<Vd>(exponent);
++    Vd const nLog = nd < Vd{1e-3};
++    Vd const nOne = Abs(nd - oned) < Vd{1e-3};
++    Vd const nn = Select(nLog, oned, nd);
++    Vd const Jd = Det(Fd);
++    Vd const Jdc = Max(Jd, StaticCast<Vd>(least));
++    Vd const lad = Select(Jd > oned, StaticCast<Vd>(tension), oned) * StaticCast<Vd>(lambda);
++    Vd const l = Ln(Jdc);
++    Vd const pow = Exp(-nn * l);
++    Vd const invd = oned / Jdc;
++    Vd const past = Select(nOne, -l, (pow * Jdc - oned) / Select(nOne, oned, nn - oned)); // (J^(1-n) - 1) / (n - 1)
++    Vd const stored = lad * Select(nLog, Jdc * l - Jdc + oned, (Jdc - oned + past) / nn);
++    Vd const s1 = lad * Select(nLog, l, (oned - pow) / nn) - mud * invd;
++    Vd const s2 = mud * invd * invd + lad * invd * Select(nLog, oned, pow);
++    Vd const d = Jd - Jdc;
++    Vd W = Vd{0.5} * mud * (NormSqr(Fd) - Vd{3.0}) - mud * l + stored + d * (s1 + Vd{0.5} * s2 * d);
++    if (loose) {
++      for (int i = 0; i < 3; ++i) {
++        Vd const long_ = Max(StaticCast<Vd>(s[i]), oned);
++        W -= StaticCast<Vd>(off) * mud * (Vd{0.5} * (long_ - oned) * (long_ + oned) - Ln(long_));
++      }
++    }
++    *outEnergy = W;
++  }
++
++  V3x3 cof MOCHI_NO_INIT;
++  if (outPK1 || (outTangent && !project && !loose)) {
++    cof = Cofactor(F);
++  }
++
++  if (outPK1) {
++    for (int i = 0; i < 3; ++i) {
++      for (int j = 0; j < 3; ++j) {
++        V stress = mu * F[i][j] + g1 * cof[i][j];
++        if (loose) {
++          stress -= off * (U[i][0] * pull[0] * VT[0][j] + U[i][1] * pull[1] * VT[1][j] + U[i][2] * pull[2] * VT[2][j]);
++        }
++        (*outPK1)[i][j] = stress;
++      }
++    }
++  }
++
++  if (!outTangent) {
++    return;
++  }
++  auto& C = *outTangent;
++
++  if (project || loose) {
++    // The nine modes of an isotropic law (Smith et al. 2019), as batched_kim_neo_hookean.cpp lays them out: three of
++    // stretching, three with (p_j + p_k) / (s_j + s_k) and three with (p_j - p_k) / (s_j - s_k).
++    V3 stretch MOCHI_NO_INIT;
++    V3x3 AqT MOCHI_NO_INIT;
++    V3 const sq = Sqr(s);
++    V const side = g2 * J + g1;
++    V6 const A = {
++        mu + g2 * sq[1] * sq[2] - off * stiff[0], mu + g2 * sq[0] * sq[2] - off * stiff[1],
++        mu + g2 * sq[0] * sq[1] - off * stiff[2], side * s[2], side * s[1], side * s[0]};
++    BatchedAnalyticalEigendecompSym3x3<kBatchSize>(A, stretch, &AqT);
++    V9 modes MOCHI_NO_INIT;
++    bool const mirror = lame.psdStrategy == MaterialPsdStrategy::AbsEigenProjection;
++    for (int i = 0; i < 3; ++i) {
++      int const j = i == 0 ? 1 : 0;
++      int const k = i == 2 ? 1 : 2;
++      V const high = Max(s[j], s[k]);
++      V const low = Min(s[j], s[k]);
++      V const most = Max(pull[j], pull[k]);
++      V const sum = (pull[j] + pull[k]) / Max(high + low, V{1e-6_r});
++      V const between = Select(low > one, mu * (one + one / Max(high * low, one)), most / Max(high - low, V{1e-6_r}));
++      modes[i] = stretch[i];
++      modes[3 + i] = mu + g1 * s[i] - off * sum;
++      modes[6 + i] = mu - g1 * s[i] - off * between;
++    }
++    if (project) {
++      for (int i = 0; i < 9; ++i) {
++        modes[i] = Max(mirror ? Abs(modes[i]) : modes[i], V{kMinProjectedEigenvalue});
++      }
++    }
++    utils::BatchedAssembleTangentFromEigensystem<kBatchSize>(modes, U, VT, AqT, C);
++    return;
++  }
++
++  for (int i = 0; i < 3; ++i) {
++    for (int j = 0; j < 3; ++j) {
++      V const a = g2 * cof[i][j];
++      for (int k = 0; k < 3; ++k) {
++        for (int l = 0; l < 3; ++l) {
++          if (k * 3 + l >= i * 3 + j) {
++            C[i][j][k][l] = a * cof[k][l];
++          }
++        }
++      }
++      C[i][j][i][j] += mu;
++    }
++  }
++  utils::BatchAddD2JdF2UpperTriangle<kBatchSize>(g1, F, C);
++  utils::BatchMirrorTangentUpperToLower<kBatchSize>(C);
++}
++
++} // namespace mochi::materials

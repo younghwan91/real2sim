@@ -6,6 +6,9 @@ Far from the weight a vertex is the set's own place plus what the computed cloth
 rest in the run lies some millimetres beside the seen one, and frame 0 has to stay what it is. Behind the weight and beside it the vertex lies
 where it was computed. In front of it frame 0's own folds are in the paint, so there the cloth follows the broad part of the computed motion
 alone: of folds narrower than 7 cm less than a fifth is left, or the picture would show two sets of them. The cord turns with the seam.
+Where the set's cloth goes through itself its places are no use once they are seen. A run whose cloth had the seen lengths (`slack` in `sewn`) has
+sound places there with the same outline: they take over in the first third of a second after the touch, while the front still hides the spot.
+With the flat cut they have not, their surplus stands up as a hump; then the spot stays as it is and the summary counts it.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from .zozo_press import turned
 FILM = 30.0  # frames per second
 BROAD = 0.025  # m: the Gaussian that takes the folds out in front of the weight; 7 cm wide ones keep a fifth of their height
 AHEAD = (0.09, 0.16)  # m in front of the weight's middle, over which the full motion passes into the broad one
+TORN = 0.04  # m on the panel, over which the computed places of a torn spot pass into the set's
+HIDDEN = 10.0  # frames after the touch in which they take over
 AROUND = (0.09, 0.17)  # m around it, over which the computed place passes into the set's
 
 
@@ -105,6 +110,15 @@ def broadened(flat: np.ndarray, faces: np.ndarray, moves: np.ndarray, width: flo
     return moves
 
 
+def torn(pillow: dict[str, np.ndarray]) -> np.ndarray:
+    """(nodes,) 1 where the set's cloth had to be taken out of itself and the run has better places, 0 farther than `TORN` from there on the
+    panel, on both sheets alike. Only in the back half: a spot in the front half is seen from the first frame on, there it would jump."""
+    hot = (np.linalg.norm(pillow["cover"] - pillow["drawn"], axis=1) > 1e-3) & (pillow["flat"][:, 1] > 0)
+    if not hot.any() or np.isnan(pillow.get("slack", np.nan)):
+        return np.zeros(len(hot))
+    return 1 - step(cKDTree(pillow["flat"][hot]).query(pillow["flat"])[0], 0, TORN)
+
+
 class Iron:
     """The weight's body: puts cloth that lies in it back on its surface."""
 
@@ -143,6 +157,7 @@ def drawn(run: dict, pillow: dict, meshes: Path, t: np.ndarray, touch: float = 8
     faces = own[pillow["faces"]][(own[pillow["faces"]] >= 0).all(1)]
     since = (x[ref:, front] - x[ref, front]).transpose(1, 0, 2)
     broad = broadened(pillow["flat"][front], faces, since.reshape(len(front), -1), BROAD).reshape(since.shape)
+    spoilt = torn(pillow)
     out, deepest = np.empty((len(t), len(skin.place), 3), np.float32), 0.0
     for s, now in enumerate(t * FILM):
         if now <= frame[ref]:
@@ -157,6 +172,7 @@ def drawn(run: dict, pillow: dict, meshes: Path, t: np.ndarray, touch: float = 8
         move[front] = move[front] * (1 - ahead) + slow * ahead
         near = 1 - step(np.linalg.norm(cloth[:, :2] - weight[:2], axis=1), *AROUND)
         computed = upper * near * step(np.linalg.norm(move, axis=1), 0, 0.02)
+        computed = np.maximum(computed, spoilt * step(np.array(now - frame[ref]), 0, HIDDEN))
         place = skin(move - beside * computed[:, None])
         shown = skin.pick[upper]
         place[shown], depth = iron.off(place[shown], weight, way[1][s] / np.linalg.norm(way[1][s]))

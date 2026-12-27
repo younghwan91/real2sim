@@ -1,7 +1,7 @@
 """ZOZO's contact solver on Modal: a cover and a filling as two bodies that only touch, under a weight that goes a given way.
 
     python -m real2sim.bench.soft.on_zozo kernels                                        once: builds the kernels with our law
-    python -m real2sim.bench.soft.on_zozo press out/ '[{"name": "film", "way": "way"}]' pillow.npz way.npz --timeout 540
+    python -m real2sim.bench.soft.on_zozo press out/ '[{"name": "film", "last": 239}]' pillow.npz --along <rollout folder>
 
 Release 2026-12-27-20-59 of st-tech/ppf-contact-solver, at commit 6be140e, Apache-2.0 (its Blender add-on is GPL-3.0 and not used). GPU,
 contacts without any crossing, implicit steps. **One file of it is changed, `CHANGED`:** its solids know no law that resists being squeezed flat,
@@ -27,6 +27,9 @@ from pathlib import Path
 from typing import Any
 
 import modal
+import numpy as np
+
+from ...contract import Rollout
 
 HERE, ROOT = Path(__file__).parent, Path(__file__).resolve().parents[4]
 SPEND = ROOT / "scripts" / "research" / "spend.py"
@@ -244,6 +247,15 @@ def press(
     return said
 
 
+def way_from(rollout: Path, pillow: Path, out: Path, weight: str = "kettlebell") -> Path:
+    """The simulated way of the weight, in the frame of the pillow, 120 samples per second."""
+    run = Rollout.load(rollout)
+    t = np.arange(run.t[0], run.t[-1], 1 / 120)
+    pos, quat = run.at(weight, t)
+    np.savez_compressed(out, t=t, pos=pos - np.load(pillow)["origin"], quat=quat)
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--spike", default="bench", help="name in the spend log")
@@ -253,6 +265,7 @@ def main() -> None:
     run.add_argument("out", type=Path)
     run.add_argument("jobs", help="a list of settings of `zozo_press`, as JSON")
     run.add_argument("inputs", type=Path, nargs="+", help=".npz files of `sewn`, and ways of the weight")
+    run.add_argument("--along", type=Path, help="a rollout: all jobs follow its weight; the first input is the pillow")
     run.add_argument("--gpu", default="T4")
     run.add_argument("--timeout", type=int, default=540)
     run.add_argument("--pull", help="settings of `zozo_pull`, as JSON: checks the woven cover first")
@@ -260,8 +273,13 @@ def main() -> None:
     if given.what == "kernels":
         print(build_kernels(given.spike))
         return
+    jobs, inputs = json.loads(given.jobs), list(given.inputs)
+    if given.along:
+        given.out.mkdir(parents=True, exist_ok=True)
+        inputs.append(way_from(given.along, inputs[0], given.out / "way.npz"))
+        jobs = [job | {"way": "way"} for job in jobs]
     pull = json.loads(given.pull) if given.pull else None
-    print(press(json.loads(given.jobs), given.inputs, given.out, given.spike, given.gpu, given.timeout, pull))
+    print(press(jobs, inputs, given.out, given.spike, given.gpu, given.timeout, pull))
 
 
 if __name__ == "__main__":

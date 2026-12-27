@@ -21,7 +21,9 @@ FILLING = {f"/materials/pillow:{what}" for what in ("young", "poisson", "exponen
 COVER = {f"/materials/pillow:{what}" for what in ("cover", "bending")}
 
 
-def things(thickness: float = 0.0004, kind: str = "solid", right: str = "dynamic", cover: str = "tied") -> Assets:
+def things(
+    thickness: float = 0.0004, kind: str = "solid", right: str = "dynamic", cover: str = "tied", flat=()
+) -> Assets:
     """Two pillows of one material, a weight of two litres and its strap."""
     body, solid = [0.03, 0.03, 0.06], [Shape("box", [0.126] * 3)]
     bends, hull = Soft(kind, thickness, "pillow", cover=cover), [Shape("box", [0.6, 0.6, 0.2])]
@@ -32,13 +34,14 @@ def things(thickness: float = 0.0004, kind: str = "solid", right: str = "dynamic
                   soft=None if right == "static" else bends),
             Asset("kettlebell", "dynamic", solid, "k.obj", 0.002, [0.0026] * 3, surface="iron"),
             Asset("strap", "drawn", [], "s.obj", 1e-4, [1.0] * 3),
-        ]
+        ],
+        cover_flat=dict(flat),
     )  # fmt: skip
 
 
-def numbers(labels: dict[str, str] = LABELS, objects=WEIGHED, **shape) -> dict[str, Quantity]:
+def numbers(labels: dict[str, str] = LABELS, objects=WEIGHED, fluffed=(), **shape) -> dict[str, Quantity]:
     said = Masks([ObjectInfo(i, label, "dynamic", "owner") for i, label in labels.items()])
-    return table(said, things(**shape), {"support": "wood"}, objects).values
+    return table(said, things(**shape), {"support": "wood"}, objects, fluffed).values
 
 
 def test_every_number_an_engine_asks_for() -> None:
@@ -64,18 +67,6 @@ def test_without_a_cover_there_is_no_number_for_one() -> None:
     assert not COVER & set(numbers(thickness=0.0))
 
 
-def test_a_loose_cover_is_woven() -> None:
-    """An engine that ties the cover to the filling knows no yarns, and would refuse a number for them."""
-    shear = "/materials/pillow:cover_shear"
-    assert shear not in numbers() and set(numbers(cover="loose")) == set(numbers()) | {shear}
-    q = numbers(cover="loose")[shear]
-    cotton = (
-        np.array([0.45, 0.52, 1.75, 2.65]) * 9.80665 * np.degrees(1) / 100 * 10
-    )  # four plain weaves, gf/(cm deg) -> N/m
-    assert q.log and q.value == pytest.approx(np.exp(np.log(cotton).mean()), rel=0.02)
-    assert q.sigma == pytest.approx(np.log(cotton).std(ddof=1), rel=0.12), "no narrower than the four are apart"
-
-
 def test_a_pillow_that_only_stands_there_needs_friction_and_no_mass() -> None:
     values = numbers(right="static")
     assert "/objects/pillow_right:density" not in values and "/pairs/cotton__cotton:friction" in values
@@ -83,10 +74,30 @@ def test_a_pillow_that_only_stands_there_needs_friction_and_no_mass() -> None:
 
 def test_the_measured_pillows_lie_within_what_is_expected() -> None:
     young, poisson = (numbers()[f"/materials/pillow:{what}"] for what in ("young", "poisson"))
-    measured = [(2583, 0.0), (2739, 0.093), (1467, 0.003), (2162, 0.0), (856, 0.026), (727, 0.032)]
-    off = np.array([[np.log(pascal / young.value) / young.sigma, (nu - poisson.value) / poisson.sigma]
-                    for pascal, nu in measured])  # fmt: skip
-    assert np.abs(off).max() < 2.1 and np.abs(off).max(0).min() > 0.5  # neither missed nor drowned
+    column = [(2583, 0.0), (2739, 0.093), (1467, 0.003), (2162, 0.0), (856, 0.026), (727, 0.032)]
+    whole = [(1560, 0.03), (1900, 0.11), (990, 0.11), (1290, 0.08)]
+    off = [np.array([[np.log(pascal / young.value) / young.sigma, (nu - poisson.value) / poisson.sigma]
+                     for pascal, nu in read]) for read in (column, whole)]  # fmt: skip
+    assert np.abs(off[0]).max() < 2.1 and np.abs(off[1]).max() < 1.0
+    assert np.abs(off[1]).max(0).min() > 0.4  # neither missed nor drowned
+
+
+def test_a_cover_of_its_own_a_woven_one_and_a_loose_top() -> None:
+    m = "/materials/pillow:"
+    flat = {"pillow": np.zeros((4, 2))}
+    shaken = ["pillow"]
+    plain, loose, woven = numbers(), numbers(cover="loose"), numbers(cover="loose", flat=flat, fluffed=shaken)
+    assert set(loose) - set(plain) == {m + "slack", m + "rub"}
+    assert set(woven) - set(loose) == {m + "cover_shear", "/objects/pillow:fluffed", "/objects/pillow:fluffed_share"}
+    assert woven[m + "cover"].value > 2 * loose[m + "cover"].value  # along a yarn
+    assert woven["/objects/pillow:fluffed"].unit == "m"
+    shear = woven[m + "cover_shear"]  # four plain weaves of cotton were measured, gf/(cm deg) -> N/m
+    cotton = np.array([0.45, 0.52, 1.75, 2.65]) * 9.80665 * np.degrees(1) / 100 * 10
+    assert shear.log and shear.value == pytest.approx(np.exp(np.log(cotton).mean()), rel=0.02)
+    assert shear.sigma == pytest.approx(np.log(cotton).std(ddof=1), rel=0.12), "no narrower than the four are apart"
+    assert not [p for q in woven.values() for p in q.check()] and not Params(woven).check()
+    with pytest.raises(Refused, match="no_such_thing: `fluffed` names kettlebell"):
+        numbers(fluffed=["kettlebell"])
 
 
 @pytest.mark.parametrize(

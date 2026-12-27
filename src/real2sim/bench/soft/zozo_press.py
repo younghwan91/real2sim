@@ -43,7 +43,8 @@ SETTINGS = {
     "bending": 2e-5,  # N m
     "area": 0.135,  # kg/m2
     # between them
-    "rub": 0.5,  # cover on filling, on itself and on the neighbour
+    "rub": 0.5,  # cover on filling and on itself
+    "beside": 0.5,  # cover on the neighbour
     "iron": 0.28,
     "table": 0.4,
     "gap": 0.001,  # cover to filling
@@ -190,7 +191,7 @@ def build(app_class, o, d, first, now, name):
         np.zeros(3),
     )
     neighbour = scene.add("neighbour")
-    neighbour.param.set("friction", o["rub"]).set("contact-gap", 0.0002)
+    neighbour.param.set("friction", o["beside"]).set("contact-gap", 0.0002)
     neighbour.pin()
     return app, (cover_now, filling_now), scene.build().report(), (frames, pos, quat)
 
