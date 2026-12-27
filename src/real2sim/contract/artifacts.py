@@ -1028,6 +1028,7 @@ PARAMETERS = {
     "/pairs/<a>__<b>:friction": "1; the coefficient the contact between surfaces a and b really has (a <= b)",
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
     "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
+    "/objects/<id>:fluffed_share": "1; stiffness of the loose top of a solid, see `fluffed`, over that of the rest; absent = 1",
     # Of what soft things are made of, `Soft.material`. The first two must be given:
     "/materials/<material>:young": "Pa; slope of the stress-strain curve at small strain",
     "/materials/<material>:poisson": "1; how much it gets wider when it is squeezed, 0 to 0.5",
@@ -1036,6 +1037,8 @@ PARAMETERS = {
     "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
     "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
     "thickness; absent = 0, no cover",
+    "/materials/<material>:cover_shear": "N/m; a loose cover that is woven pulls along its two yarns, x and y of `cover_flat`, "
+    "and resists with this when they leave the right angle, see docs/contract.md; absent: it is alike in all directions",
     "/materials/<material>:slack": "1; share by which a solid's cover is larger than what it is compared with, see "
     "docs/contract.md; below 0 it is tight; absent = 0",
     "/materials/<material>:rub": "1; friction between a loose cover and its filling; must be given for one",
@@ -1043,7 +1046,9 @@ PARAMETERS = {
     "docs/contract.md; loose fibres about 0.01; absent = 1",
     "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
     "with its stretch stiffness and thickness",
-    # These belong to one take and never move to another, see `Params.shared` and `engine.placed`:
+    # These belong to one take and never move to another, see `Params.shared`; all but the first are applied by `engine.placed`:
+    "/objects/<id>:fluffed": "m; so deep below its upper surface a solid is loose that was shaken up and that nobody has "
+    "pressed since, see `engine.firmness`; absent = 0",
     "/objects/<id>:dx": "m; the body starts this much further along world x",
     "/objects/<id>:dy": "m; the same along y",
     "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
@@ -1052,9 +1057,9 @@ PARAMETERS = {
     "/ropes/<id>:stretch": "1; length over unstretched length under the body's whole weight; absent = `Rope.stretch`",
 }
 PARAM_NAME = re.compile(
-    rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
-    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|slack|rub|bending)"
-    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
+    rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
+    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
+    rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
 )
 
 

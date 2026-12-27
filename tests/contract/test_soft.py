@@ -23,6 +23,7 @@ from real2sim.contract import (
     Shape,
     Soft,
     Tracks,
+    firmness,
     geom,
     mesh,
     only_simulated,
@@ -431,8 +432,9 @@ def test_names_of_materials_and_ropes(tmp_path) -> None:
     number = Quantity(0.1, "1", 0.1, 0, 2, "estimated", "test")
     shared = ("/materials/fibre:young", "/materials/fibre:poisson", "/materials/fibre:exponent",
               "/materials/fibre:tension", "/materials/fibre:loss", "/materials/fibre:cover", "/materials/fibre:slack",
-              "/materials/fibre:rub", "/materials/paper:bending")  # fmt: skip
-    one_take = ("/ropes/strap:let_go", "/ropes/strap:stretch", "/objects/pillow:dx")
+              "/materials/fibre:cover_shear", "/materials/fibre:rub", "/materials/paper:bending",
+              "/objects/pillow:fluffed_share")  # fmt: skip
+    one_take = ("/ropes/strap:let_go", "/ropes/strap:stretch", "/objects/pillow:dx", "/objects/pillow:fluffed")
     params = Params(dict.fromkeys((*shared, *one_take), number))
     assert set(Params.load(params.save(tmp_path / "p")).shared().values) == set(shared)
     for wrong in ("/objects/pillow:young", "/materials/fibre:density", "/ropes/strap:speed"):
@@ -550,10 +552,43 @@ def test_an_engine_refuses_what_it_would_pass_over(scene: Scene) -> None:
     only_simulated(scene, fine | {"/ropes/strap:let_go": 0.3, "/objects/weight:dx": 0.01}, reads)
     with pytest.raises(Refused, match="nothing with /materials/fibre:slack = 0.13"):
         only_simulated(scene, fine | {"/materials/fibre:slack": 0.13}, reads)
+    only_simulated(scene, fine | {"/objects/pillow:fluffed": 0.0, "/objects/pillow:fluffed_share": 1.0}, reads)
+    with pytest.raises(Refused, match="nothing with /objects/pillow:fluffed = 0.04"):
+        only_simulated(scene, fine | {"/objects/pillow:fluffed": 0.04}, reads)
     covered(scene)
     with pytest.raises(Refused, match="loose is that of pillow"):
         only_simulated(scene, fine, reads)
     only_simulated(scene, fine, reads, loose=True)
+
+
+def test_only_a_cover_whose_yarns_are_known_is_woven(scene: Scene) -> None:
+    woven = {"/materials/fibre:young": 3e3, "/materials/fibre:cover_shear": 45.0}
+    with pytest.raises(Refused, match="nothing with /materials/fibre:cover_shear = 45"):
+        only_simulated(scene, woven, {"young"})
+    reads = {"young", "cover_shear"}
+    with pytest.raises(Refused, match="how the yarns run in the cover of pillow"):
+        only_simulated(scene, woven, reads, loose=True)  # it is tied to the filling
+    covered(scene)
+    only_simulated(scene, woven, reads, loose=True)
+    scene.cover_flat.clear()
+    with pytest.raises(Refused, match="how the yarns run"):
+        only_simulated(scene, woven, reads, loose=True)
+
+
+def test_a_pillow_that_was_shaken_up_is_loose_at_the_top(scene: Scene) -> None:
+    nodes, cells = brick((4, 3, 21))
+    scene.soft0["pillow"], scene.cells["pillow"] = nodes @ geom.quat_to_mat([0.6, 0, 0, 0.8]).T + WHERE, cells
+    deep = SIZE[2] / 2 - nodes[cells].mean(1)[:, 2]
+    names = ("/objects/pillow:fluffed", "/objects/pillow:fluffed_share")
+    for value in ({}, dict(zip(names, (0.0, 0.1))), dict(zip(names, (0.04, 1.0)))):
+        np.testing.assert_array_equal(firmness(scene, value, "pillow"), 1)
+    firm = firmness(scene, dict(zip(names, (0.04, 0.1))), "pillow")
+    np.testing.assert_allclose(
+        firm, np.interp(deep, [0.035, 0.045], [0.1, 1]), atol=0.1, err_msg="over 1 cm, not faster"
+    )
+    assert (firm[deep < 0.035] == 0.1).all() and (firm[deep > 0.045] == 1).all()
+    middle = firmness(scene, dict(zip(names, (deep[0], 0.1))), "pillow")[0]
+    assert middle == pytest.approx(0.55), "half way where the loose part ends"
 
 
 def test_rescale_knows_bodies_covers_tables_and_point_maps(assets: Assets, tmp_path) -> None:
@@ -603,6 +638,16 @@ def test_the_seam_of_a_cloth_is_listed_once_around() -> None:
     apart = pillow.skin(6, 24)  # two halves that only touch
     with pytest.raises(ValueError, match="one closed line"):
         mesh.seam(apart.faces, apart.vertices[:, :2])
+
+
+def test_how_far_the_surface_lies_above_a_place() -> None:
+    skin = pillow.skin(40, 160)
+    rng = np.random.default_rng(2)
+    points = rng.uniform(-0.6, 0.6, (400, 3)) * pillow.HALF  # inside of |x/a|^3 + |y/b|^3 + |z/c|^2.2 = 1
+    top = pillow.HALF[2] * (1 - (np.abs(points[:, :2] / pillow.HALF[:2]) ** 3).sum(1)) ** (1 / 2.2)
+    np.testing.assert_allclose(mesh.below(points, skin.vertices, skin.faces), top - points[:, 2], atol=5e-4)
+    beside = [[0.5, 0.0, 0.0], [0.0, 0.0, 0.2]]  # nothing above the one, and the other lies over it
+    np.testing.assert_array_equal(mesh.below(np.array(beside), skin.vertices, skin.faces), 0)
 
 
 def test_the_nearest_place_on_a_mesh_is_found_beside_large_triangles_too() -> None:

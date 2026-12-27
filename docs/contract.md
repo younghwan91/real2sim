@@ -135,6 +135,10 @@ every clip. Every other module copies the role from `masks`.
 - **`tension`** makes a filling weak when it is pulled, as loose fibres are. Written with the main stretches l1, l2, l3 the law is
   w(l1) + w(l2) + w(l3) + U(J), where w(l) = mu/2 (l² − 1 − 2 ln l) and U is the volume part. A term counts `tension` times where its l, or J,
   is above 1. All of them are 0 and flat at 1, so the force does not jump. 1 is the law as above, loose fibres have about 0.01.
+- **A loose top.** A pillow that was shaken up is loose at the top until something presses it. That is a state of the thing at the
+  start of a take, not its material: `/objects/<id>:fluffed` is how deep it goes, straight down from the upper surface of the filling at t0, and
+  `:fluffed_share` how stiff it is there compared with the rest. `engine.firmness` gives the factor on `young` of every cell; `poisson` and `exponent`
+  stay. Cells of the top should be no larger than 2 cm, or the edge of the loose part jumps by half a cell.
 - **The cover** of a solid pulls along each of its two main directions with `cover` · (l / (1 + `slack`) − 1) newtons per metre of cloth, when
   that is positive, and never pushes: pressed cloth folds. `Soft.cover` says how it sits.
   - `tied`: it shares the nodes of the solid's surface, and l counts from the unloaded filling. `slack` is the share by which it may lengthen first.
@@ -144,6 +148,11 @@ every clip. Every other module copies the role from `masks`.
     The unloaded cloth does not depend on the filling: every edge has its flat length, but those of the seam (`mesh.seam` lists its nodes in
     order) are shorter by the share `Soft.gathered`. Without `cover_flat` it is the shape that is seen at t0. All of it is scaled by
     1 + `slack`, which is small then, −0.05 to 0.05, and below 0 holds the filling together.
+    It is woven when `cover_shear` is given. Then it pulls by the rule above along its two yarns, x and y of `cover_flat`, and no longer along its main
+    directions, and between them with `cover_shear` · sin(a) newtons per metre, where a is the angle by which the yarns have left the right angle, to
+    either side. That is the energy `cover`/2 · (e_x² + e_y²) + `cover_shear` · (1 − cos a) per square metre of unloaded cloth, with
+    e = l / (1 + `slack`) − 1 of each yarn and 0 where it is pressed. For a test: a strip cut along a yarn has the stiffness `cover`, one cut at 45
+    degrees 4 / (2 / `cover` + 1 / `cover_shear`); 3000 and 45 N/m give 175. A cover without `cover_shear` is alike in all directions.
     The filling ends as far inside the cloth as the engines' contact between the two is thick, on the underside too, and the cloth is what lies on
     the table. Its weight is a part of the thing's mass, not an addition. `Rollout.cover` has the nodes of the cloth, in the order in which the engine
     got them even if it computes with finer ones, `Rollout.soft` those of the filling, and `Rollout.settings` the length of the edges.

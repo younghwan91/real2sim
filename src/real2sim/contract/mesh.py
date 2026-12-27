@@ -254,6 +254,22 @@ def seam(faces: np.ndarray, flat: np.ndarray) -> np.ndarray:
     return np.array(way)
 
 
+def below(points: np.ndarray, vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """(P,) m, how far straight up from each point the highest triangle is that looks up; 0 where there is none above it."""
+    area = turned(vertices[:, :2], faces)
+    corners, area = vertices[faces[area > 0]], area[area > 0]
+    a, ab, ac = corners[:, 0], corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    out = []
+    for some in np.array_split(
+        np.asarray(points, float), len(points) // 256 + 1
+    ):  # or a fine body would take gigabytes
+        x, y = np.moveaxis(some[:, None, :2] - a[:, :2], -1, 0)
+        u, v = (x * ac[:, 1] - y * ac[:, 0]) / area, (ab[:, 0] * y - ab[:, 1] * x) / area
+        over = np.minimum(np.minimum(u, v), 1 - u - v) > -1e-6
+        out.append(np.where(over, a[:, 2] + u * ab[:, 2] + v * ac[:, 2] - some[:, None, 2], 0).max(1))
+    return np.maximum(np.concatenate(out), 0)
+
+
 def lay(points: np.ndarray, vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The nearest place on a triangle mesh for each of the points (P, 3): the corners of its triangle, (P, 3), and their shares
     in it, (P, 3), none below 0. Needs scipy."""

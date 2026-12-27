@@ -18,6 +18,8 @@ from .artifacts import Params, Rollout, Scene
 from .module import Refused
 
 SAME_AS_ABSENT = {"restitution": 0.0, "loss": 0.0, "cover": 0.0, "slack": 0.0, "tension": 1.0}
+SAME_AS_ABSENT |= {"fluffed": 0.0, "fluffed_share": 1.0}
+EDGE = 0.01  # m, over which the loose top of a filling goes over into the rest
 PLACED = {"dx", "dy", "dyaw", "delay", "let_go", "stretch"}  # names that `placed` applies for every engine
 
 
@@ -45,10 +47,29 @@ def only_simulated(scene: Scene, values: Mapping[str, float], reads: Container[s
         end = name.rpartition(":")[2]
         if end not in reads and end not in PLACED and value != SAME_AS_ABSENT.get(end):
             raise Refused("not_simulated", f"this engine does nothing with {name} = {value:g}")
+    for i, s in scene.soft.items():
+        if f"/materials/{s.material}:cover_shear" in values and i not in scene.cover_flat:
+            raise Refused(
+                "no_yarns",
+                f"nobody says how the yarns run in the cover of {i}: only a loose one with cover_flat is woven",
+            )
     if not loose and (covers := sorted(i for i, s in scene.soft.items() if s.cover == "loose")):
         raise Refused(
             "not_simulated", f"this engine ties covers to their filling; loose is that of {', '.join(covers)}"
         )
+
+
+def firmness(scene: Scene, values: Mapping[str, float], object_id: str) -> np.ndarray:
+    """(C,) what `young` of every cell of a solid is multiplied by. It is 1, but less in a loose top: `fluffed_share` in cells whose
+    middle lies less than `fluffed` straight below the upper surface of the solid at t0, and in between over 1 cm."""
+    cells, nodes = scene.cells[object_id], scene.soft0[object_id]
+    deep, share = (
+        values.get(f"/objects/{object_id}:{k}", absent) for k, absent in (("fluffed", 0.0), ("fluffed_share", 1.0))
+    )
+    if not deep > 0:
+        return np.ones(len(cells))
+    firm = np.clip((mesh.below(nodes[cells].mean(1), nodes, mesh.surface(cells)) - deep) / EDGE + 0.5, 0, 1)
+    return share + (1 - share) * firm * firm * (3 - 2 * firm)
 
 
 def placed(scene: Scene, values: Mapping[str, float]) -> Scene:

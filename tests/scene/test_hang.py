@@ -7,7 +7,7 @@ from shutil import copytree
 import numpy as np
 import pytest
 
-from real2sim.contract import Asset, Assets, Camera, Poses, Refused, Scene, Shape, Soft, call, geom, mesh, placed
+from real2sim.contract import Asset, Assets, Camera, Poses, Refused, Rope, Scene, Shape, Soft, call, geom, mesh, placed
 from real2sim.scene.modules import build
 from real2sim.synth import pillow
 
@@ -121,6 +121,40 @@ def test_on_a_rubber_band_it_comes_down_the_same_way(truth: Path, tmp_path: Path
     assert off.max() < 0.004 and off[-1] < 0.002
 
 
+def test_the_hand_is_found_behind_a_weight_that_bounces(truth: Path, tmp_path: Path) -> None:
+    """A hand that begins at once sets the weight bouncing, and the frames that may be looked at cover half a bounce. The weight
+    comes down half as fast again as the hand in them."""
+    poses = Poses.load(truth / "poses")
+    band = Rope(
+        "strap", "weight", [0, 0, 0.2], [0.05, 1.18, 1.31], SPEED, 1.4, drift=list(DRIFT), stretch=1.34, length=0.66
+    )
+    x, v, t, seen = np.array([0.05, 1.18, 0.45]), np.zeros(3), 1.4, {}
+    for f in range(42, LAST + 1):
+        while t < f / 30 - 1e-9:  # as in `let_down`, but the band's own damping counts too
+            way = band.upper(t) - x
+            along = way / np.linalg.norm(way)
+            hand = np.array([*DRIFT, -SPEED])
+            share, t = band.pull(way, 0.2 * along, (hand - v) @ along), t + 1 / 960
+            v = v + geom.GRAVITY / 960 * (share * along - [0, 0, 1])
+            x = x + v / 960
+        seen[f] = x
+    for f in range(120):
+        poses.pos["weight"][f] = seen.get(f, [0.05, 1.18, 0.45] if f < 42 else x)
+    frames = [50, LAST]
+    mean = np.polyfit(poses.t[50 : LAST + 1], poses.pos["weight"][50 : LAST + 1], 1)[0]
+    assert -mean[2] > 1.3 * SPEED
+    scene = built(truth, tmp_path, poses, rope_frames=frames, rope_m=0.66, rope_stretch=1.34)
+    (rope,) = scene.ropes
+    np.testing.assert_allclose([rope.speed, *rope.drift], [SPEED, *DRIFT], atol=0.03 * SPEED)
+    times = np.linspace(1.5, LAST / 30, 12)
+    off = np.array([rope.upper(x) - band.upper(x) + [0, 0, above(rope) - 0.2] for x in times])
+    assert np.linalg.norm(off - off.mean(0), axis=1).max() < 1e-3, "also on the way there"
+
+
+def above(rope: Rope) -> float:
+    return float(np.linalg.norm(rope.point))
+
+
 def test_it_turns_evenly_and_arrives_as_it_was_seen(truth: Path, tmp_path: Path) -> None:
     scene = built(truth, tmp_path)
     t = np.linspace(1.0, LAST / 30, 9)
@@ -168,17 +202,20 @@ def test_nothing_after_the_last_frame_reaches_the_scene(truth: Path, tmp_path: P
             np.testing.assert_array_equal(x, getattr(other, table)[i])
 
 
-def test_noise_of_a_tracker_moves_the_start_by_less_than_itself(truth: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(("noise", "speed", "off"), [(2e-4, 0.01, 0.003), (1e-3, 0.05, 0.012)])
+def test_noise_of_a_tracker_moves_the_start_by_less_than_itself(truth: Path, tmp_path: Path, noise, speed, off) -> None:
+    """Sideways a millimetre of noise makes several at the contact: there the hand is far above, and a small tilt of the strap
+    is hardly seen."""
     poses, rng = Poses.load(truth / "poses"), np.random.default_rng(0)
     pos, quat = poses.pos["weight"], poses.quat["weight"]
-    pos += rng.normal(0, 0.001, pos.shape)
+    pos += rng.normal(0, noise, pos.shape)
     poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(rng.normal(0, np.radians(0.3), pos.shape)), quat)
-    poses.info["weight"][:] = np.diag([1e6] * 3 + [np.degrees(1 / 0.3) ** 2] * 3)
+    poses.info["weight"][:] = np.diag([noise**-2] * 3 + [np.degrees(1 / 0.3) ** 2] * 3)
     scene, true = built(truth, tmp_path, poses), way(np.array([1.0]))[0][0]
-    assert np.linalg.norm(scene.pos0["weight"] - true) < 0.002
-    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=0.02)
+    assert np.linalg.norm(scene.pos0["weight"] - true) < 2 * noise
+    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=speed)
     t, x = let_down(scene, TOUCH / 30)
-    assert np.linalg.norm(x - way(t)[0], axis=1).max() < 0.006
+    assert np.linalg.norm(x - way(t)[0], axis=1).max() < off
 
 
 def test_a_pillow_lies_where_it_was_seen_and_on_the_table(truth: Path, tmp_path: Path) -> None:

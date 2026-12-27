@@ -20,6 +20,9 @@ beside the plate and the cover carry a part that the column gives to the filling
 - loss: the same eight things give back 48 to 62 % of the work of one slow push.
 - cover: stretch stiffness 300 N/m in a simulated pillow (arXiv 2612.25751) and 2000 N/m fitted to the cloth of an umbrella
   sleeve (arXiv 2612.28265, S1.2). A cover with wrinkles gives way before it stretches, so it may well be less.
+- cover_shear, of a loose cover, which is woven: 0.31 to 4.15 gf/(cm deg), 17 to 230 N/m, over fifteen plain weaves of cotton,
+  of polyester and of both (Alam, Majumdar, Ghosh 2019, Indian Journal of Fibre & Textile Research 44, 9-15, table 2). The
+  four of pure cotton have 25 to 149 N/m. The value below is a guess inside it.
 - bending: 1.5e-6 to 4e-6 N m for soft woven cotton (US 5,427,156, 0.015 to 0.040 gf cm^2/cm), more for a stiff one.
 - density: 600 g fill some 35 litres, 12 to 23 kg/m^3, and a cover of 135 g/m^2 on both sides adds about 3.
 - let_go: how much a strap still carries when the hand stops belongs to the hand. A weight on a simulated pillow stays
@@ -59,6 +62,11 @@ COVER = {
         "bending": _factor(4e-6, "N m", 0.7, "soft woven cotton, US 5,427,156, and room for a stiffer one"),
     }
 }
+WOVEN = {
+    "pillow": {
+        "cover_shear": _factor(45.0, "N/m", 0.65, "plain weaves in KES shear tests, 17 to 230 N/m, Alam et al. 2019")
+    }
+}
 LET_GO = _share(0.4, 0.2, 0.0, 0.95, "a strap that keeps a weight upright on a simulated pillow, or carries more")
 
 
@@ -68,4 +76,5 @@ def soft(asset: Asset, made_of: str) -> dict[str, Quantity]:
         raise Refused("unknown_material", f"{asset.id}: no numbers for a soft {asset.soft.kind} of {made_of!r}")
     name = asset.soft.material or asset.id
     numbers = FILLING[made_of] | (COVER[made_of] if asset.soft.thickness > 0 else {})
+    numbers |= WOVEN[made_of] if asset.soft.cover == "loose" else {}
     return {f"/materials/{name}:{what}": q for what, q in numbers.items()}
