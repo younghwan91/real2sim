@@ -77,7 +77,8 @@ def test_resting_blocks_are_found_from_a_start_that_is_off(scene, truth_domino):
     found = still(Crew(scene, 1), _start(start), (last - 5, last), Shutter(0.015, 0.030))
     for i, one in found.look.items():
         mm, deg = _off(assets, scene.camera, i, one.pose, true[i])
-        assert mm < 0.5 and deg < 1.7, i
+        # 0.48 mm at worst (pink) with the old synthetic truth, 0.48 and 0.51 on two computers with that of the new contact rule
+        assert mm < 0.6 and deg < 1.7, i
 
 
 @pytest.mark.slow
