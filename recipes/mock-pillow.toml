@@ -22,6 +22,9 @@ runtime = { where = "modal", cpu = 4 }
 
 # ---- what belongs to this clip ----
 
+[steps.masks] # needs no weights that are given out by hand
+use = "segment.track"
+
 [steps.film]
 inputs = { clip = "truth" }
 params = { exposure_s = 0.011, readout_s = 0.030, still_in = [[40, 400, 120, 480], [1160, 400, 1270, 480]] }

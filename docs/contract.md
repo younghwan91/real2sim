@@ -212,7 +212,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
 - Some licences reach the results of a program. A module that uses such a one notes it, `job.note(terms="...")`. The runner hands it on to everything
   that is made from the result: `terms` of each step in `run.json`, `note.json` on the stage, and the last lines of `r2s run`.
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
-  never in the host environment. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
+  never in the host environment. An image needs NumPy 2.2 or newer: before that `np.savez_compressed` takes `allow_pickle=False` for one more array, and
+  nobody can load the artifact. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
   `timeout_s` covers the whole map, their start included.
 - Steps are cached by module code, the contract, the areas in `uses`, params, seed and input content.
 - A recipe step names its inputs when more than one earlier step makes that type; the runner refuses to guess.

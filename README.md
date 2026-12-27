@@ -91,6 +91,10 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 - **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
 - **The domino recipe has not run from end to end yet.** All of its steps are in this repository now, but the film above was still made in parts from
   stored results, some of them put together by hand. [How it is built](docs/build.md) lists what has not proven itself.
+- **Some models bind what you make with them.** Memor reads a first camera off a picture (`geometry.start`), CoWTracker2 follows places on cloth
+  (`points.track`). Both are for noncommercial research only, and so is every result of a run that uses one of them; `r2s run` says so at its end. pi4, which
+  can take Memor's place, forbids commercial use as well. The domino recipe uses none of them. For a free chain let `points.robotracker` follow the places, and
+  take the camera from boxes of known size (`register.solve`) or make it by hand: no module here reads it off a single picture for free use.
 - **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD per film. You need an account of your own there.
 
 ## Docs
@@ -121,5 +125,5 @@ Found a clip it should handle, or a number that is wrong? Open an issue. Pull re
 
 ## License
 
-[MIT](LICENSE) for the code and the texts. The pictures in `docs/media/` contain frames of [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark) (Copyright 2024 DeepMind Technologies
+[MIT](LICENSE) for the code and the texts. Your results may be bound by the licence of a model that made them, see [What you should know](#what-you-should-know). The pictures in `docs/media/` contain frames of [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark) (Copyright 2024 DeepMind Technologies
 Limited, provided "as is" without warranties) and stay under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode); their captions say what was changed.

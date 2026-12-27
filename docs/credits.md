@@ -2,8 +2,8 @@
 
 Which papers the code follows, and what it took from each of them.
 
-**Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1, CoWTracker2, RoboTracker and
-the scorer of Physics-IQ are their authors' own code, fetched into containers. Tracks of points are made with CoWTracker2 (Lai, Monnier and Vedaldi, arXiv
+**Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1 and 3.1, SAM 3D Objects,
+Memor, pi4, CoWTracker2, RoboTracker and the scorer of Physics-IQ are their authors' own code, fetched into containers. Tracks of points are made with CoWTracker2 (Lai, Monnier and Vedaldi, arXiv
 2612.37752) where no other tracker is named. `bench/published.py` and `iq/published.py` repeat numbers from tables of others.
 
 A line means that the method is in the code today, not that the film on the front page used it. Where a method is older than the paper it was taken
@@ -29,6 +29,16 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | `plate/fill.py` (`invent`), `render/quilt.py` (`laid`) | Gives table that was never seen the grain of the wood nearby, piece by piece: each time the piece that continues best what lies there already. | Image quilting: [Efros and Freeman 2001](https://doi.org/10.1145/383259.383296). Older: [Efros and Leung 1999](https://doi.org/10.1109/ICCV.1999.790383); [Criminisi, Pérez and Toyama 2004](https://doi.org/10.1109/TIP.2004.833105) | Idea. That a piece must be as rough as its surroundings was added here |
 | `plate/table.py` (`evened`) | Takes the shadows of resting things off the table: at every scale the pattern is the median over the pictures in which the next thing is far enough away. | [Weiss 2001](https://doi.org/10.1109/ICCV.2001.937606), intrinsic images from image sequences | Idea |
 | `segment/sam.py`, `segment/image.py` | Finds the objects in every frame. | [SAM 2](https://arxiv.org/abs/2408.00714), Ravi et al. 2024, in version 2.1 | **Code and weights** (Apache-2.0), fetched into a container. Changed: fp16 numbers in place of bf16; our module reads the frames and keeps their features itself |
+| `strong/sam31/model.py` (`track`, `named`) | Finds the objects in every frame, several at once, by box, click or words. | [SAM 3](https://arxiv.org/abs/2511.16719), Carion et al. 2025, in version 3.1 | **Code and weights** (SAM License), fetched into a container. Changed: our module reads the frames and keeps their features itself |
+| `strong/sam3d/model.py` (`imagine`) | Imagines a whole thing from one picture and its mask. | [SAM 3D](https://arxiv.org/abs/2511.16624), SAM 3D Team 2025 | **Code and weights** (SAM License), fetched into a container; without its splats and textures |
+| `strong/memor/model.py` (`look`) | Says where every pixel of a still picture is, and with which camera it was taken. | [Memor](https://arxiv.org/abs/2612.38632), Keetha et al. 2026 | **Code and weights** (FAIR Noncommercial Research License), fetched into a container. **Noncommercial research only, its results included** |
+| `strong/sam3d/solid.py` (`skin`) | Draws a closed surface through a grid of values, with one point in every cube that it passes. | [Gibson 1998](https://doi.org/10.1007/BFb0056277), surface nets | Idea, without the smoothing |
+| `strong/sam3d/place.py` (`fit`) | Moves, turns and sizes a body until its outline lies on the mask; what is far off counts less and less. | [Harris and Stennett 1990](https://doi.org/10.5244/C.4.15); [Drummond and Cipolla 2002](https://doi.org/10.1109/TPAMI.2002.1017620) | Idea |
+| `strong/sam3d/place.py` (`bend`) | Bends a body a little until its outline is where it is seen: the way found at the outline is spread smoothly over the picture. | [Bookstein 1989](https://doi.org/10.1109/34.24792), thin-plate splines | Idea, with a linear kernel |
+| `geometry/pi4.py` (`look`) | The same as Memor, by another model. | [pi4](https://arxiv.org/abs/2611.23144), Wang et al. 2026 | **Code and weights** (CC BY-NC 4.0), fetched into a container. **No commercial use** |
+| `geometry/lines.py` (`find`) | Finds the straight pieces in a photo and joins those that lie on one line. | LSD: [Grompone von Gioi et al. 2010](https://doi.org/10.1109/TPAMI.2008.300) | Code, through OpenCV. Joining the pieces is ours |
+| `geometry/refine.py` (`Fit`), `geometry/lines.py` (`ways`, `off`) | Finds focal length and tilt of a camera from the lines that run along a table, across it or upright, and leaves out those that follow none of the three. | [Coughlan and Yuille 1999](https://doi.org/10.1109/ICCV.1999.790349) | Idea |
+| `geometry/refine.py` (`Fit`) | Carries many cameras along while the picture gets its say little by little, so that a second one that fits as well is not lost; each tries steps like the one between two others. | [Del Moral, Doucet and Jasra 2006](https://doi.org/10.1111/j.1467-9868.2006.00553.x); [ter Braak 2006](https://doi.org/10.1007/s11222-006-8769-1) | Ideas |
 | `intake/regions.py` (`regions`) | Splits a picture into regions of even colour: small cells around a grid of seeds, then neighbours joined, the weakest border first. | [Haris et al. 1998](https://doi.org/10.1109/83.730380); seeds moved to a flat place nearby as in [SLIC](https://doi.org/10.1109/TPAMI.2012.120), Achanta et al. 2012 | Idea |
 | `segment/edges.py` (`sharpen`) | Decides to which of two things a pixel on an outline belongs, by the share of each one's colour in it. | [Chuang et al. 2001](https://doi.org/10.1109/CVPR.2001.990970), equation 10 | Formula |
 | `ingest/checks.py` (`camera_motion`) | Tells whether the camera stands still. Each tile of the picture finds its own shift by least squares; a tile without texture in both directions does not count. | [Lucas and Kanade 1981](https://www.ijcai.org/Proceedings/81-2/Papers/017.pdf); [Shi and Tomasi 1994](https://doi.org/10.1109/CVPR.1994.323794) | Formula |
@@ -53,6 +63,7 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | `sysid/agent.py` (`Search`) | A search as a list of decisions: each says what to try next, code computes every number. One of its methods is an evolution strategy. | [Agent∇Sim](https://zju3dv.github.io/AgentDiffSim/), Feng et al. 2026, sections 3 and 4.1. Evolution strategy: [Hansen 2016](https://arxiv.org/abs/1604.00772) | Idea of the loop; formulas of the strategy |
 | `engines/mujoco/contact.py` (`step`) | Makes friction and restitution exact: MuJoCo lifts what slides, so each step is solved again with the slip it gave, until that lift is gone. | Friction as a cone problem with a shifted speed: [De Saxcé and Feng 1998](https://doi.org/10.1016/S0895-7177%2898%2900119-8); as a series of convex problems: [Acary et al. 2011](https://doi.org/10.1002/zamm.201000073). Fewer rounds: [Anderson 1965](https://doi.org/10.1145/321296.321305). Contacts as speeds after the step: [Stewart and Trinkle 1996](https://doi.org/10.1002/%28SICI%291097-0207%2819960815%2939%3A15%3C2673%3A%3AAID-NME972%3E3.0.CO%3B2-I); an overlap that shrinks by a share per step: [Baumgarte 1972](https://doi.org/10.1016/0045-7825%2872%2990018-7) | Formulas |
 | `engines/mujoco/filling.py` (`SHARE`, `Filling`) | Keeps a soft solid of few nodes from being too stiff: most of its energy comes from the mean strain around every node, the rest from its cells. | Alpha finite elements: [Liu, Nguyen-Thoi and Lam 2008](https://doi.org/10.1016/j.cma.2008.03.011) | Formulas |
+| `engines/mujoco/soft.py` (`_mix`) | Finds the shape that a soft thing would have without its weight: mixes the last tries so that the forces cancel. | [Anderson 1965](https://doi.org/10.1145/321296.321305) | Formula |
 | `evaluate/modules.py` (`physics`) | Scores a second real take of the scene beside the simulation, as the yardstick: reality does not repeat itself exactly either. | [Physics-IQ](https://arxiv.org/abs/2501.09038), Motamed et al. 2025, "physical variance" | Idea |
 | `evaluate/audit.py` (`only_geometry`), `evaluate/modules.py` (`physics`) | Looks for short cuts, such as welded things, added forces and switched-off gravity, and scores runs that are known to be wrong beside the real one. | [RoboSimReady](https://arxiv.org/abs/2612.00957), Li et al. 2026, its rules and "broken twins"; Narcissus, sections 2.1 and 4.6 | Idea |
 | `evaluate/picture.py` (`compare`) | Measures film and drawing with the same code: sharpness, colours, shadows, smear. | Narcissus, section 2.3 | Idea |
@@ -83,3 +94,27 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | [CoWTracker2](https://github.com/facebookresearch/cowtracker2) of Meta and the University of Oxford, whose weights hold a frozen DINOv3 image model of Meta | FAIR Noncommercial Research License, results included | Follows places, see above; `use = "points.robotracker"` does without it |
 | [RoboTracker](https://github.com/allenai/robotrack) of the Allen Institute for AI | Apache-2.0, the network MIT | Follows places, see above |
 | [timm](https://github.com/huggingface/pytorch-image-models), [einops](https://github.com/arogozhnikov/einops) | Apache-2.0; MIT | What the two networks need |
+| [SAM 3.1](https://github.com/facebookresearch/sam3), [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) | SAM License; weights given out by hand | On request: the objects in every frame; the whole shape of one thing |
+| [Memor 1.0](https://github.com/facebookresearch/memor) of Meta | FAIR Noncommercial Research License v1, results included; weights given out by hand | A first camera from one picture, for `geometry.start` |
+| [pi4](https://github.com/yyfz/Pi4) | CC BY-NC 4.0, code and weights | The same for `geometry.start_pi4` |
+| [DINOv2](https://github.com/facebookresearch/dinov2), [spconv](https://github.com/traveller59/spconv); [PyTorch3D](https://github.com/facebookresearch/pytorch3d); [MoGe](https://github.com/microsoft/MoGe), [utils3d](https://github.com/EasternJournalist/utils3d) | Apache-2.0; BSD-3-Clause; MIT | What SAM 3D Objects runs on |
+
+## Models that their makers give out by hand
+
+None of these weights is in this repository or in an image, and we hand none on. Everyone asks for them on Hugging Face with an account of their own and
+accepts the terms there. What follows was read in the licence files beside the weights on 28 December 2026; the licence counts, not this summary.
+
+**SAM 3.1**, SAM License of 19 November 2025. Commercial use is allowed, free of charge. The licence claims nothing about the masks that come out; it only
+says that they come without any warranty. Who hands on the code, the weights or something made from them does so under the same licence, with a copy
+of it. Who publishes research names SAM 3.1. Not allowed: military, nuclear, espionage and weapons uses, use by anyone under trade sanctions, taking it
+apart to find out how it is built. The licence ends for who sues over the model or its results, and Meta may change its terms: who goes on using the model
+agrees to them.
+
+**SAM 3D Objects**, the same licence, with a licence to Meta's patents added. A shape made with it may be sold. What the picture does not show of a thing
+is invented, and the licence gives no warranty that nobody else has rights in it.
+
+**Memor 1.0**, FAIR Noncommercial Research License v1 of 22 December 2025. No commercial use, and that goes for its results too: a camera that began as
+Memor's guess, and a scene or film built on that camera, are for noncommercial research only. Publications name it. Meta's policy on acceptable use is part
+of the licence; among other things it forbids military uses, running infrastructure, transport or heavy machines with it, and passing its results off
+as made by people. The makers want to put their code under the MIT licence early in 2027; the weights stay under this one. For commercial work take a
+camera from boxes of known size (`register.solve`), or one made by hand.

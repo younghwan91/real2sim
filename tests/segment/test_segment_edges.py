@@ -55,3 +55,20 @@ def test_outlines_follow_the_highest_score_and_have_no_crumbs(two_blocks):
         both, either = ((labels == i) & (truth == i)).sum(), ((labels == i) | (truth == i)).sum()
         assert both / either > 0.97
     assert not labels[145:158, 175:188].any()
+
+
+def test_where_both_sides_look_alike_the_outline_stays(monkeypatch):
+    """Something a little lighter than the wood, one pixel larger than the network thinks: noise would decide pixel by pixel."""
+    picture, truth = draw([([(30, 20), (150, 26), (140, 140), (24, 134)], (164, 127, 84))])
+    noise = np.random.default_rng(0).normal(0, 4, picture.shape)
+    picture = np.clip(picture + noise, 0, 255).astype(np.uint8)
+    rough = cv2.erode(truth, np.ones((3, 3), np.uint8))
+    np.testing.assert_array_equal(edges.sharpen(picture, rough), cv2.medianBlur(rough, 3))
+    monkeypatch.setattr(edges, "ALIKE", 0.0)
+    assert (edges.sharpen(picture, rough) != cv2.medianBlur(rough, 3)).sum() > 100
+
+
+def test_a_thing_too_thin_to_show_its_colour_stays():
+    picture, truth = draw([([(20, 20), (23.5, 20), (60, 140), (56.5, 140)], RED)])
+    kept = edges.sharpen(picture, truth) == 1
+    assert (kept & (truth == 1)).sum() > 0.95 * (truth == 1).sum()

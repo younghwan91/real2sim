@@ -1,0 +1,31 @@
+# The models whose makers give out the weights by hand, on the first soft clip: a kettlebell let down on a pillow.
+#
+#     uv run python -m real2sim.strong.probe               which of them your account may use
+#     uv run python -m real2sim.strong.fetch sam31 sam3d   their weights to your volume, once
+#     uv run r2s run recipes/strong.toml
+#
+# `strong.sam31.track` takes the place of `segment.track` in any recipe: change that one word and leave the rest.
+
+objects = [
+  { id = "pillow", label = "left white pillow with dark piping", role = "dynamic", prompt = { frame = 0, box = [0, 283, 730, 653] } },
+  { id = "pillow_right", label = "right white pillow with dark piping", role = "dynamic", prompt = { frame = 0, box = [653, 281, 1280, 661] } },
+  { id = "kettlebell", label = "black kettlebell, 30 LB", role = "dynamic", prompt = { frame = 87, words = "kettlebell" } },
+  { id = "strap", label = "black strap that goes around the handle", role = "drawn", prompt = { frame = 239, words = "black strap" } },
+]
+
+[inputs]
+clip = "../runs/stage/physiq-weight-on-pillow/clip/000"
+camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
+
+[steps.masks]
+use = "strong.sam31.track"
+inputs = { clip = "clip" }
+
+[steps.whole] # the kettlebell with its back, as the model imagines it. Its ball measures 148 mm
+use = "strong.sam3d.whole"
+inputs = { clip = "clip", masks = "masks", camera = "camera" }
+params = { thing = "kettlebell", frame = 87, known = { px = [[395, 222.5], [574, 222.5]], m = 0.148 } }
+
+[results]
+masks = "masks"
+kettlebell = "whole.assets"
