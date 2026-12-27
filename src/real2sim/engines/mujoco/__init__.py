@@ -17,6 +17,8 @@ how many steps missed their goals: none in the domino, below 2 % with a friction
 broken. A single run of a row of dominoes is luck to some millimetres, with an exact solver too, because a hair
 decides which block hits which first: compare means over scattered starts.
 
+A scene with soft things or ropes goes to `soft.py`, which builds on this class and says what is different there.
+
 One rollout per candidate. Many candidates are shared out to `threads` processes, which all simulators have in common
 and which stay ready for the next call. The same inputs give the same bytes, alone or among others.
 """
@@ -43,7 +45,12 @@ DRIVER_MASS = 1000.0  # kg; a contact changes its speed by less than a ten-thous
 SHARE = 8  # fewer candidates than this are not worth a process of their own
 UNSETTLED = 0.05  # of the steps of a run: with more that miss their goals it counts as broken
 # By the end of a name. With a restitution of 1 a block that lands flat would gain speed at every bounce.
-POSSIBLE = {"friction": (0.0, math.inf), "restitution": (0.0, 0.95), "density": (1e-3, math.inf)}
+POSSIBLE = {
+    "friction": (0.0, math.inf), "restitution": (0.0, 0.95), "density": (1e-3, math.inf),
+    "young": (1e-3, math.inf), "poisson": (0.0, 0.45), "exponent": (0.0, 10.0), "loss": (0.0, 1.0),
+    "cover": (0.0, math.inf), "bending": (0.0, math.inf), "let_go": (0.0, 0.99), "tension": (0.0, 1.0),
+    "slack": (0.0, 1.0), "stretch": (1.0, 5.0),
+}  # fmt: skip
 
 
 @dataclasses.dataclass(frozen=True)
@@ -67,11 +74,16 @@ class Simulator:
         self.scene, self.params, self.settings = scene, params, settings
         self.threads = threads or min(16, len(os.sched_getaffinity(0)))
         self.values = {name: q.value for name, q in params.values.items()}
-        self.steps = math.ceil(1 / scene.record_hz / settings.dt - 1e-9)
-        self.dt = 1 / scene.record_hz / self.steps
-        self.dynamic = [i for i, role in scene.roles.items() if role == "dynamic"]
+        self.steps, self.dt = self._pace(settings.dt)
+        self.rigid = {i: role for i, role in scene.roles.items() if i not in scene.soft}
+        self.dynamic = [i for i, role in self.rigid.items() if role == "dynamic"]
         self._compile()
         self._check(self.values)
+
+    def _pace(self, dt: float) -> tuple[int, float]:
+        """Steps per sample, and s per step."""
+        steps = math.ceil(1 / self.scene.record_hz / dt - 1e-9)
+        return steps, 1 / self.scene.record_hz / steps
 
     # --- the model ---------------------------------------------------------------------------------
 
@@ -91,10 +103,11 @@ class Simulator:
             body.mass, body.inertia = DRIVER_MASS, [DRIVER_MASS] * 3
         shapes = self._shapes(spec)
         for a, b in itertools.combinations(shapes, 2):
-            if "dynamic" in (self.scene.roles.get(a), self.scene.roles.get(b)):
+            if "dynamic" in (self.rigid.get(a), self.rigid.get(b)):
                 for (g, r), (other, s) in itertools.product(shapes[a], shapes[b]):
                     if a != "support" or r == s:
                         spec.add_pair(geomname1=g, geomname2=other, condim=3, margin=r + s + contact.NEAR)
+        self._add(spec)
         self.model = spec.compile()
         # What each contact pair is called in the parameters, in the order of the model: the compiler sorts the pairs.
         bodies = self.model.geom_bodyid[np.stack([self.model.pair_geom1, self.model.pair_geom2], -1)]
@@ -102,13 +115,17 @@ class Simulator:
         self.surfaces = [
             "/pairs/" + "__".join(sorted(surface[self.model.body(b).name] for b in pair)) for pair in bodies
         ]
+        self.needed = list(self.surfaces)  # what must have a friction
         self.mass, self.inertia = self.model.body_mass.copy(), self.model.body_inertia.copy()
         self.light = np.concatenate([self._dofs(i) for i in self.dynamic]) if self.dynamic else np.arange(0)
+
+    def _add(self, spec: mujoco.MjSpec) -> None:
+        """For what is not in scene.xml."""
 
     def _shapes(self, spec: mujoco.MjSpec) -> dict[str, list[tuple[str, float]]]:
         """{body: [(geom, rounding)]}. `support` gets one more plane for every rounding there is."""
         shapes: dict[str, list[tuple[str, float]]] = {"support": [("support", 0.0)]}
-        for i in self.scene.roles:
+        for i in self.rigid:
             shapes[i] = []
             for k, g in enumerate(spec.body(i).geoms):
                 g.name = g.name or f"{i}/{k}"
@@ -135,18 +152,23 @@ class Simulator:
     # --- parameters --------------------------------------------------------------------------------
 
     def _check(self, values: Mapping[str, float]) -> None:
-        objects = set(self.scene.roles)
-        surfaces = set(self.scene.surfaces.values()) | {"support"}
+        known = {
+            "objects": set(self.scene.roles),
+            "drivers": set(self.scene.driver_t),
+            "pairs": set(self.scene.surfaces.values()) | {"support"},
+            "materials": {what.material for what in self.scene.soft.values()},
+            "ropes": {rope.id for rope in self.scene.ropes},
+        }
         for name in values:
             parts = PARAM_NAME.fullmatch(name)
             named = {parts["a"], parts["b"]} if parts and parts["a"] else {name.rpartition(":")[0].rpartition("/")[2]}
-            if not parts or not named <= (surfaces if parts["a"] else objects):
+            if not parts or not named <= known[name.split("/")[1]]:
                 raise Refused("unknown_parameter", f"{name} means nothing in this scene")
         for name, value in values.items():
             low, high = POSSIBLE.get(name.rpartition(":")[2], (-math.inf, math.inf))
             if not (math.isfinite(value) and low <= value <= high):
                 raise Refused("impossible_value", f"{name} = {value:g} is not a number from {low:g} to {high:g}")
-        missing = sorted({f"{name}:friction" for name in self.surfaces} - set(values))
+        missing = sorted({f"{name}:friction" for name in self.needed} - set(values))
         if missing:
             raise Refused("no_friction", f"these surfaces can touch and have no value: {', '.join(missing)}")
 
@@ -159,11 +181,15 @@ class Simulator:
             share = values.get(f"/objects/{i}:density", DENSITY) / DENSITY
             body = self.model.body(i).id
             model.body_mass[body], model.body_inertia[body] = self.mass[body] * share, self.inertia[body] * share
+        self._fill(model, values)
         mujoco.mj_setConst(model, mujoco.MjData(model))
         # The solver stops at a tolerance relative to this mean, which must not see the weight of the drivers.
         if len(self.light):
             model.stat.meaninertia = model.dof_M0[self.light].mean()
         return model
+
+    def _fill(self, model: mujoco.MjModel, values: Mapping[str, float]) -> None:
+        """For what `_add` has put there."""
 
     # --- running -----------------------------------------------------------------------------------
 
@@ -227,7 +253,7 @@ class Simulator:
         unsettled: float,
     ) -> Rollout:
         pos, quat = {}, {}
-        for i, role in self.scene.roles.items():
+        for i, role in self.rigid.items():
             if role == "static":
                 body = self.model.body(i)
                 pos[i], quat[i] = (np.tile(x, (len(clock), 1)) for x in (body.pos, body.quat))
@@ -248,6 +274,10 @@ class Simulator:
 
 def load(scene: Scene, params: Params, *, threads: int | None = None, **settings: float) -> Simulator:
     """`threads`: how many candidates run at once; the results do not depend on it."""
+    if scene.soft or scene.ropes:
+        from .soft import SoftSettings, SoftSimulator
+
+        return SoftSimulator(scene, params, SoftSettings(**settings), threads)
     return Simulator(scene, params, Settings(**settings), threads)
 
 
