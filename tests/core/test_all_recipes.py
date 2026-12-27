@@ -29,6 +29,9 @@ def recipes(tmp_path_factory: pytest.TempPathFactory) -> Path:
             _video((folder / video).resolve())
         for place in re.findall(r'"\.\./(runs/[^"]+)"', text):
             _result(folder.parent / place)
+        for place in re.findall(r'"\.\./(data/clips/[^"]+/prediction-\d+)"', text):  # sealed, and fetched with its clip
+            (folder.parent / place).mkdir(parents=True, exist_ok=True)
+            (folder.parent / place / "report.json").write_text("{}")
         for place in re.findall(r'"stage:([^"]+)"', text):
             _result(folder.parent / "runs" / "stage" / place)
     return folder

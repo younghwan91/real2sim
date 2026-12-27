@@ -2,7 +2,7 @@
 
 The fit of a pillow resists nothing but cloth that is pulled. Where a neighbour presses on a corner that no picture shows, the cloth ends up
 crumpled to a tenth of its length, and laying it smooth, so that it does not go through itself, keeps it that short. A cover whose yarns push back
-then begins with a blow, and an engine finds no start. Real corners hold next to no filling and stand out as flat double ears.
+then begins with a blow: one creeps, for another an engine finds no start. Real corners hold next to no filling and stand out as flat double ears.
 
 So a crushed corner is pulled outwards, along the neighbour that stands in its way, and settles until its yarns have about the lengths to
 which they were cut and sewn. All other cloth stays where it is.
@@ -18,7 +18,7 @@ import numpy as np
 from .crossing import crossing
 from .sewn import Sewn, normals
 
-CRUSHED = 0.4  # share of the area of its cut below which a triangle is crushed: such a cover did not start in an engine, one with 0.48 did
+CRUSHED = 0.4  # share of the area of its cut below which a triangle is crushed: some such covers did not start in an engine, one with 0.48 did
 SOUND = 0.8  # with this share at the least nothing else is tried
 # m on the flat panel around a corner: what lies farther away stays where it is; and m by which the tip is pulled out to begin with. All are
 # tried, because where cloth folds depends on where it begins
