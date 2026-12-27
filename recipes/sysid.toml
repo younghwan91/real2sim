@@ -7,11 +7,11 @@
 # the start offsets and the delay, is what another take of the same things is predicted with.
 
 [inputs]
-masks = "stage:domino/masks/003"
-camera = "stage:domino/camera/001"
-assets = "stage:domino/assets/005"
-still = "stage:domino/poses/004" # the row standing: the start comes from here
-track = "stage:domino/poses/005" # the whole motion: what the fit compares with
+masks = "stage:domino/masks/005"
+camera = "stage:domino/camera/002"
+assets = "stage:domino/assets/009"
+still = "stage:domino/poses/007" # the row standing: the start comes from here
+track = "stage:domino/poses/008" # the whole motion: what the fit compares with
 
 [steps.scene]
 use = "scene.build"

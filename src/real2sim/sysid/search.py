@@ -11,6 +11,7 @@ the unknown start, the engine's own scatter and everything the clip cannot tell.
 from __future__ import annotations
 
 import itertools
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -20,6 +21,7 @@ from ..contract import Params, Rollout, Scene
 from .motion import Motion
 
 DELAY = 0.5  # frames, sigma of a driver's delay
+ALIKE = 0.1  # sigma of ln: the density of clear wood within a species (Wood Handbook, FPL-GTR-113, table 4-6)
 HAIR = {"dx": 1e-4, "dy": 1e-4, "dyaw": np.radians(0.1)}  # m, m, rad: starts closer than this look the same
 CHUNK = 256  # runs in memory at once
 NEAR = 300  # runs that the regression looks at
@@ -35,23 +37,29 @@ class Unknown:
     high: float
     sigma: float  # of the guess
     log: bool = False
-    own: bool = False  # belongs to this take: drawn from a normal distribution around zero, not evenly
+    even: bool = False  # drawn evenly over its range; otherwise around the guess, by its sigma
+    own: bool = False  # belongs to this take
+    common: float = 0.0  # sigma of what it shares with others of its kind, which no motion shows
 
     def value(self, x: float) -> float:
         return float(np.exp(x) if self.log else x)
 
 
 def unknowns(scene: Scene, params: Params, motion: Motion) -> list[Unknown]:
-    """Friction and density from the first guess, the start of every body and the delay of every driver of this take.
-
-    Not restitution: above 0 an engine may have another contact model, whose error then hides in friction. It stays what
-    `params` says, or 0."""
-    found = []
+    """Friction, restitution and density from the first guess, the start of every body and the delay of every driver of this
+    take. Of bodies with one surface only the differences in density are looked for: what they weigh together no motion
+    shows."""
+    found, kinds = [], Counter(scene.surfaces[i] for i in scene.pos0)
     for name, q in params.shared().values.items():
-        if q.sigma == 0 or name.endswith(":restitution"):
+        if q.sigma == 0:
             continue
         x, lo, hi = (float(v) for v in (np.log([q.value, q.lo, q.hi]) if q.log else (q.value, q.lo, q.hi)))
-        found.append(Unknown(name, x, max(lo, x - 3 * q.sigma), min(hi, x + 3 * q.sigma), q.sigma, q.log))
+        sigma, contact = q.sigma, name.startswith("/pairs/")
+        if not contact and kinds[scene.surfaces[name.split("/")[2].split(":")[0]]] > 1:
+            sigma = min(sigma, ALIKE if q.log else ALIKE * q.value)
+        common = float(np.sqrt(q.sigma**2 - sigma**2))
+        reach = max(lo, x - 3 * sigma), min(hi, x + 3 * sigma)
+        found.append(Unknown(name, x, *reach, sigma, q.log, even=contact, common=common))
     for i, sigma in motion.start_sigma.items():
         for what, s in zip(("dx", "dy", "dyaw"), sigma):
             found.append(Unknown(f"/objects/{i}:{what}", 0.0, -3 * s, 3 * s, s, own=True))
@@ -73,6 +81,8 @@ class Bench:
         self.X = np.empty((0, len(self.unknowns)))
         self.R = np.empty((0, self.motion.size), np.float32)
         self.own = np.array([u.own for u in self.unknowns])
+        self.even = np.array([u.even for u in self.unknowns])
+        self.common = np.array([u.common for u in self.unknowns])
         self.guess = np.array([u.guess for u in self.unknowns])
         self.sigma = np.array([u.sigma for u in self.unknowns])
         self.box = np.array([[u.low, u.high] for u in self.unknowns]).T
@@ -87,10 +97,10 @@ class Bench:
         return {u.name: u.value(v) for u, v in zip(self.unknowns, x)}
 
     def draw(self, rng: np.random.Generator, n: int, box: np.ndarray) -> np.ndarray:
-        """Contact numbers evenly in the box, the start of the take as its poses allow."""
+        """Contact numbers evenly in the box, densities and the start of the take as their guesses allow."""
         x = rng.uniform(box[0], box[1], (n, len(self.unknowns)))
-        start = np.clip(rng.standard_normal(x.shape), -3, 3) * self.sigma
-        return np.where(self.own, start, x)
+        guessed = self.guess + np.clip(rng.standard_normal(x.shape), -3, 3) * self.sigma
+        return np.where(self.even, x, np.clip(guessed, *self.box))
 
     def near(self, rng: np.random.Generator, x: np.ndarray, n: int) -> np.ndarray:
         """`x` and starts that nobody can tell from it."""
@@ -98,7 +108,7 @@ class Bench:
 
     def score(self, X: np.ndarray) -> np.ndarray:
         """Their losses. These runs are not even draws, so `update` never sees them."""
-        return (self._residuals(X) ** 2).sum(1)
+        return (self.residuals(X) ** 2).sum(1)
 
     def rollouts(self, X: np.ndarray) -> list[Rollout | None]:
         self.spent += len(X)
@@ -106,16 +116,16 @@ class Bench:
 
     def run(self, X: np.ndarray) -> None:
         """Runs them and remembers their residuals."""
-        self.R = np.concatenate([self.R, self._residuals(X)])
+        self.R = np.concatenate([self.R, self.residuals(X)])
         self.X = np.concatenate([self.X, X])
 
-    def _residuals(self, X: np.ndarray) -> np.ndarray:
+    def residuals(self, X: np.ndarray) -> np.ndarray:
         parts = [X[k : k + CHUNK] for k in range(0, len(X), CHUNK)]
         return np.concatenate([self.motion.residuals(self.rollouts(part)) for part in parts]).astype(np.float32)
 
     def inside(self, box: np.ndarray) -> np.ndarray:
         """Rows of the runs in this box. All draws are even over boxes around it, so together they are even in it."""
-        return np.flatnonzero(((self.X >= box[0]) & (self.X <= box[1]))[:, ~self.own].all(1))
+        return np.flatnonzero(((self.X >= box[0]) & (self.X <= box[1]))[:, self.even].all(1))
 
     def nearest(self, rows: np.ndarray, share: int = 1) -> np.ndarray:
         """Those of these runs that look most like the video; fewer when `rows` is only one of so many shares."""
@@ -146,4 +156,4 @@ class Bench:
         """Three sigmas around the mean, inside the box."""
         reach = 3 * np.sqrt(np.diag(cov))
         low, high = np.maximum(box[0], mean - reach), np.minimum(box[1], mean + reach)
-        return np.where(self.own | (low >= high), box, [low, high])
+        return np.where(~self.even | (low >= high), box, [low, high])
