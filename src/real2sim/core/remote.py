@@ -100,9 +100,16 @@ def close() -> None:
     with _lock:
         apps = list(_apps.values())
         _apps.clear()
-    for opened in apps:
-        if not opened.cancel() and not opened.exception():
-            opened.result()[0].__exit__(None, None, None)
+    up = [opened.result()[0] for opened in apps if not opened.cancel() and not opened.exception()]
+    with ThreadPoolExecutor(max(1, len(up))) as pool:
+        list(pool.map(_end, up))
+
+
+def _end(running: Any) -> None:
+    try:
+        running.__exit__(None, None, None)
+    except Exception as error:  # noqa: BLE001 - the others have to end as well
+        print(f"{error}. Look whether it still costs money: modal app stop {running.app_id}", file=sys.stderr)
 
 
 def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
