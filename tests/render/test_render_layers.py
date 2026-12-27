@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from render_truth import Table, block, coverage, load_meshes, rests, shift, slides, turns
 
-from real2sim.contract import CameraProfile, Light, Material, Refused, geom
+from real2sim.contract import CameraProfile, Light, Material, Refused, geom, media
 from real2sim.contract.look import finish, mix
 from real2sim.contract.mesh import box
 from real2sim.render import layers
@@ -166,6 +166,20 @@ def test_single_lamps_add_up(tmp_path) -> None:
         print(f"{name}: mean off by {mine.mean() / true.mean() - 1:+.4f}, rms {rms:.4f} of the largest value")
         assert mine.mean() == pytest.approx(true.mean(), rel=0.01)
         assert rms < 0.01
+
+
+def test_a_texture_written_again_is_seen(tmp_path) -> None:
+    look = {"box": Material(base_color_texture="paint.png", roughness=1.0, ior=1.0)}
+    table = Table(tmp_path, {"box": (block(), STANDS)}, size=(64, 36), materials=look)
+    table.look.textures = tmp_path / "textures"
+    table.look.textures.mkdir()
+    strongest = []
+    for channel in range(3):
+        flat = np.zeros((8, 8, 3), np.uint8)
+        flat[..., channel] = 200
+        media.write_image(table.look.textures / "paint.png", flat)
+        strongest.append(int(layers(*table.given(), 0.0, samples=4).color.sum((0, 1)).argmax()))
+    assert strongest == [0, 1, 2]
 
 
 def test_smaller_picture(tmp_path) -> None:

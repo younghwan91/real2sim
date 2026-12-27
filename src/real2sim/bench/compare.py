@@ -53,9 +53,9 @@ def numbers(
     out |= {"measured/friction": event.friction, "measured/restitution": event.restitution}
     out |= {f"fitted/{k}": v for k, v in found.items()}
 
+    out |= unfitted(event, engine, settings, folder)
     real = np.stack([event.real(t) for t in event.trials])
-    out |= _against("paper", paths(event, simulator(replay.published(event)), [{}]), real)
-    out |= _spread("real", real) | _spread("late", real[early:])
+    out |= _spread("late", real[early:])
     from_mean = paths(event, simulator(replay.measured(event, data.mean(late, event))), [*rows.values(), *around])
     out["mm_per_percent"] = _plain(score.rmse(from_mean[-1], from_mean[-2]) * 1e3 / 10)
     singles = [paths(event, simulator(replay.measured(event, t)), list(rows.values())) for t in late]
@@ -64,6 +64,13 @@ def numbers(
         far = [score.rmse(made[k], path) for made, path in zip(singles, real[early:], strict=True)]
         out[f"{row}/single_mm"] = _plain(np.mean(far) * 1e3)
     return out
+
+
+def unfitted(event: Event, engine: str, settings: dict[str, Any], folder: Path) -> dict[str, float | None]:
+    """The row `paper`, and how far all recordings are from their mean."""
+    simulator = load_engine(engine, replay.scene(event, replay.published(event), folder), measured(event), **settings)
+    real = np.stack([event.real(t) for t in event.trials])
+    return _against("paper", paths(event, simulator, [{}]), real) | _spread("real", real)
 
 
 def paths(event: Event, simulator: Simulator, candidates: Sequence[Numbers]) -> np.ndarray:
@@ -86,7 +93,7 @@ def contact(event: Event, friction: float, restitution: float) -> Numbers:
     for other in filter(None, (event.part, "support")):
         pair = "__".join(sorted((event.body, other)))
         made |= {f"/pairs/{pair}:friction": friction, f"/pairs/{pair}:restitution": restitution}
-    return made
+    return {name: round(value, replay.DIGITS) for name, value in made.items()}
 
 
 def measured(event: Event) -> Params:
@@ -101,7 +108,7 @@ def measured(event: Event) -> Params:
 
 def _quantity(value: float, unit: str, sigma: float, high: float, log: bool) -> Quantity:
     low = 1e-3 if log else 0.0
-    return Quantity(value, unit, sigma, low, high, "measured", "GAUGE's metadata", log=log)
+    return Quantity(round(value, replay.DIGITS), unit, sigma, low, high, "measured", "GAUGE's metadata", log=log)
 
 
 def labels(event: Event) -> Masks:
@@ -174,10 +181,11 @@ def fit(
     each = left(scan, np.array(bounce))
     alone = np.exp([_bottom(scan, e) for e in each.T])  # what each take says by itself
     matters = np.ptp(each.mean(1)) > 1.0  # mm^2 for a quarter of friction: else the body does the same whatever it is
-    return contact(event, float(np.exp(slide)), bounce), {
-        "friction": float(np.exp(slide)),
+    values, pair = contact(event, float(np.exp(slide)), bounce), _pair(event)
+    return values, {
+        "friction": values[f"{pair}:friction"],
         "friction_sd": float(np.std(alone, ddof=1)) if matters else None,
-        "restitution": bounce,
+        "restitution": values[f"{pair}:restitution"],
         "restitution_tells_mm2": float(tells),
         "early_single_mm": float(np.sqrt(each[len(scan) // 2]).mean()),
     }

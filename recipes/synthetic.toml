@@ -1,8 +1,8 @@
 # The steps of the domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
-# tests/e2e compares what every step made with that truth.
 #
-# Only what belongs to the clip is said here; the objects are the same as in domino.toml. A stand-in hands on the truth instead of
-# the stage; when its module comes, the lines of that step go away, because its inputs are then the same on both clips.
+# Only what belongs to the clip is said here; modules, inputs and objects are those of domino.toml. It needs a Modal account, and it has not
+# run since the last stand-ins gave way to modules. offline.toml puts stand-ins that hand on the truth in the place of whatever needs an
+# account or a graphics card; tests/e2e runs that one and compares what every step made with the truth.
 
 extends = "domino.toml"
 
@@ -13,16 +13,20 @@ use = "synth.film"
 inputs = { clip = "truth" }
 
 [steps.register]
-inputs = { camera = "truth", assets = "truth", poses = "truth" }
+params = { still = [0, 8], driver = [0, 8], rest = [54, 60], wall = false } # the stick arrives at frame 9, all rests from 54 on
 
 [steps.track]
-inputs = { poses = "truth" }
+params = { still = [0, 8], driver = [0, 8], rest = [54, 60], exposure_s = 0.015, readout_s = 0.030 }
 
 [steps.scene]
-params = { driver_frames = [0, 8] } # the stick arrives at frame 9
+params = { driver_frames = [0, 8] }
+
+[steps.dress] # no tape holds this stick
+use = false
 
 [steps.light]
-inputs = { assets = "truth", appearance = "truth" }
+inputs = { assets = "register" }
+params = { still = [[0, 8], [54, 60]] }
 
 [steps.compare]
 params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59], event = [8, 48], credit = "Not a real video: a drawn film whose truth is known" }
@@ -42,10 +46,8 @@ params = { take = 6 }
 inputs = { clip = "truth2" }
 params = { duration_s = 0.3 }
 
-[steps.place2] # register.place: start2, masks2, register (camera, assets, poses)
-use = "synth.place"
-inputs = { poses = "truth2" }
-params = { frames = [0, 8] }
+[steps.place2]
+params = { still = [0, 8], driver = [0, 8] }
 
 [steps.scene2]
 params = { driver_frames = [0, 8] }

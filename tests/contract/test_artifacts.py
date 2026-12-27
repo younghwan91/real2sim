@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -131,6 +132,14 @@ def test_every_type_survives_a_round_trip(values: dict, tmp_path: Path) -> None:
         first, second = (tmp_path / d / name / f"{name}.json" for d in ("out", "again"))
         assert json.loads(first.read_text()) == json.loads(second.read_text())
         assert type(again) is type(value)
+
+
+def test_a_look_names_the_mesh_its_textures_belong_to(values: dict) -> None:
+    look, mesh = values["appearance"], values["assets"].visual_path("cube")
+    look.painted_on = {"cube": values["assets"].mesh_sha256("cube")}
+    assert look.painted_on["cube"] == hashlib.sha256(mesh.read_bytes()).hexdigest() and not look.check()
+    look.painted_on = {"cube": mesh.name}
+    assert look.check() == ["painted_on['cube'] is no sha256"]
 
 
 def test_clip_reads_the_working_grid(values: dict, tmp_path: Path) -> None:

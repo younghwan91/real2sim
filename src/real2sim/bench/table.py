@@ -15,9 +15,10 @@ def markdown(numbers: Numbers, engine: str) -> str:
 ## 1. Measured mass, friction and restitution, nothing fitted, from the start the published simulators had
 
 RMSE / DTW: distance of the simulated path from the mean of all recordings, over the distance of a single recording from it, which is
-"spread". At 1 the simulation is as far off as a repetition of the experiment. Bold: the smallest RMSE of the four.
+"spread". At 1 the simulation is as far off as a repetition of the experiment. Bold: the smallest RMSE of the four. In
+slope_slider_1 the cube only has to stay where it is: its hundredths of a millimetre move the mean like centimetres elsewhere.
 
-{_beside(numbers, engine)}
+{beside(numbers, engine)}
 ## 2. The later recordings (from the 11th on), each from its own first samples
 
 a: measured numbers. b: friction and restitution fitted on the first ten recordings. c: `sysid.priors`, which know the materials' names.
@@ -27,19 +28,25 @@ what the path of b does when friction changes by its scatter from recording to r
 {_later(numbers)}"""
 
 
-def _beside(numbers: Numbers, engine: str) -> str:
+def beside(numbers: Numbers, engine: str, before: Numbers | None = None) -> str:
+    """`before` is an earlier table of ours, for a column of its own."""
     rows, ours = [], []
     for name, got in numbers.items():
         said = TABLE[name]
         pairs = [(got["paper/rmse"], got["paper/dtw"]), *zip(said.rmse, said.dtw, strict=True)]
+        best = int(np.argmin([np.inf if rmse is None else rmse for rmse, _ in pairs]))
+        if before:
+            pairs.append((before[name]["paper/rmse"], before[name]["paper/dtw"]))
         ours.append([np.inf if rmse is None else rmse for rmse, _ in pairs])
         cells = [f"{_two(rmse)} / {_two(dtw)}" for rmse, dtw in pairs]
-        cells[int(np.argmin(ours[-1]))] = f"**{cells[int(np.argmin(ours[-1]))]}**"
+        cells[best] = f"**{cells[best]}**"
         rows.append([name, f"{got['real/rmse_mm']:.1f} / {got['real/dtw_mm']:.1f}", *cells])
     each = np.array(ours)
     rows.append(["RMSE below 1", "", *(f"{n} of {len(each)}" for n in (each < 1).sum(0))])
-    rows.append(["RMSE, geometric mean", "", *map(_two, np.exp(np.log(each).mean(0)))])
-    return _table(["event", "spread, mm", engine, *ENGINES], rows)
+    moving = np.array([not name.startswith("slope_slider_1_") for name in numbers])
+    for what, some in (("RMSE, geometric mean", each), ("the same without slope_slider_1", each[moving])):
+        rows.append([what, "", *(f"{x:.2f}" for x in np.exp(np.log(some).mean(0)))])
+    return _table(["event", "spread, mm", engine, *ENGINES, *(["before"] if before else [])], rows)
 
 
 def _later(numbers: Numbers) -> str:

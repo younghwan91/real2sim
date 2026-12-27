@@ -19,7 +19,7 @@ import platform
 import shutil
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -35,17 +35,32 @@ OVER = ("cached", "done", "refused", "failed", "skipped")
 
 
 def run(
-    recipe: Recipe, store: Store, folder: Path, local: bool = False, say: Callable[[str], None] = print
+    recipe: Recipe,
+    store: Store,
+    folder: Path,
+    local: bool = False,
+    say: Callable[[str], None] = print,
+    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    """Run the recipe and return what is then in `folder/run.json`. `local` keeps the Modal steps here as well."""
-    return _Run(recipe, store, folder, local, say).run()
+    """Run the recipe and return what is then in `folder/run.json`. `local` keeps the Modal steps here as well. As soon as
+    `stopped` says so, the run ends its steps and raises KeyboardInterrupt."""
+    return _Run(recipe, store, folder, local, say, stopped).run()
 
 
 class _Run:
     """Only the thread that calls `run` touches the state; the others execute one step each."""
 
-    def __init__(self, recipe: Recipe, store: Store, folder: Path, local: bool, say: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        recipe: Recipe,
+        store: Store,
+        folder: Path,
+        local: bool,
+        say: Callable[[str], None],
+        stopped: Callable[[], bool],
+    ) -> None:
         self.recipe, self.store, self.folder, self.local, self.say = recipe, store, folder, local, say
+        self.stopped = stopped
         self.made: dict[tuple[str, str], tuple[Path, str]] = {}  # (step or source, output) -> directory, content key
         self.began = time.monotonic()
         self.width = max(map(len, recipe.steps), default=0)
@@ -93,7 +108,7 @@ class _Run:
                                 remote.start(runtime, step.module.fn.__module__)
                     if not running:
                         break
-                    for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    for future in self._next(running):
                         name, need = running.pop(future)
                         free += need
                         self._finish(name, future.result())
@@ -112,6 +127,15 @@ class _Run:
         return self.record
 
     # --- in the main thread ------------------------------------------------------------------------
+
+    def _next(self, running: Collection[Future]) -> set[Future]:
+        """The steps that are over, as soon as one is. Whoever stops the run is heard here alone, where no step is half started."""
+        while True:
+            over = wait(running, timeout=0.1, return_when=FIRST_COMPLETED).done
+            if self.stopped():
+                raise KeyboardInterrupt
+            if over:
+                return over
 
     def _settle(self, ready: list[str]) -> None:
         """Deal with every step that needs no execution, and add those that can run now to `ready`."""

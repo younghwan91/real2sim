@@ -9,22 +9,24 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from real2sim.contract import Appearance, Light, Material, Refused, call, geom, media
+from real2sim.contract import Appearance, CameraProfile, Light, Material, Refused, call, geom, media
 from real2sim.plate.modules import regain
 
 GAINS = np.array([0.97, 1.02, 1.05])
+EYE = CameraProfile(gain=[1.1, 1.0, 0.9], psf_px=0.4, focus_m=0.42, aperture_m=0.004, colors=geom.P3_TO_SRGB)
 START = 8  # frames in which nothing has moved yet
 
 
 @pytest.fixture(scope="module")
 def second(truth_domino_take2, tmp_path_factory):
-    """The start of the second take through a camera with other gains. Hardly compressed: at the usual quality the codec
-    alone shifts the colour of a flat wall by up to 1 %."""
+    """The start of the second take through a camera with other gains and with noise: without any, every pixel of the flat
+    wall is rounded to the same side, which alone shifts its colour by up to 0.7 %."""
     folder = tmp_path_factory.mktemp("take2")
     pictures = sorted(truth_domino_take2.load("frames").images.glob("*.png"))[:START]
-    light = np.stack([geom.srgb_to_linear(np.asarray(Image.open(p)) / 255) for p in pictures]) * GAINS
-    film = np.round(np.clip(geom.linear_to_srgb(light), 0, 1) * 255).astype(np.uint8)
-    media.write_video(folder / "take2.mp4", film, 30.0, crf=4)
+    light = np.stack([EYE.to_linear(np.asarray(Image.open(p)) / 255) for p in pictures]) * GAINS
+    noise = np.random.default_rng(0).normal(0, 1, light.shape)
+    film = np.clip(np.round(EYE.to_display(light) * 255 + noise), 0, 255).astype(np.uint8)
+    media.write_video(folder / "take2.mp4", film, 30.0, crf=14)
     clip, masks = truth_domino_take2.load("clip"), truth_domino_take2.load("masks")
     replace(clip, video=folder / "take2.mp4", t=clip.t[:START]).save(folder / "clip")
     bits = {name: b[:START] for name, b in masks.bits.items()}
@@ -36,10 +38,10 @@ def second(truth_domino_take2, tmp_path_factory):
 def look(truth_domino, tmp_path_factory):
     folder = tmp_path_factory.mktemp("look")
     known = truth_domino.load("appearance")
-    camera = replace(known.camera, gain=[1.1, 1.0, 0.9], psf_px=0.4, focus_m=0.42, aperture_m=0.004)
+    plate = EYE.to_linear(known.camera.to_display(known.plate))
     materials = {"support": Material(roughness=0.45), "stick/wood": Material(base_color=[0.4, 0.3, 0.2])}
     lamps = [Light("area", [1.0, 2.0, 3.0]), Light("world", [0.1, 0.1, 0.1])]
-    return replace(known, camera=camera, materials=materials, lights=lamps).save(folder / "appearance")
+    return replace(known, camera=EYE, plate=plate, materials=materials, lights=lamps).save(folder / "appearance")
 
 
 def test_gives_back_the_gains_and_changes_nothing_else(second, look, tmp_path):

@@ -19,7 +19,7 @@ Pixels are pixels of the clip's working grid `Clip.size`, whatever resolution th
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import cv2
@@ -31,6 +31,11 @@ LINE_SIGMA = 0.25  # px; how far a whole edge lies off its true place: paint, we
 CREASE_SIGMA = 0.5  # of a crease, in widths of its rounding
 SAMPLE_SIGMA = 0.35  # px; scatter of one sample about its edge
 CREASE_ANGLE = np.radians(30)  # faces that meet at a smaller angle are one smooth surface and show no crease
+# Light and shadow change how bright a surface is, but hardly its hue: a shadow on a block, or its round edge turning away from
+# the light, is often the strongest change near an outline. So on an outline a change of brightness alone counts little.
+HUE = 0.2  # rad between the colours on both sides that count as another surface
+SHADE = 0.05  # what a change of brightness alone counts
+DARK = 0.02  # linear light; colours darker than this have no hue to speak of
 
 
 # --- what the camera should see --------------------------------------------------------------------
@@ -95,10 +100,13 @@ class Lines:
     pixel: np.ndarray  # (N, 2) px, where the camera sees it
     normal: np.ndarray  # (N, 2) unit, across the line; on an outline it points away from the body
     depth: np.ndarray  # (N,) m, z-depth
-    edge: np.ndarray  # (N,) number of the edge in `Solid.edges`
+    edge: (
+        np.ndarray
+    )  # (N,) number of the edge in `Solid.edges`; from `len(Solid.edges)` on the round corners of the outline
     crease: np.ndarray  # (N,) bool: both faces are visible; otherwise the line is part of the outline
     width: np.ndarray  # (N,) px, projected width of the rounding along a crease; 0 on an outline
     room: np.ndarray  # (N,) px, distance across the line to the nearest other line of the same body
+    bend: np.ndarray  # (N,) 1/px, curvature of the line: 0 on an edge, 1 / radius on a round corner
 
     def __len__(self) -> int:
         return len(self.edge)
@@ -108,12 +116,14 @@ class Lines:
 
 
 def draw(
-    solid: Solid, camera: Camera, pos: np.ndarray, quat: np.ndarray, *, spacing: float = 3.0, frame: int = 0
-) -> Lines:
+    solid: Solid, camera: Camera, pos: np.ndarray, quat: np.ndarray, *, spacing: float = 3.0, cut: float = 2.0,
+    frame: int = 0
+) -> Lines:  # fmt: skip
     """Samples every `spacing` px on the visible edges of a body, without what lies outside the picture.
 
     A rounded edge shows its outline where the line of sight just touches the rounding; a crease is drawn at the middle
-    of the rounding. Parts close to a corner are left out. Other bodies are not looked at, see `hidden`.
+    of the rounding. Where two edges of the outline meet, it is an arc of the rounding's radius: nothing else in a picture
+    tells that radius as well. The ends of an edge are left out, at least `cut` px. Other bodies: see `hidden`.
     """
     R, eye = geom.quat_to_mat(quat), camera.T(frame)[:3, 3]
     ends = solid.corners[solid.edges] @ R.T + pos  # (E, 2, 3)
@@ -128,11 +138,11 @@ def draw(
     length = np.linalg.norm(tips[:, 1] - tips[:, 0], axis=1)
     parts: list[Lines] = []
     for k, e in enumerate(shown):
-        cut = max(0.08 * length[k], 2.0)  # the neighbouring edges and the round corner disturb the picture there
-        count = int((length[k] - 2 * cut) / spacing)
+        bare = max(0.08 * length[k], cut)  # the neighbouring edges and the round corner disturb the picture there
+        count = int((length[k] - 2 * bare) / spacing)
         if count < 3:
             continue
-        s = ((cut + (np.arange(count) + 0.5) / count * (length[k] - 2 * cut)) / length[k])[:, None]
+        s = ((bare + (np.arange(count) + 0.5) / count * (length[k] - 2 * bare)) / length[k])[:, None]
         inner = ends[e, 0] + s * (ends[e, 1] - ends[e, 0])
         out = _outward(np.repeat(inner[:, None], 2, 1), np.repeat(normals[e][None], count, 0),
                        np.full(count, crease[e]), eye, solid.radius, ends[e, 1] - ends[e, 0])[:, 0]  # fmt: skip
@@ -153,15 +163,50 @@ def draw(
         else:
             n *= np.where((n * _beyond(camera, world, out, pixel, frame)).sum(1) < 0, -1, 1)[:, None]
         parts.append(Lines((world - pos) @ R, out @ R, pixel, n, depth, np.full(count, e), np.full(count, crease[e]),
-                           width, np.full(count, np.inf)))  # fmt: skip
+                           width, np.full(count, np.inf), np.zeros(count)))  # fmt: skip
+    if solid.radius:
+        parts += _arcs(solid, camera, pos, R, shown, outward, crease[shown], tips, spacing, frame)
     if not parts:
         empty = {"edge": np.zeros(0, int), "crease": np.zeros(0, bool)}
         shapes = {"local": (0, 3), "outward": (0, 3), "pixel": (0, 2), "normal": (0, 2)}
         return Lines(**{k: empty.get(k, np.zeros(shapes.get(k, 0))) for k in Lines.__dataclass_fields__})
     lines = Lines(**{k: np.concatenate([getattr(p, k) for p in parts]) for k in Lines.__dataclass_fields__})
-    lines.room = room(lines, tips, shown)
+    lines.room = np.where(lines.edge < len(solid.edges), room(lines, tips, shown), lines.room)
     inside = ((lines.pixel > 2) & (lines.pixel < np.array(camera.size) - 2)).all(1)
     return lines[inside]
+
+
+def _arcs(solid, camera, pos, R, shown, outward, crease, tips, spacing, frame) -> list[Lines]:
+    """The round corners of the outline: there it is the outline of a ball around the inner corner."""
+    T, f, parts = camera.T(frame), camera.K[[0, 1], [0, 1]], []
+    for v, corner in enumerate(solid.corners @ R.T + pos):
+        meet = np.argwhere(solid.edges[shown] == v)
+        ends = [outward[k, end] for k, end in meet if not crease[k]]
+        if len(ends) != 2:
+            continue
+        view = T[:3, 3] - corner
+        far = np.linalg.norm(view)
+        view, lean = view / far, solid.radius / far
+        first, last = (n - (n @ view) * view for n in ends)
+        first, last = first / np.linalg.norm(first), last / np.linalg.norm(last)
+        turn = np.arccos(np.clip(first @ last, -1, 1))
+        radius = solid.radius * f[0] / (-view @ T[:3, 2] * far)  # px
+        if turn < 0.1 or radius * turn < 1:
+            continue
+        count = int(np.clip(radius * turn / min(spacing, 1.0), 3, 12))
+        s = ((np.arange(count) + 0.5) / count * turn)[:, None]
+        across = last - (first @ last) * first
+        out = lean * view + np.sqrt(1 - lean**2) * (np.cos(s) * first + np.sin(s) * across / np.linalg.norm(across))
+        pixel, depth = camera.project(corner + solid.radius * out, frame)
+        normal = (out @ T[:3, :3])[:, :2] / f  # of the line in which the plane touching the ball cuts the picture
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        arc = Lines((corner - pos + solid.radius * out) @ R, out @ R, pixel, normal, depth,
+                    np.full(count, len(solid.edges) + v), np.zeros(count, bool), np.zeros(count), np.zeros(count),
+                    np.full(count, 1 / radius))  # fmt: skip
+        apart = np.setdiff1d(np.arange(len(shown)), meet[:, 0])
+        arc.room = room(arc, tips[apart], shown[apart])
+        parts.append(arc)
+    return parts
 
 
 def _beyond(camera: Camera, world: np.ndarray, out: np.ndarray, pixel: np.ndarray, frame: int) -> np.ndarray:
@@ -245,6 +290,7 @@ class Picture:
             image = geom.srgb_to_linear(np.arange(256) / 255)[image]
         self.image = cv2.GaussianBlur(image, (0, 0), blur) if blur else image
         self.scale = image.shape[1] / size[0] if scale is None else scale
+        self.spread = np.hypot(blur, 0.3) / self.scale  # working px: sigma of the blur, with that of the photo's pixels
         self.corner = np.asarray(corner, float)
 
     def at(self, pixels: np.ndarray) -> np.ndarray:
@@ -265,6 +311,9 @@ class Found:
     offset: np.ndarray  # (N,) px along the sample's normal, from the drawn line to the one in the picture; NaN: none
     confidence: np.ndarray  # (N,) 0..1: how far the best place beats the second best; 0 where nothing was found
     change: np.ndarray  # (N, 3) linear light per px across the line, along the normal
+    doubt: np.ndarray | float = (
+        0.0  # (N,) px: how far a line may be off that has a rival, or changes in brightness only
+    )
 
     @property
     def ok(self) -> np.ndarray:
@@ -274,30 +323,35 @@ class Found:
 def search(
     picture: Picture, lines: Lines, reach: float, *, smear: float | np.ndarray = 0.0, least: float = 0.004
 ) -> Found:
-    """The strongest change of colour within `reach` px on both sides of each sample.
+    """The strongest change of colour within `reach` px on both sides of each sample; on an outline one that changes the
+    hue comes first, see `HUE`.
 
     First every edge learns which change of colour it makes, from all its samples; then each sample looks for that
-    change. `smear` (px across the line) is the motion blur to expect: the place found is its middle. `least`: a change
-    below this many units of linear light per px is no line.
+    change. Blur moves a curved line towards the centre of its curvature; that much is added again. `smear` (px across the
+    line) is the motion blur to expect: the place found is its middle. `least`: a change below this many units of linear
+    light per px is no line.
     """
     n, step = len(lines), 0.5 / picture.scale
     if not n:
         return Found(np.zeros(0), np.zeros(0), np.zeros((0, 3)))
     smear = np.broadcast_to(np.maximum(smear, 2 * step), n)
-    far = reach + smear.max() / 2 + 2 * step
+    beside = np.maximum(1.0, smear / 2)  # px from the line, where the colours of both sides are pure
+    far = reach + beside.max() + 2 * step
     o = np.arange(-np.ceil(far / step), np.ceil(far / step) + 1) * step
     profile = picture.at(lines.pixel[:, None] + o[None, :, None] * lines.normal[:, None]).astype(np.float64)
+    profile = _along_edges(profile, lines)
     inside = np.abs(o) <= reach + step
     slope = (_shifted(profile, smear / 2 / step) - _shifted(profile, -smear / 2 / step)) / smear[:, None, None]
-    slope = _along_edges(slope[:, inside], lines)
+    slope = np.nan_to_num(slope[:, inside])
+    hue = _hue_change(_shifted(profile, -beside / step)[:, inside], _shifted(profile, beside / step)[:, inside])
+    counts = np.where(lines.crease[:, None], 1.0, SHADE + (1 - SHADE) * np.minimum(1, hue / HUE))
     o = o[inside]
-    slope = np.nan_to_num(slope)
     window = np.exp(-0.5 * (o / (0.6 * reach)) ** 2)
     row = np.arange(n)
-    first = np.argmax(np.linalg.norm(slope, axis=2) * window, 1)
+    first = np.argmax(np.linalg.norm(slope, axis=2) * counts * window, 1)
     edges, which = np.unique(lines.edge, return_inverse=True)
     usual = np.stack([_usual(slope[row, first][which == k]) for k in range(len(edges))])
-    signed = np.einsum("nkc,nc->nk", slope, usual[which])
+    signed = np.einsum("nkc,nc->nk", slope, usual[which]) * counts
     k = np.argmax(signed * window, 1)
     for _ in range(3):  # the window pulls towards the drawn line: climb to the peak itself
         around = signed[row[:, None], np.clip(k[:, None] + [-1, 0, 1], 0, len(o) - 1)]
@@ -311,9 +365,23 @@ def search(
     rival = np.where(near, 0, np.abs(signed) * window).max(1, initial=0)
     confidence = np.clip(1 - rival / np.maximum(peak, 1e-9), 0, 1)
     found = slope[row, k]
-    same = peak > 0.7 * np.linalg.norm(found, axis=1)
-    ok = ~rim & (peak > least) & same & (confidence > 0.15) & (np.abs(offset) <= reach)
-    return Found(np.where(ok, offset, np.nan), np.where(ok, confidence, 0.0), found)
+    change = peak / counts[row, k]
+    same = change > 0.7 * np.linalg.norm(found, axis=1)
+    ok = ~rim & (change > least) & same & (confidence > 0.15) & (np.abs(offset) <= reach)
+    curl = lines.bend * picture.spread
+    offset = offset + curl * picture.spread / 2 / (1 + 6 * curl**2)  # less where the blur is as wide as the corner
+    # Both limits and factors: at the true scenes of synthetic clips, how far lines were off against these two signs.
+    doubt = np.hypot(2.0 * np.maximum(0, 0.7 - confidence),
+                     1.2 * np.maximum(0, 1 - hue[row, k] / (0.75 * HUE)) * ~lines.crease)  # fmt: skip
+    return Found(np.where(ok, offset, np.nan), np.where(ok, confidence, 0.0), found, doubt)
+
+
+def _hue_change(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """rad between two colours (..., 3) in linear light; two dark ones are alike."""
+    a, b = (np.nan_to_num(c).clip(0) + DARK for c in (a, b))
+    return np.linalg.norm(
+        a / np.linalg.norm(a, axis=-1, keepdims=True) - b / np.linalg.norm(b, axis=-1, keepdims=True), axis=-1
+    )
 
 
 def _shifted(profile: np.ndarray, by: np.ndarray) -> np.ndarray:
@@ -380,10 +448,10 @@ def weights(lines: Lines, found: Found, *, line_sigma: float = LINE_SIGMA, clamp
 
     Samples of one edge are wrong together, so however many there are, an edge counts like two measurements of
     `line_sigma`: one for its place, one for its direction. A crease is far less certain than an outline: the light decides
-    where in the width of its rounding the colour changes most. Samples far from the rest of the fit (Huber, at `clamp` px)
-    count less.
+    where in the width of its rounding the colour changes most. So is a line that `search` doubts. Samples far from the
+    rest of the fit (Huber, at `clamp` px) count less.
     """
-    sigma = np.hypot(line_sigma, CREASE_SIGMA * lines.width)
+    sigma = np.sqrt(line_sigma**2 + (CREASE_SIGMA * lines.width) ** 2 + np.square(found.doubt))
     offset = np.nan_to_num(found.offset)
     fair = found.ok * np.minimum(1, clamp / np.maximum(np.abs(offset), 1e-9)) * np.sqrt(found.confidence)
     count = np.bincount(lines.edge, fair, lines.edge.max(initial=0) + 1)[lines.edge]
@@ -429,13 +497,14 @@ class Placed:
 def fit_pose(
     picture: Picture, camera: Camera, solid: Solid, pos: np.ndarray, quat: np.ndarray, *,
     reach: Sequence[float] = (8.0, 4.0, 2.0, 2.0), steps: int = 3, others: Sequence[tuple] = (),
-    free: np.ndarray | None = None, prior: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None, frame: int = 0
+    free: np.ndarray | None = None, prior: tuple | Callable | None = None, frame: int = 0
 ) -> Placed:  # fmt: skip
     """Refine a pose that is right within about `reach[0]` px.
 
     `others`: bodies (solid, pos, quat) that may stand in front. `free` (6, M): the directions in which the pose may
     change, e.g. x, y and yaw for a block that stands on the table; None: all six. `prior`: (info, pos, quat) that pulls
-    the pose, e.g. the motion so far or the table below; it is not part of the returned `info`.
+    the pose, e.g. the motion so far, or a function of the present pos and quat that gives (info, info @ (wanted change)),
+    e.g. the table below; it is not part of the returned `info`.
     """
     free = np.eye(6) if free is None else free
 
@@ -452,9 +521,13 @@ def fit_pose(
                 break
             pull = None
             if prior is not None:
-                gap = np.r_[prior[1] - pos, geom.quat_to_rotvec(geom.quat_mul(prior[2], geom.quat_conj(quat)))]
-                H = free.T @ prior[0] @ free
-                pull = (H, np.linalg.lstsq(H, free.T @ prior[0] @ gap, rcond=None)[0])
+                if callable(prior):
+                    known, toward = prior(pos, quat)
+                else:
+                    known, turn = prior[0], geom.quat_to_rotvec(geom.quat_mul(prior[2], geom.quat_conj(quat)))
+                    toward = known @ np.r_[prior[1] - pos, turn]
+                H = free.T @ known @ free
+                pull = (H, np.linalg.lstsq(H, free.T @ toward, rcond=None)[0])
             delta, _ = solve(rows @ free, -found.offset, weights(lines, found), prior=pull)
             pos, quat = moved(pos, quat, free @ delta)
     lines, found, rows = look(reach[-1])

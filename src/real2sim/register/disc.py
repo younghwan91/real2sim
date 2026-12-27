@@ -100,7 +100,9 @@ def look(
     arc = np.stack([np.arange(180) // 6, 30 + np.arange(180) // 6])  # an arc of 12 degrees is as good as straight
     lid, c, s = (np.broadcast_to(x, ok.shape)[ok] for x in ([[True], [False]], np.cos(ROUND), np.sin(ROUND)))
     zero = np.zeros(ok.sum())
-    lines = Lines(points[ok], np.zeros((len(zero), 3)), pixel[ok], normal[ok], depth[ok], arc[ok], lid, zero, zero)
+    lines = Lines(
+        points[ok], np.zeros((len(zero), 3)), pixel[ok], normal[ok], depth[ok], arc[ok], lid, zero, zero, zero
+    )
     seen = ~hidden(lines, camera, others)
     lines, c, s = lines[seen], c[seen], s[seen]
     g = slopes(camera, lines.local, lines.normal)
@@ -111,8 +113,11 @@ def look(
 
 
 # Lid and foot are about equally wide, and the lid lies flat: left free, its lean trades places with depth and radius.
-LIKELY = np.diag([0, 0, 0, 0, 0, *[1 / np.radians(0.05) ** 2] * 2])
-LIKELY[np.ix_([2, 4], [2, 4])] = np.array([[1, -1], [-1, 1]]) / 0.003**2
+def likely(lean: float = np.radians(0.05)) -> np.ndarray:
+    """(7, 7) information about the numbers of a `Disc`; `lean`: rad, how far the lid may lean."""
+    info = np.diag([0, 0, 0, 0, 0, *[1 / lean**2] * 2])
+    info[np.ix_([2, 4], [2, 4])] = np.array([[1, -1], [-1, 1]]) / 0.003**2
+    return info
 
 
 def _refine(d: np.ndarray, picture: Picture, camera: Camera, others: Sequence[tuple]):
@@ -120,11 +125,11 @@ def _refine(d: np.ndarray, picture: Picture, camera: Camera, others: Sequence[tu
     and all of the front of the foot agree on. Wood grain and blocks in front give edges too, but no common change."""
     for reach in (8.0, 5.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0):
         lines, found, rows = look(d, picture, camera, others, reach)
-        step, info = solve(rows, -found.offset, weights(lines, found), prior=(LIKELY, -d))
+        step, info = solve(rows, -found.offset, weights(lines, found), prior=(likely(), -d))
         d = d + step
     change = found.change * found.ok[:, None]
     common = [np.linalg.norm(change[part].sum(0)) / max(part.sum(), 30) for part in (lines.crease, ~lines.crease)]
-    return d, np.sqrt(np.diag(np.linalg.pinv(info + LIKELY))), found, float(np.sqrt(common[0] * common[1]))
+    return d, np.sqrt(np.diag(np.linalg.pinv(info + likely()))), found, float(np.sqrt(common[0] * common[1]))
 
 
 def solid(d: Disc, sides: int = 96) -> mesh.Mesh:

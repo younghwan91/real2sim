@@ -98,7 +98,7 @@ def score(job: Job) -> None:
     "bench.compare",
     inputs={},
     outputs={"report": Report},
-    params={"engine": "mujoco", "settings": {"threads": 4}, "events": []},
+    params={"engine": "mujoco", "settings": {"threads": 8}, "events": []},  # 4 cores are 8 threads
     runtime=HERE,
     items=Runtime(where="modal", image="bench", cpu=4, memory_gb=4, timeout_s=300),
     uses=("scene", "sysid", "engines.{engine}"),

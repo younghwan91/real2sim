@@ -1,12 +1,14 @@
 """The modules through the contract's own `call`, and the table."""
 
 import dataclasses
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
-from made_up import recorded
+from made_up import FRICTION, cube_on_board, recorded
 
+from real2sim.bench import __main__ as command
 from real2sim.bench import compare, data, image, modules, replay, score
 from real2sim.bench.published import TABLE
 from real2sim.bench.table import markdown
@@ -71,6 +73,41 @@ def test_the_recipe_says_what_the_table_says(tmp_path: Path) -> None:
     real = np.stack([event.real(t) for t in event.trials])
     ratio = score.rmse(compare.paths(event, made, [{}])[0], real.mean(0)) / score.spread(real).rmse
     assert Report.load(tmp_path / "report").metrics["rmse"] == pytest.approx(float(ratio), rel=1e-6)
+
+
+@recorded
+def test_a_recording_by_its_number(tmp_path: Path) -> None:
+    """`take` hands out what was recorded, laid on its part, and when the cube was let go."""
+    event = data.load("slope_slider_2_plastic", tmp_path)
+    job = call(modules.gauge, {}, tmp_path / "gauge", {"event": event.name, "take": 14})
+    poses, take = Poses.load(tmp_path / "gauge" / "poses"), event.trials[13]
+    # the cube is moved as a whole at most: every step it takes is the recorded one
+    assert np.diff(poses.pos["cube"], axis=0) == pytest.approx(np.diff(take.pos["cube"], axis=0)[: event.frames - 1])
+    assert job.notes["t0"] == round(replay.measured(event, take).t0, 4)
+    with pytest.raises(Refused, match="no_take"):
+        call(modules.gauge, {}, tmp_path / "none", {"event": event.name, "take": len(event.trials) + 1})
+
+
+def test_an_event_from_its_recordings_to_its_lines(tmp_path: Path) -> None:
+    """Fitted on two recordings of a made-up slide and scored on two others, as `bench.compare` does it."""
+    event = cube_on_board(tmp_path, releases=(0.03, 0.09, 0.05, 0.07))
+    got = compare.numbers(event, "mujoco", {"threads": 1}, tmp_path, early=2)
+    assert got["fitted/friction"] == pytest.approx(FRICTION, rel=0.02) and got["measured/friction"] == event.friction
+    assert got["fitted/single_mm"] < 2 < got["measured/single_mm"] < got["guess/single_mm"]  # 0.23, 0.275, 0.30
+    lines = markdown({event.name: got}, "mujoco").splitlines()
+    assert sum(line.startswith(f"| {event.name} |") for line in lines) == 2
+
+
+@recorded
+def test_the_command_says_what_the_table_says(tmp_path: Path) -> None:
+    """`python -m real2sim.bench` for one event, with a column for a table made before."""
+    name = "slope_slider_2_plastic"
+    earlier = tmp_path / "table.json"
+    earlier.write_text(json.dumps({"metrics": {f"{name}/paper/rmse": 0.5, f"{name}/paper/dtw": 0.25}}))
+    line = command.main(before=str(earlier), events=[name]).splitlines()[2]
+    got = compare.unfitted(data.load(name, tmp_path), "mujoco", command.SETTINGS, tmp_path)
+    ours = f"{got['paper/rmse']:.2f} / {got['paper/dtw']:.2f}"
+    assert line == f"| {name} | 25.0 / 9.1 | {ours} | **0.48 / 0.87** | 0.82 / 1.0 | 0.51 / 1.1 | 0.5 / 0.25 |"
 
 
 def test_the_table() -> None:
