@@ -1,0 +1,71 @@
+"""First guesses, against the synthetic domino whose values are known."""
+
+import itertools
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Params, Refused, call, load_engine
+from real2sim.synth.truth import Truth
+from real2sim.sysid.modules import priors
+from real2sim.sysid.priors import DENSITY, OTHER, PAIRS, guess, material
+
+
+def made(truth: Truth, out: Path, **params) -> Params:
+    call(priors, {k: truth.dir(k) for k in ("masks", "assets")}, out, params)
+    return Params.load(out / "params")
+
+
+def test_every_contact_and_every_body_gets_a_guess(truth_domino: Truth, tmp_path: Path) -> None:
+    values = made(truth_domino, tmp_path).values
+    pairs = [f"/pairs/block__{other}:" for other in ("block", "stick", "support")]
+    blocks = [o.id for o in truth_domino.load("masks").objects if o.role == "dynamic"]
+    wanted = {p + what for p in pairs for what in ("friction", "restitution")} | {
+        f"/objects/{i}:density" for i in blocks
+    }
+    assert set(values) == wanted
+    assert all(q.provenance == "estimated" and q.identifiable is None and q.engine is None for q in values.values())
+
+
+def test_the_true_values_lie_within_two_sigmas(truth_domino: Truth, tmp_path: Path) -> None:
+    values, true = made(truth_domino, tmp_path).values, truth_domino.load("params").values
+    for name in true:
+        q = values[name]
+        assert abs(np.log(true[name].value / q.value)) < 2 * q.sigma and q.lo < true[name].value < q.hi, name
+
+
+def test_the_engine_takes_the_guesses(truth_domino: Truth, tmp_path: Path) -> None:
+    params = made(truth_domino, tmp_path)
+    assert load_engine("mujoco", truth_domino.load("scene"), params).run([{}])[0] is not None
+
+
+def test_the_recipe_names_what_no_label_says(truth_domino: Truth, tmp_path: Path) -> None:
+    before = made(truth_domino, tmp_path / "a").values["/pairs/block__support:friction"]
+    after = made(truth_domino, tmp_path / "b", materials={"support": "rubber"}).values["/pairs/block__support:friction"]
+    assert after.value > 1.5 * before.value
+    with pytest.raises(Refused, match="unknown_material"):
+        made(truth_domino, tmp_path / "c", materials={"support": "cheese"})
+
+
+@pytest.mark.parametrize(
+    ("label", "said"),
+    [
+        ("yellow painted wooden block", "painted wood"),
+        ("purple wooden block", "painted wood"),
+        ("pointed wooden stick, held by black tape on a turning black disc", "wood"),
+        ("glass", "glass"),
+        ("thing", "unknown"),
+    ],
+)
+def test_the_material_is_read_from_the_label(label: str, said: str) -> None:
+    assert material(label) == said
+
+
+def test_every_pair_of_materials_gives_a_valid_wide_guess() -> None:
+    for a, b in itertools.product(DENSITY, repeat=2):
+        friction, restitution = guess(a, b)
+        assert guess(b, a) == (friction, restitution)
+        assert not friction.check() and not restitution.check()
+        assert friction.sigma >= 0.3 and restitution.sigma >= 0.15
+    assert guess("unknown", "wood")[0].sigma == OTHER[1] >= max(sigma for _, sigma in PAIRS.values())

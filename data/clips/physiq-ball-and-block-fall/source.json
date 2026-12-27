@@ -1,0 +1,203 @@
+{
+  "clip": "physiq-ball-and-block-fall",
+  "title": "Physics-IQ scenario 'ball-and-block-fall': three views, two takes",
+  "date_fetched": "2026-12-27",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-27, README.md at commit 8254d111f7e0157342d9932d2b47a8888d275ee3 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0001_full-videos_30FPS_perspective-left_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0001_full-videos_30FPS_perspective-left_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 4727646,
+      "sha256": "234b1b8b94d08e07882777c5b796332ce805bdc6715870e15ef39664f61f5509",
+      "fetched_utc": "2026-12-27T13:21:59Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0002_full-videos_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0002_full-videos_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 4141739,
+      "sha256": "1831c7367ea3f61bc0b4f44f0562766ab53f0e088f1fa59c96ea695eaa5ca1a9",
+      "fetched_utc": "2026-12-27T13:22:00Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0003_full-videos_30FPS_perspective-right_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0003_full-videos_30FPS_perspective-right_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 5121427,
+      "sha256": "079c339f3dfe76c713a2d37c70c45db7264d10adfa9c7ab855f6bceba9136e11",
+      "fetched_utc": "2026-12-27T13:22:01Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0199_full-videos_30FPS_perspective-left_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0199_full-videos_30FPS_perspective-left_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 4773452,
+      "sha256": "2315f5870aa2f4a4a9e36f70a667121cf159839bd6ee496ed9bbaea97595e675",
+      "fetched_utc": "2026-12-27T13:22:01Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0200_full-videos_30FPS_perspective-center_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0200_full-videos_30FPS_perspective-center_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 3945831,
+      "sha256": "805ea8c090fab852190e781e09ed331af62ae0cf88a322a07d4c330686b1557f",
+      "fetched_utc": "2026-12-27T13:22:02Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0201_full-videos_30FPS_perspective-right_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0201_full-videos_30FPS_perspective-right_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 5289613,
+      "sha256": "f42972ea26a16f02c13abf5a2f63c21f2e479236bc518160e930bb822a148a2b",
+      "fetched_utc": "2026-12-27T13:22:03Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0001_video-masks_30FPS_perspective-left_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0001_video-masks_30FPS_perspective-left_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 2918699,
+      "sha256": "0495359e23896a76c415e5c384ebf1c42544a088aa2c96d1a3948834363dea6c",
+      "fetched_utc": "2026-12-27T13:22:04Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0002_video-masks_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0002_video-masks_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 2539736,
+      "sha256": "e925fffab73c2385789d4b0ade0b928e361af414e135e9c8cd99f99c15f6993c",
+      "fetched_utc": "2026-12-27T13:22:05Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0003_video-masks_30FPS_perspective-right_take-1_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0003_video-masks_30FPS_perspective-right_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 2653438,
+      "sha256": "81a1f22f7f4ee3f727d0e0c325f0281bc3bca690174166f43c0579b6431c1540",
+      "fetched_utc": "2026-12-27T13:22:06Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0199_video-masks_30FPS_perspective-left_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0199_video-masks_30FPS_perspective-left_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 2669369,
+      "sha256": "978c77033412eb8465dbb97a3ceec1e00ba6c49ccef0fadf8ec91b906de2ea06",
+      "fetched_utc": "2026-12-27T13:22:07Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0200_video-masks_30FPS_perspective-center_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0200_video-masks_30FPS_perspective-center_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 2530361,
+      "sha256": "8204fceebef06090c950546fb7f3832f41de26136dddc661134ad4e97d58e460",
+      "fetched_utc": "2026-12-27T13:22:08Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0201_video-masks_30FPS_perspective-right_take-2_trimmed-ball-and-block-fall.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0201_video-masks_30FPS_perspective-right_take-2_trimmed-ball-and-block-fall.mp4",
+      "size": 2760693,
+      "sha256": "946dac80e2e30b28afaaf38df14020279d16c8a7318c79949eda953255c4c92e",
+      "fetched_utc": "2026-12-27T13:22:08Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0001_switch-frames_anyFPS_perspective-left_trimmed-ball-and-block-fall.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0001_switch-frames_anyFPS_perspective-left_trimmed-ball-and-block-fall.jpg",
+      "size": 420575,
+      "sha256": "50a1d6c4bf6478b37ff96194d2abcaedd94050ea4faab44401e51576865250c6",
+      "fetched_utc": "2026-12-27T13:22:09Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0002_switch-frames_anyFPS_perspective-center_trimmed-ball-and-block-fall.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0002_switch-frames_anyFPS_perspective-center_trimmed-ball-and-block-fall.jpg",
+      "size": 395935,
+      "sha256": "8cca81fa84b076838db1fb06858630ae62ac5871a431f7d2da2a56bb0bd23063",
+      "fetched_utc": "2026-12-27T13:22:09Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0003_switch-frames_anyFPS_perspective-right_trimmed-ball-and-block-fall.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0003_switch-frames_anyFPS_perspective-right_trimmed-ball-and-block-fall.jpg",
+      "size": 455462,
+      "sha256": "2e660a722713a7620a97121553d722ea3553d43c61c53cf352daf0ea011bf437",
+      "fetched_utc": "2026-12-27T13:22:09Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 15,
+  "total_bytes": 45343976,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "spikes/clips/build_source.py"
+    },
+    {
+      "path": "contact_sheet.jpg",
+      "made_by": "spikes/clips/contact.sh on full-videos/take-1/30FPS/0002_full-videos_30FPS_perspective-center_take-1_trimmed-ball-and-block-fall.mp4",
+      "size": 95952,
+      "sha256": "f59a579ca51ae97178c74c2425b1646c83ecb46e77887987072133cd3ecb87e8"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "split-videos/conditioning/30FPS/0001..0003 (first 3 s, take 1 only; 1.9 to 2.0 MB each) and split-videos/testing/30FPS/0001..0003 and 0199..0201 (last 5 s; 3.3 to 3.9 MB each)",
+      "why": "cuts of the full videos already here"
+    },
+    {
+      "what": "the same files at 8, 16 and 24 fps",
+      "why": "resampled copies of the 30 fps files"
+    }
+  ],
+  "notes": [
+    "Folder layout mirrors the bucket: full-videos/take-N/30FPS, video-masks/real/30FPS, switch-frames.",
+    "The motion masks and the three switch frames are here too: they are the only ground truth this source has, and they are small."
+  ]
+}

@@ -1,0 +1,24 @@
+# A whole run without an account and without a video: `r2s run recipes/offline.toml`, about 15 seconds.
+#
+# recipes/synthetic.toml on a small picture. Scene, engine, prediction and scores are real. Masks, camera, sizes, poses, friction, light and
+# drawing are stand-ins that hand on the truth, so both halves of compare.mp4 show the same film. tests/e2e runs the same recipe.
+
+extends = "synthetic.toml"
+
+[steps.truth]
+params = { size = [384, 216] }
+
+[steps.truth2]
+params = { size = [384, 216] }
+
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
+
+[steps.masks2]
+use = "synth.segment"
+inputs = { masks = "truth2", clip = "start2" }
+
+[steps.frames]
+use = "synth.render"
+inputs = { frames = "truth" }

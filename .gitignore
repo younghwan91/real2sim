@@ -1,0 +1,27 @@
+# caches and environments
+.venv/
+.cache/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+graphify-out/
+MUJOCO_LOG.TXT
+.env
+.env.*
+
+# results, and scripts of trials that are thrown away
+runs/
+spikes/
+
+# media: only where it comes from is kept, scripts/dev/fetch_clip.py brings it back
+data/**
+!data/clips/
+!data/clips/*/
+!data/clips/*/source.json
+
+# logs, caps and notes of one computer
+docs/spend.jsonl
+docs/spend-billed.json
+docs/spend-caps.json
+docs/lanes.jsonl
+CLAUDE.local.md

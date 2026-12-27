@@ -1,0 +1,77 @@
+{
+  "clip": "physiq-ball-train",
+  "title": "Physics-IQ scenario 'ball-train': centre view, two takes",
+  "date_fetched": "2026-12-28",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-28 (KST), README.md at commit 4d3a79acc3e4c1ed12c8a8824997260762fc1ac1 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0029_full-videos_30FPS_perspective-center_take-1_trimmed-ball-train.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0029_full-videos_30FPS_perspective-center_take-1_trimmed-ball-train.mp4",
+      "size": 7024637,
+      "sha256": "f712d9f8041bb5bd79b5779484f0b0b749fc350c43a3d505c39b46e15d6b1eb1",
+      "fetched_utc": "2026-12-27T15:22:19Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0227_full-videos_30FPS_perspective-center_take-2_trimmed-ball-train.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0227_full-videos_30FPS_perspective-center_take-2_trimmed-ball-train.mp4",
+      "size": 7680234,
+      "sha256": "4ff87435cef0ede02bc97f5d1eb1dd9707dae611ebe87cf267d7f0c8ff26dfad",
+      "fetched_utc": "2026-12-27T15:22:20Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 2,
+  "total_bytes": 14704871,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "a script that is not in this repository"
+    },
+    {
+      "path": "facts.json",
+      "made_by": "tests/second/facts.py: camera shift, what moves in which frames, take against take",
+      "size": 7381,
+      "sha256": "e58fdeeba2daf86509167e9e91cda371dd84f0c8e661b5d0e87c8bf328e34e4f"
+    },
+    {
+      "path": "contact_sheet.jpg",
+      "made_by": "spikes/clips/contact.sh on full-videos/take-1/30FPS/0029_full-videos_30FPS_perspective-center_take-1_trimmed-ball-train.mp4",
+      "size": 145991,
+      "sha256": "a14486177b91ca99750c443b53cbd95768977707e42d0f542ade4978daf79faa"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "left and right views (0028, 0030; 0226, 0228), motion masks, switch frames, other frame rates",
+      "why": "the pipeline reads one camera"
+    }
+  ],
+  "notes": [
+    "Picked as the far relative: three tennis balls, another table with its edges in the picture, rolling instead of toppling, no driver. The grey ball comes out of a pipe at frame 78 and is hidden before; the orange one rolls over the table's edge at frame 118 and leaves the picture.",
+    "Known length: a tennis ball measures 65.4 to 68.6 mm by the rules of the ITF. Whether these balls follow the rules is not known.",
+    "In 40 of the 198 views take 2 reuses the recording of take 1; the authors document this and give their reasons (issue 84 of the repository). This scenario and dominos-with-space are not among them, and their files differ.",
+    "Take 2 is held out: it is scored only, and no parameter comes from it."
+  ]
+}

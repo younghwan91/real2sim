@@ -1,0 +1,24 @@
+# The first plate and the camera's character of the domino, made from what lies on the stage, and the same plate in the colours
+# of the second take, of which only the frames before the event are read.
+#
+#     r2s run recipes/plate.toml
+
+[inputs]
+film = "stage:domino/clip"
+masks = "stage:domino/masks"
+film2 = "stage:domino-take2/clip"
+masks2 = "stage:domino-take2/masks"
+
+[steps.plate]
+use = "plate.build"
+inputs = { clip = "film", masks = "masks" }
+params = { shutter_s = 0.015, readout_s = 0.031 } # measured on this clip; `poses = "track"` will know them
+
+[steps.plate2]
+use = "plate.regain"
+inputs = { clip = "film2", masks = "masks2", appearance = "plate" }
+params = { frames = [0, 81] } # the stick arrives at frame 88
+
+[results]
+plate = "plate"
+plate2 = "plate2"

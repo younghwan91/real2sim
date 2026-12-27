@@ -1,0 +1,181 @@
+# Build page: the domino clip
+
+Goal: `r2s run recipes/domino.toml` turns one real video into `compare.mp4` (real and simulated side by side), a report with
+picture, physics and speed numbers, and a scene that can be run again. Formats: `docs/contract.md`.
+
+Words used here. A **take** is one recording; the scene was filmed twice. The **driver** is a thing moved from outside, here the stick. The **plate**
+is the picture of the empty scene. The **stage** is the folder `runs/stage/` with stored results. A **gate** is a limit a result has to keep. The
+**exam** is the scoring of take 2. The **pick** is the technology chosen for a function.
+
+## Areas and modules
+
+One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. While a module is
+in work (†), its step takes the result from the stage: `runs/stage/<clip>/`, results of earlier runs, the first ones made by hand in places.
+
+The stage is not in the repository. From a fresh clone `offline.toml` runs. `synthetic.toml` needs a Modal account, and so does `segment.toml` after
+`uv run python scripts/dev/fetch_clip.py physiq-block-domino` (82 MB). `toy.toml` only explains the format. All other recipes need the stage.
+
+| Area | Modules (inputs → outputs) |
+|---|---|
+| `ingest` | `ingest.clip`: file → `clip` |
+| `segment` | `segment.track`: `clip` → `masks` |
+| `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
+| `track` † | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` → `poses` |
+| `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
+| `engines/bullet4` † | `engines.bullet4.rollout`: the same |
+| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit` †: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
+| `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; public `layers()` |
+| `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
+| `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
+| `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
+| `judge` † | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.owner_video`: ten numbered pairs in two minutes |
+| `shapes` † | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (stick with its tape); later `shapes.generate`: objects that are no simple shape → `assets` |
+| `intake` † | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet; the agent's page `docs/new-clip.md` |
+| `bench` † | `bench.score`: real trials measured by motion capture (GAUGE), `rollout` → `report`; our engines beside the published simulators |
+| `parents` † | the technologies we build on, on the same test |
+
+Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
+
+## Wiring
+
+`recipes/domino.toml` is the reference; this is what is easy to get wrong.
+
+- **Assets are made three times**: `register` → `shapes.dress` → `light`. The later two change `visual`, `texture` and mesh files only; frame,
+  collision, volume, inertia and surface stay as `register` made them. `render` reads the last ones, everything else (`track`, `scene`, `sysid`,
+  engines, `evaluate.physics`) reads `register`'s, so a new look never reruns the physics.
+- **Poses**: `scene` reads `register`'s in take 1 and `register.place`'s in take 2, so both takes start from the same estimator. `track` feeds the
+  fit, the look and the evaluation, never the start.
+- **Take 2 is cut before anything else sees it**: `start2` = `ingest.clip` of take 2, frames 0–80 only → `masks2` → `place2` → `scene2`, and
+  `plate.regain`. The whole take appears only in the exam recipe, so by ancestry no later frame reaches the engine. The scene still lasts 8 s: its
+  clock is the camera of take 1.
+- **Params**: `rollout` of take 1 reads `fit.params`, of take 2 `fit.shared`.
+- **Take 2 will be scored by a recipe of its own**, `recipes/domino-exam.toml`, which is not in the repository yet: frames, comparison, physics, look, audit
+  and summary of take 2. `domino.toml` ends for take 2 at the rollout and `evaluate.preflight`, which refuses a broken prediction (the driver touches
+  nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
+- **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
+- Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
+
+## Facts about the clip, all measured
+
+- Input: `data/clips/physiq-block-domino`, centre view, take 1 (file 0035). Held out: take 2 (0233), centre view. Side views
+  (0034, 0036 and 0232, 0234) are only for checking 3-D positions, never an input. The right camera moved 2.9 px between the
+  takes and the left clock slipped by one frame: solve pose and clock per side view and take, compare only standing and resting
+  blocks.
+- What may be read from take 2: frames 0–80 (place and yaw of each block, angle and speed of the stick, three colour gains
+  from the empty table). Never sizes, friction, light, materials, focal length, or a frame from 86 on. One exception: `judge` shows take 2 from
+  frame 92 on in its pairs of two real videos. Judges look at it, no parameter comes from it.
+- 240 frames, 30 per second, 3840 × 2160; working grid 1280 × 720. The centre camera did not move
+  between the takes (< 0.1 px).
+- Exposure 12–16 ms, rolling shutter about 30 ms from first to last row, no visible lens distortion (a straight line bows
+  0.7 px over 1,218 px of a 1080p frame). Focal length about 1635 px (1593–1669) at 1280 × 720, distance about 46 cm, tilt 24.5°.
+- Six blocks in a row, from left to right as they fall: purple, blue, green, pink, red, yellow. All 15 × 25 × 75 mm within 4 %.
+  A standing block covers about 60 × 270 px. Spacing 15–23 mm; it differs by up to 1.7 mm between takes.
+- The stick turns at a constant 23.1°/s (take 1) and 23.5°/s (take 2), also while it pushes; it slopes by 4.6°.
+  It stands at the same angle at frame 88 in both takes.
+  **Driver rule:** its motion is two numbers per take, angle and speed, fitted on frames 4–80 only and carried on from there. A
+  measured series through the contact would smuggle the real event into the simulation.
+- Blocks start to tip in frames 88.3, 92.6, 96.9, 99.9, 101.4, 103.0 (take 1) and 87.8, 91.9, 95.4, 98.1, 99.9, 101.2
+  (take 2), same order as the list. All movement lies in frames 86–128 (take 1) and 86–122 (take 2).
+- After the fall the stack slides apart on its feet; purple drops flat on the table at frame 121 (take 1) and 113 (take 2).
+  This second phase is the hard one: unfitted friction gives the right order and onsets within 2 frames and a final stack that is
+  about 120 px (at 640 px width) away.
+- Take 1 against take 2, tracks at 640 px width, frames 86–124: median 4.4 px, 95 % 32.9 px. This is the bar for physics.
+- Sizes from 0.7 to 1.5 times the true ones pass the image test once friction is refitted: gravity does not give the scale here.
+- The picture: 62 % untouched background, up to 26 % background whose light the blocks change by more than 5 %, 11–12 % blocks,
+  stick and tape. The table mirrors: up to +58 % red below the pink block; a neutral reflection of about 0.037 (linear).
+- The file is 6 Mbit/s H.264: 96–99 % of still pixels are bit-identical from frame to frame.
+- Cycles: 64 samples and denoising are enough, 2.6 to 4.3 s per frame at 1280 × 720 on a T4, about 0.0012 USD per frame.
+- In our own test (20 boxes, 2 ms step, one core, our settings; the script is not in this repository) MuJoCo 4.2.0 ran 60–90 times faster than real
+  time and Bullet 4 1.2–1.4 times faster than that. With MuJoCo's pyramidal friction cone sliding depends on the direction, so our adapter uses the
+  elliptic one. Bullet 4 takes friction, mass and restitution only through its body records.
+
+## Public functions between areas
+
+| Function | Owner | Users |
+|---|---|---|
+| `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light)` | render | light, evaluate |
+| `contract.look.finish(layers, look, seed)` | contract | render, light |
+| `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
+| `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |
+| `register.fit`: residuals and solver for a known body in a picture | register | track |
+| `core.stage.publish / latest` | core | everybody |
+
+## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
+
+The `source` lines of `gates.toml` name working papers that are not published. The file stays as it was written, because its sha256 shows that no
+limit moved: `sha256sum src/real2sim/evaluate/gates.toml` and the number in `recipes/domino.toml` are the same.
+
+Take 1 is reported as fitted. **The test is take 2**, predicted with the numbers fitted on take 1. Timing alone proves
+nothing (15–35 % of random physics passes it), so the resting picture counts too.
+
+| # | What, for take 2 | Limit | The two real takes |
+|---|---|---|---|
+| 1 | until the stick touches purple (frames 0–86) no block moves | ≤ 1 px at 640 px width and ≤ 0.5° | — |
+| 2 | purple passes 3° of lean | within 2 frames | 0.5 |
+| 3 | same order; the other five counted from purple | rms ≤ 1.6 frames, none above 2.0 | 1.09 and 1.39 |
+| 4 | the same final arrangement: purple flat on the table and off blue, blue on green on pink on red, yellow gone | yes | yes |
+| 5 | resting places along the row, five blocks | rms ≤ 4 % of the block height (3 mm) | 2.9 % |
+| 6 | deepest overlap of two bodies | never above 1 mm for more than 10 ms | — |
+| 7 | physics speed for one scene, with loading, at the shipped settings | real-time factor ≥ 1 | MuJoCo beside it |
+| 8 | look check list | the `look` lines of `gates.toml` | the real clip |
+
+Reported beside them: when purple drops flat (the takes differ by 7.5 frames), when everything rests, the track error at 640 px width
+over the moving frames next to real against real (about 11–13 px rms) and to a scene that does not move (59 px), the score of
+the unfitted first guess and of the fit with both frictions × 1.5, render time per frame, the whole time from video to result, how many
+numbers were fitted. Every score on take 2 is counted; at most three.
+
+`evaluate.audit` checks for short cuts; no recipe runs it yet. It runs the engine again and compares every sample; it tracks the rendered frames and
+compares them with the rollout; it renders with all things hidden and finds no block; it refits the driver on frames 4–80; it
+sends real frames through the same picture path and gets them back unchanged.
+
+## When a pick has lost
+
+Written down before the measurements. The pick is replaced by its fallback, and the numbers are reported.
+
+| Function | The pick is replaced when |
+|---|---|
+| camera | on the synthetic clip, known corners miss by more than 1 px or the focal length by more than 1 % |
+| masks, pose | IoU below 0.95 at rest or two objects swapped; pose worse than 2 mm / 1.5°, or worse than the fallback on the same clip |
+| shape, robot placement | box size off by more than 1 %; for generated meshes and robots, outline error in pixels larger than the fallback's |
+| look | judges spot our render at least as often as a plain paste of the real things on the plate, on the same clip |
+| first physics values | friction no better than the table, or its error range misses the measured value |
+| fitting | at equal rollouts the agent does not beat the fixed order by more than the spread over seeds |
+| engine | it does not build; or it misses a test that MuJoCo passes by more than 0.5 mm of resting height, 3 % of sliding distance or 10 % of rebound; or it is more than 20 % slower for one scene and slower for many; or a change of a parameter costs more than the rollout; or, fitted, its error on take 2 is above 1.1 times MuJoCo's |
+
+That this works better than the projects it builds on may be said only when both hold: predicting take 2, tipping times **and** resting places are
+closer than those of a domino that an agent builds with RoboSimStudio; and the same judges spot the simulation less often in our pairs than in the
+two pairs on Narcissus's project page. The second comparison is weak evidence, because scenes, cameras and compression differ. If one fails, we say so.
+
+## Review focus
+
+What the modules' own tests are most likely to miss, and who pins it:
+
+1. The fit hides an upstream error (camera, size, spacing) in friction. `sysid` compares the time before the first contact and
+   refuses to fit when it is already off.
+2. Two takes look alike because something leaked from take 2. The runner checks ancestry; `evaluate` prints the first state it used.
+3. Bent and smeared blocks are fitted as if the picture were sharp and taken at one instant. `track` tests against synthetic frames
+   with 15 ms exposure and 30 ms readout.
+4. The look is right at rest and wrong in motion. `evaluate.look` runs on frames 98–108 too.
+5. A clip that is not the domino: other frame rate, portrait, moving camera, object leaving the picture. Every module refuses
+   with a code or copes; two other clips try it.
+
+## After the domino: what other clips need
+
+`near` is the clip `physiq-dominos-with-space`: seven other dominoes. `far` is `physiq-ball-train`: three tennis balls, no driver.
+
+One change of the contract, then one task per area. Nothing here changes a result of the domino: a field that is missing means what holds today.
+
+| Ability | Change of the contract | Who | Shown by |
+|---|---|---|---|
+| Balls, cylinders, boxes of several sizes | none; `symmetry` = `sphere` or `cylinder` means: turns nobody can see get zero `info` | register (outline of a sphere, one size per object), track (`form_of`), evaluate (no lean for them) | far, all three balls |
+| What `size_m` means | "Objects": outer extents along the object's own axes, as a ruler gives them: box 3 numbers, cylinder diameter and length, sphere diameter | contract, intake, register | far: 0.067 could be read as radius |
+| The table ends | `Assets.support`: (N, 2) m, outline of the table top seen from above; None = endless | register (finds the edges), scene (a slab instead of the plane), render (`_ground` takes no light outside it), evaluate (`gone` = left the table or the picture) | far: orange falls off at frame 118 |
+| Rolling slows down | `PARAMETERS`: `/pairs/<a>__<b>:rolling`, "m; lever arm of the rolling resistance"; missing = 0 | scene and bullet4 (`condim = 6`), sysid (a prior, then fitted) | far: brown and grey stand still 2.2 s after the hit |
+| Hollow things | object key `wall_m`; `Asset.inertia` of the shell, `volume` stays the outer one, density = mass / outer volume | contract (`mesh.solid` less the inner solid), register, sysid (density of balls) | far: a tennis ball is a shell; solid 2/5 m r², thin shell 2/3 |
+| Things that come in later | `Scene.enters`: `{id: s}`, state0 holds at that time; before it the body takes no part and is not drawn | scene (first 0.2 s in which it is seen), engines (parked until then), render, evaluate (`starts` from there) | far: grey comes out of a pipe at 2.6 s |
+| Things in front | none: a `background` mesh in front already hides what is behind it; somebody has to make it | register or shapes | far: the pipe the ball comes out of |
+
+Order: sizes and shapes first (without them far stops at `register`), then the table's edge and late entry (far has no motion without them), then rolling, then hollow.
+
+Another clip names a gate file of its own, written before anything of it was simulated. The one for `physiq-dominos-with-space` is not in the repository
+yet. Its sha256 stands here so that a later change would show: `eb770f6a80e7e4c760e6d573e3ab22c7345d3db8c872397e193faaa14c97fa52`.

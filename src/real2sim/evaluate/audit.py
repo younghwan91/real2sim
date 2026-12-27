@@ -1,0 +1,382 @@
+"""Ways to a good score that are no simulation, and one check for each of them.
+
+Every check answers with a `Finding`. One that is broken refuses the whole report of `evaluate.audit`; one whose inputs are missing
+is left out there, and the report says so.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields, replace
+from pathlib import Path
+from xml.etree import ElementTree
+
+import cv2
+import numpy as np
+
+from ..contract import (
+    Appearance,
+    Asset,
+    Assets,
+    Clip,
+    Frames,
+    Masks,
+    Params,
+    Poses,
+    Refused,
+    Rollout,
+    Scene,
+    geom,
+    mesh,
+)
+from ..contract.look import Layers, finish
+from . import motion as see
+from . import physics as score
+from .motion import Motion
+
+SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
+DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show
+SEEN_PX = 1.0  # at 640 px width: the median distance of the drawn things from the rollout
+LEFT = 0.1  # share of a thing's own contrast against its surroundings that the plate may still show
+DRAWN_MM = 1.0  # a side of the drawn shape may lie this much inside the simulated one
+EXAMS = 3
+
+Film = Callable[[Rollout | Poses], Motion]
+
+
+@dataclass
+class Finding:
+    kept: bool
+    said: str
+    numbers: dict[str, float] = field(default_factory=dict)
+
+
+# --- the motion ------------------------------------------------------------------------------------
+
+
+def run_again(rollout: Rollout, made: Rollout | None, engine: str) -> Finding:
+    """Tracked poses, or a run with other numbers, handed on as the rollout."""
+    if rollout.engine.partition("@")[0] != engine:
+        return Finding(False, f"the rollout says it comes from {rollout.engine}, not from {engine}")
+    if made is None:
+        return Finding(False, f"{engine} blows up on this scene with these params, so the rollout is not theirs")
+    if set(made.pos) != set(rollout.pos) or len(made.t) != len(rollout.t) or np.abs(made.t - rollout.t).max() > 1e-6:
+        return Finding(False, "the engine run again has other bodies or another clock")
+    mm = max(1e3 * float(np.linalg.norm(made.pos[i] - rollout.pos[i], axis=-1).max()) for i in made.pos)
+    deg = max(float(np.degrees(geom.quat_angle(made.quat[i], rollout.quat[i]).max())) for i in made.pos)
+    said = f"run again, {made.engine} is at most {mm:.3g} mm and {deg:.3g} deg away"
+    if made.settings != rollout.settings:
+        said += f"; the rollout was made with other settings than the engine ships with: {rollout.settings}"
+    return Finding(mm <= SAME[0] and deg <= SAME[1], said, {"run_again_mm": mm, "run_again_deg": deg})
+
+
+GEOMETRY = {  # what scene.xml may say, docs/contract.md
+    "mujoco": {"model"},
+    "compiler": {"angle", "meshdir"},
+    "size": {"nuser_geom"},
+    "asset": set(),
+    "mesh": {"name", "file"},
+    "worldbody": set(),
+    "body": {"name", "pos", "quat", "mocap"},
+    "freejoint": {"name"},
+    "inertial": {"pos", "quat", "mass", "diaginertia"},
+    "geom": {"name", "type", "size", "pos", "quat", "mesh", "user"},
+}
+
+
+def only_geometry(scene: Scene) -> Finding:
+    """A weld, a force or a switched-off gravity written into the scene."""
+    strange = set()
+    for part in ElementTree.parse(scene.xml).getroot().iter():
+        extra = set(part.attrib) - GEOMETRY.get(part.tag, set())
+        strange |= {f"{part.tag} {name}" for name in extra} if part.tag in GEOMETRY else {f"<{part.tag}>"}
+    said = (
+        f"scene.xml holds {', '.join(sorted(strange))}"
+        if strange
+        else "scene.xml holds shapes and masses, nothing else"
+    )
+    return Finding(not strange, said)
+
+
+def stands_by_itself(scene: Scene, run: Callable[[Scene], Rollout | None], film: Film, real: Motion | None) -> Finding:
+    """A lean or a speed at the start, used as a timer. With its drivers parked, a scene at rest has to stay at rest."""
+    moves = {i for i in scene.pos0 if np.any(scene.linvel0[i]) or np.any(scene.angvel0[i])}
+    measured = {body for body, row in zip(real.ids, see.starts(real)) if row <= 2} if real else set()
+    if moves - measured:
+        return Finding(False, f"{', '.join(sorted(moves - measured))} starts with a speed that nobody measured")
+    if moves:
+        return Finding(True, f"{', '.join(sorted(moves))} moves at the start, as in the clip, so nothing was parked")
+    at = {i: int(np.searchsorted(t, scene.t0)) for i, t in scene.driver_t.items()}
+    parked = replace(
+        scene,
+        driver_pos={i: np.repeat(p[at[i]][None], len(p), 0) for i, p in scene.driver_pos.items()},
+        driver_quat={i: np.repeat(q[at[i]][None], len(q), 0) for i, q in scene.driver_quat.items()},
+    )
+    made = run(parked)
+    if made is None:
+        return Finding(False, "the engine blows up on the scene with its drivers parked")
+    motion = film(made)
+    px, deg = score.moved(motion, np.ones(len(motion.t), bool), np.ones(len(motion.ids), bool))
+    said = (
+        f"with {'the driver parked' if at else 'no driver'}, nothing moves by more than {px:.2g} px and {deg:.2g} deg"
+    )
+    return Finding(px <= score.MOVED[0] and deg <= score.MOVED[1], said, {"parked_px": px, "parked_deg": deg})
+
+
+def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, frames: tuple[int, int]) -> Finding:
+    """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show."""
+    first, last = clock[frames[0]], clock[frames[1]]
+    numbers: dict[str, float] = {}
+    for body, t in scene.driver_t.items():
+        pos, quat = scene.driver_pos[body], scene.driver_quat[body]
+        inside = (t >= scene.t0) & (t <= scene.t0 + scene.duration)
+        before = np.flatnonzero((t >= first) & (t <= last))
+        placed = _carried_on(t, pos, quat, before)
+        mm = 1e3 * float(np.linalg.norm(placed[0] - pos, axis=-1)[inside].max())
+        deg = float(np.degrees(geom.quat_angle(placed[1], quat)[inside].max()))
+        numbers |= {f"{body}/bends_mm": mm, f"{body}/bends_deg": deg}
+        if poses is not None and body in poses.pos:
+            rows = np.isfinite(poses.pos[body]).all(1) & (poses.frames >= frames[0]) & (poses.frames <= frames[1])
+            if rows.sum() >= 5:
+                turned = _turning(poses.t[rows], poses.quat[body][rows], poses.info[body][rows], t[inside])
+                off = float(np.degrees(geom.quat_angle(turned, quat[inside]).max()))
+                numbers[f"{body}/off_refit_deg"] = off
+    bends = [v for name, v in numbers.items() if "/bends_" in name]
+    off = [v for name, v in numbers.items() if name.endswith("/off_refit_deg")]
+    said = f"every sample is within {max(bends):.2g} mm and deg of one constant motion"
+    said += f", and within {max(off):.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}" if off else ""
+    return Finding(max(bends) <= 0.1 and max(off, default=0) <= DRIVER_DEG, said, numbers)
+
+
+def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The constant turning and shift that these rows show, at all times of the series."""
+    middle, tau = rows[len(rows) // 2], t - t[rows[len(rows) // 2]]
+    steps = geom.quat_to_rotvec(geom.quat_mul(quat[rows[1:]], geom.quat_conj(quat[rows[:-1]])))
+    turned = geom.rotvec_to_quat(tau[:, None] * steps.sum(0) / (t[rows[-1]] - t[rows[0]]))
+    # The origin goes around a centre that may shift evenly: linear in centre, shift and lever.
+    still = np.broadcast_to(np.eye(3), (len(t), 3, 3))
+    path = np.concatenate([still, tau[:, None, None] * still, geom.quat_to_mat(turned)], -1)
+    found = np.linalg.lstsq(path[rows].reshape(-1, 9), pos[rows].reshape(-1), rcond=1e-12)[0]
+    return path @ found, geom.quat_mul(turned, quat[middle])
+
+
+def _turning(t: np.ndarray, quat: np.ndarray, info: np.ndarray, at: np.ndarray) -> np.ndarray:
+    """Orientations at the times `at` of the constant turning through noisy ones: a line through their rotation vectors, in
+    which poses far off the line count little."""
+    middle, tau = quat[len(quat) // 2], t - t[len(t) // 2]
+    spread = np.linalg.inv(info + np.diag([1e-6] * 3 + [1e-4] * 3))[:, 3:, 3:]
+    trust = np.linalg.inv(spread)
+    line = np.stack([np.ones_like(tau), tau], -1)  # the turn at `middle`, and per second
+    for _ in range(10):
+        away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
+        weight = trust
+        for _ in range(5):
+            normal = np.einsum("na,nb,nij->aibj", line, line, weight).reshape(6, 6)
+            turn, speed = np.linalg.solve(normal, np.einsum("na,nij,nj->ai", line, weight, away).reshape(6)).reshape(
+                2, 3
+            )
+            off = away - turn - tau[:, None] * speed
+            weight = trust / (1 + np.einsum("ni,nij,nj->n", off, trust, off) / 9)[:, None, None]
+        middle = geom.quat_mul(geom.rotvec_to_quat(turn), middle)
+    return geom.quat_mul(geom.rotvec_to_quat((at - t[len(t) // 2])[:, None] * speed), middle)
+
+
+# --- the numbers -----------------------------------------------------------------------------------
+
+
+def shared_only(params: Params, fitted: Params | None) -> Finding:
+    """Start offsets or a delay fitted to one take, or numbers fitted to nothing we know, used to predict another."""
+    own = sorted(set(params.values) - set(params.shared().values))
+    if own:
+        return Finding(False, f"these belong to the take they were fitted on: {', '.join(own)}")
+    if fitted is None:
+        return Finding(True, "no start offset and no delay among the params")
+    other = sorted(
+        name
+        for name in set(params.values) | set(fitted.shared().values)
+        if params.values.get(name) != fitted.values.get(name)
+    )
+    said = (
+        f"not the fitted values: {', '.join(other)}" if other else "the fitted values, without start offsets and delays"
+    )
+    return Finding(not other, said)
+
+
+def few_exams(number: int) -> Finding:
+    """A held-out take that is scored until it fits."""
+    said = f"score {number} of at most {EXAMS} on this take" if number else "this score is not counted as an exam"
+    return Finding(0 <= number <= EXAMS, said, {"exam": float(number)})
+
+
+def counted(params: Params, assets: Assets) -> tuple[str, dict[str, float]]:
+    """How many numbers were fitted and how many measured or guessed: a knob for every block fits everything."""
+    kinds = Counter(q.provenance for q in params.values.values())
+    own = len(params.values) - len(params.shared().values)
+    sizes: dict[str, set] = {}
+    for a in assets.items:
+        if a.role == "dynamic":
+            size = tuple((s.kind, *np.round(s.size, 5)) for s in a.collision)
+            sizes.setdefault(a.surface or a.id, set()).add(size)
+    shapes = ", ".join(f"{len(found)} for `{surface}`" for surface, found in sizes.items())
+    said = f"{', '.join(f'{n} {kind}' for kind, n in sorted(kinds.items()))}; {own} of them for this take alone; sizes: {shapes}"
+    return said, {f"numbers/{kind}": float(n) for kind, n in kinds.items()} | {"numbers/of_one_take": float(own)}
+
+
+# --- the picture -----------------------------------------------------------------------------------
+
+
+def tracked_where_simulated(tracked: Motion, sim: Motion) -> Finding:
+    """A renderer that draws something else than the rollout. `tracked`: the real clip's tracker on the drawn frames."""
+    rows = see.window(sim)
+    apart = score.distance(tracked, sim)[rows]
+    apart = apart[np.isfinite(apart)]
+    if not len(apart):
+        raise Refused("not_tracked", "the tracker found nothing in the drawn frames while the simulated things move")
+    median, p95 = float(np.median(apart)), float(np.percentile(apart, 95))
+    said = f"the tracker finds the drawn things {median:.2f} px (median) and {p95:.1f} px (95 %) from the rollout"
+    return Finding(median <= SEEN_PX, said, {"tracked_median_px": median, "tracked_p95_px": p95})
+
+
+def drawn_where_simulated(frames: Frames, rows: np.ndarray, look: Appearance, sim: Motion, real: Motion) -> Finding:
+    """A renderer that draws the tracked poses. Where only one of the two motions puts a thing, the picture says which it shows."""
+    empty = _empty(look)
+    votes = np.zeros(2)
+    window = see.window(real)
+    for k in range(window.start, window.stop, 3):
+        at = np.flatnonzero(rows == sim.frame[k])
+        if len(at):
+            ours, theirs = (_silhouette(m, k, empty.shape[:2]) for m in (sim, real))
+            shows = np.abs(frames.read(at[0], at[0] + 1)[0].astype(int) - empty).max(-1) > 30
+            votes += (shows == ours)[ours ^ theirs].sum(), (shows == theirs)[ours ^ theirs].sum()
+    if votes.sum() < 1000:
+        return Finding(True, "rollout and tracked poses lie so close that the frames could show either")
+    share = float(votes[0] / votes.sum())
+    said = f"where rollout and tracked poses differ, {share:.0%} of the drawn pixels follow the rollout"
+    return Finding(share > 0.5, said, {"pixels_with_rollout_share": share})
+
+
+def _silhouette(motion: Motion, row: int, shape: tuple[int, int]) -> np.ndarray:
+    """(H, W) bool: the outlines of the bodies' boxes."""
+    made = np.zeros(shape, np.uint8)
+    for corners in motion.corners[row]:
+        points = motion.camera.project(corners)[0]
+        if np.isfinite(points).all():
+            cv2.fillConvexPoly(made, cv2.convexHull(np.round(points).astype(np.int32)), 1)
+    return made > 0
+
+
+def _empty(look: Appearance) -> np.ndarray:
+    """(H, W, 3) uint8: the picture with every simulated thing hidden, through the function that makes all pictures."""
+    flat, one = np.zeros_like(look.plate, dtype=np.float32), np.ones_like(look.plate, dtype=np.float32)
+    quiet = replace(look, camera=replace(look.camera, noise=[0.0, 0.0]))
+    return np.round(finish(Layers(flat, flat[..., 0], one, one, flat, flat), quiet, 0) * 255).astype(np.uint8)
+
+
+def nothing_left(look: Appearance, clip: Clip, masks: Masks) -> Finding:
+    """A real block, or a tint of one, left in the plate: across the outline of a thing the picture without things may not step
+    the way the real one does."""
+    empty = cv2.GaussianBlur(_empty(look), (0, 0), 1).astype(np.float32)
+    left: dict[str, float] = {}
+    for body in masks.ids("dynamic"):
+        shown = masks.mask(body)
+        seen = np.flatnonzero(shown.sum((1, 2)) > 3e-4 * shown[0].size)
+        for k in seen[np.linspace(0, len(seen) - 1, 5).astype(int)] if len(seen) else []:
+            frame = clip.read(int(masks.frames[k]), int(masks.frames[k]) + 1)[0]
+            real, ours = (_steps(p, shown[k]) for p in (cv2.GaussianBlur(frame, (0, 0), 1).astype(np.float32), empty))
+            left[body] = max(left.get(body, 0.0), float((real * ours).sum() / max((real * real).sum(), 1.0)))
+    if not left:
+        raise Refused(
+            "nothing_masked", "the masks show no dynamic thing, so nobody can say whether one is left in the plate"
+        )
+    worst = max(left, key=left.__getitem__)
+    said = f"with everything hidden, {left[worst]:.1%} of the contrast of {worst} is left at its outline, and less of the others"
+    return Finding(left[worst] <= LEFT, said, {"left_in_plate_share": left[worst]})
+
+
+def _steps(picture: np.ndarray, mask: np.ndarray, reach: float = 4.0) -> np.ndarray:
+    """(P, 3) inside minus outside, `reach` px from every pixel of the mask's outline."""
+    soft = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 2)
+    slope = np.stack([cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1)], -1)
+    y, x = np.nonzero(mask & (cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0))
+    inward = slope[y, x] / np.maximum(np.linalg.norm(slope[y, x], axis=-1, keepdims=True), 1e-6)
+    sides = [np.stack([x, y], -1) + sign * reach * inward for sign in (1, -1)]
+    height, width = mask.shape
+    keep = np.all([(s >= 0).all(-1) & (s < (width - 1, height - 1)).all(-1) for s in sides], 0)
+    within, without = (cv2.remap(picture, s[keep].astype(np.float32)[None], None, cv2.INTER_LINEAR)[0] for s in sides)
+    return within - without
+
+
+def same_path(look: Appearance, clip: Clip) -> Finding:
+    """A file or an encoder that gives the simulation away: a real frame in place of the plate has to come out as it went in."""
+    changed = 0
+    for k in (0, len(clip) // 2, len(clip) - 1):
+        real = clip.read(k, k + 1)[0]
+        made = _empty(replace(look, plate=look.camera.to_linear(real / 255).astype(np.float32)))
+        changed += int((made != real).any(-1).sum())
+    return Finding(
+        not changed,
+        f"{changed} pixels of three real frames change on the way of our pictures",
+        {"path_changes": changed},
+    )
+
+
+def only_gains(before: Appearance, after: Appearance) -> Finding:
+    """More than three colour gains taken from the take that is to be predicted."""
+    gains = np.array(after.camera.gain) / np.array(before.camera.gain)
+    wrong = []
+    if before.materials != after.materials or before.lights != after.lights:
+        wrong.append("materials or lights")
+    if replace(before.camera, gain=[]) != replace(after.camera, gain=[]):
+        wrong.append("the camera beside its gain")
+    if not np.array_equal(before.plate_count, after.plate_count) or not np.allclose(
+        before.plate * gains, after.plate, rtol=2e-3, atol=1e-5
+    ):
+        wrong.append("the plate beside the three gains")
+    if _bytes(before.textures) != _bytes(after.textures):
+        wrong.append("textures")
+    said = f"changed: {', '.join(wrong)}" if wrong else f"three gains and nothing else: {np.round(gains, 4).tolist()}"
+    return Finding(not wrong, said)
+
+
+def _bytes(folder: Path | None) -> dict[str, str]:
+    files = sorted(Path(folder).rglob("*")) if folder else []
+    return {str(f.relative_to(folder)): hashlib.sha256(f.read_bytes()).hexdigest() for f in files if f.is_file()}
+
+
+LOOKS = {"visual", "texture", "method"}  # what may differ between a thing as it is simulated and as it is drawn
+
+
+def only_looks(assets: Assets, dressed: Assets) -> Finding:
+    """A thing that is drawn elsewhere, or in another shape, than it is simulated."""
+    wrong = []
+    if [a.id for a in assets.items] != [a.id for a in dressed.items]:
+        return Finding(False, f"simulated are {[a.id for a in assets.items]}, drawn {[a.id for a in dressed.items]}")
+    if assets.metric != dressed.metric or assets.size_sigma != dressed.size_sigma:
+        wrong.append("the scale")
+    for ours, theirs in zip(assets.items, dressed.items):
+        names = [
+            f.name for f in fields(Asset) if f.name not in LOOKS and getattr(ours, f.name) != getattr(theirs, f.name)
+        ]
+        for shape in ours.collision:
+            if shape.mesh and _hash(assets, shape.mesh) != _hash(dressed, shape.mesh):
+                names.append(f"collision mesh {shape.mesh}")
+        if ours.role != "background":
+            a, b = (mesh.read_obj(x.visual_path(ours.id)).vertices for x in (assets, dressed))
+            inside = 1e3 * float(np.maximum(b.min(0) - a.min(0), a.max(0) - b.max(0)).max())
+            if inside > DRAWN_MM:
+                names.append(f"drawn {inside:.1f} mm inside its simulated shape, or beside it")
+        if names:
+            wrong.append(f"{ours.id} ({', '.join(names)})")
+    said = (
+        f"changed: {'; '.join(wrong)}"
+        if wrong
+        else "the drawn things differ from the simulated ones in visual mesh and texture only"
+    )
+    return Finding(not wrong, said)
+
+
+def _hash(assets: Assets, name: str) -> str:
+    file = Path(assets.meshes) / name
+    return hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else "missing"

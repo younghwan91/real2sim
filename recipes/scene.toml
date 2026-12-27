@@ -1,0 +1,14 @@
+# The scene and its motion alone: MuJoCo on stage artifacts of the first real clip, take 1. Two seconds.
+# The start comes from the poses of `register`; what a tracker makes later is never the start. Camera, assets and poses are one
+# solution of it, with the numbers of domino.toml.
+#
+#     r2s run recipes/scene.toml
+
+[steps.scene]
+use = "scene.build"
+inputs = { camera = "stage:domino/camera/001", assets = "stage:domino/assets/005", poses = "stage:domino/poses/004" }
+params = { driver_frames = [4, 80] } # the stick arrives at frame 88
+
+[steps.rollout]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "stage:domino/params/003" }

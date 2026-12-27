@@ -1,0 +1,203 @@
+{
+  "clip": "physiq-block-domino",
+  "title": "Physics-IQ scenario 'block-domino': three views, two takes",
+  "date_fetched": "2026-12-27",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-27, README.md at commit 8254d111f7e0157342d9932d2b47a8888d275ee3 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0034_full-videos_30FPS_perspective-left_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0034_full-videos_30FPS_perspective-left_take-1_trimmed-block-domino.mp4",
+      "size": 7367190,
+      "sha256": "c71e5874983c5a56d76b5b9211a55bb8fa1d14878c1c9f6bfc6ef33454115f58",
+      "fetched_utc": "2026-12-27T13:22:19Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0035_full-videos_30FPS_perspective-center_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0035_full-videos_30FPS_perspective-center_take-1_trimmed-block-domino.mp4",
+      "size": 6009079,
+      "sha256": "8996675127eebc2cb8f356989c10728e6a1625cf68eb8378714128ea465bb136",
+      "fetched_utc": "2026-12-27T13:22:20Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-1/30FPS/0036_full-videos_30FPS_perspective-right_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0036_full-videos_30FPS_perspective-right_take-1_trimmed-block-domino.mp4",
+      "size": 5863221,
+      "sha256": "8fdce5cab0b5f241af78119a62c229733ed58a46d287e7f486787a11bb36aeb8",
+      "fetched_utc": "2026-12-27T13:22:20Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0232_full-videos_30FPS_perspective-left_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0232_full-videos_30FPS_perspective-left_take-2_trimmed-block-domino.mp4",
+      "size": 6432546,
+      "sha256": "faa11aa59744f434d043b0d06994506c4b1eb74b43f36ae2e17afb4b293106da",
+      "fetched_utc": "2026-12-27T13:22:22Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0233_full-videos_30FPS_perspective-center_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0233_full-videos_30FPS_perspective-center_take-2_trimmed-block-domino.mp4",
+      "size": 7307464,
+      "sha256": "cca0089c842a254c0f53e24a3a5c0f9c4f4d035e44a824a7e72f0a53aea549a4",
+      "fetched_utc": "2026-12-27T13:22:23Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0234_full-videos_30FPS_perspective-right_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0234_full-videos_30FPS_perspective-right_take-2_trimmed-block-domino.mp4",
+      "size": 7507602,
+      "sha256": "1de519ced14d0d84d0e58c4cd34e39c2f473dbaf1d80bae208b0c2607c9ae77b",
+      "fetched_utc": "2026-12-27T13:22:23Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0034_video-masks_30FPS_perspective-left_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0034_video-masks_30FPS_perspective-left_take-1_trimmed-block-domino.mp4",
+      "size": 6850156,
+      "sha256": "b7eddd2766d28b3a3eb060b7cf84eb0f31199eb90800c71e48ccb0599c0b5cf5",
+      "fetched_utc": "2026-12-27T13:22:24Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0035_video-masks_30FPS_perspective-center_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0035_video-masks_30FPS_perspective-center_take-1_trimmed-block-domino.mp4",
+      "size": 6447107,
+      "sha256": "c77f73d700a8ec7a69c14510565121cc2932d62245bbf2c26b6b1241106e7331",
+      "fetched_utc": "2026-12-27T13:22:26Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0036_video-masks_30FPS_perspective-right_take-1_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0036_video-masks_30FPS_perspective-right_take-1_trimmed-block-domino.mp4",
+      "size": 6126325,
+      "sha256": "f7c36d6cf5db2d24271646c6952f26e1bbeec2c433c64e96e9276703021a9eff",
+      "fetched_utc": "2026-12-27T13:22:27Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0232_video-masks_30FPS_perspective-left_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0232_video-masks_30FPS_perspective-left_take-2_trimmed-block-domino.mp4",
+      "size": 6928554,
+      "sha256": "5eb41d3881e6f8ca6b51362b56a2e97bc752067b746a52a14a46b8c1b1d94ee3",
+      "fetched_utc": "2026-12-27T13:22:28Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0233_video-masks_30FPS_perspective-center_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0233_video-masks_30FPS_perspective-center_take-2_trimmed-block-domino.mp4",
+      "size": 6523851,
+      "sha256": "5544adae8c98baeb3e306dbd80db09f7a5f0cde6e5bfbdc9063f7d827bcd4d8e",
+      "fetched_utc": "2026-12-27T13:22:28Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "video-masks/real/30FPS/0234_video-masks_30FPS_perspective-right_take-2_trimmed-block-domino.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/video-masks/real/30FPS/0234_video-masks_30FPS_perspective-right_take-2_trimmed-block-domino.mp4",
+      "size": 6115652,
+      "sha256": "c438eceb7006638617f3a94498445264f886319bd960e60e6b4d15c956e928d1",
+      "fetched_utc": "2026-12-27T13:22:29Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0034_switch-frames_anyFPS_perspective-left_trimmed-block-domino.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0034_switch-frames_anyFPS_perspective-left_trimmed-block-domino.jpg",
+      "size": 804286,
+      "sha256": "429c56eacbd810b69a57d0be24ed634d42aeb4710ec252cb4436025aff8dcf52",
+      "fetched_utc": "2026-12-27T13:22:29Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0035_switch-frames_anyFPS_perspective-center_trimmed-block-domino.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0035_switch-frames_anyFPS_perspective-center_trimmed-block-domino.jpg",
+      "size": 801254,
+      "sha256": "c7827e23141fc0f3c53cdf40c78e3df0f854a236ce8bb2c7a71db757a0ed2934",
+      "fetched_utc": "2026-12-27T13:22:30Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "switch-frames/0036_switch-frames_anyFPS_perspective-right_trimmed-block-domino.jpg",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/switch-frames/0036_switch-frames_anyFPS_perspective-right_trimmed-block-domino.jpg",
+      "size": 820393,
+      "sha256": "ef8f5b579d80492ea987b127a90a98f3e4fb974492f9fd0622337477ebad2089",
+      "fetched_utc": "2026-12-27T13:22:31Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 15,
+  "total_bytes": 81904680,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "spikes/clips/build_source.py"
+    },
+    {
+      "path": "contact_sheet.jpg",
+      "made_by": "spikes/clips/contact.sh on full-videos/take-1/30FPS/0035_full-videos_30FPS_perspective-center_take-1_trimmed-block-domino.mp4",
+      "size": 159020,
+      "sha256": "011328ee4086ff4db422a5945acf085899e6931cfd4a438a414153e50924b46c"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "split-videos/conditioning/30FPS/0034..0036 (first 3 s, take 1 only; 2.6 to 2.7 MB each) and split-videos/testing/30FPS/0034..0036 and 0232..0234 (last 5 s; 5.0 to 5.8 MB each)",
+      "why": "cuts of the full videos already here"
+    },
+    {
+      "what": "the same files at 8, 16 and 24 fps",
+      "why": "resampled copies of the 30 fps files"
+    }
+  ],
+  "notes": [
+    "Folder layout mirrors the bucket: full-videos/take-N/30FPS, video-masks/real/30FPS, switch-frames.",
+    "The motion masks and the three switch frames are here too: they are the only ground truth this source has, and they are small."
+  ]
+}

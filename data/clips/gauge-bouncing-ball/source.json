@@ -1,0 +1,281 @@
+{
+  "clip": "gauge-bouncing-ball",
+  "title": "GAUGE bouncing ball: motion-capture trajectories of all trials, task metadata and meshes, no videos",
+  "date_fetched": "2026-12-27",
+  "fetched_with": "python -m real2sim.bench.fetch",
+  "sources": [
+    {
+      "id": "gauge",
+      "name": "GAUGE dataset (Hugging Face InternRobotics/GAUGE-Dataset)",
+      "page": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset",
+      "url_prefix": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/",
+      "revision": "033bbe0ecc5283128cae590c447875066847f298",
+      "revision_note": "pinned commit, the same as in gauge-slope-slider-plastic-task2",
+      "licence": {
+        "name": "MIT",
+        "statement": "license: mit",
+        "statement_url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/blob/033bbe0ecc5283128cae590c447875066847f298/README.md (front matter; README.md here is a copy)",
+        "statement_read": "2026-12-27"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/README.md",
+      "size": 7130,
+      "sha256": "e7167ddd318a712bbdccabb17a256e396b9370c6a8bfb77829fe470eb7971508",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "metadata/rigid/bouncing_ball.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/metadata/rigid/bouncing%20ball.json",
+      "size": 1523,
+      "sha256": "d2156173ae82f40cd730657d84df173eae058a0f7372a4f119dcf0b97587c180",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/1.json",
+      "size": 12281,
+      "sha256": "20b7fab6efbb86eda8072aee716a3bc518924e013a0c8b2d0d9ca73df1c15ead",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/10.json",
+      "size": 12291,
+      "sha256": "114f6464dae25ff7dd753af0d947b6b42f316479498d8b09ef7a12be4f532cf1",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/11.json",
+      "size": 10416,
+      "sha256": "79e16c36ed29aeca20f6d133250bdf61ca8768b8d4d66f5ca63902b7faea37d3",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/12.json",
+      "size": 11383,
+      "sha256": "2b3865fd531d221feb302054c530ad6fdd1b2045dae70339ecd4ac9fdd1895fc",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/13.json",
+      "size": 13176,
+      "sha256": "d030ea6f53a022dadef9719e3c892a75af5a236c33339d5b4b74db968fa770be",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/14.json",
+      "size": 13012,
+      "sha256": "fab93dc65e4930c0329e013c0912a72c6daa4d6466bc61b38096662708f5c820",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/15.json",
+      "size": 13130,
+      "sha256": "34cba2e4d52e60611f2f712a5dd71cb5ae4b51982c5c5b50ad338b9ea8d81947",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/16.json",
+      "size": 14078,
+      "sha256": "0321baa38d649ffd1e6d513e276d8f77e7cab9e98a99be958cffc2c00b7878aa",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/17.json",
+      "size": 12044,
+      "sha256": "fa1f519175b3e26156d09af9bf64ee743779cee1858aeab0eae8b77b90c5feaf",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/18.json",
+      "size": 11191,
+      "sha256": "ae05966794bd12e64e228b5b011573a0496119bc99674e2e03b798dc84a6b118",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/19.json",
+      "size": 12117,
+      "sha256": "2e10f28a27c5cae3c5f73ac53088d29299c7431f5303f9fa836421e7555a791a",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/2.json",
+      "size": 13716,
+      "sha256": "6de1078df3697e4d3d5720a4090b757ba99a9ba92aa2349bf24d532885eb7a89",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/20.json",
+      "size": 12627,
+      "sha256": "7f4c1fc2cbcf8659249ccfbedaa7e41aaf2c30358be62c3eb50d6e0def744555",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/21.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/21.json",
+      "size": 14454,
+      "sha256": "dfaa7886ccc266dfca5fe2028ae618c0f3dbcb142dc15a2d8378561f248e3f32",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/22.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/22.json",
+      "size": 12761,
+      "sha256": "2c153abe432d3b4ce0460d87928f8f886748687647c8cc9961d02a0953b94264",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/3.json",
+      "size": 13733,
+      "sha256": "eb3ca00e3f9f77c770da80d3287eacd3c3ee1ab00b8c16f869663397890cd13e",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/4.json",
+      "size": 12980,
+      "sha256": "afd67d9b576a0d43b129c78c3b79b7b5d1e534d35166ab241fa0980d9a6bb0f2",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/5.json",
+      "size": 13365,
+      "sha256": "9ce47b81d116e9dabd126489589e146fa544ba6584c2420419cb052025638d57",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/6.json",
+      "size": 13028,
+      "sha256": "389ebb2d103764b9e1ffe4c0894db2a8648015474f95f952256ac38e7311bb66",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/7.json",
+      "size": 12789,
+      "sha256": "86126e660c250fabd6387b5a2179d96697fdf180c2013f729a4aa4d9a7418d3b",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/8.json",
+      "size": 12793,
+      "sha256": "4193f293620f35080f91ec4970a9cb4088a275fd67bf40368573a1c6765e4a13",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/bouncing_ball/json/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/bouncing%20ball/json/9.json",
+      "size": 12996,
+      "sha256": "0557e4569dd84be0a284d2cf1abad931ca756a102486e543b776ec8fa24fc9b6",
+      "fetched_utc": "2026-12-27T15:45:15Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    }
+  ],
+  "file_count": 24,
+  "total_bytes": 289014,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "python -m real2sim.bench.fetch"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "videos",
+      "why": "the score needs the motion capture only"
+    }
+  ],
+  "notes": [
+    "Local paths have underscores where the source has spaces; `url` keeps the original name."
+  ]
+}

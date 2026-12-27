@@ -1,0 +1,62 @@
+# Developer tools
+
+| You want to | Use |
+|---|---|
+| run a few quick tests (at most 20 CPU-seconds and 2 processes) | `uv run pytest -q -n 2 tests/contract` |
+| run more tests, slow tests or GPU tests | `scripts/dev/test_remote.py` |
+| run a script that needs many cores, much memory or a GPU | `scripts/dev/offload.py` |
+
+Start them from the project folder, after one `uv sync --all-extras`. Each has a `--help`.
+
+numpy and OpenCV take every core they see. On a computer you share, start with `OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2`; for a job that
+needs many cores use `offload.py`.
+
+## Tests in a container: test_remote.py
+
+    uv run python scripts/dev/test_remote.py -- tests/contract
+    uv run python scripts/dev/test_remote.py --timeout 120 -- tests/engines
+
+What follows `--` goes to pytest; with nothing there, the default tests run. `--gpu T4` runs the tests marked `gpu`, one at a time; there is
+none yet.
+
+- **Time.** The first output comes after 5 to 7 seconds; all default tests take about two minutes. The first run after a
+  change of the dependencies builds the image: two minutes, once for everybody. `--prewarm` does that ahead.
+- **Size.** 4 cores, 8 GiB and 300 seconds by default, 900 seconds at most (`--cores`, `--mem-gib`, `--timeout`).
+- **Not sent:** `data/`, `runs/`, `docs/`, `spikes/`, `.cache/` and `uv.lock`. A test that reads them must skip itself
+  when they are missing.
+- **What is there:** the packages of `uv.lock` (extra `host`, group `dev`), ffmpeg, and Mesa for rendering on the CPU.
+  Your area's own image is not used, and there is no `nvcc`.
+- **Exit status:** pytest's own; 70 no verdict, the run broke; 75 refused, it does not fit the cap; 124 stopped at
+  `--timeout`.
+
+## A script in a container: offload.py
+
+    uv run python scripts/dev/offload.py --cpu 16 --data data/clips/physiq-block-domino \
+        --out .cache/fit/out --spike fit -- .cache/fit/sweep.py --n 1000
+
+The script gets `src/`, its own folder and every `--data` path, under the same relative paths as here. What it writes
+under `--out` comes back. `--map 8` starts eight containers; each does the share that `OFFLOAD_INDEX` and
+`OFFLOAD_COUNT` name.
+
+## A step of a recipe in a container: `Runtime(where="modal")`
+
+- **Image.** An area's `image.py` is built once for everybody: the same commands give the same image, whichever folder they
+  come from, and editing other code rebuilds nothing. When a build fails, the step's log names `modal image logs <id>`.
+- **Failure.** A step that raises, crashes or hangs comes back as failed, with its traceback and all it printed in
+  `runs/<run>/logs/<step>.log`; so does an item of `job.map`. It is not tried again.
+- **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers.
+  `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+
+## Branches
+
+Git flow: work branches (`feat/`, `fix/`, `docs/`, `chore/`) go into `develop` as squashed pull requests, `main` holds releases only. A pull
+request needs the checks `test` and `check-identity`. One pull request = one purpose that fits a sentence: an area, or areas that only make
+sense together. Commit messages are English, `feat(<area>): …`, with the why in the body.
+
+## Spending
+
+Both container tools refuse to start a run that could pass a cap if it lasted until its timeout (containers x timeout x
+price). A shorter `--timeout` makes it fit. `test_remote.py` books on the common item `test-remote`, `offload.py` on
+the name given with `--spike`. The caps are 8 USD in all and 0.60 per name until you write your own into `docs/spend-caps.json`
+(`{"total_usd": 5, "per_item_usd": 0.5, "items": {"fit": 1}}`, not in git); the runs are in `docs/spend.jsonl`, and
+`uv run python scripts/research/spend.py total` adds them up.

@@ -1,0 +1,91 @@
+"""What has to be true about a video before anything is measured in it."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Sequence
+
+import cv2
+import numpy as np
+
+CHANGED = 8  # grey levels; more than the noise of a decoded video that stands still
+WIDTH, TILES = 640, 20  # the camera is checked on a picture about this wide, in this many tiles from left to right
+BEND = 1e-3  # s; what a file format that counts milliseconds does to an even clock
+
+
+def steady_times(times: np.ndarray) -> tuple[np.ndarray, bool]:
+    """The frame times, and whether they are evenly spaced. Times that are even but for rounding get the even clock back."""
+    index = np.arange(len(times))
+    step, start = np.polyfit(index, times, 1) if len(times) > 1 else (0.0, times[0])
+    even = bool(np.abs(times - (start + step * index)).max() <= 1.1 * BEND)
+    return (step * index if even else times - times[0]), even
+
+
+def segment(times: np.ndarray, start_s: float, duration_s: float | None) -> tuple[int, int] | None:
+    """First frame and the one after the last, of what a player shows in `duration_s` from `start_s` on; None when the
+    video ends before that. A frame is shown from its own time until that of the next one."""
+    step = float(np.median(np.diff(times)))
+    first = int(np.searchsorted(times, start_s - step / 2))
+    if duration_s is None:
+        return (first, len(times)) if first < len(times) else None
+    if start_s + duration_s > times[-1] + 1.5 * step:
+        return None
+    return first, int(np.searchsorted(times, times[first] + duration_s - step / 2))
+
+
+def working_size(width: int, height: int, short_side: int) -> tuple[int, int]:
+    """The grid that every module measures on: even, never larger than the video."""
+    scale = min(1.0, short_side / min(width, height))
+    return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
+
+
+def repeated(frames: np.ndarray) -> list[int]:
+    """Frames that show the picture of the frame before although things move before and after."""
+    small = frames[:, ::2, ::2].astype(np.int16)
+    changed = np.array([(np.abs(b - a).max(-1) > CHANGED).sum() for a, b in itertools.pairwise(small)])
+    around = np.minimum(changed[:-2], changed[2:])
+    return [int(i) + 2 for i in np.flatnonzero((around > 40) & (changed[1:-1] < 0.03 * around))]
+
+
+def camera_motion(frames: np.ndarray, picks: Sequence[int]) -> np.ndarray:
+    """How far the background has moved since the first frame, in pixels, for each frame of `picks`; NaN where too little
+    of the picture has texture and still shows the same.
+
+    Every tile of the picture says for itself how far it moved. A tile that no shift explains shows something else than
+    before (a thing that moved, its shadow, its reflection) and does not count. The answer is the median of the others.
+    """
+    scale = max(1, round(frames.shape[2] / WIDTH))
+    first = _texture(frames[0], scale)
+    side = first.shape[1] // TILES
+    gy, gx = np.gradient(first)
+    xx, xy, yy = _tiles(gx * gx, side), _tiles(gx * gy, side), _tiles(gy * gy, side)
+    # The weaker of the two directions decides: along a straight edge no shift can be seen.
+    strong = (xx + yy) / 2 - np.hypot((xx - yy) / 2, xy) > 0.1 * side**2
+    det = np.where(strong, xx * yy - xy * xy, 1)
+    contrast = _tiles(first * first, side)
+    window = cv2.createHanningWindow(first.shape[::-1], cv2.CV_32F)
+    motion = np.full(len(picks), np.nan)
+    for n, pick in enumerate(picks):
+        now = _texture(frames[pick], scale)
+        jump = np.round(cv2.phaseCorrelate(first, now, window)[0]).astype(int)
+        change = np.roll(now, -jump[::-1], (0, 1)) - first
+        bx, by = _tiles(gx * change, side), _tiles(gy * change, side)
+        right, down = -(yy * bx - xy * by) / det, -(xx * by - xy * bx) / det
+        unexplained = _tiles(change * change, side) + right * bx + down * by
+        same = strong & (unexplained < 0.2 * contrast)
+        if same.sum() >= 12:
+            motion[n] = scale * np.median(np.hypot(right + jump[0], down + jump[1])[same])
+    return motion
+
+
+def _texture(frame: np.ndarray, scale: int) -> np.ndarray:
+    """Grey values of a smaller picture without the slow changes that shadows make."""
+    grey = cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    grey = cv2.resize(grey, None, fx=1 / scale, fy=1 / scale, interpolation=cv2.INTER_AREA)
+    return cv2.GaussianBlur(grey, (0, 0), 1.0) - cv2.GaussianBlur(grey, (0, 0), 4.0)
+
+
+def _tiles(values: np.ndarray, side: int) -> np.ndarray:
+    """Sums over squares of `side` pixels."""
+    rows, cols = (n // side for n in values.shape)
+    return values[: rows * side, : cols * side].reshape(rows, side, cols, side).sum((1, 3))

@@ -1,0 +1,157 @@
+# The contract between modules (`r2s/1`)
+
+Code: `src/real2sim/contract/`. The code decides; this page says why and how the parts fit. A change of the contract is a
+pull request of its own, because every step of every recipe runs again after it.
+
+## The chain
+
+```
+clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─► fit ◄─► engine      params (first guess) ─► params
+                 (one fit, one frame,     │          │
+                  one scale)              │          └─► engine(scene, params), once, start to end ─► rollout
+                                          └─► appearance (plate, light, camera profile) ─► frames ◄──────┘
+                                                                                             │
+                      the held-out take, prepared by the same modules ─► report ◄────────────┘
+```
+
+| Type | What it holds | Made by |
+|---|---|---|
+| `clip` | the original video, its clock, the working size | `ingest` |
+| `masks` | object ids, labels, roles, visible pixels | `segment` |
+| `camera` | K, distortion, `T_world_cam`, frame times, scale anchor and its sigma | `register` |
+| `assets` | collision shapes, visual mesh, volume, inertia per kg, surface name | `register`, `shapes` |
+| `poses` | measured motion with full information per frame, NaN where not seen | `register`, `track` |
+| `robot` | model, base pose, joint angles, commands (planned) | `robot` |
+| `params` | physical numbers with sigma, bounds, provenance | `sysid` |
+| `scene` | MJCF geometry, first state, driver motion | `scene` |
+| `rollout` | the engine's motion on a fine clock, overlap, first contacts | `engines.*` |
+| `appearance` | clean plate, materials, lights, camera profile | `plate`, `light` |
+| `frames` | the rendered pictures and the share taken from the plate | `render` |
+| `report` | numbers, gates fixed before the run, the side-by-side video | `evaluate` |
+
+## Rules that keep the result honest
+
+1. **Physics runs free.** `scene` holds the state at `t0` and the motion of `driver` objects only. A driver is moved by
+   something outside the scene (the motor that turns the stick) and is not affected by it. No other pose measured after
+   `t0` may reach the engine. No weld, no replay, no switched-off gravity.
+2. **The fit may look at the whole fit clip**, but its result is one constant set of numbers.
+3. **Held-out data.** A clip marked `holdout` may pass through `ingest`, `segment`, `register.place` and `track` with the
+   camera, sizes and settings of the main clip. `scene.build` gets its start from `register.place`, which reads only the frames
+   before the event, so by ancestry nothing later can reach the engine; `track` on a held-out clip feeds the evaluation alone.
+   No `params`, `appearance`, `camera` or `assets` may have a held-out clip among its ancestors; the runner checks this and refuses.
+   One exception by name: `plate.regain` multiplies the plate and `CameraProfile.gain` by three colour gains, because a camera's white
+   balance differs from take to take; `evaluate.audit` checks that nothing else changed. The engine gets the fit's second
+   output, `shared`: the numbers without the start offsets and driver delays of the take they were fitted on.
+   Only the evaluation sees the rest, and nobody tunes on a report made from it.
+4. **Every number says where it came from** (`Quantity.provenance`). What the clip cannot tell stays a prior with
+   `identifiable = False`; a value at its bound is not identified. Mass is not visible in a video.
+5. **Contact values belong to one engine** (`Quantity.engine`). They are fitted again when the engine changes.
+6. **Refuse instead of guessing.** `Refused("moving_camera", "...")` is a valid result of a module.
+7. **The renderer draws the rollout**, never the tracked poses, in any result that is judged.
+
+## Units, frames, time, colour
+
+`geom.py` lists the conventions: SI, +Z up, support plane at z = 0, `T_a_b` maps b to a, quaternions wxyz, OpenCV
+cameras with pixel centres at 0.5, z-depth. The world's origin lies on the support plane below the main camera; +Y is the
+camera's viewing direction on that plane, so +X is to the right in the picture. A camera that did not move between takes
+is reused, which keeps both takes in one world.
+
+- **Lengths** are always written in metres as best known. `metric` on `camera`, `assets`, `poses` and `scene` says whether
+  the common factor has been tied to something real; `Camera.scale_anchor` names it and `scale_sigma` says how well.
+  `rescale()` changes all three together. `scene.build` refuses mixed flags; `sysid` and `evaluate` refuse
+  `metric = False`.
+- **Pixels** are pixels of the working grid `Clip.size`; the original video keeps its full size and is read through
+  `Clip.read`.
+- **The time of a frame** is the middle of its exposure (`Clip.t`, copied to `Camera.t` for the renderer). The shutter is
+  open from `t − shutter/2` to `t + shutter/2`. Nobody corrects for a constant offset. The scene that is rendered starts
+  at `t0 = 0` and lasts to the last frame.
+- **Rolling shutter.** Most cameras read the rows one after another, so fast things bend. Row y of a frame is exposed around
+  `geom.row_time(t, y, height, readout_s)`; `t` belongs to the middle of the picture, and so does a pose in `Poses`. The
+  tracker estimates exposure and readout together with the motion, the renderer applies them.
+- **Colours.** Pictures are display values, the numbers a player shows. "Linear" means `CameraProfile.to_linear` of them,
+  which is sRGB when no curve was measured. Only `plate`, `light` and `render` use linear values.
+  A camera sees stronger colours than an sRGB file can hold and cuts the channel that falls below 0, after every shine and
+  mirror image is on top. So the plate, paint and lamps are in scene numbers, `CameraProfile.colors` turns them into the
+  file's, and a fit compares pictures after the cut, in display values. `plate.build` chooses the matrix.
+
+## The picture
+
+A frame is made in two steps, and the look fit uses the same two functions as the final render, so that a fit that is right
+in one is right in the other:
+
+1. `real2sim.render.layers(assets, camera, look, motion, t, *, samples=64, hide=(), size=None, per_light=False) -> look.Layers`:
+   linear light, blurred by motion, rolling shutter and focus. `motion` is anything with `at(object_id, t)`: a `Rollout` for
+   results, `Poses` for diagnosis and look fitting. `size` draws a smaller picture for a fit. It needs Blender, so modules that
+   call it run in the `render` image; many calls share one Blender process.
+   With `per_light=True` it returns a list: one `Layers` for each of `look.lights`, in that order, made with radiance 1, 1, 1, and
+   one last for the light of the `background` objects with their materials as they are. `look.mix(parts, strengths)` adds them up
+   for any radiances, so the strengths of the lamps can be solved without rendering again.
+2. `look.finish(layers, look, seed)`: composes the layers over the plate and adds what the camera does. Numpy only.
+
+The table is a weak mirror as well as a matte surface. A shadow takes away scattered light, not mirrored light, so the plate is
+changed as `(plate − gloss0) · shadow + gloss1`, where `shadow = lit / open` is the scattered light with the things over the
+scattered light without them. The plate went through the real lens: no blur, no vignette. When the clip's
+codec freezes the noise of still areas (`CameraProfile.noise_frozen`), the plate keeps its own noise and gets no new one.
+
+## Objects
+
+The recipe lists the objects (`id`, `label`, `role`, `surface`, known size if any); `segment` gets the same list for
+every clip. Every other module copies the role from `masks`.
+
+- `dynamic`: physics moves it. `driver`: moves before anything touches it, and its motion does not change at contacts.
+  `static`: touched, never moves. `background`: never touched, only there to be reflected or to shade; its mesh is in
+  world coordinates and it appears in `assets` and nowhere else. Its light is the plate seen through the camera, times the `base_color`
+  of its material (1 when it has none); outside the picture the plate goes on with the value at its border.
+  The things throw shadows and mirror images on it as on the table; `roughness` and `ior` of its material count for that.
+- `support` is the table top or floor. It may appear in `masks` (role static), never in `assets`, `poses` or
+  `Scene.roles`.
+- `Appearance.materials` is keyed by object id, `support`, or `<object>/<group>` for a `usemtl` group of its mesh.
+- Objects of one `surface` share contact values: six equal blocks need `/pairs/block__block`, `/pairs/block__support` and
+  `/pairs/block__stick`, not 27 pairs.
+
+## `scene.xml` and who applies parameters
+
+`scene.build` writes geometry only; an engine adapter turns parameters into its engine's physics.
+
+- Body `<id>` is a child of `worldbody`; its frame is the asset frame. Dynamic: `<freejoint name="<id>"/>`. Static: no
+  joint. Driver: no joint and `mocap="true"`, which only marks it.
+- The ground is the plane geom `support` at z = 0.
+- `<inertial>` is written out for density 1000: mass = 1000 × `Asset.volume`, inertia = mass × `Asset.inertia`.
+- A box is one `box` geom with its full outer size; `user="<radius>"` holds the rounding of its edges in metres. The rounding
+  decides when a block tips (sharp blocks fall up to a frame later), so an adapter must honour it: in MuJoCo the box smaller by
+  the radius on every side with the radius as contact margin (the same solid in one shape, all twelve edges round, three times
+  as fast as boxes and capsules), or the convex hull of the rounded box. Never a sharp box.
+- No friction, `solref`, contact pair or solver option.
+- The adapter moves a driver along `driver_*` **and gives the solver its velocity**. In MuJoCo a mocap body counts as
+  standing still; use a heavy free body whose `qpos` and `qvel` are set before every step.
+- `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
+  (in MuJoCo: explicit `<pair>`s). The adapter refuses an unknown name, a touching pair without friction, and a contact
+  value fitted for another engine.
+- Start offsets (`dx`, `dy`, `dyaw`) and driver delays belong to one take: the fit needs them, because an error of the start
+  would otherwise end up in friction. `contract.placed(scene, values)` applies them for every engine; `Params.shared()` is what
+  may be used on another take. Sizes and rounding are not parameters: a wrong one goes back to `register`.
+- The settings an adapter ships with must keep the domino scene inside the overlap gate; the speed is measured with exactly
+  those settings.
+
+`load_engine(name, scene, params).run(candidates)` is the one call that the final rollout, the fit and the speed test
+share: one rollout per candidate, all from the scene's first state, with the scene loaded once.
+
+## Modules, images, stage
+
+- A module is a function `(Job) -> None` registered with `@module` in `src/real2sim/<area>/modules.py` (areas may nest:
+  `engines/mujoco/modules.py`). It reads its inputs and params, writes its outputs, notes numbers with `job.note`. Heavy
+  imports go inside the function. `uses=("engines.{engine}",)` names other areas whose code decides the result, so that
+  the cache knows.
+- `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
+  never in the host environment. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
+  `timeout_s` covers the whole map, their start included.
+- Steps are cached by module code, the contract, the areas in `uses`, params, seed and input content.
+- A recipe step names its inputs when more than one earlier step makes that type; the runner refuses to guess.
+- Areas hand real results to each other through `runs/stage/<clip>/<type>/<NNN>/`; `LATEST` names the newest. A stage
+  artifact is replaced by a new number, never edited.
+  Publish with `made_from`: name the camera, assets and poses it was made from. Of things solved together, publish the
+  camera first and name it for the others. A recipe that takes things which do not belong together is refused; newer assets
+  or poses may stand in for the ones they were made from, a new camera never.
+- Areas may import each other's public functions (the look fit calls the renderer's `layers`), never each other's files.
+- Test a module in process with `real2sim.contract.call(module, inputs, out_dir, params)`; true inputs come from the
+  fixtures in `tests/conftest.py`.

@@ -1,0 +1,1065 @@
+"""What modules hand to each other.
+
+Every artifact is a directory: `<type>.json` holds the metadata and scalars, `arrays.npz` the numeric
+arrays, and files (meshes, images, videos) sit next to them with relative paths. A module gets such
+directories, reads them with `Type.load(dir)`, and writes its own with `value.save(dir)`.
+
+`check()` lists what is wrong with a value. `save` refuses an invalid value and `load` checks again,
+so a broken artifact stops at the module that made it. The JSON file is written last: a directory
+without it is not an artifact.
+
+Object ids are lower-case words joined by single underscores and name the same thing in every artifact of a
+run. Units, frames and the camera model are in `geom.py`. All pixel quantities (masks, K, plate, renders) are
+on the clip's working grid `Clip.size`. The time of a frame is the middle of its exposure.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar, Literal, get_args, get_origin, get_type_hints
+from xml.etree import ElementTree
+
+import numpy as np
+from PIL import Image
+
+from . import geom, media
+
+SPEC = "r2s/1"
+_ID = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"  # no double underscore: it separates the two ids of a pair
+OBJECT_ID = re.compile(_ID)
+Role = Literal["dynamic", "driver", "static", "background"]
+
+
+class ArtifactError(ValueError):
+    """An artifact breaks the contract."""
+
+
+# --- storage ---------------------------------------------------------------------------------------
+
+
+def _array(**kw: Any) -> Any:
+    """One ndarray, stored in arrays.npz under the field name."""
+    return field(metadata={"store": "array"}, **kw)
+
+
+def _arrays(**kw: Any) -> Any:
+    """{object id: ndarray}, stored as `<field>/<id>`."""
+    return field(metadata={"store": "arrays"}, default_factory=dict, **kw)
+
+
+def _file(**kw: Any) -> Any:
+    """Path of a file or directory, copied into the artifact on save."""
+    return field(metadata={"store": "file"}, **kw)
+
+
+def _plain(value: Any) -> Any:
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+@dataclass
+class Artifact:
+    TYPE: ClassVar[str] = ""
+
+    def check(self) -> list[str]:
+        return []
+
+    def problems(self) -> list[str]:
+        return _choices(self) or self.check()
+
+    def save(self, directory: str | Path) -> Path:
+        problems = self.problems()
+        if problems:
+            raise ArtifactError(f"{self.TYPE}: " + "; ".join(problems))
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        header = directory / f"{self.TYPE}.json"
+        header.unlink(missing_ok=True)
+        meta: dict[str, Any] = {"type": self.TYPE, "spec": SPEC}
+        arrays: dict[str, np.ndarray] = {}
+        for f in dataclasses.fields(self):
+            value = getattr(self, f.name)
+            store = f.metadata.get("store")
+            if store == "array":
+                if value is not None:
+                    arrays[f.name] = np.asarray(value)
+            elif store == "arrays":
+                arrays.update({f"{f.name}/{key}": np.asarray(v) for key, v in value.items()})
+            elif store == "file":
+                meta[f.name] = None if value is None else _copy_in(Path(value), directory)
+            else:
+                meta[f.name] = _plain(value)
+                try:
+                    json.dumps(meta[f.name], allow_nan=False)
+                except ValueError as error:
+                    raise ArtifactError(f"{self.TYPE}: {f.name} holds an infinite or undefined number") from error
+        if arrays:
+            np.savez_compressed(directory / "arrays.npz", allow_pickle=False, **arrays)
+        else:
+            (directory / "arrays.npz").unlink(missing_ok=True)
+        meta["arrays"] = sorted(arrays)
+        header.write_text(json.dumps(meta, indent=1, allow_nan=False) + "\n")
+        return directory
+
+    @classmethod
+    def load(cls, directory: str | Path) -> Any:
+        directory = Path(directory)
+        meta = json.loads((directory / f"{cls.TYPE}.json").read_text())
+        if meta.pop("spec") != SPEC or meta.pop("type") != cls.TYPE:
+            raise ArtifactError(f"{directory}: not a {cls.TYPE} of spec {SPEC}")
+        packed: dict[str, np.ndarray] = {}
+        names = meta.pop("arrays")
+        if names:
+            with np.load(directory / "arrays.npz", allow_pickle=False) as z:
+                packed = {k: z[k] for k in z.files}
+        if sorted(packed) != names:
+            raise ArtifactError(f"{directory}: arrays.npz does not belong to this {cls.TYPE}.json")
+        unknown = set(meta) - {f.name for f in dataclasses.fields(cls)}
+        if unknown:
+            raise ArtifactError(f"{directory}: unknown fields {sorted(unknown)}")
+        kwargs: dict[str, Any] = {}
+        for f in dataclasses.fields(cls):
+            store = f.metadata.get("store")
+            if store == "array":
+                kwargs[f.name] = packed.get(f.name)
+            elif store == "arrays":
+                prefix = f"{f.name}/"
+                kwargs[f.name] = {k[len(prefix) :]: v for k, v in packed.items() if k.startswith(prefix)}
+            elif store == "file":
+                kwargs[f.name] = None if meta.get(f.name) is None else directory / meta[f.name]
+            elif f.name in meta:
+                value = cls._restore(f.name, meta[f.name])
+                kwargs[f.name] = tuple(value) if str(f.type).startswith("tuple") else value
+        value = cls(**kwargs)
+        problems = value.problems()
+        if problems:
+            raise ArtifactError(f"{directory}: " + "; ".join(problems))
+        return value
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        """Turn plain JSON back into the field's type. Overridden where a field holds dataclasses."""
+        return value
+
+
+def _choices(value: Any, where: str = "") -> list[str]:
+    """Fields typed `Literal[...]` that hold something else, in `value` and the dataclasses inside it."""
+    p: list[str] = []
+    for name, hint in get_type_hints(type(value)).items():
+        if get_origin(hint) is ClassVar:
+            continue
+        item = getattr(value, name)
+        if get_origin(hint) is Literal and item not in get_args(hint):
+            p.append(f"{where}{name} is {item!r}, expected one of {get_args(hint)}")
+        inner = item.values() if isinstance(item, dict) else item if isinstance(item, list) else [item]
+        for i, part in enumerate(inner):
+            if dataclasses.is_dataclass(part):
+                p += _choices(part, f"{where}{name}[{getattr(part, 'id', i)}].")
+    return p
+
+
+def _copy_in(source: Path, directory: Path) -> str:
+    """Copy next to the target first and swap, so that nothing of an earlier save stays behind."""
+    target = directory / source.name
+    if source.resolve() != target.resolve():
+        part = directory / f".{source.name}.part"
+        if source.is_dir():
+            shutil.copytree(source, part)
+            if target.exists():
+                shutil.rmtree(target)
+        else:
+            shutil.copy2(source, part)
+        for path in [part, *part.rglob("*")]:  # a copy of a finished, read-only artifact must stay editable
+            path.chmod(path.stat().st_mode | 0o200)
+        os.replace(part, target)
+    return target.name
+
+
+def _shape(problems: list[str], name: str, value: np.ndarray | None, *want: int | None) -> bool:
+    if value is None or np.ndim(value) != len(want) or any(w not in (None, s) for s, w in zip(np.shape(value), want)):
+        problems.append(f"{name} has shape {np.shape(value)}, expected {want}")
+        return False
+    return True
+
+
+def _finite(problems: list[str], name: str, value: np.ndarray | None, *want: int | None) -> bool:
+    if not _shape(problems, name, value, *want):
+        return False
+    if not np.isfinite(value).all():
+        problems.append(f"{name} is not finite")
+        return False
+    return True
+
+
+def _unit(problems: list[str], name: str, quat: np.ndarray) -> None:
+    if len(quat) and np.abs(np.linalg.norm(quat, axis=-1) - 1).max() > 1e-3:
+        problems.append(f"{name} is not a unit quaternion")
+
+
+def _increasing(problems: list[str], name: str, t: np.ndarray | None, least: int = 2) -> bool:
+    if not _finite(problems, name, t, None):
+        return False
+    if len(t) < least or np.any(np.diff(t) <= 0):
+        problems.append(f"{name} must increase and have at least {least} entries")
+        return False
+    return True
+
+
+def _ids(problems: list[str], ids: Any) -> None:
+    ids = list(ids)
+    problems += [f"bad object id {i!r}" for i in ids if not OBJECT_ID.fullmatch(i)]
+    problems += [f"object id {i} appears twice" for i in sorted(set(ids)) if ids.count(i) > 1]
+
+
+def _frame_numbers(problems: list[str], frames: np.ndarray | None) -> bool:
+    if not _shape(problems, "frames", frames, None):
+        return False
+    if frames.dtype.kind not in "iu" or np.any(np.diff(frames.astype(np.int64)) <= 0) or np.any(frames < 0):
+        problems.append("frames must be increasing clip frame numbers")
+        return False
+    return True
+
+
+def _exists(problems: list[str], name: str, path: Path | None) -> bool:
+    if path is None or not Path(path).exists():
+        problems.append(f"{name} is missing ({path})")
+        return False
+    return True
+
+
+# --- S0 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Clip(Artifact):
+    """A video segment and its clock. The original file is kept; `read` decodes it on the working grid."""
+
+    TYPE: ClassVar[str] = "clip"
+    video: Path = _file()
+    size: tuple[int, int] = (1280, 720)  # working (width, height)
+    t: np.ndarray = _array(default=None)  # (F,) s, t[0] == 0, middle of the exposure of each frame of the segment
+    first_frame: int = 0  # index in the file of frame 0 of the segment
+    view: str = "main"
+    static_camera: bool | None = None  # None: nobody checked
+    exposure_s: float | None = None  # shutter time, when the file or the owner says it
+    readout_s: float | None = None  # rolling shutter, first to last row, see `geom.row_time`; None: unknown
+    holdout: bool = False  # kept back for scoring; see the hold-out rule in docs/contract.md
+    source: dict = field(default_factory=dict)  # url, licence, sha256
+
+    def __len__(self) -> int:
+        return len(self.t)
+
+    @property
+    def fps(self) -> float:
+        return float((len(self.t) - 1) / (self.t[-1] - self.t[0]))
+
+    def read(self, start: int = 0, stop: int | None = None, step: int = 1, size=None) -> np.ndarray:
+        """(N, H, W, 3) uint8 RGB, display-referred, read-only. start, stop and step slice the segment."""
+        picks = range(len(self))[start:stop:step]
+        first, end = (self.first_frame + i for i in (picks.start, picks.stop))
+        frames = media.read_video(self.video, tuple(size or self.size), first, end, step)
+        if len(frames) != len(picks):
+            raise ArtifactError(f"{self.video} ends before the segment does")
+        return frames
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _exists(p, "video", self.video)
+        if _increasing(p, "t", self.t) and self.t[0] != 0:
+            p.append("t must start at 0")
+        if any(s % 2 for s in self.size):
+            p.append(f"size {self.size} must be even")
+        return p
+
+
+# --- S1 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Camera(Artifact):
+    """One calibrated camera. World = z-up frame whose z = 0 plane is the main support surface."""
+
+    TYPE: ClassVar[str] = "camera"
+    size: tuple[int, int] = (1280, 720)
+    K: np.ndarray = _array(default=None)  # (3, 3) px
+    T_world_cam: np.ndarray = _array(default=None)  # (4, 4) static, or (F, 4, 4)
+    t: np.ndarray = _array(default=None)  # (F,) s, `Clip.t`: when each picture is taken (middle of the exposure)
+    dist: np.ndarray = _array(default_factory=lambda: np.zeros(5))  # k1 k2 p1 p2 k3 (OpenCV)
+    metric: bool = False  # True: world lengths are metres; False: known up to one factor
+    scale_sigma: float = 1.0  # relative 1-sigma of that factor, shared by camera, assets and poses, see `rescale`
+    scale_anchor: str = "none"  # none | gravity | robot | known_size | marker | model
+    residual_px: float | None = None  # RMS reprojection error the module measured; None: only a first guess
+
+    def T(self, frame: int = 0) -> np.ndarray:
+        return self.T_world_cam if self.T_world_cam.ndim == 2 else self.T_world_cam[frame]
+
+    def project(self, points_world: np.ndarray, frame: int = 0) -> tuple[np.ndarray, np.ndarray]:
+        return geom.project(points_world, self.K, self.T(frame), self.dist)
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        if _finite(p, "K", self.K, 3, 3) and not (self.K[0, 0] > 0 and self.K[1, 1] > 0):
+            p.append("K needs positive focal lengths")
+        _finite(p, "dist", self.dist, 5)
+        _increasing(p, "t", self.t)
+        T = np.asarray(self.T_world_cam)
+        if _finite(p, "T_world_cam", T, *((4, 4) if T.ndim == 2 else (len(np.atleast_1d(self.t)), 4, 4))):
+            R = T[..., :3, :3]
+            rigid = np.allclose(R @ np.swapaxes(R, -1, -2), np.eye(3), atol=1e-5) and np.all(np.linalg.det(R) > 0)
+            if not rigid or not np.allclose(T[..., 3, :], [0, 0, 0, 1]):
+                p.append("T_world_cam is not a rigid transform")
+        if self.residual_px is not None and not (np.isfinite(self.residual_px) and self.residual_px >= 0):
+            p.append(f"residual_px is {self.residual_px}; a guess has None")
+        if self.metric != (self.scale_anchor != "none"):
+            p.append("a camera is metric exactly when it names its scale anchor")
+        return p
+
+
+# --- S2 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class ObjectInfo:
+    id: str
+    label: str  # what it is, in words
+    role: Role  # dynamic: physics moves it; driver: something outside the scene moves it; static: it is touched and
+    # never moves; background: never touched
+    role_source: Literal["owner", "motion", "default"] = (
+        "default"  # who says so: the recipe, the measured motion, nobody
+    )
+    evidence: str = ""  # one line, e.g. "turns before anything touches it, its rate does not change at contacts"
+
+
+@dataclass
+class Masks(Artifact):
+    """Which pixels show which object. `frames` lists the clip frames that were segmented."""
+
+    TYPE: ClassVar[str] = "masks"
+    objects: list[ObjectInfo] = field(default_factory=list)
+    size: tuple[int, int] = (1280, 720)
+    frames: np.ndarray = _array(default=None)  # (M,) int
+    bits: dict[str, np.ndarray] = _arrays()  # id -> np.packbits(mask, axis=-1), see `pack`
+
+    @staticmethod
+    def pack(mask: np.ndarray) -> np.ndarray:
+        return np.packbits(np.asarray(mask, dtype=bool), axis=-1)
+
+    def mask(self, object_id: str) -> np.ndarray:
+        """(M, H, W) bool, visible pixels only."""
+        return np.unpackbits(self.bits[object_id], axis=-1, count=self.size[0]).astype(bool)
+
+    def ids(self, *roles: Role) -> list[str]:
+        return [o.id for o in self.objects if not roles or o.role in roles]
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        return [ObjectInfo(**o) for o in value] if name == "objects" else value
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, [o.id for o in self.objects])
+        p += [f"bits/{i} belongs to no object" for i in set(self.bits) - set(self.ids())]
+        if _frame_numbers(p, self.frames):
+            for i in self.ids():
+                if i not in self.bits:
+                    p.append(f"{i} has no masks")
+                else:
+                    _shape(p, f"bits/{i}", self.bits[i], len(self.frames), self.size[1], (self.size[0] + 7) // 8)
+        return p
+
+
+# --- S3 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Shape:
+    """Collision shape in the asset frame.
+
+    size: box = full edge lengths (x, y, z); sphere = (radius,); cylinder and capsule = (radius, length along z,
+    without the caps); convex = () with `mesh` naming an OBJ file in `meshes/`. `rounding` is the radius of a
+    box's rounded edges (0 = sharp).
+    """
+
+    kind: Literal["box", "sphere", "cylinder", "capsule", "convex"]
+    size: list[float] = field(default_factory=list)
+    pos: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    quat: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 0.0])
+    mesh: str | None = None
+    rounding: float = 0.0
+
+    def check(self) -> list[str]:
+        numbers = {"box": 3, "sphere": 1, "cylinder": 2, "capsule": 2, "convex": 0}.get(self.kind)
+        if numbers is None or len(self.size) != numbers or not all(s > 0 for s in self.size):
+            return [f"{self.kind} with size {self.size}"]
+        if (self.kind == "convex") != (self.mesh is not None):
+            return ["`mesh` belongs to a convex shape and only to that"]
+        return []
+
+
+@dataclass
+class Asset:
+    """One object's geometry. The asset frame's origin is the centre of mass at uniform density.
+
+    A `background` object is only there to be reflected or to cast light and shadow: its mesh is in world
+    coordinates, it has no pose, no collision shape and no place in `Scene` or `Rollout`.
+    """
+
+    id: str
+    role: Role
+    collision: list[Shape]
+    visual: str  # OBJ file name in `meshes/`: metres, asset frame, triangles, no axis swap, with UVs (one chart per
+    # flat face, charts do not overlap); `usemtl <group>` where parts need different materials
+    volume: float  # m^3, of the solid
+    inertia: list[float]  # (3,) principal moments / mass, m^2, uniform density
+    inertia_quat: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 0.0])
+    symmetry: Literal["none", "box", "axis_z", "sphere"] = "none"  # rotations that change neither shape nor look;
+    # box: `geom.box_turns` of its edge lengths
+    surface: str = ""  # objects with the same surface share contact values; empty = the object's own id
+    texture: str | None = None  # PNG in `meshes/` on the OBJ's UVs, as photographed, light still in it
+    method: str = ""
+
+
+@dataclass
+class Assets(Artifact):
+    TYPE: ClassVar[str] = "assets"
+    items: list[Asset] = field(default_factory=list)
+    meshes: Path | None = _file(default=None)  # directory named `meshes`
+    metric: bool = False  # as `Camera.metric`
+    size_sigma: float = 0.02  # relative 1-sigma of the sizes, without the camera's scale error
+
+    def get(self, object_id: str) -> Asset:
+        return {a.id: a for a in self.items}[object_id]
+
+    def visual_path(self, object_id: str) -> Path:
+        return Path(self.meshes) / self.get(object_id).visual
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        if name != "items":
+            return value
+        return [Asset(**{**a, "collision": [Shape(**s) for s in a["collision"]]}) for a in value]
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, [a.id for a in self.items])
+        if self.items and not _exists(p, "meshes", self.meshes):
+            return p
+        for a in self.items:
+            p += [f"{a.id}: {problem}" for s in a.collision for problem in s.check()]
+            if a.id in ("support", "world") or not OBJECT_ID.fullmatch(a.surface or a.id):
+                p.append(f"{a.id}: reserved id, or bad surface name {a.surface!r}")
+            if a.role != "background" and not a.collision:
+                p.append(f"{a.id} has no collision shape")
+            if a.role == "dynamic" and not (a.volume > 0 and len(a.inertia) == 3 and min(a.inertia) > 0):
+                p.append(f"{a.id} needs a volume and an inertia")
+            names = [a.visual] + [s.mesh for s in a.collision if s.kind == "convex"]
+            names += [a.texture] if a.texture else []
+            missing = [n for n in names if not n or not (Path(self.meshes) / n).exists()]
+            p += [f"{a.id}: {n} is missing" for n in missing]
+            if not missing and not _has_uv(Path(self.meshes) / a.visual):
+                p.append(f"{a.id}: {a.visual} has no texture coordinates")
+        return p
+
+
+def _has_uv(obj: Path) -> bool:
+    with obj.open() as lines:
+        return any(line.startswith("vt ") for line in lines)
+
+
+# --- S2, second half ------------------------------------------------------------------------------
+
+
+POSE_STATES = ("tracked", "hidden", "out_of_frame", "lost")
+
+
+@dataclass
+class Poses(Artifact):
+    """Measured 6-DoF motion of the objects in the real clip. Rows that were not measured are NaN.
+
+    One camera knows a position far better across the ray than along it, and may know a tilt but not a spin. `info` says
+    so: with r = (measured - x) as 3 metres and 3 radians (rotation vector) in world axes at the asset origin,
+    r @ info @ r is the squared number of sigmas. Zero in a direction means "not observed".
+    """
+
+    TYPE: ClassVar[str] = "poses"
+    frames: np.ndarray = _array(default=None)  # (F,) int, clip frames
+    t: np.ndarray = _array(default=None)  # (F,) s, `Clip.t` of those frames
+    pos: dict[str, np.ndarray] = _arrays()  # (F, 3) m, asset origin in world
+    quat: dict[str, np.ndarray] = _arrays()  # (F, 4) wxyz, asset -> world
+    info: dict[str, np.ndarray] = _arrays()  # (F, 6, 6) inverse covariance, 1/m^2, 1/(m rad), 1/rad^2
+    state: dict[str, np.ndarray] = _arrays()  # (F,) int, index into POSE_STATES
+    metric: bool = False  # as `Camera.metric`
+    exposure_s: float | None = None  # shutter time that explains the smear, when the module estimated it
+    readout_s: float | None = None  # rolling shutter that explains the bend, estimated with it
+
+    def at(self, object_id: str, t: float | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Pose at clip time t (clamped): a curve through the four nearest frames, because a falling thing turns by
+        20 degrees from one frame to the next; a straight line where one of the outer two was not measured, NaN where one
+        of the inner two was not."""
+        times, pos, quat = self.t, self.pos[object_id], self.quat[object_id]
+        straight = _between(times, pos, quat, t)
+        if len(times) < 4:
+            return straight
+        t = np.clip(np.asarray(t, dtype=np.float64), times[0], times[-1])
+        i = np.clip(np.searchsorted(times, t, side="right") - 1, 1, len(times) - 3)
+        near = i[..., None] + np.arange(-1, 3)
+        turn = geom.quat_to_rotvec(geom.quat_mul(quat[near], geom.quat_conj(quat[i])[..., None, :]))
+        weight = _curve(times[near], t)[..., None]
+        smooth = (weight * pos[near]).sum(-2), geom.quat_mul(geom.rotvec_to_quat((weight * turn).sum(-2)), quat[i])
+        inside = (t >= times[i]) & (t <= times[i + 1]) & np.isfinite(smooth[0]).all(-1)
+        return tuple(np.where(inside[..., None], a, b) for a, b in zip(smooth, straight))
+
+    def sigma(self, object_id: str) -> np.ndarray:
+        """(F, 6) marginal 1-sigma: metres along x, y, z and radians about x, y, z. Very large where not observed."""
+        info = self.info[object_id]
+        weak = np.diag([1e-6] * 3 + [1e-4] * 3)  # 1 km and 100 rad: keeps unobserved directions invertible
+        return np.sqrt(np.diagonal(np.linalg.inv(info + weak), axis1=1, axis2=2))
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, self.pos)
+        if not (_frame_numbers(p, self.frames) and _increasing(p, "t", self.t) and len(self.t) == len(self.frames)):
+            return p or ["t and frames differ in length"]
+        n = len(self.t)
+        for name, shape in (("pos", (3,)), ("quat", (4,)), ("info", (6, 6)), ("state", ())):
+            table = getattr(self, name)
+            if set(table) != set(self.pos):
+                p.append(f"{name} covers {sorted(table)}, pos covers {sorted(self.pos)}")
+            for key, value in table.items():
+                _shape(p, f"{name}/{key}", value, n, *shape)
+        if p:
+            return p
+        for i in self.pos:
+            measured = np.isfinite(self.pos[i]).all(1)
+            if np.any(measured != np.isfinite(self.quat[i]).all(1)):
+                p.append(f"{i}: a row needs both position and orientation, or neither")
+            else:
+                _unit(p, f"quat/{i}", self.quat[i][measured])
+            info = self.info[i]
+            if not np.isfinite(info).all() or not np.allclose(info, np.swapaxes(info, 1, 2), rtol=1e-3):
+                p.append(f"info/{i} must be finite and symmetric; zero means not observed")
+            elif np.any(info[~measured]):
+                p.append(f"info/{i} must be zero in rows that were not measured")
+            if not np.isin(self.state[i], range(len(POSE_STATES))).all() or np.any(measured & (self.state[i] != 0)):
+                p.append(f"state/{i}: measured rows are 0 (tracked), others 0..{len(POSE_STATES) - 1}")
+        return p
+
+
+def _between(times: np.ndarray, pos: np.ndarray, quat: np.ndarray, t: Any) -> tuple[np.ndarray, np.ndarray]:
+    t = np.clip(np.asarray(t, dtype=np.float64), times[0], times[-1])
+    i = np.clip(np.searchsorted(times, t, side="right") - 1, 0, len(times) - 2)
+    u = (t - times[i]) / (times[i + 1] - times[i])
+    a, b = np.where(u < 1, i, i + 1), np.where(u > 0, i + 1, i)  # at the time of a frame its own row is enough
+    return pos[a] + (pos[b] - pos[a]) * u[..., None], geom.slerp(quat[a], quat[b], u)
+
+
+def _curve(times: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """(..., 4) weights of four frames for a time between the middle two: a cubic with the slope of the parabola through
+    three neighbours at each of them, exact for constant acceleration."""
+    a, b, c, d = np.moveaxis(times, -1, 0)
+    step, u = c - b, (t - b) / (c - b)
+    zero = np.zeros_like(u)
+    at_b = np.stack(
+        [-(c - b) / ((b - a) * (c - a)), (c - 2 * b + a) / ((b - a) * (c - b)), (b - a) / ((c - a) * (c - b)), zero], -1
+    )
+    at_c = np.stack(
+        [zero, -(d - c) / ((c - b) * (d - b)), (d - 2 * c + b) / ((c - b) * (d - c)), (c - b) / ((d - b) * (d - c))], -1
+    )
+    ends = np.stack([zero, 1 + u * u * (2 * u - 3), u * u * (3 - 2 * u), zero], -1)
+    return ends + (step * u * (1 - u))[..., None] * ((1 - u)[..., None] * at_b - u[..., None] * at_c)
+
+
+def rescale(
+    camera: Camera, assets: Assets, poses: Poses, factor: float, sigma: float, anchor: str, meshes: Path
+) -> tuple[Camera, Assets, Poses]:
+    """The same scene with every length multiplied by `factor`. Camera, assets and poses share one frame, so they
+    change together; `meshes` is the directory (named `meshes`) for the scaled OBJ files."""
+    replace = dataclasses.replace
+    T = np.array(camera.T_world_cam, dtype=np.float64)
+    T[..., :3, 3] *= factor
+    meshes.mkdir(parents=True, exist_ok=True)
+    for source in sorted(Path(assets.meshes).iterdir()) if assets.meshes else []:
+        if source.suffix.lower() == ".obj":
+            lines = (_scaled_vertex(line, factor) for line in source.read_text().splitlines())
+            (meshes / source.name).write_text("\n".join(lines) + "\n")
+        else:
+            shutil.copy2(source, meshes / source.name)
+    items = [
+        replace(
+            a,
+            collision=[
+                replace(
+                    s, size=[x * factor for x in s.size], pos=[x * factor for x in s.pos], rounding=s.rounding * factor
+                )
+                for s in a.collision
+            ],
+            volume=a.volume * factor**3,
+            inertia=[x * factor**2 for x in a.inertia],
+        )
+        for a in assets.items
+    ]
+    unit = np.diag([1 / factor] * 3 + [1.0] * 3)
+    return (
+        replace(camera, T_world_cam=T, metric=anchor != "none", scale_sigma=sigma, scale_anchor=anchor),
+        replace(assets, items=items, meshes=meshes, metric=anchor != "none"),
+        replace(
+            poses,
+            metric=anchor != "none",
+            pos={i: p * factor for i, p in poses.pos.items()},
+            info={i: unit @ m @ unit for i, m in poses.info.items()},
+        ),
+    )
+
+
+def _scaled_vertex(line: str, factor: float) -> str:
+    if not line.startswith("v "):
+        return line
+    x, y, z, *rest = line.split()[1:]  # colours may follow the three coordinates
+    return " ".join(["v", *(f"{float(c) * factor:.9g}" for c in (x, y, z)), *rest])
+
+
+# --- S4 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Robot(Artifact):
+    """A known robot placed in the world, with the motion and the commands its log or the video gives."""
+
+    TYPE: ClassVar[str] = "robot"
+    model: Path = _file(default=None)  # directory named `model` with robot.xml (MJCF) and its meshes
+    T_world_base: np.ndarray = _array(default=None)  # (4, 4)
+    joints: list[str] = field(default_factory=list)  # MJCF joint names, column order of q and command
+    t: np.ndarray = _array(default=None)  # (N,) s, clip time, offset already applied
+    q: np.ndarray = _array(default=None)  # (N, J) rad or m
+    command: np.ndarray | None = _array(default=None)  # (N, J) what the controller was told; None: not logged
+    t_offset_s: float = 0.0  # clip time minus log time
+    t_offset_sigma_s: float = 0.0
+    q_source: Literal["log", "video"] = "log"
+    residual_px: float | None = None  # outline error of the robot drawn over the clip
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        if _exists(p, "model", self.model):
+            _exists(p, "model/robot.xml", Path(self.model) / "robot.xml")
+        _finite(p, "T_world_base", self.T_world_base, 4, 4)
+        if _increasing(p, "t", self.t):
+            _finite(p, "q", self.q, len(self.t), len(self.joints))
+            if self.command is not None:
+                _finite(p, "command", self.command, len(self.t), len(self.joints))
+        return p
+
+
+# --- S6, S7 ----------------------------------------------------------------------------------------
+
+Provenance = Literal["measured", "identified", "estimated", "default", "truth"]
+
+
+@dataclass
+class Quantity:
+    """One physical number with its uncertainty and where it came from.
+
+    measured: read off the video or a log; identified: fitted by replay and confirmed on held-out data;
+    estimated: a model's or table's guess; default: nobody looked; truth: synthetic data.
+    """
+
+    value: float
+    unit: str
+    sigma: float  # 1-sigma; for `log=True` the sigma of ln(value)
+    lo: float
+    hi: float
+    provenance: Provenance
+    source: str  # module and evidence, one line
+    log: bool = False
+    identifiable: bool | None = None  # None: not tested; False: the clip cannot tell, the prior stands
+    engine: str | None = None  # the engine whose contact model this value belongs to, `Rollout.engine` before the @;
+    # None: a physical property
+
+    def check(self) -> list[str]:
+        if not (np.isfinite(self.value) and self.lo <= self.value <= self.hi and self.sigma >= 0):
+            return [f"value {self.value} outside [{self.lo}, {self.hi}] or bad sigma {self.sigma}"]
+        if self.log and not self.lo > 0:
+            return ["a log quantity needs lo > 0"]
+        lo, x, hi = np.log([self.lo, self.value, self.hi]) if self.log else (self.lo, self.value, self.hi)
+        if self.provenance == "identified" and (
+            self.identifiable is not True or min(x - lo, hi - x) < 1e-3 * (hi - lo)
+        ):
+            return ["not identified (at a bound, or not shown to be identifiable)"]
+        return []
+
+
+# The only parameters. An engine adapter must apply all of them and refuse any other name.
+PARAMETERS = {
+    "/pairs/<a>__<b>:friction": "1; the coefficient the contact between surfaces a and b really has (a <= b)",
+    "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
+    "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset; absent = 1000",
+    # These belong to one take and never move to another, see `Params.shared` and `engine.placed`:
+    "/objects/<id>:dx": "m; the body starts this much further along world x",
+    "/objects/<id>:dy": "m; the same along y",
+    "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
+    "/drivers/<id>:delay": "s; the driver does everything this much later",
+}
+PARAM_NAME = re.compile(
+    rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
+    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay))"
+)
+
+
+@dataclass
+class Params(Artifact):
+    """Values for the names in `PARAMETERS`. Pairs name surfaces (`Asset.surface`), in alphabetical order; the table
+    top or floor is the surface `support`. Two objects of one surface touch as `/pairs/block__block:friction`."""
+
+    TYPE: ClassVar[str] = "params"
+    values: dict[str, Quantity] = field(default_factory=dict)
+    fit: dict = field(default_factory=dict)  # loss before/after on fit and held-out data, status, rollouts
+
+    def get(self, name: str) -> float:
+        return self.values[name].value
+
+    def shared(self) -> Params:
+        """What holds for every take of the scene: without start offsets and driver delays."""
+        return dataclasses.replace(self, values={k: q for k, q in self.values.items() if not _of_one_take(k)})
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        return {k: Quantity(**v) for k, v in value.items()} if name == "values" else value
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        for name, q in self.values.items():
+            parts = PARAM_NAME.fullmatch(name)
+            if parts is None:
+                p.append(f"bad parameter name {name!r}")
+            elif parts["a"] and parts["a"] > parts["b"]:
+                p.append(f"{name}: the surfaces of a pair must be sorted")
+            p += [f"{name}: {problem}" for problem in q.check()]
+        return p
+
+
+def _of_one_take(name: str) -> bool:
+    parts = PARAM_NAME.fullmatch(name)
+    return bool(parts and parts["take"])
+
+
+# --- S9 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Scene(Artifact):
+    """The scene as geometry and first state, made from assets and poses only. An engine adapter takes it together
+    with `Params`; docs/contract.md says what `mjcf/scene.xml` contains (no friction, density 1000).
+
+    Each object id is also the MJCF body name. Driver bodies follow the `driver_*` time series; no force from the scene
+    moves them. Nothing holds a dynamic body.
+    """
+
+    TYPE: ClassVar[str] = "scene"
+    mjcf: Path = _file(default=None)  # directory named `mjcf` with scene.xml and its meshes
+    roles: dict[str, Role] = field(default_factory=dict)  # every object that is not background
+    surfaces: dict[str, str] = field(default_factory=dict)  # object id -> surface
+    metric: bool = False  # as `Camera.metric`
+    t0: float = 0.0  # clip time at which the rollout starts
+    duration: float = 0.0  # s
+    record_hz: float = 480.0  # samples per second of the rollout, 16 per frame: impacts are sharp in time
+    pos0: dict[str, np.ndarray] = _arrays()  # (3,) state of dynamic bodies at t0
+    quat0: dict[str, np.ndarray] = _arrays()  # (4,)
+    linvel0: dict[str, np.ndarray] = _arrays()  # (3,) m/s, of the centre of mass, world axes
+    angvel0: dict[str, np.ndarray] = _arrays()  # (3,) rad/s, world axes
+    driver_t: dict[str, np.ndarray] = _arrays()  # (N,) s, clip time
+    driver_pos: dict[str, np.ndarray] = _arrays()  # (N, 3)
+    driver_quat: dict[str, np.ndarray] = _arrays()  # (N, 4)
+
+    @property
+    def xml(self) -> Path:
+        return Path(self.mjcf) / "scene.xml"
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, self.roles)
+        if "background" in self.roles.values() or set(self.surfaces) != set(self.roles):
+            p.append("roles hold no background objects, and every object has a surface")
+        dynamic = {i for i, r in self.roles.items() if r == "dynamic"}
+        drivers = {i for i, r in self.roles.items() if r == "driver"}
+        if self.mjcf is None or not self.xml.exists():
+            p.append("mjcf/scene.xml is missing")
+        else:
+            p += [f"scene.xml has no body {i}" for i in sorted(set(self.roles) - _bodies(self.xml))]
+        for name, width in (("pos0", 3), ("quat0", 4), ("linvel0", 3), ("angvel0", 3)):
+            table = getattr(self, name)
+            if set(table) != dynamic:
+                p.append(f"{name} must cover exactly the dynamic bodies {sorted(dynamic)}")
+            for i, value in table.items():
+                if _finite(p, f"{name}/{i}", value, width) and name == "quat0":
+                    _unit(p, f"{name}/{i}", value[None])
+        if not drivers == set(self.driver_t) == set(self.driver_pos) == set(self.driver_quat):
+            p.append(f"driver_t, driver_pos and driver_quat must cover exactly the drivers {sorted(drivers)}")
+        else:
+            for i in drivers:
+                if _increasing(p, f"driver_t/{i}", self.driver_t[i]):
+                    n = len(self.driver_t[i])
+                    _finite(p, f"driver_pos/{i}", self.driver_pos[i], n, 3)
+                    if _finite(p, f"driver_quat/{i}", self.driver_quat[i], n, 4):
+                        _unit(p, f"driver_quat/{i}", self.driver_quat[i])
+                    late, early = self.driver_t[i][0] - self.t0, self.t0 + self.duration - self.driver_t[i][-1]
+                    if max(late, early) > 1.5 / self.record_hz:  # the engine would hold the last pose without a word
+                        p.append(f"driver_t/{i} must cover the rollout from t0 to t0 + duration")
+        if not (self.duration > 0 and self.record_hz > 0):
+            p.append("duration and record_hz must be positive")
+        return p
+
+
+def _bodies(xml: Path) -> set[str]:
+    """Names of all bodies in an MJCF file and the files it includes."""
+    root = ElementTree.parse(xml).getroot()
+    names = {b.get("name", "") for b in root.iter("body")}
+    return names.union(*(_bodies(xml.parent / i.get("file", "")) for i in root.iter("include")))
+
+
+# --- S8 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Rollout(Artifact):
+    """What the engine computed, on a uniform clock of `Scene.record_hz` (motion blur reads between frames)."""
+
+    TYPE: ClassVar[str] = "rollout"
+    t: np.ndarray = _array(default=None)  # (T,) s, clip time
+    pos: dict[str, np.ndarray] = _arrays()  # (T, 3) every body of `Scene.roles`; static ones do not change
+    quat: dict[str, np.ndarray] = _arrays()  # (T, 4)
+    overlap: np.ndarray = _array(default=None)  # (T,) m, deepest overlap of any two bodies at each sample
+    contacts: list[dict] = field(default_factory=list)  # {"t", "a", "b"} first touch of each pair, ids or `support`
+    engine: str = ""  # name@version
+    settings: dict = field(default_factory=dict)  # everything that changes the result: dt, solver, iterations
+
+    def at(self, object_id: str, t: float | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Pose at clip time t: position (..., 3), quaternion (..., 4). After the last sample things stay where they are.
+
+        Up to 0.05 s before the first one they move as in the first step: the shutter opens for the upper rows of the
+        first frame before the time of that frame.
+        """
+        pos, quat = self.pos[object_id], self.quat[object_id]
+        early = np.clip(np.asarray(t, dtype=np.float64) - self.t[0], -0.05, 0)[..., None] / (self.t[1] - self.t[0])
+        turn = geom.quat_to_rotvec(geom.quat_mul(quat[1], geom.quat_conj(quat[0])))
+        p, q = _between(self.t, pos, quat, t)
+        return p + early * (pos[1] - pos[0]), geom.quat_mul(geom.rotvec_to_quat(early * turn), q)
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, self.pos)
+        if set(self.quat) != set(self.pos):
+            p.append(f"quat covers {sorted(self.quat)}, pos covers {sorted(self.pos)}")
+        if not _increasing(p, "t", self.t):
+            return p
+        steps = np.diff(self.t.astype(np.float64))
+        if np.abs(steps / steps.mean() - 1).max() > 1e-2:
+            p.append("t must be uniform")
+        _finite(p, "overlap", self.overlap, len(self.t))
+        for i in self.pos:
+            _finite(p, f"pos/{i}", self.pos[i], len(self.t), 3)
+            if _finite(p, f"quat/{i}", self.quat.get(i), len(self.t), 4):
+                _unit(p, f"quat/{i}", self.quat[i])
+        if "@" not in self.engine:
+            p.append("engine must be name@version")
+        return p
+
+
+# --- S5 --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Material:
+    """Surface of one object. Colours are linear, 0..1.
+
+    A texture takes the place of `base_color`, which then is its mean: for whoever draws without textures. `support` has no
+    mesh, so its material is one colour with its gloss; how the table looks is in the plate.
+    """
+
+    base_color: list[float] = field(default_factory=lambda: [0.5, 0.5, 0.5])
+    base_color_texture: str | None = None  # file in `textures/`, sRGB PNG, on the visual mesh's UVs
+    roughness: float = 0.5
+    ior: float = 1.5
+    metallic: float = 0.0
+    coat: float = 0.0
+
+
+@dataclass
+class Light:
+    """Emitter in the world frame. `radiance` is linear RGB in the clip's own units (camera exposure 1).
+
+    A `sun` is a disc in the sky: what it sheds on a surface facing it is its radiance times the solid angle of the disc.
+    """
+
+    kind: Literal["world", "area", "sun"]
+    radiance: list[float]
+    pos: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    quat: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 0.0])  # emits along its -z axis
+    size: list[float] = field(default_factory=lambda: [1.0, 1.0])  # m; sun: (its full diameter in rad,)
+
+
+@dataclass
+class CameraProfile:
+    """What the real camera did to the light, applied to rendered light in this order.
+
+    The plate already went through the lens: only noise is added to it, everything else would count twice.
+    """
+
+    gain: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0])  # exposure and white balance
+    vignette: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])  # 1 + a r^2 + b r^4 + c r^6, r=1 at corner
+    focus_m: float | None = None  # focus distance; None: everything is sharp
+    aperture_m: float = 0.0  # lens opening diameter
+    shutter_s: float = 0.0  # exposure time; motion blur
+    readout_s: float = 0.0  # rolling shutter, first to last row; bends fast things, see `geom.row_time`
+    psf_px: float = 0.0  # gaussian sigma of lens and debayering blur
+    sharpen: float = 0.0  # unsharp amount of the camera's own processing
+    noise: list[float] = field(default_factory=lambda: [0.0, 0.0])  # variance = a*x + b, linear
+    noise_corr_px: float = 0.0  # gaussian sigma of the noise's spatial correlation
+    noise_frozen: bool = False  # the clip's codec skips still blocks, so its noise stands still
+    # (3, 3) scene colour -> the file's own, both linear; [] = the same numbers. A camera sees stronger colours than an sRGB
+    # file holds and cuts the channel that falls below 0. Paint, lamps and the plate are in scene numbers, `geom.P3_TO_SRGB`.
+    colors: list[list[float]] = field(default_factory=list)
+    curve: list[float] = field(
+        default_factory=list
+    )  # the file's linear light at display level 0..255, increasing; [] = sRGB
+
+    def to_linear(self, display: np.ndarray) -> np.ndarray:
+        """Display values 0..1, as a player shows them -> linear light of the scene. A channel at 0 or 1 may have been cut."""
+        if self.curve:
+            light = np.interp(display, np.arange(256) / 255, self.curve).astype(np.float32)
+        else:
+            light = geom.srgb_to_linear(display)
+        return light @ np.linalg.inv(self.colors).T.astype(np.float32) if self.colors else light
+
+    def recorded(self, linear: np.ndarray) -> np.ndarray:
+        """Linear light of the scene -> the file's own linear light, before anything is cut off."""
+        return linear @ np.asarray(self.colors, np.float32).T if self.colors else linear
+
+    def to_display(self, linear: np.ndarray) -> np.ndarray:
+        """Linear light of the scene -> display values 0..1, clipped like the camera does."""
+        return self.encode(self.recorded(linear))
+
+    def encode(self, recorded: np.ndarray) -> np.ndarray:
+        """The file's linear light -> display values 0..1, clipped."""
+        if not self.curve:
+            return np.clip(geom.linear_to_srgb(recorded), 0, 1)
+        return np.interp(recorded, self.curve, np.arange(256) / 255).astype(np.float32)
+
+
+MATERIAL_NAME = re.compile(rf"{_ID}(?:/{_ID})?")
+
+
+@dataclass
+class Appearance(Artifact):
+    TYPE: ClassVar[str] = "appearance"
+    # object id or `support`, or `<object>/<group>` for one `usemtl` group of its mesh -> material
+    materials: dict[str, Material] = field(default_factory=dict)
+    lights: list[Light] = field(default_factory=list)
+    camera: CameraProfile = field(default_factory=CameraProfile)
+    plate: np.ndarray | None = _array(default=None)  # (H, W, 3) float, linear, as the camera saw it, without noise
+    # that changes in time: the scene without the moving objects, their shadows and their reflections
+    plate_count: np.ndarray | None = _array(default=None)  # (H, W) int: frames that showed the pixel; 0 = filled in
+    textures: Path | None = _file(default=None)  # directory named `textures`
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        if name == "materials":
+            return {k: Material(**v) for k, v in value.items()}
+        if name == "lights":
+            return [Light(**v) for v in value]
+        return CameraProfile(**value) if name == "camera" else value
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        if self.plate is not None:
+            _shape(p, "plate", self.plate, None, None, 3)
+            _shape(p, "plate_count", self.plate_count, *self.plate.shape[:2])
+        p += [f"bad material name {k!r}" for k in self.materials if not MATERIAL_NAME.fullmatch(k)]
+        curve = self.camera.curve
+        if curve and (len(curve) != 256 or np.any(np.diff(curve) <= 0)):
+            p.append("camera.curve needs 256 increasing values")
+        colors = np.asarray(self.camera.colors, float)
+        if colors.size and (colors.shape != (3, 3) or not np.allclose(colors.sum(1), 1, atol=1e-3)):
+            p.append("camera.colors needs 3 rows of 3 that add up to 1: white stays white")
+        return p
+
+
+# --- S10, S13 --------------------------------------------------------------------------------------
+
+
+@dataclass
+class Frames(Artifact):
+    """Rendered pictures on the clip's grid: all of the clip, a stretch of it, or single ones; `t` says which."""
+
+    TYPE: ClassVar[str] = "frames"
+    images: Path = _file(default=None)  # directory named `images`, `000000.png` ... in the order of `t`
+    size: tuple[int, int] = (1280, 720)
+    t: np.ndarray = _array(default=None)  # (F,) s
+    mode: Literal["preview", "plate", "full"] = "preview"
+    plate_share: float = 0.0  # mean share of pixels taken from the real video, untouched or relit
+    relit_share: float = 0.0  # mean share of pixels taken from it whose light was changed by more than 5 %
+    renderer: str = ""  # name@version
+    seconds_per_frame: float = 0.0
+
+    def read(self, start: int = 0, stop: int | None = None, step: int = 1) -> np.ndarray:
+        picks = range(len(self.t))[slice(start, stop, step)]
+        return np.stack([media.read_image(Path(self.images) / f"{i:06d}.png") for i in picks])
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        if _increasing(p, "t", self.t, least=1) and _exists(p, "images", self.images):
+            missing = [i for i in range(len(self.t)) if not (Path(self.images) / f"{i:06d}.png").exists()]
+            if missing:
+                p.append(f"{len(missing)} images are missing, first {missing[0]}")
+            elif Image.open(Path(self.images) / "000000.png").size != tuple(self.size):
+                p.append(f"the images are not {self.size}")
+        if self.mode == "full" and self.plate_share > 0:
+            p.append("a full render has no plate pixels")
+        if not 0 <= self.relit_share <= self.plate_share <= 1:
+            p.append("relit pixels are plate pixels, both as shares 0..1")
+        return p
+
+
+@dataclass
+class Report(Artifact):
+    """What the run showed. `gates` are fixed before the run; a value the run could not measure is None."""
+
+    TYPE: ClassVar[str] = "report"
+    metrics: dict[str, float | None] = field(default_factory=dict)
+    gates: list[dict] = field(default_factory=list)  # {"name", "value", "limit", "op", "passed"}
+    compare: Path | None = _file(default=None)  # side-by-side video
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def passed(self) -> bool:
+        return bool(self.gates) and all(g["passed"] for g in self.gates)
+
+    def check(self) -> list[str]:
+        ops = {"<=": lambda a, b: a <= b, ">=": lambda a, b: a >= b}
+        p: list[str] = []
+        for g in self.gates:
+            if set(g) != {"name", "value", "limit", "op", "passed"} or g["op"] not in ops:
+                p.append(f"bad gate {g}")
+            elif g["passed"] != (g["value"] is not None and ops[g["op"]](g["value"], g["limit"])):
+                p.append(f"gate {g['name']}: passed is {g['passed']} for {g['value']} {g['op']} {g['limit']}")
+        return p
+
+
+TYPES: dict[str, type[Artifact]] = {
+    c.TYPE: c for c in (Clip, Camera, Masks, Assets, Poses, Robot, Params, Scene, Rollout, Appearance, Frames, Report)
+}

@@ -1,0 +1,363 @@
+"""The numbers that decide whether we may say the simulation is right, and the side-by-side video."""
+
+from __future__ import annotations
+
+from ..contract import (
+    Appearance,
+    Assets,
+    Camera,
+    Clip,
+    Frames,
+    Job,
+    Masks,
+    Params,
+    Poses,
+    Refused,
+    Report,
+    Rollout,
+    Runtime,
+    Scene,
+    media,
+    module,
+)
+
+
+@module(
+    "evaluate.compare",
+    inputs={"clip": Clip, "frames": Frames},
+    outputs={"report": Report},
+    params={"swap": False, "debug": False, "crf": 14, "sheet": []},
+    runtime=Runtime(cpu=4),
+)
+def compare(job: Job) -> None:
+    """Real on the left, simulated on the right (`swap` turns them), each on the clip's own grid, one encoder for both.
+
+    `debug` writes the clip's frame number into the corner of both panes. `sheet` lists frames of the clip: `sheet.png` in the
+    report's folder shows them, real above simulated.
+    """
+    from . import video
+
+    clip, frames = job.load("clip"), job.load("frames")
+    path = job.scratch / "compare.mp4"
+    pictures = video.side_by_side(clip, frames, job.params["swap"], job.params["debug"])
+    media.write_video(path, pictures, clip.fps, job.params["crf"])
+    metrics = {
+        "frames": len(frames.t),
+        "plate_share": frames.plate_share,
+        "relit_share": frames.relit_share,
+        "render_seconds_per_frame": frames.seconds_per_frame,
+    }
+    order = ("simulated", "real") if job.params["swap"] else ("real", "simulated")
+    notes = [
+        f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})"
+    ]
+    job.save("report", Report(metrics, compare=path, notes=notes))
+    if job.params["sheet"]:
+        media.write_image(job.outputs["report"] / "sheet.png", video.sheet(clip, frames, job.params["sheet"]))
+
+
+@module(
+    "evaluate.film",
+    inputs={"frames": Frames, "clip": Clip},
+    outputs={"clip": Clip},
+    params={"crf": 14},
+    runtime=Runtime(cpu=4),
+)
+def film(job: Job) -> None:
+    """The render as a clip with the clock and the size of the real one, so that whatever reads a video can read a render."""
+    import dataclasses
+
+    from . import video
+
+    clip, frames = job.load("clip"), job.load("frames")
+    if len(video.same_moments(clip, frames)) < len(clip):
+        raise Refused(
+            "part_of_clip", "every frame of the clip has to be drawn: later steps count frames from its start"
+        )
+    path = job.scratch / "film.mp4"
+    media.write_video(path, (frames.read(k, k + 1)[0] for k in range(len(clip))), clip.fps, job.params["crf"])
+    source = {"drawn_by": frames.renderer, "mode": frames.mode}
+    job.save("clip", dataclasses.replace(clip, video=path, first_frame=0, source=source))
+
+
+@module(
+    "evaluate.physics",
+    inputs={
+        "rollout": Rollout,
+        "poses": Poses,
+        "camera": Camera,
+        "assets": Assets,
+        "other_poses": Poses,
+        "other_camera": Camera,
+        "scene": Scene,
+        "params": Params,
+        "prior": Params,
+    },
+    optional=("other_poses", "other_camera", "scene", "params", "prior"),
+    outputs={"report": Report},
+    params={"engine": "mujoco", "scattered_runs": 32, "floor_mm": 0.1, "floor_deg": 0.1},
+    runtime=Runtime(cpu=4),
+    uses=("engines.{engine}",),
+)
+def physics(job: Job) -> None:
+    """The rollout against the tracked `poses` of the take it simulates, and beside it what the same numbers say about things
+    whose worth is known: `still`, a scene that never moves; `other_take`, a second real take (`other_poses`, through
+    `other_camera` when it has one of its own); and, run here from `scene`, `first_guess`, the unfitted `prior`, and
+    `wrong_friction`, the fitted `params` with every friction times 1.5.
+
+    `scattered` says whether a pass was luck: the share of `scattered_runs` with the fitted `params` that end right when every body
+    starts elsewhere by its measuring error and no less than the floor."""
+    import numpy as np
+
+    from ..contract import load_engine
+    from . import motion as see
+    from . import physics as score
+
+    rollout, poses, camera, assets = (job.load(name) for name in ("rollout", "poses", "camera", "assets"))
+    if not (camera.metric and assets.metric and poses.metric):
+        raise Refused("no_scale", "camera, assets and poses must be in metres: friction and time mean nothing without")
+
+    def film(source: Rollout | Poses, through: Camera = camera) -> see.Motion:
+        motion = see.film(source, assets, through, poses.frames, poses.t)
+        if gaps := see.untracked(motion):
+            missed = ", ".join(f"{body} between frames {a} and {b}" for body, (a, b) in gaps.items())
+            raise Refused(
+                "not_tracked", f"no pose while it begins to move: {missed}. A score needs the poses of a tracker"
+            )
+        return motion
+
+    real, sim = film(poses), film(rollout)
+    others, notes = {"still": see.standing_still(real)}, []
+    if other := job.load("other_poses"):
+        others["other_take"] = film(other, job.load("other_camera") or camera)
+    scene, prior, params, engine = job.load("scene"), job.load("prior"), job.load("params"), job.params["engine"]
+    for name, values in {"first_guess": prior, "wrong_friction": params}.items():
+        if scene is None or values is None:
+            notes.append(f"{name} is not scored: that needs scene and {'prior' if name == 'first_guess' else 'params'}")
+            continue
+        wrong = score.wrong_friction(values) if name == "wrong_friction" else {}
+        made = load_engine(engine, scene, values).run([wrong])[0]
+        if made is None:
+            notes.append(f"{name} is not scored: {engine} blew up on it")
+        else:
+            others[name] = film(made)
+
+    metrics = {}
+    if scene is not None and params is not None:
+        floor = job.params["floor_mm"] * 1e-3, np.radians(job.params["floor_deg"])
+        starts, sigma = score.scattered_starts(poses, real, params, job.params["scattered_runs"], floor, job.seed)
+        runs = load_engine(engine, score.until_rest(scene, real), params).run(starts)
+        ends = [run is not None and score.ends_right(real, film(run)) for run in runs]
+        metrics["scattered/ends_right_share"] = float(np.mean(ends))
+        notes.insert(0, score.luck(score.ends_right(real, sim), ends, sigma, floor))
+
+    drivers = [a.id for a in assets.items if a.role == "driver"]
+    metrics |= score.compare(real, sim) | score.alone(rollout, sim, drivers, see.starts(real) > 2)
+    for name, other in others.items():
+        metrics |= {f"{name}/{key}": value for key, value in score.compare(real, other).items()}
+    shown = {"simulated": sim, "real": real} | {name: m for name, m in others.items() if name != "still"}
+    notes = [f"simulated by {rollout.engine}", *notes, *score.table(shown), *score.first_state(sim, real)]
+    job.save("report", Report(metrics, notes=notes))
+
+
+@module(
+    "evaluate.preflight",
+    inputs={"rollout": Rollout, "camera": Camera, "assets": Assets},
+    outputs={"report": Report},
+)
+def preflight(job: Job) -> None:
+    """Whether a prediction is whole enough to be scored, asked before one of the few exams is spent on it. Nothing of the take
+    is read, only the prediction itself.
+
+    Refuses a rollout that ends before the clip, a driver that passes without touching a body, and bodies that move before it
+    arrives. Without a driver there is no contact to wait for, and the report says so."""
+    import numpy as np
+
+    from . import motion as see
+    from . import physics as score
+
+    rollout, camera, assets = (job.load(name) for name in ("rollout", "camera", "assets"))
+    if rollout.t[0] > camera.t[0] or rollout.t[-1] < camera.t[-1]:
+        spans = [f"{t[0]:.2f} to {t[-1]:.2f} s" for t in (rollout.t, camera.t)]
+        raise Refused("rollout_too_short", f"it covers {spans[0]} of a clip from {spans[1]}")
+    sim = see.film(rollout, assets, camera, np.arange(len(camera.t)), camera.t)
+    drivers = [a.id for a in assets.items if a.role == "driver"]
+    found = score.alone(rollout, sim, drivers)
+    contact, pixels, degrees = (found[name] for name in ("contact_frame", "before_contact_px", "before_contact_deg"))
+    if drivers and contact is None:
+        raise Refused("driver_touches_nothing", f"{' and '.join(drivers)} passes without touching a body that can move")
+    if drivers and (pixels > score.MOVED[0] or degrees > score.MOVED[1]):
+        moved = f"{pixels:.1f} px at 640 px width and {degrees:.1f} deg"
+        raise Refused("moves_before_contact", f"{moved} before the driver arrives in frame {contact:.1f}")
+    first = (
+        f"the driver touches the first body in frame {contact:.1f}"
+        if drivers
+        else "no driver, so no contact to wait for"
+    )
+    job.save("report", Report(found, notes=[f"predicted by {rollout.engine}", first, *score.outcome(sim)]))
+
+
+@module(
+    "evaluate.speed",
+    inputs={"scene": Scene, "params": Params},
+    outputs={"report": Report},
+    params={"engine": "mujoco", "repeats": 5},
+    runtime=Runtime(cpu=2),
+    uses=("engines.{engine}", "engines.mujoco"),
+)
+def speed(job: Job) -> None:
+    """How many seconds of the scene the engine computes in a second, loading included, and MuJoCo on the same machine beside it.
+
+    Give it the unfitted `params`: values fitted for one engine are refused by every other."""
+    from .speed import machine, one_scene
+
+    scene, params, asked = job.load("scene"), job.load("params"), job.params["engine"]
+    metrics, notes = {}, [f"{scene.duration:.1f} s of the scene, one run at a time, on {machine()}"]
+    for name in dict.fromkeys([asked, "mujoco"]):
+        engine, load, run = one_scene(name, scene, params, job.params["repeats"])
+        prefix = "" if name == asked else "mujoco/"
+        metrics |= {
+            f"{prefix}real_time_factor": scene.duration / (load + run),
+            f"{prefix}load_seconds": load,
+            f"{prefix}run_seconds": run,
+        }
+        notes.append(f"{engine}: {1e3 * load:.0f} ms to load, {1e3 * run:.0f} ms to run")
+    job.save("report", Report(metrics, notes=notes))
+
+
+@module(
+    "evaluate.audit",
+    inputs={
+        "scene": Scene,
+        "params": Params,
+        "rollout": Rollout,
+        "camera": Camera,
+        "assets": Assets,
+        "poses": Poses,
+        "fitted": Params,
+        "clip": Clip,
+        "masks": Masks,
+        "frames": Frames,
+        "tracked": Poses,
+        "appearance": Appearance,
+        "regained": Appearance,
+        "dressed": Assets,
+    },
+    optional=("poses", "fitted", "clip", "masks", "frames", "tracked", "appearance", "regained", "dressed"),
+    outputs={"report": Report},
+    params={"engine": "mujoco", "take": "fitted", "driver_frames": None, "exam": 0},
+    runtime=Runtime(cpu=4),
+    uses=("engines.{engine}",),
+)
+def audit(job: Job) -> None:
+    """Whether `rollout` and `frames` were simulated and drawn, and not taken from the video. Refuses `short_cut` when a check fails;
+    a check whose inputs are missing is left out, and the report says so.
+
+    `scene`, `params`, `poses`, `clip`, `masks` and `frames` belong to the take of the rollout. `tracked` is what the real clip's tracker
+    finds in the drawn frames (`evaluate.film`). `appearance` was made from the main take, `regained` has the colour gains of this one;
+    `assets` are the simulated things, `dressed` the drawn ones. A take that is `predicted` may only use numbers that hold for every
+    take: `fitted` is the fit's own `params`. `driver_frames` are the first and last frame that show how the driver moves; `exam` counts the
+    scores of a held-out take."""
+    import numpy as np
+
+    from ..contract import load_engine, placed
+    from . import audit as look_for
+    from . import motion as see
+    from . import video
+
+    have, p = {name: job.load(name) for name in job.inputs}, job.params
+    if p["take"] not in ("fitted", "predicted"):
+        raise Refused("unknown_take", f"take is fitted or predicted, not {p['take']!r}")
+    scene, params, rollout, camera, assets = (have[n] for n in ("scene", "params", "rollout", "camera", "assets"))
+    clock, number = camera.t, np.arange(len(camera.t))
+
+    def film(source: Rollout | Poses) -> see.Motion:
+        return see.film(source, assets, camera, number, clock)
+
+    def run(what: Scene) -> Rollout | None:
+        return load_engine(p["engine"], what, params).run([{}])[0]
+
+    real = film(have["poses"]) if "poses" in have else None
+    falls = real is not None and see.starts(real).min() < len(clock)
+    drawn_with = have.get("regained", have.get("appearance"))
+    effective = placed(scene, {name: q.value for name, q in params.values.items()})
+    numbers = {name: name in have for name in have} | {
+        "driver_frames": bool(p["driver_frames"]),
+        "poses of a fall": falls,
+    }
+
+    checks = {
+        "engine": ((), lambda: look_for.run_again(rollout, run(scene), p["engine"])),
+        "scene.xml": ((), lambda: look_for.only_geometry(scene)),
+        "start": ((), lambda: look_for.stands_by_itself(scene, run, film, real)),
+        "driver": (("driver_frames",), lambda: look_for.driver_carries_on(effective, have.get("poses"), clock, p["driver_frames"])),
+        "tracker": (("tracked",), lambda: look_for.tracked_where_simulated(
+            *(see.film(m, assets, camera, have["tracked"].frames, have["tracked"].t) for m in (have["tracked"], rollout)))),
+        "pixels": (("frames", "clip", "appearance", "poses of a fall"), lambda: look_for.drawn_where_simulated(
+            have["frames"], video.same_moments(have["clip"], have["frames"]), drawn_with, film(rollout), real)),
+        "plate": (("appearance", "clip", "masks"), lambda: look_for.nothing_left(drawn_with, have["clip"], have["masks"])),
+        "picture path": (("appearance", "clip"), lambda: look_for.same_path(drawn_with, have["clip"])),
+        "things": (("dressed",), lambda: look_for.only_looks(assets, have["dressed"])),
+    }  # fmt: skip
+    if p["take"] == "predicted":
+        checks["params"] = ((), lambda: look_for.shared_only(params, have.get("fitted")))
+        checks["colour gains"] = (
+            ("appearance", "regained"),
+            lambda: look_for.only_gains(have["appearance"], have["regained"]),
+        )
+        checks["exam"] = ((), lambda: look_for.few_exams(p["exam"]))
+
+    said, metrics = look_for.counted(params, assets)
+    notes, broken = [f"numbers: {said}"], []
+    for name, (needs, check) in checks.items():
+        if missing := [what for what in needs if not numbers.get(what)]:
+            notes.append(f"left out  {name}: needs {' and '.join(missing)}")
+            continue
+        found = check()
+        metrics |= found.numbers
+        notes.append(f"kept  {name}: {found.said}")
+        if not found.kept:
+            broken.append(f"{name}: {found.said}")
+    if broken:
+        raise Refused("short_cut", "; ".join(broken))
+    metrics |= {f"checks_{what}": float(sum(n.startswith(what) for n in notes)) for what in ("kept", "left out")}
+    job.save("report", Report(metrics, notes=notes))
+
+
+PARTS = ("physics", "look", "speed", "audit", "compare")
+
+
+@module(
+    "evaluate.summary",
+    inputs={name: Report for name in PARTS},
+    optional=PARTS,
+    outputs={"report": Report},
+    params={"gates": ["physics", "speed", "look"], "sha256": "", "take": "fitted"},
+)
+def summary(job: Job) -> None:
+    """All reports in one, with the lines of `gates.toml` that `gates` names and the video of `compare`.
+
+    `sha256` is that file's; `take` says whether the numbers of physics were `fitted` on this take or `predicted` it."""
+    from . import gates
+
+    if job.params["take"] not in ("fitted", "predicted"):
+        raise Refused("unknown_take", f"take is fitted or predicted, not {job.params['take']!r}")
+    lines = gates.read(job.params["sha256"], job.params["gates"])
+    reports = {name: job.load(name) for name in PARTS if name in job.inputs}
+    metrics = {f"{name}/{key}": value for name, report in reports.items() for key, value in report.metrics.items()}
+    lines, idle = gates.that_apply(lines, metrics)
+    physical = [line for line in lines if line["metric"].startswith("physics/")]
+    if (broken := gates.control_fails(physical, metrics)) is not None:
+        metrics["physics/wrong_friction_fails"] = broken
+    made = Report(metrics, gates.judge(lines, metrics), reports["compare"].compare if "compare" in reports else None)
+    kept = sum(gate["passed"] for gate in made.gates)
+    made.notes = [
+        f"{kept} of {len(lines)} lines kept; this take was {job.params['take']}",
+        *gates.table(lines, made),
+        *idle,
+        f"gates.toml sha256 {job.params['sha256']}",
+        "checked for short cuts by evaluate.audit" if "audit" in reports else "not checked for short cuts: no audit",
+        *(f"{name}: {note}" for name, report in reports.items() for note in report.notes),
+    ]
+    job.save("report", made)
+    job.note(kept=kept, of=len(lines))

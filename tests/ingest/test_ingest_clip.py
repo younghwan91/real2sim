@@ -1,0 +1,101 @@
+import dataclasses
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Clip, Refused, call, media
+from real2sim.ingest import checks
+from real2sim.ingest.modules import clip as ingest
+
+
+def run(clip, tmp_path, **params):
+    clip.save(tmp_path / "in")
+    job = call(ingest, {"clip": tmp_path / "in"}, tmp_path / "out", params)
+    return Clip.load(tmp_path / "out" / "clip"), job.notes
+
+
+@pytest.fixture
+def still(truth_domino):
+    return truth_domino.load("clip")
+
+
+def test_a_part_is_exactly_the_frames_of_the_whole(still, tmp_path):
+    whole, _ = run(still, tmp_path / "whole")
+    part, _ = run(still, tmp_path / "part", duration_s=0.7)  # 30 frames per second
+    assert len(part) == 21
+    assert (part.size, part.first_frame, part.view) == (whole.size, 0, whole.view)
+    np.testing.assert_array_equal(part.t, whole.t[:21])
+    np.testing.assert_array_equal(part.read(), whole.read()[:21])
+
+
+def test_a_part_that_starts_later_has_its_own_zero(still, tmp_path):
+    part, _ = run(still, tmp_path, start_s=0.5, duration_s=0.5)
+    assert (part.first_frame, len(part), part.t[0]) == (15, 15, 0)
+    np.testing.assert_array_equal(part.read(0, 1), still.read(15, 16))
+
+
+@pytest.mark.parametrize(
+    ("fps", "seconds", "frames"), [(30, 2.7, 81), (29.97, 1, 30), (25, 1.01, 25), (59.94, 0.5, 30)]
+)
+def test_a_duration_gives_the_frames_a_player_shows(fps, seconds, frames):
+    assert checks.segment(np.arange(300) / fps, 0, seconds) == (0, frames)
+
+
+def test_more_than_the_video_has_is_refused(still, tmp_path):
+    whole, _ = run(still, tmp_path / "all", duration_s=2)
+    assert len(whole) == len(still) == 60
+    with pytest.raises(Refused, match="clip_too_short"):
+        run(still, tmp_path / "more", duration_s=2.1)
+
+
+def test_a_still_camera_is_measured(still, tmp_path):
+    out, notes = run(still, tmp_path, exposure_s=0.015)
+    assert out.static_camera is True
+    assert out.exposure_s == 0.015
+    assert notes["camera_moves_px"] < 0.35
+
+
+def test_uneven_times_are_kept(still, tmp_path):
+    times = still.t.copy()
+    times[30:] += 0.02
+    out, notes = run(dataclasses.replace(still, t=times), tmp_path)
+    np.testing.assert_allclose(out.t, times)
+    assert not notes["even_clock"]
+
+
+def test_rounded_times_become_even():
+    exact = np.arange(100) / 30
+    times, even = checks.steady_times(np.round(exact, 3))
+    assert even
+    np.testing.assert_allclose(times, exact, atol=1e-3)
+    np.testing.assert_allclose(np.diff(times), np.diff(times)[0], rtol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("video", "size"), [((3840, 2160), (1280, 720)), ((1080, 1920), (720, 1280)), ((384, 216), (384, 216))]
+)
+def test_working_size(video, size):
+    assert checks.working_size(*video, 720) == size
+
+
+def film(frames, tmp_path):
+    media.write_video(tmp_path / "film.mp4", frames, 30)
+    return Clip(tmp_path / "film.mp4", frames.shape[2:0:-1], np.arange(len(frames)) / 30)
+
+
+def test_a_moving_camera_is_refused(still, tmp_path):
+    frames = still.read()
+    moved = np.stack([np.roll(frame, i // 15, axis=1) for i, frame in enumerate(frames)])  # 1 px every half second
+    with pytest.raises(Refused, match="moving_camera"):
+        run(film(moved, tmp_path), tmp_path)
+
+
+def test_repeated_frames_are_refused(still, tmp_path):
+    frames = still.read()[30:]  # the blocks fall here
+    with pytest.raises(Refused, match="repeated_frames"):
+        run(film(frames[np.arange(len(frames)) // 2 * 2], tmp_path), tmp_path)
+
+
+def test_the_hold_out_mark_stays(still, tmp_path):
+    out, _ = run(dataclasses.replace(still, holdout=True), tmp_path, duration_s=1)
+    assert out.holdout

@@ -1,0 +1,69 @@
+# The steps of the domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
+# tests/e2e compares what every step made with that truth.
+#
+# Only what belongs to the clip is said here; the objects are the same as in domino.toml. A stand-in hands on the truth instead of
+# the stage; when its module comes, the lines of that step go away, because its inputs are then the same on both clips.
+
+extends = "domino.toml"
+
+[steps.truth]
+use = "synth.film"
+
+[steps.film]
+inputs = { clip = "truth" }
+
+[steps.register]
+inputs = { camera = "truth", assets = "truth", poses = "truth" }
+
+[steps.track]
+inputs = { poses = "truth" }
+
+[steps.scene]
+params = { driver_frames = [0, 8] } # the stick arrives at frame 9
+
+[steps.fit]
+inputs = { params = "truth" }
+
+[steps.light]
+inputs = { assets = "truth", appearance = "truth" }
+
+[steps.compare]
+params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59] }
+
+# ---- the second take, held out: predicted from its first 0.3 s ----
+# Take 6, because its end does not hang on a hair. In take 1 purple falls flat or stays leaning on blue when the blocks start a
+# tenth of a millimetre elsewhere, so no engine can promise its place.
+
+[steps.truth2]
+use = "synth.film"
+params = { take = 6 }
+
+[steps.start2]
+inputs = { clip = "truth2" }
+params = { duration_s = 0.3 }
+
+[steps.place2] # register.place: start2, masks2, register (camera, assets, poses)
+use = "synth.place"
+inputs = { poses = "truth2" }
+params = { frames = [0, 8] }
+
+[steps.scene2]
+params = { driver_frames = [0, 8] }
+
+# ---- its score: from here on the whole take, for the evaluation alone. These steps move to domino-exam.toml ----
+
+[steps.track2]
+use = "synth.track"
+inputs = { poses = "truth2" }
+
+[steps.physics2]
+use = "evaluate.physics"
+inputs = { rollout = "roll2", poses = "track2", camera = "register", assets = "register", scene = "scene2", params = "fit.shared", prior = "prior", other_poses = "track", other_camera = false }
+
+[steps.summary2]
+use = "evaluate.summary"
+inputs = { physics = "physics2" }
+params = { gates = ["physics"], take = "predicted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
+
+[results]
+report2 = "summary2"

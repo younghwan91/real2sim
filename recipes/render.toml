@@ -1,0 +1,15 @@
+# The fall of the domino (frames 80 to 128) drawn from results on the stage. The numbers belong together: when the camera gets
+# a new one, the others need new ones too. `r2s check` says what does not fit.
+#
+#     R2S_SPEND=render uv run r2s run recipes/render.toml
+#     R2S_SPEND=render uv run r2s run recipes/render.toml --set frames.samples=16 --set frames.frames=[80,87]
+
+[steps.frames]
+use = "render.frames"
+params = { frames = [80, 128] }
+
+[steps.frames.inputs]
+camera = "stage:domino/camera/001"
+assets = "stage:domino/assets/008" # those of the rollout, with the look of the stick and without the wall
+appearance = "stage:domino/appearance/007" # its lamps were fitted without the wall
+rollout = "stage:domino/rollout/005"

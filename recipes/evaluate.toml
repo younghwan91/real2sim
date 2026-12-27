@@ -1,0 +1,47 @@
+# Scores results of the domino that lie on the stage, take 1. Nothing here is a test: the numbers were fitted on this very take.
+#
+#     r2s run recipes/evaluate.toml
+#
+# Camera, assets, poses, scene and rollout belong together: they share one camera and one origin. Change their numbers together
+# (each one's note.json says what it was made from), and take poses of a tracker: those of `register` hold no moving frame.
+
+[inputs]
+clip = "../runs/stage/domino/clip/000"
+masks = "../runs/stage/domino/masks/003"
+camera = "../runs/stage/domino/camera/000"
+assets = "../runs/stage/domino/assets/003"
+poses = "../runs/stage/domino/poses/003"
+params = "../runs/stage/domino/params/003"
+scene = "../runs/stage/domino/scene/004"
+rollout = "../runs/stage/domino/rollout/004"
+frames = "../runs/stage/domino/frames/003"
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "assets" }
+
+[steps.preflight]
+use = "evaluate.preflight"
+inputs = { rollout = "rollout", camera = "camera", assets = "assets" }
+
+[steps.compare]
+use = "evaluate.compare"
+inputs = { clip = "clip", frames = "frames" }
+params = { sheet = [84, 92, 98, 102, 108, 120, 135, 239] }
+
+[steps.physics]
+use = "evaluate.physics"
+inputs = { rollout = "rollout", poses = "poses", camera = "camera", assets = "assets", scene = "scene", params = "params", prior = "prior", other_poses = false, other_camera = false }
+
+[steps.speed]
+use = "evaluate.speed"
+inputs = { scene = "scene", params = "prior" }
+
+[steps.summary]
+use = "evaluate.summary"
+inputs = { physics = "physics", speed = "speed", compare = "compare", look = false, audit = false }
+params = { gates = ["physics", "speed"], sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8", take = "fitted" }
+
+[results]
+report = "summary"
+compare = "compare"

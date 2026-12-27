@@ -1,0 +1,1661 @@
+{
+  "clip": "gauge-slope-slider",
+  "title": "GAUGE slope slider: motion-capture trajectories of all trials, task metadata and meshes, no videos",
+  "date_fetched": "2026-12-27",
+  "fetched_with": "python -m real2sim.bench.fetch",
+  "sources": [
+    {
+      "id": "gauge",
+      "name": "GAUGE dataset (Hugging Face InternRobotics/GAUGE-Dataset)",
+      "page": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset",
+      "url_prefix": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/",
+      "revision": "033bbe0ecc5283128cae590c447875066847f298",
+      "revision_note": "pinned commit, the same as in gauge-slope-slider-plastic-task2",
+      "licence": {
+        "name": "MIT",
+        "statement": "license: mit",
+        "statement_url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/blob/033bbe0ecc5283128cae590c447875066847f298/README.md (front matter; README.md here is a copy)",
+        "statement_read": "2026-12-27"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/README.md",
+      "size": 7130,
+      "sha256": "e7167ddd318a712bbdccabb17a256e396b9370c6a8bfb77829fe470eb7971508",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "metadata/rigid/slope_slider.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/metadata/rigid/slope%20slider.json",
+      "size": 6165,
+      "sha256": "7c5a8a551e1fedf407a3a68524bcf4f2ecc50a27bfad40e2a586d0ca92fa5b43",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "assets/obj/board.obj",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/assets/obj/board.obj",
+      "size": 653,
+      "sha256": "a54bb64f2f7a818137e579c33b82becf50f82cade40f67202cc159d83c5544e6",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "assets/obj/cube.obj",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/assets/obj/cube.obj",
+      "size": 775114,
+      "sha256": "976df1b24fd977f375ad0702df07921d1cd75040ad238d60f0d449caad0a57f6",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/1.json",
+      "size": 16023,
+      "sha256": "dbe37ab918ae91f4dd5111a432a6c0c1f1dd48ecb177bf9028b1cfc86e28c017",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/10.json",
+      "size": 24159,
+      "sha256": "f0d386aaac96528b86820ec8d6a0d9bddd2eb46ad168fe9596883bbbfce125ab",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/11.json",
+      "size": 12857,
+      "sha256": "e71fc6c6ddb48e7900dbc6d52fde5abb8df84009a083f3affd1081f3cc9a2f61",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/12.json",
+      "size": 21331,
+      "sha256": "b48dbea222c844e75f9ee2e1d593afb28590fe34eace0e0f574b135550c89c51",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/13.json",
+      "size": 6491,
+      "sha256": "6d0a839047ca2cb0fef4b92e6c6cbeda0fcc74c604e0416f0905eda4acbae414",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/14.json",
+      "size": 26262,
+      "sha256": "e469c692bbcc7b36906af87591f31d2253131d4ccb859df97c1a399e36c52e23",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/15.json",
+      "size": 23146,
+      "sha256": "8f8f0fc551651ce1fc0a376b19814dc4ecafa41e1aa63a8d51780ad3dfa57125",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/16.json",
+      "size": 32579,
+      "sha256": "a8a6948a5dcfd6ba5bd864177feff7fe74754a1d70c82deb394b9d82572796cd",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/17.json",
+      "size": 30508,
+      "sha256": "bc47bea39083c8ac487d3103199051ad0d30c76e3147ebee785f0983df1f2dcb",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/18.json",
+      "size": 22219,
+      "sha256": "41fd2cf1a5b0546036cb04f8fe209d4ade7f73456268820c00085404197a1c3d",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/19.json",
+      "size": 6861,
+      "sha256": "c2353a8e9aa10b68dcbd6f3f4e99487dd61bf91afea43213306906ec6a294e9c",
+      "fetched_utc": "2026-12-27T15:44:51Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/2.json",
+      "size": 3680,
+      "sha256": "988411c928cc79b466b9486825507d141830b836f38d9310ddc99fda98025a0d",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/20.json",
+      "size": 6857,
+      "sha256": "c79fd4510981f66415a11cb339c5db9bac89bccd32b262946d14cef519c086ef",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/3.json",
+      "size": 12506,
+      "sha256": "baf009f6086b68f1bd40d3b1b2803e2a4e96b2cd9bd4fa7010da26b63c5e4335",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/4.json",
+      "size": 13561,
+      "sha256": "5edeabddc836f9b5a54647a99a9c2ff83e396c910bab18fdabe9b19b6f1004c5",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/5.json",
+      "size": 19889,
+      "sha256": "a62e7435485e3d4db10aaac63da4e5b5119ee48c5d320977356d6c802f94a001",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/6.json",
+      "size": 34732,
+      "sha256": "294f0bfacb4c38db7ae91785ebd7a0b6e4a5993626876cdde5135b010c10a87f",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/7.json",
+      "size": 29450,
+      "sha256": "c83086ef7d3a95ae8d9fbde24391cd903134847f598ec76370358d54fa78cbac",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/8.json",
+      "size": 6851,
+      "sha256": "1280ca9b92c20cf0e912e450c8b3bff49b609b0d1be0617be03a04530a8bace5",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-1/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-1/9.json",
+      "size": 6491,
+      "sha256": "2620932504a477619dce7f91a7808d7c31be02dbc4411983944065193d418184",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/1.json",
+      "size": 8758,
+      "sha256": "1648176bc7f30200c2b261b60cf214022a2b5b3b7d4989235511e52030e0b96d",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/10.json",
+      "size": 8718,
+      "sha256": "e92bedb478a2bc30f9c6aa141424d8655c58ac0ebd34b0d88fb8ad8ce26804cf",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/11.json",
+      "size": 8027,
+      "sha256": "3952893ac3d9e2301f6fd07486ae46b5d7fb8f54ba6135342d4b74497994064e",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/12.json",
+      "size": 7992,
+      "sha256": "83dc4f09b10f99779ac297a1dd641aec4ab62c2103bc07497edb5a5138469dfc",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/13.json",
+      "size": 8347,
+      "sha256": "9b4d3be70e42f7e7b21e80866f97439207b1e51ede392a4c3b087dba4ac96ca2",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/14.json",
+      "size": 7324,
+      "sha256": "227e55eb385cd664cbf46f053a855c67889666fa0005acf3623d9e516e3aaee2",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/15.json",
+      "size": 8038,
+      "sha256": "72a618405c6c727f008d1691b44d8ba8cd600ab1be41f8ab33a076493b1cbf3a",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/16.json",
+      "size": 7977,
+      "sha256": "79a12b679cc05e320a57c122c764709ad1abca3c9790d0dea0fe4a042a56044f",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/18.json",
+      "size": 8384,
+      "sha256": "e54daf8af7ff77f33e8f2bc518b724abe2ffbab74c38a1afd600759cc46f5901",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/19.json",
+      "size": 8016,
+      "sha256": "2471573d092b384f30023ebee84eaa38ed4ab3d70ad621dcd58b25863b23b70d",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/2.json",
+      "size": 7705,
+      "sha256": "04a78ae1a390a9f5ecf3c081055df1536b25d0af4377f1e797870ad3a87ce1ec",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/20.json",
+      "size": 8373,
+      "sha256": "a14900aad9601eed56598b8d445bcfd36d56842d17ffd05f76039a2283b46d61",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/3.json",
+      "size": 8016,
+      "sha256": "25a28bc0f5eb863fb1617e7dd89dfb00a7db3813cd53b2d3418017b87f1a84aa",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/4.json",
+      "size": 8292,
+      "sha256": "d64435f3819553d8e5fa009c2ba4dd58690ea03021d3f87b4283713173ce3e18",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/5.json",
+      "size": 8420,
+      "sha256": "95cf0f64984035b165c04fedfb01c8acba57f48db9060cc6820f68cf20483d8c",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/6.json",
+      "size": 8055,
+      "sha256": "dd837678b08be08dfcc5adf33fcf6e7ec64b7f8768efe8af118204690962890d",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/7.json",
+      "size": 7981,
+      "sha256": "d7b23dfae9b2a7c281101ff5ce6775c3ff4f719d364c1dcb270bf7a802ef52f8",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/8.json",
+      "size": 7324,
+      "sha256": "4ef7d25dcb283521a4b5b6a5da078619f00cba90834a9eb0a955b58d38fb616d",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-2/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-2/9.json",
+      "size": 8771,
+      "sha256": "1e1a9a5379afd7ab3aae9aba1fc8ab7669fa57d961c5d7baa6674a11e42257ca",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/1.json",
+      "size": 22525,
+      "sha256": "fe5af98eb76a11a13d2e8089413724ef2159196fb56cfbac3978da50fe382958",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/10.json",
+      "size": 22506,
+      "sha256": "74607906b3576648967a97ad0f49051e71a58bc7a33a96bc7d39e278682baf56",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/11.json",
+      "size": 23239,
+      "sha256": "18eef7eb3a5c24964abd021fc9b41c59e4e97534d7d0973ca3ab6740fad7b23a",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/12.json",
+      "size": 22862,
+      "sha256": "86d2c775ce9d073a30837f4fa8ee2e3bafd91f6e8d8d91261a9e1cab28995927",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/13.json",
+      "size": 22144,
+      "sha256": "2db41cbfcbc510a8c65694dfdb383d3757bcc132610d53e0cd60ef7d31529189",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/14.json",
+      "size": 22163,
+      "sha256": "bff2bcca9eede0ad05f4e6d72d271faa459747f35aa6b874a688522974f31654",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/15.json",
+      "size": 22557,
+      "sha256": "59ee9faa953cf69c59d92cb92d5a0ca6b04ad3cbc445a622645a595246388a92",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/16.json",
+      "size": 23209,
+      "sha256": "f574d978117cffb0b42c120f03f9302594113d7a083ee896c7c741cff677e53c",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/17.json",
+      "size": 23530,
+      "sha256": "afa05652e5094551c7044b47977323297d28142412ecd6ba4eae09a07485d209",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/18.json",
+      "size": 23122,
+      "sha256": "06e2757a5deaa3c924fb204f3ac3332b315afc43167eada0d38d1cafb8d2482e",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/19.json",
+      "size": 22094,
+      "sha256": "d0fda3d108367e792848fa895524e1a909fe1172c23ec86932ee8e5e3c4b8637",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/2.json",
+      "size": 25689,
+      "sha256": "89452ad813372f24d2d58a4f52166a7950ac288c47fe3622e147b93740b5c80e",
+      "fetched_utc": "2026-12-27T15:44:52Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/20.json",
+      "size": 23127,
+      "sha256": "fb2bc8cc4eae325fbe903719c4ff7dcf7d8bda1ff3abb6b7d521f36cda2984cf",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/3.json",
+      "size": 26072,
+      "sha256": "469566c7d0daf7c1c16407016f440a4eb69c3aacae636900c7ee8789ce581755",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/4.json",
+      "size": 26587,
+      "sha256": "b5146ae7d3a5ddfffd1df4b75501d6ca2c5dd585501e51a69f9d61013fbd02eb",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/5.json",
+      "size": 23303,
+      "sha256": "7aaf1062641fdceb71b915207a8e53bad26f4c25922b0b2e2634eeb1e70d7b49",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/6.json",
+      "size": 26093,
+      "sha256": "e6877696046af5e0c30d224056223a704db054719d411c78c9d6eb0013a0ffd3",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/7.json",
+      "size": 23598,
+      "sha256": "c2e6b3e80e5edc306f031ef141a3d864c9d0525c9119815907431b7f62338ddf",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/8.json",
+      "size": 24443,
+      "sha256": "a0611003815004b73b12f19dc3d4d0d3761a564959d184962e86d24923c5f41a",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/metal/task-3/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/metal/task-3/9.json",
+      "size": 22540,
+      "sha256": "5f3d2545f94730da2aff197525bd4a790558149adfe604d91afd6db42e5fe8be",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/1.json",
+      "size": 30306,
+      "sha256": "fbd7ef51a88d4f9934a190070903db5a1d781074733e76dcbda5333bc2203226",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/10.json",
+      "size": 31001,
+      "sha256": "c95d98e45395118bc78a4b804df19b5648380a309eb2151b00f9422389f4b479",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/11.json",
+      "size": 28516,
+      "sha256": "f57b3ec519500794e7567dcb079af3bfd3d3619e667d44ce8ed789adcd557d80",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/12.json",
+      "size": 25317,
+      "sha256": "17febf45f4f6f40ace44dabba486d15f4a774363d66c25276471163f11083e33",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/13.json",
+      "size": 32082,
+      "sha256": "932297ee080b6feb1fb9c53cbdc2b30ec028b2b3dc041acf48ae257e96091908",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/14.json",
+      "size": 15033,
+      "sha256": "54f02a3f6776a35c23ac6d9a61f9f67ac8f7f796f44aa60dc161226dd507138d",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/15.json",
+      "size": 28155,
+      "sha256": "dda9b8a0d64409ff4a6a3a651f3661f8f75e4a6c02aca1430ab51cd94bc23865",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/16.json",
+      "size": 57604,
+      "sha256": "4e8b039d3c78be5c6583c39b2d547a9a75b5810b5ce2b5e4c785e2f8055c4544",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/17.json",
+      "size": 35619,
+      "sha256": "365c1810fb606c32fadf7a354e780e5a9efe98b5b2ac0c1a00ce0d25f319a352",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/18.json",
+      "size": 37387,
+      "sha256": "671da6e7b2439a1a1bdc91c1ad4c1f87d47ad183818f93f30a0393b31f464167",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/19.json",
+      "size": 32044,
+      "sha256": "c267b74e636270a2dfcb7b8bd9b77f28e4060b0c80447839bd58e9b55b5ce71c",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/2.json",
+      "size": 24973,
+      "sha256": "10f2a94795b3e7b540ef59928067728da84ca1f68399bfa0b98b6b1b5477c4b4",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/20.json",
+      "size": 34193,
+      "sha256": "08973d0d5eba31d6bd843eca8299ab0c05bfe20a3e5233c6278b4f53ceecd023",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/3.json",
+      "size": 26761,
+      "sha256": "7c5470ce420013212e3c1bbeafb68938307735f4c08306e7f0b3b031bd8a7460",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/4.json",
+      "size": 32415,
+      "sha256": "1856dd1cd84bbe2859dbc79ef8c28d8f5ffb2617728ab566bcd33e5165d840f3",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/5.json",
+      "size": 13626,
+      "sha256": "f522f2a46f8f8c9081764a5975ed986046a06e553ef4dfba27aac39348f11fd8",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/6.json",
+      "size": 11157,
+      "sha256": "a7f3f64684ae848fff0dd8bb987e19ce3371113cf2683057f009cfded2ad0bb1",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/7.json",
+      "size": 29970,
+      "sha256": "a63353c7236901df668374ccd4aa2a55a6e96424cd37e682706b096a4d5717ec",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/8.json",
+      "size": 24764,
+      "sha256": "3d6ccbb1733927d09c8508152063cd72e8c3c2efae3f90b1f159fd5dc93c72a4",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-1/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-1/9.json",
+      "size": 13729,
+      "sha256": "5ce29824422f7cc9dd117d13ac8ec4a460c97f84014580ff144a3fd4c3fa2196",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/1.json",
+      "size": 22220,
+      "sha256": "587e5c2a904740f6b462baa9ec8e5a1a7679e0694e541ccce245dae8a9123bfc",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/10.json",
+      "size": 20344,
+      "sha256": "da84d64e43d81a0e9d57cf26ce0f5cb76b055b2970b1a72619764c6c642b6af4",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/11.json",
+      "size": 19366,
+      "sha256": "f6397dcff0b66d41ff4fe77fda1dfe5b25242c55a32bafdae68469a6473d9757",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/12.json",
+      "size": 17546,
+      "sha256": "3fd511ab17d6e30ab44de0c732e5f77ddaa031f56adb2f804e456809e5cd050e",
+      "fetched_utc": "2026-12-27T15:44:53Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/13.json",
+      "size": 18658,
+      "sha256": "cfda92b12db4713c9ac2bb2c63d0a9ccdd3ad12780e0dee09ab0a1260d2489e4",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/14.json",
+      "size": 16958,
+      "sha256": "7df6f3c28e949968115e15e74d1082246a5d2186ea6e40ab84ef0e0cb8a97659",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/15.json",
+      "size": 18046,
+      "sha256": "d1ceeaa416010147e09b07b6787bc19d2f4e7d8c4aff2c2d85799a0d8a9ece83",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/16.json",
+      "size": 17689,
+      "sha256": "fe6ce10f178084469b70f5a4a38cefe1139d63cc9ed44280475e2787ff37ef6f",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/17.json",
+      "size": 17681,
+      "sha256": "b71685c750da2005e778fbe94e5424b0108bd976385caa5a933c49d6267044d6",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/18.json",
+      "size": 17325,
+      "sha256": "545782e8ba79c4a01241b8368293b79bbeb9ea6468e91c6f9e6b4b0370d3dd9f",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/19.json",
+      "size": 17599,
+      "sha256": "c50cb17b30b3749ce4b269e8b8595246a0ef321253a4eaf46e68622548e1649d",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/2.json",
+      "size": 23639,
+      "sha256": "37b4ba806c12602a7b687cabbb5176820e2cb7e1a27c019872aab56dd675c141",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/20.json",
+      "size": 18036,
+      "sha256": "0b13b7d5ba51395e92428030cb56a7df65eebb85e0c2e0dceb6394bad6e56cbf",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/3.json",
+      "size": 23669,
+      "sha256": "47fb94fea6058597dbb1e9a1c23f3d2c000319d45e509afdb40c461fd49a844f",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/4.json",
+      "size": 22588,
+      "sha256": "101b1761efd47e665109746ed1a154356b2032f1840651be914517312a1c14be",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/5.json",
+      "size": 20811,
+      "sha256": "1317118f463832c1172a47af348caf7048a931a68161e8ea480287c77dc28213",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/6.json",
+      "size": 19753,
+      "sha256": "d768502cee271a317d4d79d5ae3ba9f8180251bf2eebf6e0684362ac55afd77e",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/7.json",
+      "size": 21532,
+      "sha256": "7210b2b9841ccd3818d9e518e4166d4b95629714a90063f5977416f11586c876",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/8.json",
+      "size": 19632,
+      "sha256": "6edd8d6682edfc72b4e6e7955c40b0f02f4c6bbee56dcc041a1c4877b776e9b8",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/plastic/task-3/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/plastic/task-3/9.json",
+      "size": 21518,
+      "sha256": "e32d9db24012cc1a4f876367c953bd448e9cb20c1848eb6b3bf765edaa5cccf0",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/1.json",
+      "size": 30487,
+      "sha256": "249e3104b8004eb3cdb8a5e8d6a358b0278489440283307e1af9e245474cfd24",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/10.json",
+      "size": 23350,
+      "sha256": "229e851cb0d7dbfb80fa3ea48579e62e7d4efd011f26fa3d539b3e9fb3eaa1fe",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/11.json",
+      "size": 31914,
+      "sha256": "3efb151a35d4aa93216bf78baf0394ac21bd8d1fdb2723bc826d54f2036502aa",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/12.json",
+      "size": 20128,
+      "sha256": "05cb2e865999a6edab81fd89bec57872bcf7db8d59bbc4dbc78939ff6960acdd",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/13.json",
+      "size": 29765,
+      "sha256": "15ea1bfd54ff0e28faed23c1e6a696842c659e4a1fc3cb9646c5bee5fb5dbdf1",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/14.json",
+      "size": 20463,
+      "sha256": "ca0ad0a23980f68bc080e045be32203905eabdc3a1c38542f4b4edd8cf1663f0",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/15.json",
+      "size": 23682,
+      "sha256": "80c2d289029735242c996c4b68a940bcecf11b7e1bc356e20202e8566b1eadce",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/16.json",
+      "size": 31547,
+      "sha256": "1ee34227b4d53f51abccb297b986f718e0d01550f431a260f3433cecc5d53569",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/17.json",
+      "size": 33300,
+      "sha256": "399c5a87cf22d91976df8fcf40d81fd500fc4f284896829cb36048918b612a66",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/18.json",
+      "size": 31527,
+      "sha256": "843773349654d28a0bdd0d5290fc59033f75800036814426e31797f8a7c14b0c",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/19.json",
+      "size": 33684,
+      "sha256": "d7bf6eb22e9f294b1e6bbd8c874e085d8f402e413477ae0776fd5d6c688552aa",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/2.json",
+      "size": 34735,
+      "sha256": "4d889f8bbee4c91250574670dc6954a948dc6beda992f297f8c81a3f116c5d49",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/3.json",
+      "size": 51196,
+      "sha256": "0a0575c0398d1e3ddce42eb027d182f603be8d856a417d7c13ce147c406493e8",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/4.json",
+      "size": 31913,
+      "sha256": "37320497499c6e2bb87ab31fcb71b7fbd8c84ebbd90e8dcb00e6081c007cfb5f",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/5.json",
+      "size": 22994,
+      "sha256": "826199c1a54f667367afc877d3ea743da722768737de52b38a7b08c325651174",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/6.json",
+      "size": 23355,
+      "sha256": "0524073acc68bbb90de84cbb2c6a3be837886e60b2d3f90d5d0083fbbe11ea87",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/7.json",
+      "size": 35818,
+      "sha256": "37af4d3eef1b77428af6b178c9c2df05a9644402d81ee6eeff6dd82a3ce523dc",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/8.json",
+      "size": 24420,
+      "sha256": "6cf6fef5ffe03d3565255fabd0e49ac8e650cde1ebf91732f66ee4275db0948c",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-1/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-1/9.json",
+      "size": 31211,
+      "sha256": "c04d57a7f1a56c3189dd64bbcffce8cd6647533ae5fd22cf5e6563976f6e1797",
+      "fetched_utc": "2026-12-27T15:44:54Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/1.json",
+      "size": 7630,
+      "sha256": "5c88932642bf9de0ff3c0785a0271d542b0fbc4a8f7da1f5ebf5af95dd6cb887",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/10.json",
+      "size": 7265,
+      "sha256": "a85dcbb1f98f273c5ce1d2de74c73789c9925e1e8795c3475c71578d7cd1fc6d",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/11.json",
+      "size": 7676,
+      "sha256": "22d3ded442bfcc3664923f3bddb4ecb401ba6b7e36613f077f207c7b0d15fa6f",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/12.json",
+      "size": 7624,
+      "sha256": "48b7d60c517292431ca3d67a36f7b8941a9621fa70f2411f14d6b23fd2a6eb60",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/13.json",
+      "size": 8031,
+      "sha256": "d35aa97164d660896bd91f393b3964c4fc8348989c9387fd32c8f8106e9ef64a",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/14.json",
+      "size": 8038,
+      "sha256": "853ed31781f6cd934fdf59ef145211b49e23da9f7198b522b4b5f0fd9ccb7e20",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/15.json",
+      "size": 7974,
+      "sha256": "ba48148c48777d72aa5e4055b9f61d87d1ea7bbfba26f7bc2ae6f986839f2faa",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/16.json",
+      "size": 8007,
+      "sha256": "8f5847579567a0c2d8e84fc404a3d27046b57a62cad3303e5c3d99a8dd3397c4",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/17.json",
+      "size": 7671,
+      "sha256": "43f69af6ddc8f49a746411e617f4787e390434eed1ed73aa34fbd172c7f1d678",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/18.json",
+      "size": 8703,
+      "sha256": "6e002aaa850a07da93a6b8ef6b55fcd77b6c445643aaa09e5de53497eef2933a",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/19.json",
+      "size": 7309,
+      "sha256": "faba6ca741b7e507c634fc8b7d9852376e416b3b62a4fa3c6d3a621b46ec9f53",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/2.json",
+      "size": 8017,
+      "sha256": "e64da0339d572745edeb01cadf441b2f0f1b18256ad73204e0ba5170257bdc86",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/20.json",
+      "size": 8022,
+      "sha256": "48ed0f80f4e83a0209b577a5d289a7e4d475c64e8e1cbf42a0725a109c9cf72f",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/3.json",
+      "size": 7981,
+      "sha256": "891b4525e125e92c184a7a3348657e65890098d4269356903080966a120be9bf",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/4.json",
+      "size": 8030,
+      "sha256": "13f14deb84d02d14f09d1bf8cdb2f510b49de3e7f8aae3655ddbda5e79a38429",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/5.json",
+      "size": 8391,
+      "sha256": "73db00734e5ecc0a78906ca55e09f331be00eba795f311723cadb1f558d5d35e",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/6.json",
+      "size": 7323,
+      "sha256": "381fc2386e2a56150d308faa7ea384c76f0d8fab315cb1e0bd0da2388b9d1913",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/7.json",
+      "size": 8010,
+      "sha256": "1b90dcf96fbd43cdd498b65767eb5aefd467f11cc94afc7f6924f79a6171aaa8",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/8.json",
+      "size": 7632,
+      "sha256": "1ae825df9ea995c8b1bdcce2b31d75f39df61bb977144766775eacbc5de21480",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-2/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-2/9.json",
+      "size": 7270,
+      "sha256": "f953046374b6a287b78a9e8efa33b40a04cc5a7751602dfeb71a05ee4e1b2a1a",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/1.json",
+      "size": 19328,
+      "sha256": "1f91bcab6024d7ae87e9a94872551dffe1454b3cab3c03dbe1838dc25115f647",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/10.json",
+      "size": 18229,
+      "sha256": "17d51556b6610ad4350d8b7423b2e6e5b9fc09a9bb53affdf38bf966b66e0f0e",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/11.json",
+      "size": 18441,
+      "sha256": "4a7760d7b634f7c7e28f95776cd5d0b7903adc534ba5ed376b001c43754b130d",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/12.json",
+      "size": 18384,
+      "sha256": "c75c5111c06c12e567c2574c8ceebc19d81c9d8802345aee86e004c8eac6d8de",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/13.json",
+      "size": 17662,
+      "sha256": "54d27bc8d33109151b8d5b2c32c7a4103485d587885e37b85c39337a7fcf82ea",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/14.json",
+      "size": 17667,
+      "sha256": "fb3109274c62dc0376729544f69655a02e976e5dca9ae3e5dfa452ceaf4df921",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/15.json",
+      "size": 17672,
+      "sha256": "c14afbb8fc4cbc5bcc952227f4acf179e251d1465632a71c2e374e5856fa9d18",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/16.json",
+      "size": 18221,
+      "sha256": "ef6573bd4a4f383aa0310053bba3c9de083b8baa124665888614bc8d973b23d1",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/17.json",
+      "size": 17288,
+      "sha256": "b768ee81f883ebff16acf7caf693e66906dca82db4262b669b4b768983ffde18",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/18.json",
+      "size": 18561,
+      "sha256": "1850a111d619452953526cd6594ea5c2957401c81876a60936bc1c82edeff684",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/19.json",
+      "size": 17853,
+      "sha256": "05a0936b2417cbce8c6a5a09d48d93bc31807526888e1dd901dc406795c83024",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/2.json",
+      "size": 17003,
+      "sha256": "9f11a59c162d1de97a2f73f8464e939741e802edf8ff1bf8f597b7487b7b2a03",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/20.json",
+      "size": 18291,
+      "sha256": "bc7add127abccd08105be795ec96c69424e3b80f1f601926895d1f969c7a00f8",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/3.json",
+      "size": 18240,
+      "sha256": "d3afc4056e98f4e210e77115b54e4f558e7617eb545eca324ff44abebd8d576c",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/4.json",
+      "size": 17736,
+      "sha256": "870f0637f8e7329e40b1f179f6bb1da18b2550b9bdf29d9c1b600b5b474c9243",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/5.json",
+      "size": 18559,
+      "sha256": "cc1205394ba60fc6b13a29018a13ead496277c90a0dafb146becb9726d0ab9fb",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/6.json",
+      "size": 18209,
+      "sha256": "eecb11997b26c1aee93ba281e25e4c20a2d1d5935cc4d02d0b82f37e3c151141",
+      "fetched_utc": "2026-12-27T15:44:55Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/7.json",
+      "size": 18579,
+      "sha256": "5d059d7c71e3222409af64683418fd64f6ff0ed5ed35b1baf1a948df2f9c7320",
+      "fetched_utc": "2026-12-27T15:44:56Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/8.json",
+      "size": 18555,
+      "sha256": "b094dcc4e6fe29114ff2a58db3fe6a15bc6789c978b21ac9abc4796e6bacf54e",
+      "fetched_utc": "2026-12-27T15:44:56Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/rigid/slope_slider/json/wood/task-3/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/rigid/slope%20slider/json/wood/task-3/9.json",
+      "size": 18577,
+      "sha256": "c0d8d0bc65fed3944c2b22add151121227e8748fb463f4adc568f2076709cb0a",
+      "fetched_utc": "2026-12-27T15:44:56Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    }
+  ],
+  "file_count": 162,
+  "total_bytes": 3815846,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "python -m real2sim.bench.fetch"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "videos",
+      "why": "the score needs the motion capture only"
+    }
+  ],
+  "notes": [
+    "Local paths have underscores where the source has spaces; `url` keeps the original name."
+  ]
+}

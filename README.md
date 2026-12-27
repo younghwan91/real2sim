@@ -1,0 +1,119 @@
+<div align="center">
+
+# real2sim
+
+**One video in, a simulation out that looks filmed by the same camera and moves by its own physics.**
+
+You give it a short clip of solid things that fall, slide or hit each other. It measures the scene, computes the motion with a physics engine
+and draws the result as if your camera had filmed it.
+
+[![CI](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/younghwan91/real2sim/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+[How it is built](docs/build.md) · [File formats](docs/contract.md) · [Developer tools](docs/dev.md)
+
+</div>
+
+<p align="center">
+  <img alt="Two films side by side: a stick on a turntable tips the first of six painted blocks and the row falls; left the real recording, right the simulation" src="docs/media/domino.gif" width="960">
+</p>
+
+<p align="center"><sub>Left: the recording, scene <code>block-domino</code> (take 1, centre view) of the <a href="https://github.com/google-deepmind/physics-IQ-benchmark">Physics-IQ benchmark</a> by S. Motamed, L. Culp, K. Swersky,
+P. Jaini and R. Geirhos, © 2024 DeepMind Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; changed: shortened, scaled down, converted to GIF. Right: the simulation. Its empty table and
+wall are taken from the same recording; blocks, stick, shadows, mirror images and every motion of the blocks are computed.</sub></p>
+
+> [!NOTE]
+> Early days. You cannot run your own clip yet. One clip has been taken from video to film, some of its steps still by hand, and you can
+> still tell which side is the simulation. The goal is that you cannot.
+
+## Quick start
+
+```bash
+git clone https://github.com/younghwan91/real2sim && cd real2sim
+uv sync --all-extras
+uv run r2s run recipes/offline.toml
+```
+
+This tests the physics part only. The recipe draws a small film of falling blocks, so every true value is known. It hands the true camera, sizes,
+start positions and friction to the simulation; none of them is measured from the film. The engine computes the fall, and the fall of a second
+take of which it gets only the first 0.3 seconds. Both are scored against the truth.
+
+You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`, whose halves both show the input film,
+because drawing the simulation needs a container on Modal. `uv run r2s show offline-<time>` prints what every step did.
+
+The run takes about 15 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
+Ubuntu), [uv](https://docs.astral.sh/uv/) and ffmpeg. macOS and Windows do not work yet.
+
+## How it works
+
+```
+video ─► masks ─► camera, sizes, first poses ─► scene ─► physics engine ─► drawn frames ─► side by side + report
+           └────► empty scene, light, materials ────────────────────────────▲
+                  friction, with its uncertainty ─────────▲
+```
+
+- **The motion is computed, never copied.** The engine gets two things about the motion: where everything stands at the start, and how an outside
+  hand or stick moves before it touches anything. It does the rest in one run. Camera, sizes, friction and light are fitted to the video as
+  constant numbers.
+- **One module per function.** A recipe such as [`domino.toml`](recipes/domino.toml) names the modules and what each one reads. You replace a
+  technology by changing the `use` line of its step, and its `inputs` when the new module reads something else.
+- **Modules are tested against a known truth.** A synthetic scene supplies the true camera, poses, friction and light, and tests check how well a
+  module finds them. Not covered yet: `register` (camera, sizes, poses) and the segmentation network itself.
+- **It refuses instead of guessing.** A clip it cannot handle ends with a reason such as `moving_camera` or `no_known_size`.
+
+<p align="center">
+  <img alt="Eight moments of the fall in two pairs of rows, the recording above and the simulation below it" src="docs/media/domino-sheet.jpg" width="960">
+</p>
+
+<p align="center"><sub>Eight moments of the same film with their frame numbers. In each pair of rows the recording (Physics-IQ, © 2024 DeepMind Technologies Limited, CC BY 4.0; single frames,
+scaled down) is above and the simulation, on the recording's table and wall, below.</sub></p>
+
+## How close it is
+
+The limits were written down before the first full run was scored ([`gates.toml`](src/real2sim/evaluate/gates.toml)). Those for the picture have not been measured
+yet. The motion in the film above:
+
+| | Simulation | Limit | A second real take |
+|---|---|---|---|
+| First block starts to tip | 0.9 frames off | 2 | 0.5 |
+| The other five, counted from the first | 0.5 frames off (rms) | 1.6 | 1.1 |
+| Same order, same final arrangement | yes | yes | yes |
+| Where the blocks come to rest | 1.3 % of the block height off | 4 % | 2.9 % |
+
+Friction was fitted on this very recording, so this is no test yet. The test is a second recording of the same scene: it is predicted from its first
+81 frames, and scored at most three times. Its result will stand here, whatever it is.
+
+## What you should know
+
+- **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
+- **The domino recipe does not run from a fresh clone yet.** Four of the 13 steps behind this film (`register`, `track`, `fit`, `light`) read stored
+  results that are not in this repository, some of them made by hand.
+- **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD for this film. You need an account of your own there.
+
+## Docs
+
+| Page | What is inside |
+|---|---|
+| [How it is built](docs/build.md) | modules, wiring, facts about the first clip, all limits |
+| [File formats](docs/contract.md) | what the modules hand to each other |
+| [Developer tools](docs/dev.md) | tests and scripts in containers, spending caps, branches |
+
+## Built on
+
+- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) computes the motion, [SAM 2.1](https://github.com/facebookresearch/sam2) (Apache-2.0) finds the objects.
+- [Blender](https://www.blender.org/about/license/) (GPL-3.0-or-later) draws the frames with Cycles. It is fetched from blender.org into a container and is not part of this
+  repository. One file, `src/real2sim/render/inside.py`, runs inside Blender and uses its Python API; like the rest it is MIT, which is compatible with the GPL.
+- How the look will be fitted and judged takes ideas from [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026). Its [code](https://github.com/robota-ai/robota) is announced and was
+  not out on 28 December 2026; nothing here was copied from it. Our own modules for both are in work and not in this repository yet.
+- The first clips come from [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark). No clip is in this repository, only frames of one in the two pictures above:
+  `scripts/dev/fetch_clip.py` gets the clips from the source.
+
+## Contributing
+
+Found a clip it should handle, or a number that is wrong? Open an issue. Pull requests go to `develop`; [CLAUDE.md](CLAUDE.md) holds the rules of the code.
+
+## License
+
+[MIT](LICENSE) for the code and the texts. The pictures in `docs/media/` contain frames of [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark) (Copyright 2024 DeepMind Technologies
+Limited, provided "as is" without warranties) and stay under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode); their captions say what was changed.

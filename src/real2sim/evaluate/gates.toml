@@ -1,0 +1,189 @@
+# The lines a result has to keep. Written on 28 December 2026, before the first full run was scored.
+#
+# `evaluate.summary` applies them. A recipe names the sha256 of this file (`sha256sum recipes/gates.toml`), every report prints
+# it, and any other file is refused: a line moved after a result is known shows in the recipe and in docs/ledger.md.
+#
+#   metric   <report>/<number in it>; a number that was not measured passes nothing
+#   op       "<=" or ">="
+#   real     what the second real take of the domino scores against the first, by the same code (28 December, rough poses). It
+#            is no limit: it says how much a line leaves to a simulation that is as good as filming the scene again.
+#   source   where the limit comes from
+
+# --- the scene was filmed twice: numbers fitted on one take predict the other -----------------------
+
+[[physics]]
+metric = "physics/before_contact_px"
+op = "<="
+limit = 1.0
+source = "build.md gate 1: until the stick touches the first block nothing moves by more than 1 px at 640 px width"
+
+[[physics]]
+metric = "physics/before_contact_deg"
+op = "<="
+limit = 0.5
+source = "build.md gate 1: nor turns by more than 0.5 deg"
+
+[[physics]]
+metric = "physics/first_tips_frames"
+op = "<="
+limit = 2.0
+real = 0.51
+source = "build.md gate 2: the first block passes 3 deg of lean within 2 frames of the real one"
+
+[[physics]]
+metric = "physics/same_order"
+op = ">="
+limit = 1.0
+real = 1.0
+source = "build.md gate 3: the same order"
+
+[[physics]]
+metric = "physics/others_rms_frames"
+op = "<="
+limit = 1.6
+real = 1.09
+source = "build.md gate 3, round1-evaluation.md finding 1: about 1.5 times what two real takes differ by"
+
+[[physics]]
+metric = "physics/others_max_frames"
+op = "<="
+limit = 2.0
+real = 1.39
+source = "build.md gate 3: no block later or earlier than this, counted from the first"
+
+[[physics]]
+metric = "physics/same_arrangement"
+op = ">="
+limit = 1.0
+real = 1.0
+source = "build.md gate 4: every block ends in the same posture, on the same things"
+
+[[physics]]
+metric = "physics/rest_rms_share"
+op = "<="
+limit = 0.04
+real = 0.029
+source = "build.md gate 5: resting places along the row within 4 % of the block height, 3 mm; pins the friction that times leave open"
+
+[[physics]]
+metric = "physics/overlap_above_1mm_ms"
+op = "<="
+limit = 10.0
+source = "build.md gate 6, round1-physics.md P3: no two bodies deeper than 1 mm in each other for longer than this"
+
+[[physics]]
+metric = "physics/wrong_friction_fails"
+op = ">="
+limit = 1.0
+source = "docs/lanes/evaluate.md: with every friction times 1.5 at least one of the lines above must break, or they measure nothing"
+
+# --- the scene was filmed once ----------------------------------------------------------------------
+
+[[physics_one_take]]
+metric = "physics/before_contact_px"
+op = "<="
+limit = 1.0
+source = "as above"
+
+[[physics_one_take]]
+metric = "physics/track_share_of_still"
+op = "<="
+limit = 0.25
+real = 0.22
+source = "round1-evaluation.md finding 2: over the moving frames, rms at most a quarter of what a scene scores that never moves"
+
+[[physics_one_take]]
+metric = "physics/rest_seen_rms_share"
+op = "<="
+limit = 0.04
+real = 0.032
+source = "round1-evaluation.md finding 2: resting places within 4 % of the longest side, across the line of sight"
+
+[[physics_one_take]]
+metric = "physics/starts_within_2_frames"
+op = ">="
+limit = 0.9
+real = 1.0
+source = "round1-evaluation.md finding 2: 90 % of the contacts within 2 frames"
+
+[[physics_one_take]]
+metric = "physics/overlap_above_1mm_ms"
+op = "<="
+limit = 10.0
+source = "as above"
+
+# --- speed ------------------------------------------------------------------------------------------
+
+[[speed]]
+metric = "speed/real_time_factor"
+op = ">="
+limit = 1.0
+source = "build.md gate 7: one scene, physics only, with loading, at the settings that ship"
+
+# --- the picture: render and real clip measured by the same code, `off` is the difference -----------
+
+[[look]]
+metric = "look/shutter_off_share"
+op = "<="
+limit = 0.15
+source = "round1-look.md finding 5: smear of fast edges within 15 %; divided by their speed, so a fall that comes later is no error of the look"
+
+[[look]]
+metric = "look/readout_off_share"
+op = "<="
+limit = 0.2
+source = "round1-look.md finding 5: bow of fast edges within 1 px of the 5.0 px in frame 104; divided by their speed too"
+
+[[look]]
+metric = "look/table_light_off"
+op = "<="
+limit = 0.03
+source = "round1-look.md finding 5: map of standing over fallen, mean error of the worst channel; drawing no effect gives 0.07 to 0.13"
+
+[[look]]
+metric = "look/table_light_near_off"
+op = "<="
+limit = 0.05
+source = "round1-look.md finding 5 as corrected: the same within 80 px below the feet; drawing no effect gives 0.12 to 0.14"
+
+[[look]]
+metric = "look/shadow_off"
+op = "<="
+limit = 0.03
+source = "round1-look.md finding 5: strength and colour of the shadow beside the standing things, worst channel"
+
+[[look]]
+metric = "look/top_front_off"
+op = "<="
+limit = 0.008
+source = "round1-look.md finding 5: top minus front of the darkest block, linear light, where a shine shows most"
+
+[[look]]
+metric = "look/edge_sigma_off_px"
+op = "<="
+limit = 0.3
+source = "round1-look.md finding 5: blur of block edges at rest"
+
+[[look]]
+metric = "look/background_blur_off_share"
+op = "<="
+limit = 0.06
+source = "round1-look.md finding 5: 0.1 px of the 1.5 to 1.8 px at the wall line and the lid's rim; more means the plate was blurred twice"
+
+[[look]]
+metric = "look/face_colour_off"
+op = "<="
+limit = 3.0
+source = "round1-look.md finding 5: mean colour of every visible face at rest, worst channel, in display levels"
+
+[[look]]
+metric = "look/driver_off_share"
+op = "<="
+limit = 0.025
+source = "round1-look.md finding 5 as corrected: pixels around the stick and its tape off by more than 10 levels; nothing drawn gives 0.05 to 0.10"
+
+[[look]]
+metric = "look/still_identical_share"
+op = ">="
+limit = 0.9
+source = "round1-look.md finding 5: still pixels that do not change from frame to frame after the encoder; the real side has 0.96 to 0.98"

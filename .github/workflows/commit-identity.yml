@@ -1,0 +1,45 @@
+name: Commit Identity Guard
+
+# Commits made in this repository use one GitHub address, so that they are linked to the maintainer's account.
+# Contributors' commits come from forks and are not checked.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check-identity:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check author and committer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ALLOWED: |
+            48156556+younghwan91@users.noreply.github.com
+            noreply@github.com
+            49699333+dependabot[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          if [ "$HEAD_REPO" != "$REPO" ]; then echo "from a fork: not checked"; exit 0; fi
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then range="$BASE..$HEAD"; else range="$HEAD"; fi
+          bad=0
+          while IFS='|' read -r sha author committer subject; do
+            for email in "$author" "$committer"; do
+              grep -Fxq -- "$email" <<<"$ALLOWED" && continue
+              forks=$(gh api "repos/$REPO/commits/$sha/pulls" --jq "[.[] | select(.merged_at != null and .head.repo.full_name != \"$REPO\")] | length" || echo 0)
+              if [ "$forks" != "0" ]; then echo "${sha:0:8} came with a pull request from a fork"; continue; fi
+              echo "::error::${sha:0:8} has an address that is not allowed here ($subject)"; bad=1
+            done
+          done < <(git log --format='%H|%ae|%ce|%s' "$range")
+          exit $bad

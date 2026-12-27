@@ -1,0 +1,76 @@
+{
+  "clip": "physiq-dominos-with-space",
+  "title": "Physics-IQ scenario 'dominos-with-space': centre view, two takes",
+  "date_fetched": "2026-12-28",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-28 (KST), README.md at commit 4d3a79acc3e4c1ed12c8a8824997260762fc1ac1 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0050_full-videos_30FPS_perspective-center_take-1_trimmed-dominos-with-space.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0050_full-videos_30FPS_perspective-center_take-1_trimmed-dominos-with-space.mp4",
+      "size": 10869291,
+      "sha256": "fc84b3a314c2a72d13211ddc75b4a07e4ad3fee641a19ce5f4d831a7a33e4b84",
+      "fetched_utc": "2026-12-27T15:22:17Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "full-videos/take-2/30FPS/0248_full-videos_30FPS_perspective-center_take-2_trimmed-dominos-with-space.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-2/30FPS/0248_full-videos_30FPS_perspective-center_take-2_trimmed-dominos-with-space.mp4",
+      "size": 5386885,
+      "sha256": "a8f9e4c118d09d7b8261e6f53ef035e0e04be6230b1c422aec2eb9457b5a7c2b",
+      "fetched_utc": "2026-12-27T15:22:19Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 2,
+  "total_bytes": 16256176,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "a script that is not in this repository"
+    },
+    {
+      "path": "facts.json",
+      "made_by": "tests/second/facts.py: camera shift, what moves in which frames, take against take",
+      "size": 9536,
+      "sha256": "908164c91f3428cfcbad93b2c4f0abe9d7a1309ebd83449dbda9642b642935df"
+    },
+    {
+      "path": "contact_sheet.jpg",
+      "made_by": "spikes/clips/contact.sh on full-videos/take-1/30FPS/0050_full-videos_30FPS_perspective-center_take-1_trimmed-dominos-with-space.mp4",
+      "size": 163255,
+      "sha256": "9d6bc75ac827d57fe356876ca3fabe659a2ab6b6b3909aa5d5cabed27e678a9b"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "left and right views (0049, 0051; 0247, 0249), motion masks, switch frames, other frame rates",
+      "why": "the pipeline reads one camera"
+    }
+  ],
+  "notes": [
+    "Picked as the near relative of physiq-block-domino: same studio, same kind of driver (a stick on a motorised turntable), but seven pieces of two colours instead of six of six, half as large in the picture, with a gap after the third piece that stops the fall. Four pieces never move.",
+    "No size is stated by the source. The pieces look like common toppling dominoes; nothing in the clip says how large they are.",
+    "Take 2 is held out: it is scored only, and no parameter comes from it."
+  ]
+}

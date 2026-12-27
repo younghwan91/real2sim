@@ -1,0 +1,41 @@
+[project]
+name = "real2sim"
+version = "0.0.0"
+description = "One video in, a simulation out: rebuilds a short clip of boxes on a table as a physics simulation, seen by the same camera."
+requires-python = ">=3.11"
+dependencies = ["numpy", "pillow"]
+
+[project.optional-dependencies]
+# What the host needs to run the pipeline. Third-party images install only the core package plus their own stack.
+host = ["modal>=1.6", "mujoco==4.2.0", "opencv-python-headless", "scipy", "trimesh"]
+
+[project.scripts]
+r2s = "real2sim.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "pytest-xdist", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/real2sim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "modal: needs a Modal run",
+    "gpu: needs a GPU",
+    "slow: takes more than a few seconds",
+]
+addopts = "-m 'not modal and not gpu and not slow'"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["spikes", ".cache", "runs", "data", "docs"]
+
+[tool.ruff.lint.per-file-ignores]
+# The field helpers return dataclasses.field(...), which the rule does not see through.
+"src/real2sim/contract/artifacts.py" = ["RUF009"]

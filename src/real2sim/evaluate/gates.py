@@ -1,0 +1,94 @@
+"""The verdict: which lines of `gates.toml`, beside this file, a result keeps."""
+
+from __future__ import annotations
+
+import hashlib
+import tomllib
+from pathlib import Path
+
+from ..contract import Refused, Report
+
+FILE = Path(__file__).with_name("gates.toml")  # part of the package: a step runs on a copy of it, and in a container
+KEPT = {"<=": lambda value, limit: value <= limit, ">=": lambda value, limit: value >= limit}
+CONTROL = "wrong_friction"
+ENDS = ("same_arrangement", "rest_rms_share")  # gates 4 and 5
+NEEDS = {  # what has to happen in a take before a line says anything about it: a number beside it, at least so large, or why not
+    "before_contact_px": ("waits_for_driver", 1, "nothing waits for a driver"),
+    "before_contact_deg": ("waits_for_driver", 1, "nothing waits for a driver"),
+    "first_tips_frames": ("falls", 1, "nothing falls over"),
+    "same_order": ("falls", 1, "nothing falls over"),
+    "others_rms_frames": ("falls", 2, "no second body falls over"),
+    "others_max_frames": ("falls", 2, "no second body falls over"),
+}
+
+
+def read(sha256: str, wanted: list[str]) -> list[dict]:
+    """The lines of these sets, from the one file that has this sha256."""
+    text = FILE.read_bytes()
+    found = hashlib.sha256(text).hexdigest()
+    if sha256 != found:
+        named = f"names {sha256}" if sha256 else "names none"
+        raise Refused("other_gates", f"{FILE.name} has the sha256 {found}, the recipe {named}")
+    sets = tomllib.loads(text.decode())
+    if unknown := set(wanted) - set(sets):
+        raise Refused("unknown_gates", f"there is no {' or '.join(sorted(unknown))}; there are {', '.join(sets)}")
+    return [line for name in wanted for line in sets[name]]
+
+
+def that_apply(lines: list[dict], metrics: dict[str, float | None]) -> tuple[list[dict], list[str]]:
+    """The lines that say something about this take, and one sentence for each of the others. A number that is missing although
+    its event is there still counts, and passes nothing."""
+    apply, idle = [], []
+    for line in lines:
+        area, _, name = line["metric"].partition("/")
+        need, least, why = NEEDS.get(name, ("", 0, ""))
+        if need and metrics.get(f"{area}/{need}", least) < least:
+            idle.append(f"does not apply  {line['metric']}: {why}")
+        else:
+            apply.append(line)
+    return apply, idle
+
+
+def judge(lines: list[dict], metrics: dict[str, float | None]) -> list[dict]:
+    return [
+        {"name": line["metric"], "value": metrics.get(line["metric"]), "limit": line["limit"], "op": line["op"],
+         "passed": _keeps(line, metrics.get(line["metric"]))}
+        for line in lines
+    ]  # fmt: skip
+
+
+def _keeps(line: dict, value: float | None) -> bool:
+    return value is not None and KEPT[line["op"]](value, line["limit"])
+
+
+def control_fails(lines: list[dict], metrics: dict[str, float | None]) -> float | None:
+    """How many of the lines the run with wrong friction breaks; None when it was not scored."""
+    names = {line["metric"]: line["metric"].replace("/", f"/{CONTROL}/", 1) for line in lines}
+    scored = [line for line in lines if names[line["metric"]] in metrics]
+    return float(sum(not _keeps(line, metrics[names[line["metric"]]]) for line in scored)) if scored else None
+
+
+def table(lines: list[dict], report: Report) -> list[str]:
+    """One line per gate for people: the value, the limit, and what things of known worth score."""
+    beside = {
+        "other real take": "other_take",
+        "nothing moves": "still",
+        "unfitted": "first_guess",
+        "friction x1.5": CONTROL,
+    }
+    out = []
+    for line, gate in zip(lines, report.gates):
+        area, _, name = line["metric"].partition("/")
+        others = {what: report.metrics.get(f"{area}/{key}/{name}") for what, key in beside.items()}
+        if "real" in line and others["other real take"] is None:
+            others["the domino's two real takes"] = line["real"]
+        known = ", ".join(f"{what} {value:.3g}" for what, value in others.items() if value is not None)
+        share = report.metrics.get(f"{area}/scattered/ends_right_share")
+        if name in ENDS and share is not None:
+            known += f"; {share:.0%} of the runs with scattered starts keep gates 4 and 5"
+        value = "not measured" if gate["value"] is None else f"{gate['value']:.3g}"
+        verdict = "passed" if gate["passed"] else "FAILED"
+        out.append(
+            f"{verdict}  {line['metric']}: {value} ({line['op']} {line['limit']:g}){'; ' + known if known else ''}"
+        )
+    return out
