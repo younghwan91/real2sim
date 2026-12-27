@@ -89,10 +89,11 @@ def plate(height: float, speed: float) -> Thing:
 @pytest.mark.parametrize("fibres", [False, True])
 def test_a_squeezed_cube_follows_the_formula(fibres: bool, tmp_path: Path) -> None:
     """Between plates that hold it, which does not matter when it does not get wider; and between smooth ones, where it can,
-    but slips away sideways from half its height on."""
+    but slips away sideways from half its height on. The force is too high by a share that halves with the speed of the
+    plate, 0.9 % at 5 cm/s: that is the drag of the implicit step."""
     foam = FOAM | {"poisson": 0.2, "exponent": 3.0} if fibres else FOAM
     nodes, cells = grid((0.1, 0.1, 0.1), (4, 4, 4))
-    cube = scene(tmp_path, 1.3, {"cube": (nodes, cells)}, {"plate": plate(0.1005, 0.05)}, soft_hz=240.0)
+    cube = scene(tmp_path, 2.5, {"cube": (nodes, cells)}, {"plate": plate(0.1005, 0.025)}, soft_hz=240.0)
     made = simulate(cube, foam, SMOOTH if fibres else ROUGH, {"cube": 30.0})
     law, up = Law(*foam.values()), made.driver_force["plate"][:, 2]
     x = made.soft["cube"].astype(float)
@@ -166,6 +167,16 @@ def test_a_pillow_stands_still_in_the_shape_in_which_it_was_seen(tmp_path: Path)
     sagged = np.linalg.norm(made.unloaded["pillow"] - pillow[0], axis=1).max()
     assert sagged > 2e-3, "its weight does bend it, so the shape without load is another one"
     assert made.contacts == [{"t": 0.0, "a": "pillow", "b": "support"}]
+
+
+@pytest.mark.parametrize("cloth", [{}, {"cover": 800.0}, {"cover": 800.0, "slack": 0.03, "tension": 0.1}], ids=str)
+def test_an_end_that_hangs_over_the_edge_starts_where_it_was_seen(cloth: dict, tmp_path: Path) -> None:
+    """It is held by little, so it goes far under a small push: the shape without load has to be found well."""
+    pillow, table = cushion(), [[-0.17, -0.4], [0.6, -0.4], [0.6, 0.4], [-0.17, 0.4]]
+    foam = {"young": 600.0, "poisson": 0.1, "loss": 0.5} | cloth
+    made = simulate(scene(tmp_path, 0.5, {"pillow": pillow}, support=table), foam, ROUGH, {"pillow": 25.0})
+    assert np.linalg.norm(made.soft["pillow"][0] - pillow[0], axis=1).max() < 5e-4
+    assert moved(made, "pillow") < 5e-4
 
 
 def test_two_pillows_that_touch_stand_still(tmp_path: Path) -> None:

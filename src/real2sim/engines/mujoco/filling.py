@@ -174,15 +174,13 @@ class Cover:
         self.gradients = np.concatenate([-last.sum(1, keepdims=True), last], 1) / self.cut  # (F, 3, 2)
 
     def energy(self, nodes: np.ndarray, stiffness: float) -> float:
-        C = self._stretch(nodes)[1]
-        middle, off = (C[:, 0, 0] + C[:, 1, 1]) / 2, np.hypot((C[:, 0, 0] - C[:, 1, 1]) / 2, C[:, 0, 1])
+        _, _, middle, off = self._stretch(nodes)
         beyond = [np.maximum(np.sqrt(np.maximum(middle + s * off, 0)) - 1, 0) for s in (1, -1)]
         return float(stiffness / 2 * (self.area @ (beyond[0] ** 2 + beyond[1] ** 2)))
 
     def forces(self, nodes: np.ndarray, stiffness: float) -> np.ndarray:
         """(N, 3) N on the nodes."""
-        F, C = self._stretch(nodes)
-        middle, off = (C[:, 0, 0] + C[:, 1, 1]) / 2, np.hypot((C[:, 0, 0] - C[:, 1, 1]) / 2, C[:, 0, 1])
+        F, C, middle, off = self._stretch(nodes)
         off = np.maximum(off, 1e-9)
         long, short = (np.sqrt(np.maximum(middle + s * off, 1e-12)) for s in (1, -1))
         pull, side = (np.maximum(1 - 1 / x, 0) for x in (long, short))
@@ -193,6 +191,14 @@ class Cover:
         corner = self.faces.ravel()
         return -np.stack([np.bincount(corner, push[:, k].ravel(), self.count) for k in range(3)], -1)
 
-    def _stretch(self, nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        F = np.swapaxes(nodes[self.faces], 1, 2) @ self.gradients  # (F, 3, 2)
-        return F, np.swapaxes(F, 1, 2) @ F
+    def taut(self, nodes: np.ndarray) -> np.ndarray:
+        """(F,) 1 where the cloth is stretched along both main directions, 1/2 where along one, 0 where it hangs loose."""
+        _, _, middle, off = self._stretch(nodes)
+        return ((middle + off > 1) * 1.0 + (middle - off > 1)) / 2
+
+    def _stretch(self, nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """How each triangle is deformed, (F, 3, 2) and squared (F, 2, 2), and for the squares of its two main stretches the
+        mean and half the difference."""
+        F = np.swapaxes(nodes[self.faces], 1, 2) @ self.gradients
+        C = np.swapaxes(F, 1, 2) @ F
+        return F, C, (C[:, 0, 0] + C[:, 1, 1]) / 2, np.hypot((C[:, 0, 0] - C[:, 1, 1]) / 2, C[:, 0, 1])
