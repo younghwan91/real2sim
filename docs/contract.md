@@ -135,8 +135,12 @@ every clip. Every other module copies the role from `masks`.
 - **`tension`** makes a filling weak when it is pulled, as loose fibres are. Written with the main stretches l1, l2, l3 the law is
   w(l1) + w(l2) + w(l3) + U(J), where w(l) = mu/2 (l² − 1 − 2 ln l) and U is the volume part. A term counts `tension` times where its l, or J,
   is above 1. All of them are 0 and flat at 1, so the force does not jump. 1 is the law as above, loose fibres have about 0.01.
+- **A loose top.** A pillow that was shaken up is loose at the top until something presses it. That is a state of the thing at the
+  start of a take, not its material: `/objects/<id>:fluffed` is how deep it goes, straight down from the upper surface of the filling at t0, and
+  `:fluffed_share` how stiff it is there compared with the rest. `engine.firmness` gives the factor on `young` of every cell; `poisson` and `exponent`
+  stay. Cells of the top should be no larger than 2 cm, or the edge of the loose part jumps by half a cell.
 - **The cover** of a solid pulls along each of its two main directions with `cover` · (l / (1 + `slack`) − 1) newtons per metre of cloth, when
-  that is positive, and never pushes: pressed cloth folds. `Soft.cover` says how it sits.
+  that is positive, and never pushes: pressed cloth folds. Only a woven one does, see below. `Soft.cover` says how it sits.
   - `tied`: it shares the nodes of the solid's surface, and l counts from the unloaded filling. `slack` is the share by which it may lengthen first.
   - `loose`: a cloth of its own that only touches the filling, with the friction `rub`, and is fine enough to fold: `cover_nodes` and `cover_faces`
     in `Assets`, two panels cut alike and sewn together along their edge. `cover_flat` says where each node lay when they were cut. Both panels are
@@ -144,6 +148,13 @@ every clip. Every other module copies the role from `masks`.
     The unloaded cloth does not depend on the filling: every edge has its flat length, but those of the seam (`mesh.seam` lists its nodes in
     order) are shorter by the share `Soft.gathered`. Without `cover_flat` it is the shape that is seen at t0. All of it is scaled by
     1 + `slack`, which is small then, −0.05 to 0.05, and below 0 holds the filling together.
+    With `cover_shear` the cover is woven. Along each of its two yarns, x and y of `cover_flat`, it answers with `cover` · (l / (1 + `slack`) − 1)
+    newtons per metre, pulled and pressed alike; between the yarns with `cover_shear` · sin(angle by which they left the right angle), both ways.
+    Pressed yarns fold the cloth, so its edges have to be fine enough for folds (13 mm; at 25 mm the seam of the first pillow lies 4 to 7 px lower).
+    The triangles along the seam have their gathered length there, not the flat one. As an energy it is `cover`/2 · (e_x² + e_y²) + `cover_shear` ·
+    (1 − cos a) per square metre of unloaded cloth, with e = l / (1 + `slack`) − 1 of each yarn and a that angle. For a test: a strip cut along a yarn has
+    the stiffness `cover`, one cut at 45 degrees 4 / (2 / `cover` + 1 / `cover_shear`); 3000 and 45 N/m give 175. Without `cover_shear` the rule above
+    holds: it pulls along its main directions, alike in all of them, and never pushes.
     The filling ends as far inside the cloth as the engines' contact between the two is thick, on the underside too, and the cloth is what lies on
     the table. Its weight is a part of the thing's mass, not an addition. `Rollout.cover` has the nodes of the cloth, in the order in which the engine
     got them even if it computes with finer ones, `Rollout.soft` those of the filling, and `Rollout.settings` the length of the edges.
@@ -160,9 +171,13 @@ every clip. Every other module copies the role from `masks`.
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
 - **A rope** (`Rope`) is a strap in a hand. It keeps its length, or it is a rubber band: with `stretch` above 1 it pulls with
   (l − 1/l²) / (s − 1/s²) of the thing's weight, where s is `stretch`, l its length over its unstretched length, and `length` how long it is
-  under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. The hand lets its end down at a constant speed, slows down when the thing below
+  under the whole weight, as at t0. `Rope.pull` holds the law with its damping, and `Rope.reach` is its inverse. With a `width` it also resists
+  turning: a flat band of width w that is l long and pulls with T newtons turns the body back with T w² / (12 l) newton metres per radian, about the line up
+  to the hand (`Rope.twist`), because a twisted band lifts what hangs on it. `turn` is how far the body has to turn from its first state until the
+  band is flat. An engine that does not apply this refuses a scene whose rope has a width (`only_simulated`). A loop counts as wider than its band: with its two strands a apart below and b above the moment is T a b / (4 l), that of
+  a flat band √(3 a b) wide. Around a bar they are as far apart as the bar is thick. The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
-  with the pull smoothed over 0.1 s (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
+  where `pull` is its plain mean over the last 0.1 s and not a fading one (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
   something. Before that the hand is an outside driver like any other: its upper end may follow the way that was measured (`path`), up to
   the last frame that the scene may look at. An engine asks `Rope.next` where the upper end goes. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
   of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` and `:stretch`

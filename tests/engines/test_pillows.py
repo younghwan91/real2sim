@@ -179,6 +179,20 @@ def test_an_end_that_hangs_over_the_edge_starts_where_it_was_seen(cloth: dict, t
     assert moved(made, "pillow") < 5e-4
 
 
+def test_a_pillow_seen_with_an_uneven_underside_is_laid_flat(tmp_path: Path) -> None:
+    """Shapes from a film stand on two or three nodes, with the others up to 2 mm above the table. Nothing soft can stand
+    like that, so these nodes go down; the rest must stay where it was seen."""
+    nodes, cells = cushion()
+    low = np.flatnonzero(nodes[:, 2] == 0)
+    nodes[low, 2] = np.random.default_rng(0).uniform(0, 2e-3, len(low)) * (np.arange(len(low)) > 1)
+    foam = {"young": 3500.0, "poisson": 0.1, "exponent": 0.0, "loss": 0.15}
+    made = simulate(scene(tmp_path, 0.5, {"pillow": (nodes, cells)}), foam, ROUGH, {"pillow": 35.0})
+    off = np.linalg.norm(made.soft["pillow"][0] - nodes, axis=1)
+    assert off[low].max() < 2.5e-3
+    assert np.delete(off, low).max() < 5e-4
+    assert moved(made, "pillow") < 5e-4
+
+
 def test_two_pillows_that_touch_stand_still(tmp_path: Path) -> None:
     pillows = {"left": cushion(at=(0, 0)), "right": cushion(at=(0.5001, 0))}
     foam = {"young": 1500.0, "poisson": 0.1, "loss": 0.5}
@@ -244,6 +258,19 @@ def test_a_hand_lets_a_ball_down_on_a_pillow(band: bool, tmp_path: Path) -> None
     assert abs(made.pos["ball"][-1, 2] - made.pos["ball"][-200, 2]) < 1e-3
     assert {(c["a"], c["b"]) for c in made.contacts} == {("ball", "pillow"), ("pillow", "support")}
     assert made.overlap.max() < 2e-3
+
+
+@pytest.mark.parametrize("band", [False, True], ids=["strap", "band"])
+def test_a_twisted_band_turns_its_weight_back(band: bool, tmp_path: Path) -> None:
+    """The weight swings about the angle at which the band is flat, as a torsion pendulum does."""
+    block = {"block": Thing(Shape("box", [0.1] * 3), (0, 0, 0.5))}
+    kind = {"stretch": 1.34, "length": 0.6} if band else {}
+    rope = Rope("strap", "block", [0, 0, 0.05], [0, 0, 1.15], speed=0.0, start=0.0, width=0.1, turn=0.5, **kind)
+    made = simulate(scene(tmp_path, 3.0, {}, block, ropes=[rope]), {}, ROUGH)
+    slow = np.sqrt(G * 0.1**2 / (12 * 0.6 * 0.1**2 / 6))  # rad/s, about 2.2 s for a swing
+    turned = [rope.turned(UP, now) for now in made.quat["block"]]
+    np.testing.assert_allclose(turned, 0.5 * (1 - np.cos(slow * made.t)), atol=0.01)
+    np.testing.assert_allclose(made.pos["block"], [[0, 0, 0.5]] * len(made.t), atol=3e-3, err_msg="and it hangs still")
 
 
 def test_a_loose_rope_does_not_push(tmp_path: Path) -> None:

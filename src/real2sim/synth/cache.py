@@ -22,7 +22,17 @@ from .truth import Truth
 HERE = Path(__file__).resolve().parent
 LINKS = HERE.parents[2] / ".cache" / "synth"
 # Files here and in the contract that do not shape a clip.
-OTHERS = {"__init__.py", "cache.py", "film.py", "module.py", "modules.py", "oracle.py", "truth.py"}
+OTHERS = {
+    "__init__.py",
+    "against.py",
+    "cache.py",
+    "film.py",
+    "image.py",
+    "module.py",
+    "modules.py",
+    "oracle.py",
+    "truth.py",
+}
 
 
 def cached(scene: str, **arguments: Any) -> Truth:
@@ -48,7 +58,7 @@ def cached(scene: str, **arguments: Any) -> Truth:
 
 
 def _key(scene: str, arguments: dict[str, Any]) -> str:
-    files = [*HERE.glob("*.py"), *(HERE / "pillow_run").glob("*"), *(HERE.parent / "contract").glob("*.py")]
+    files = [*HERE.glob("*.py"), *(HERE.parent / "contract").glob("*.py")]
     engine = (HERE.parent / "engines" / "mujoco").glob("*.py")
     digest = hashlib.sha256()
     for file in sorted([*(f for f in files if f.name not in OTHERS), *engine]):

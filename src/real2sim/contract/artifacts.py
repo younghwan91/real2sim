@@ -1028,6 +1028,7 @@ PARAMETERS = {
     "/pairs/<a>__<b>:friction": "1; the coefficient the contact between surfaces a and b really has (a <= b)",
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
     "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
+    "/objects/<id>:fluffed_share": "1; stiffness of the loose top of a solid, see `fluffed`, over that of the rest; absent = 1",
     # Of what soft things are made of, `Soft.material`. The first two must be given:
     "/materials/<material>:young": "Pa; slope of the stress-strain curve at small strain",
     "/materials/<material>:poisson": "1; how much it gets wider when it is squeezed, 0 to 0.5",
@@ -1036,6 +1037,9 @@ PARAMETERS = {
     "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
     "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
     "thickness; absent = 0, no cover",
+    "/materials/<material>:cover_shear": "N/m; a loose cover that is woven answers along its two yarns, x and y of `cover_flat`, "
+    "pulled and pressed alike, and resists with this when they leave the right angle, see docs/contract.md; absent: it pulls "
+    "alike in all directions and never pushes",
     "/materials/<material>:slack": "1; share by which a solid's cover is larger than what it is compared with, see "
     "docs/contract.md; below 0 it is tight; absent = 0",
     "/materials/<material>:rub": "1; friction between a loose cover and its filling; must be given for one",
@@ -1043,7 +1047,9 @@ PARAMETERS = {
     "docs/contract.md; loose fibres about 0.01; absent = 1",
     "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
     "with its stretch stiffness and thickness",
-    # These belong to one take and never move to another, see `Params.shared` and `engine.placed`:
+    # These belong to one take and never move to another, see `Params.shared`; all but the first are applied by `engine.placed`:
+    "/objects/<id>:fluffed": "m; so deep below its upper surface a solid is loose that was shaken up and that nobody has "
+    "pressed since, see `engine.firmness`; absent = 0",
     "/objects/<id>:dx": "m; the body starts this much further along world x",
     "/objects/<id>:dy": "m; the same along y",
     "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
@@ -1052,9 +1058,9 @@ PARAMETERS = {
     "/ropes/<id>:stretch": "1; length over unstretched length under the body's whole weight; absent = `Rope.stretch`",
 }
 PARAM_NAME = re.compile(
-    rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
-    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|slack|rub|bending)"
-    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
+    rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
+    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
+    rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
 )
 
 
@@ -1109,6 +1115,8 @@ class Rope:
 
     A rope that does not stretch is as long as its two ends are apart at the first state, always. A rubber band pulls with
     `pull` of the body's weight instead; it is `length` long when it carries all of it, as it does at the first state.
+
+    A rope with a `width` also resists when the body turns about the upward axis, see `twist`.
     """
 
     id: str  # also the id of the `drawn` asset that shows it, if there is one
@@ -1125,6 +1133,12 @@ class Rope:
     path: list[list[float]] = _later(default_factory=list)
     stretch: float = _later(default=1.0)  # length over unstretched length under the body's whole weight; 1: it does not
     length: float | None = _later(default=None)  # m, from the body to the hand under that weight; None: see above
+    # m, of the flat band that resists turning as this rope does; 0: it does not. A loop counts as wider than its band: with
+    # its two halves a apart at the body and b at the hand as sqrt(3 a b)
+    width: float = _later(default=0.0)
+    turn: float = _later(
+        default=0.0
+    )  # rad, how far the body has to turn from its first state until the rope is not twisted
 
     def pull(self, top: np.ndarray, low: np.ndarray, longer: float = 0.0) -> float:
         """Share of the body's weight with which a band pulls when its ends are at these places and it gets longer by `longer`
@@ -1135,6 +1149,18 @@ class Rope:
         slope = (1 + 2 / self.stretch**3) / full / rest  # 1/m, of the pull under the whole weight
         damping = 2 * 0.01 * np.sqrt(slope / geom.GRAVITY) * longer if stretched > 1 else 0.0
         return max(0.0, (stretched - stretched**-2) / full + damping)
+
+    def twist(self, pull: float, long: float, turned: float) -> float:
+        """N m about the line from the body up to the hand: what a rope that is `long` and pulls with `pull` N turns the body with.
+        A band that is twisted lifts what hangs on it, so the weight turns it back. `turned`: how far the body has turned
+        since the first state, rad, see `turned`."""
+        return -pull * self.width**2 / (12 * long) * (turned - self.turn)
+
+    @staticmethod
+    def turned(first: np.ndarray, now: np.ndarray) -> float:
+        """rad, how far a body has turned about the upward axis from one quaternion to the other; up to half a turn."""
+        w, _, _, z = geom.quat_mul(now, geom.quat_conj(first))
+        return 2 * float(np.arctan2(z, w) if w >= 0 else np.arctan2(-z, -w))
 
     def reach(self, share: float) -> float:
         """m, how long a band is that carries this share of the body's weight and does not change."""
@@ -1147,8 +1173,8 @@ class Rope:
         return self.stretch - self.stretch**-2, self.length / self.stretch
 
     def pace(self, share: float) -> float:
-        """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
-        0.1 s."""
+        """m/s, how fast the hand goes down when the rope carries this share of the body's weight: its plain mean over the last
+        0.1 s, not a fading one."""
         return self.speed * float(np.clip((share - self.let_go) / 0.15, 0, 1))
 
     def upper(self, t: float) -> np.ndarray:
@@ -1294,6 +1320,8 @@ class Scene(Artifact):
             if np.abs(way[-1] - [r.start, *r.top]).max() > 1e-6 or way[0, 0] > self.t0 + 1e-6:
                 return ["path must go from t0 or earlier to `start` and `top`"]
         p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
+        if not 0 <= r.width < 0.5 or not abs(r.turn) <= np.pi or (r.width and r.body in self.soft):
+            p.append(f"width {r.width} m and turn {r.turn} rad are those of a band on a rigid thing")
         top, low = r.upper(self.t0), self.held(r)
         if not top[2] > low[2]:
             p.append("its upper end must be above the place where it holds")

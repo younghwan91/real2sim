@@ -21,10 +21,10 @@ FILLING = {f"/materials/pillow:{what}" for what in ("young", "poisson", "exponen
 COVER = {f"/materials/pillow:{what}" for what in ("cover", "bending")}
 
 
-def things(thickness: float = 0.0004, kind: str = "solid", right: str = "dynamic") -> Assets:
+def things(thickness: float = 0.0004, kind: str = "solid", right: str = "dynamic", cover: str = "tied") -> Assets:
     """Two pillows of one material, a weight of two litres and its strap."""
     body, solid = [0.03, 0.03, 0.06], [Shape("box", [0.126] * 3)]
-    bends, hull = Soft(kind, thickness, "pillow"), [Shape("box", [0.6, 0.6, 0.2])]
+    bends, hull = Soft(kind, thickness, "pillow", cover=cover), [Shape("box", [0.6, 0.6, 0.2])]
     return Assets(
         [
             Asset("pillow", "dynamic", [], "p.obj", 0.035, body, surface="cotton", soft=bends),
@@ -62,6 +62,18 @@ def test_a_mass_that_is_written_on_a_thing_is_a_measurement() -> None:
 
 def test_without_a_cover_there_is_no_number_for_one() -> None:
     assert not COVER & set(numbers(thickness=0.0))
+
+
+def test_a_loose_cover_is_woven() -> None:
+    """An engine that ties the cover to the filling knows no yarns, and would refuse a number for them."""
+    shear = "/materials/pillow:cover_shear"
+    assert shear not in numbers() and set(numbers(cover="loose")) == set(numbers()) | {shear}
+    q = numbers(cover="loose")[shear]
+    cotton = (
+        np.array([0.45, 0.52, 1.75, 2.65]) * 9.80665 * np.degrees(1) / 100 * 10
+    )  # four plain weaves, gf/(cm deg) -> N/m
+    assert q.log and q.value == pytest.approx(np.exp(np.log(cotton).mean()), rel=0.02)
+    assert q.sigma == pytest.approx(np.log(cotton).std(ddof=1), rel=0.12), "no narrower than the four are apart"
 
 
 def test_a_pillow_that_only_stands_there_needs_friction_and_no_mass() -> None:

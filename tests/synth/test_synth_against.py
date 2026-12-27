@@ -41,6 +41,7 @@ def test_known_errors_are_found(truth_pillow: Truth, tmp_path: Path) -> None:
     K[[0, 1], [0, 1]] *= 1.1
     T[:3, :3] = geom.quat_to_mat(geom.rotvec_to_quat([0.02, 0, 0])) @ T[:3, :3]
     scene.pos0["kettlebell"] = scene.pos0["kettlebell"] + [0, 0, 0.010]
+    scene.ropes[0].path = [[t, x, y, z + 0.010] for t, x, y, z in scene.ropes[0].path]
     scene.ropes[0].top[2] += 0.010
     scene.soft0["pillow"] = scene.soft0["pillow"] + [0.030, 0, 0]
     young = params.values["/materials/pillow:young"]

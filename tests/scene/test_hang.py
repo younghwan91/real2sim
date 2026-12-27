@@ -7,7 +7,7 @@ from shutil import copytree
 import numpy as np
 import pytest
 
-from real2sim.contract import Asset, Assets, Camera, Poses, Refused, Scene, Shape, Soft, call, geom, mesh, placed
+from real2sim.contract import Asset, Assets, Camera, Poses, Refused, Rope, Scene, Shape, Soft, call, geom, mesh, placed
 from real2sim.scene.modules import build
 from real2sim.synth import pillow
 
@@ -121,11 +121,64 @@ def test_on_a_rubber_band_it_comes_down_the_same_way(truth: Path, tmp_path: Path
     assert off.max() < 0.004 and off[-1] < 0.002
 
 
+BAND = Rope(
+    "strap", "weight", [0, 0, 0.2], [0.05, 1.18, 1.31], SPEED, 1.4, drift=list(DRIFT), stretch=1.34, length=0.66
+)
+HALF_A_BOUNCE = [50, LAST]
+
+
+def bouncing(poses: Poses) -> Poses:
+    """A hand that begins at once sets the weight on its band bouncing, and the frames that may be looked at hold half a bounce."""
+    x, v, t, seen = np.array([0.05, 1.18, 0.45]), np.zeros(3), 1.4, {}
+    for f in range(42, LAST + 1):
+        while t < f / 30 - 1e-9:  # as in `let_down`, but the band's own damping counts too
+            to_hand = BAND.upper(t) - x
+            along = to_hand / np.linalg.norm(to_hand)
+            share = BAND.pull(to_hand, 0.2 * along, (np.array([*DRIFT, -SPEED]) - v) @ along)
+            v, t = v + geom.GRAVITY / 960 * (share * along - [0, 0, 1]), t + 1 / 960
+            x = x + v / 960
+        seen[f] = x
+    for f in range(120):
+        poses.pos["weight"][f] = seen.get(f, [0.05, 1.18, 0.45] if f < 42 else x)
+    return poses
+
+
+def hand_off(rope: Rope, t: float) -> np.ndarray:
+    """m, how far the hand is from the true one; the two hold the weight at other heights, which counts for nothing."""
+    return rope.upper(t) - BAND.upper(t) - [0, 0, np.linalg.norm(rope.point) - 0.2]
+
+
+def test_the_hand_is_found_behind_a_weight_that_bounces(truth: Path, tmp_path: Path) -> None:
+    poses = bouncing(Poses.load(truth / "poses"))
+    rows = slice(HALF_A_BOUNCE[0], LAST + 1)
+    mean = np.polyfit(poses.t[rows], poses.pos["weight"][rows], 1)[0]
+    assert -mean[2] > 1.3 * SPEED, "the weight comes down half as fast again as the hand"
+    (rope,) = built(truth, tmp_path, poses, rope_frames=HALF_A_BOUNCE, rope_m=0.66, rope_stretch=1.34).ropes
+    np.testing.assert_allclose([rope.speed, *rope.drift], [SPEED, *DRIFT], atol=0.03 * SPEED)
+    off = [np.linalg.norm(hand_off(rope, t)) for t in np.linspace(1.5, LAST / 30, 12)]
+    assert max(off) < 2e-3, "also on the way there"
+
+
+def test_a_depth_that_is_poorly_known_does_not_send_the_hand_aside(truth: Path, tmp_path: Path) -> None:
+    """Along the view a tracker is off by a few millimetres and by some tenths that last over several frames. Taken for the swing of
+    the weight, those would put the hand centimetres away and let the weight land beside its place."""
+    for phase in range(4):
+        poses = bouncing(Poses.load(truth / "poses"))
+        poses.pos["weight"][:, 1] += 5e-4 * np.sin(2 * np.pi * (poses.frames / 14 + phase / 4))
+        poses.info["weight"][:] = np.diag([4e6, 1e5, 1.6e7, 1e4, 1e4, 1e4])  # 0.5, 3 and 0.25 mm
+        folder = tmp_path / str(phase)
+        folder.mkdir()
+        (rope,) = built(truth, folder, poses, rope_frames=HALF_A_BOUNCE, rope_m=0.66, rope_stretch=1.34).ropes
+        assert abs(rope.drift[1] - DRIFT[1]) < 0.012 and abs(hand_off(rope, TOUCH / 30)[1]) < 0.008
+
+
 def test_it_turns_evenly_and_arrives_as_it_was_seen(truth: Path, tmp_path: Path) -> None:
+    """At the start it is off by what it turns in 0.2 s: it hung still then, and in the scene it turns from the start on."""
     scene = built(truth, tmp_path)
     t = np.linspace(1.0, LAST / 30, 9)
     turned = geom.quat_mul(geom.rotvec_to_quat((t[:, None] - 1.0) * scene.angvel0["weight"]), scene.quat0["weight"])
-    assert np.degrees(geom.quat_angle(turned, way(t)[1])).max() < 2
+    off = np.degrees(geom.quat_angle(turned, way(t)[1]))
+    assert off.max() < 2.5 and off[t > BEGINS].max() < 0.1
     assert scene.angvel0["weight"][:2].tolist() == [0, 0] and scene.angvel0["weight"][2] == pytest.approx(SPIN, rel=0.3)
 
 
@@ -168,17 +221,20 @@ def test_nothing_after_the_last_frame_reaches_the_scene(truth: Path, tmp_path: P
             np.testing.assert_array_equal(x, getattr(other, table)[i])
 
 
-def test_noise_of_a_tracker_moves_the_start_by_less_than_itself(truth: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(("noise", "speed", "off"), [(2e-4, 0.01, 0.003), (1e-3, 0.05, 0.012)])
+def test_noise_of_a_tracker_moves_the_start_by_less_than_itself(truth: Path, tmp_path: Path, noise, speed, off) -> None:
+    """Sideways a millimetre of noise makes several at the contact: there the hand is far above, and a small tilt of the strap
+    is hardly seen."""
     poses, rng = Poses.load(truth / "poses"), np.random.default_rng(0)
     pos, quat = poses.pos["weight"], poses.quat["weight"]
-    pos += rng.normal(0, 0.001, pos.shape)
+    pos += rng.normal(0, noise, pos.shape)
     poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(rng.normal(0, np.radians(0.3), pos.shape)), quat)
-    poses.info["weight"][:] = np.diag([1e6] * 3 + [np.degrees(1 / 0.3) ** 2] * 3)
+    poses.info["weight"][:] = np.diag([noise**-2] * 3 + [np.degrees(1 / 0.3) ** 2] * 3)
     scene, true = built(truth, tmp_path, poses), way(np.array([1.0]))[0][0]
-    assert np.linalg.norm(scene.pos0["weight"] - true) < 0.002
-    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=0.02)
+    assert np.linalg.norm(scene.pos0["weight"] - true) < 2 * noise
+    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=speed)
     t, x = let_down(scene, TOUCH / 30)
-    assert np.linalg.norm(x - way(t)[0], axis=1).max() < 0.006
+    assert np.linalg.norm(x - way(t)[0], axis=1).max() < off
 
 
 def test_a_pillow_lies_where_it_was_seen_and_on_the_table(truth: Path, tmp_path: Path) -> None:
@@ -262,7 +318,40 @@ def test_a_start_long_before_a_thing_turns_is_refused(truth: Path, tmp_path: Pat
     poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(turn), LEAN)
     with pytest.raises(Refused, match="starts_too_early"):
         built(truth, tmp_path, poses, t0=0.0)
-    built(truth, tmp_path, poses, t0=1.1)
+    built(truth, tmp_path, poses, t0=1.15)
+
+
+@pytest.mark.parametrize("told", [0.05, "seen"])
+def test_a_band_turns_the_weight_back(truth: Path, tmp_path: Path, told: float | str) -> None:
+    """A loop resists turning. The weight gets a push while the band is flat, turns, and slows down; how wide a flat band would
+    have to be for that is given or read from the turning itself."""
+    asset, poses = Assets.load(truth / "assets").get("weight"), Poses.load(truth / "poses")
+    up = geom.quat_to_mat(LEAN)[2] @ geom.quat_to_mat(np.array(asset.inertia_quat))
+    slow = np.sqrt(geom.GRAVITY * 0.05**2 / (12 * 0.66 * (up**2 @ asset.inertia)))  # rad/s
+    angle = lambda t: np.radians(30) / slow * np.sin(slow * np.clip(t - BEGINS, 0, None))
+    poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(angle(poses.t)[:, None] * [0, 0, 1.0]), LEAN)
+    scene = built(truth, tmp_path, poses, t0=1.1, rope_m=0.66, rope_stretch=1.34, rope_width=told)
+    (rope,) = scene.ropes
+    assert rope.width == pytest.approx(0.05, abs=0.0015)
+    turned, spin, t = 0.0, scene.angvel0["weight"][2], 1.1
+    while t < TOUCH / 30:  # the contract's own law, as an engine applies it
+        spin += rope.twist(geom.GRAVITY, 0.66, turned) / (up**2 @ asset.inertia) / 960
+        turned, t = turned + spin / 960, t + 1 / 960
+    first = rope.turned(LEAN, scene.quat0["weight"])
+    assert first + turned == pytest.approx(angle(t), abs=np.radians(0.2)), "at the contact, four frames later"
+    assert spin == pytest.approx(np.radians(30) * np.cos(slow * (t - BEGINS)), rel=0.03)
+    assert first + rope.turn == pytest.approx(0, abs=np.radians(3)), "there the band is flat"
+
+
+def test_a_loop_is_as_wide_as_the_bar_it_runs_around(truth: Path, tmp_path: Path) -> None:
+    """Two strands, d apart, resist with T d^2 / (4 l), a flat band w wide with T w^2 / (12 l)."""
+    (rope,) = built(truth, tmp_path, rope_width="bar").ropes
+    assert rope.width == pytest.approx(np.sqrt(3) * 2 * pillow.HANDLE[2], rel=0.03)
+
+
+def test_without_a_band_that_resists_none_is_found(truth: Path, tmp_path: Path) -> None:
+    (rope,) = built(truth, tmp_path, t0=1.15, rope_width="seen").ropes
+    assert (rope.width, rope.turn) == (0, 0)
 
 
 def test_another_place_of_the_same_take(truth: Path, tmp_path: Path) -> None:

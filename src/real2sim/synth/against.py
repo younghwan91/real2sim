@@ -93,7 +93,9 @@ def _scene(true: Scene, made: Scene, whole: dict, _: float) -> Metrics:
     """The first state, and how the hand goes on."""
     out = {}
     for i in sorted(set(true.soft0) & set(made.soft0)) if "assets" in whole else []:
-        out[f"{i}/surface_off_mm"] = _apart(*(a.drawn(i, s.soft0[i]) for a, s in zip(whole["assets"], (true, made))))
+        out[f"{i}/surface_off_mm"] = _apart(
+            *(a.drawn(i, s.cover0.get(i, s.soft0[i])) for a, s in zip(whole["assets"], (true, made)))
+        )
         volume = [s.soft[i].volumes(s.soft0[i], s.cells[i]).sum() for s in (true, made)]
         out[f"{i}/volume_off_percent"] = 100 * (volume[1] / volume[0] - 1)
     for i in sorted(set(true.pos0) & set(made.pos0)) if "assets" in whole else []:
