@@ -25,7 +25,7 @@ params = { driver_frames = [0, 8] } # the stick arrives at frame 9
 inputs = { assets = "truth", appearance = "truth" }
 
 [steps.compare]
-params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59] }
+params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59], event = [8, 48], credit = "Not a real video: a drawn film whose truth is known" }
 
 [steps.audit]
 params = { driver_frames = [0, 8] }

@@ -89,7 +89,9 @@ inputs = { assets = "light", camera = "register", appearance = "light", rollout 
 [steps.compare]
 use = "evaluate.compare"
 inputs = { clip = "film", frames = "frames" }
-params = { sheet = [84, 92, 98, 102, 108, 120, 135, 239] } # beside the video: sheet.png, real above simulated. Frames that were not rendered are refused
+# compare.mp4: the plain pair. show.mp4: the film for people, with titles, the fall slowly and a line between both. sheet.png: single frames, which must have been drawn
+params = { sheet = [84, 92, 98, 102, 108, 120, 135, 239], event = [84, 134], credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0" }
+runtime = { where = "modal", cpu = 4 } # both films are a minute of one core
 
 [steps.physics]
 use = "evaluate.physics"
@@ -101,7 +103,7 @@ inputs = { scene = "scene", params = "prior" }
 
 [steps.summary] # the look joins when it is there: gates = ["physics", "speed", "look"]
 use = "evaluate.summary"
-inputs = { physics = "physics", speed = "speed", compare = "compare" }
+inputs = { physics = "physics", speed = "speed", compare = false } # no film: `--until summary` scores without drawing one
 params = { gates = ["physics", "speed"], take = "fitted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
 
 [steps.audit] # was it simulated and drawn, or taken from the video? A step of its own: when it refuses, the scores can still be read

@@ -20,6 +20,8 @@ NEEDS = {  # what has to happen in a take before a line says anything about it: 
     "same_order": ("falls", 1, "nothing falls over"),
     "others_rms_frames": ("falls", 2, "no second body falls over"),
     "others_max_frames": ("falls", 2, "no second body falls over"),
+    "shadow_off": ("shadow_px", 300, "nothing casts a shadow that can be measured"),
+    "driver_off_share": ("driver_px", 1, "nothing drives this scene"),
 }
 
 
