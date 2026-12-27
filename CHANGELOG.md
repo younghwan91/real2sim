@@ -9,7 +9,8 @@ blocks, and a kettlebell let down on a pillow by a rubber band. You cannot run y
 
 - `uv run r2s run recipes/offline.toml`, on Linux with EGL, ffmpeg and [uv](https://docs.astral.sh/uv/): a small drawn film from its scene to scores and a side-by-side video, in
   20 seconds on a desktop processor and 50 on a free runner of GitHub.
-- `uv run python scripts/dev/fetch_clip.py mock-pillow`, then `uv run r2s run recipes/synthetic-soft.toml`: a weight let down on a drawn pillow, with MuJoCo.
+- `uv run python scripts/dev/fetch_clip.py mock-pillow`, then `uv run r2s run recipes/synthetic-soft.toml`: a weight let down on a drawn pillow, moved by MuJoCo; two and a half
+  minutes on the same runner.
 - The engine of the pillow, SuperDex with two laws of our own, on a free runner of GitHub: switch Actions on in your fork and push a branch called `slow/engine`. It needs no
   secret. The engine is built from pinned sources, its laws are checked against their formulas, and its tests run, about 25 minutes in all. One of them is a whole fit: 18 runs in
   67 seconds bring the stiffness of a drawn pillow, guessed at 3,900 Pa, to 2,626. True is 2,600.
