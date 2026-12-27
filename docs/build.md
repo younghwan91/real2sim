@@ -107,7 +107,8 @@ mean; the other three columns are the ones printed in the paper (arXiv 2608.0594
 - The table says who is close, not who is right. The paper does not name the friction rule or the motor's motion that its simulators were given, so
   they may have had another start than ours.
 - The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
-  it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before.
+  it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before. The rule was repaired once more after that, because a
+  test with a known answer found every rebound 2 % too weak; the two means stayed what they are here.
 
 ## Public functions between areas
 

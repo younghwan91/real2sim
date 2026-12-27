@@ -59,11 +59,12 @@ def step(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarray, np.nda
     gap = contact.dist - contact.includemargin + NEAR
     before = data.efc_vel.reshape(-1, 3)  # speeds of the contacts: apart, and two along the surface
     apart = np.minimum(np.minimum(gap * (-1 / h), gap * (-BACK / h)), CREEP)  # the speed to have after the step
-    speed = before[:, 0]
+    speed, blow = before[:, 0], None
     if speed.min() < -CALM:
         bounce = -restitution * speed
         meets = (bounce > 0) & (speed < -CALM) & (gap + h * speed < 0)
-        apart = np.where(meets, np.maximum(apart, bounce), apart)
+        if meets.any():
+            apart, blow = np.where(meets, np.maximum(apart, bounce), apart), meets
     goal = data.efc_aref.reshape(-1, 3)  # accelerations, like all that follows, in MuJoCo's own memory
     np.multiply(before, -1 / h, out=goal)  # along the surface the slip should end
     unlifted = goal[:, 0] + apart / h
@@ -79,6 +80,10 @@ def step(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarray, np.nda
         mujoco.mj_fwdConstraint(model, data)
         mujoco.mj_mulJacVec(model, data, flat, data.qacc)
         found = _lift(friction, made, goal)
+        if blow is not None:  # what a contact gives by is missing in the rebound: it aims that much higher
+            unlifted += blow * data.efc_R[::3] * data.efc_force[::3]
+            lift, blow = found, None
+            continue
         off = found - lift
         settled = math.sqrt(off @ off) * h < CLOSE
         if settled:

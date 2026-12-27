@@ -139,8 +139,19 @@ def test_a_blow_on_a_row_of_balls(gap: float) -> None:
     made = checks.run("mujoco", things, {"ball__ball:friction": 0, "ball__support:friction": 0}, 0.2, bounce=e)
     speed = {i: (x[-1, 0] - x[-2, 0]) * 480 for i, x in made.pos.items()}
     assert sum(speed.values()) == pytest.approx(1, abs=1e-3)
-    assert speed["last"] == pytest.approx((1 + e) ** 2 / 4 if gap else (1 + e) / 3, abs=0.015)  # `give` is 1 % a blow
+    assert speed["last"] == pytest.approx((1 + e) ** 2 / 4 if gap else (1 + e) / 3, abs=2e-3)
     assert (abs(speed["last"] - speed["middle"]) < 0.01) == (not gap)
+
+
+def test_every_bounce_comes_in_time() -> None:
+    """A ball that leaves the floor with 0.7 of its speed each time comes back when the formula says."""
+    e, fall = 0.7, np.sqrt(2 * 0.27 / checks.G)
+    ball = checks.Thing(Shape("sphere", [0.03]), (0, 0, 0.3))
+    made = checks.run("mujoco", {"ball": ball}, {"block__support:friction": 0.3, "block__support:restitution": e}, 1.0)
+    way = np.diff(made.pos["ball"][:, 2])
+    lowest = 1 + np.flatnonzero((way[:-1] < 0) & (way[1:] > 0))
+    exact = fall * (1 + 2 * np.cumsum([0, e, e**2, e**3]))
+    assert made.t[lowest] == pytest.approx(exact, abs=4e-3)  # two samples
 
 
 def test_contacts_name_the_first_touch(tmp_path: Path) -> None:
