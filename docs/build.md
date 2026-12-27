@@ -189,7 +189,8 @@ rented computer, without loading.
 - On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
   their ends, so this tests the shape and hardly the stiffness.
 - `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a
-  tiny pillow. It refuses a `tension` other than 1. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
+  tiny pillow. It refuses a `tension` other than 1. Its cloth only pulls where its edges are longer than 13.5 mm, the bound of the contract; every run so far had
+  that bound at 6.2 mm, so 13.5 has not been tried. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
   `squeeze` and the force.
 - Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
   run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same

@@ -10,9 +10,10 @@ What this adapter decides:
 - **The filling** has the law of docs/contract.md, as energy with its first and second derivative in Newton's own solve
   (`laws.py`). `newton_kernels.py` says what else it changes in Newton's kernels; the installed files stay as they are.
 - **The cover** gets a mesh of its own from the scene's cloth (`cover.py`): fine around the place where something will
-  press, coarse elsewhere. Where edges are longer than `folds` the cloth pulls and does not push, for its wrinkles
-  cannot be shown. Its size without load is that of its flat panels times 1 + `slack`. The seam is a cord sewn shorter
-  by `gathered`, and the cloth beside it is stiffer.
+  press, coarse elsewhere. Its yarns push as well as they pull, and so it folds. Where edges are longer than `folds`,
+  too long for that by docs/contract.md, it only pulls, and `Rollout.settings` has the share that is finer. Every run so
+  far had `folds` at 6.2 mm; 13.5 mm, which the contract asks for, has not been tried. Its size without load is that
+  of its flat panels times 1 + `slack`. The seam is a cord sewn shorter by `gathered`, and the cloth beside it is stiffer.
 - **Contact** begins `gap` between cloth and filling and 1 mm between cloth and rigid things. Cloth on filling and
   cloth on cloth have one friction, `rub`. Rigid things do not touch each other or the table: a run in which one would
   is given up.
@@ -62,7 +63,7 @@ class Settings:
     before: float = 5e-3  # m, the same in front of it, towards the camera
     coarse: float = 12e-3  # m, far away
     reach: float = 0.15  # m, how far from that place it is fine
-    folds: float = 6.2e-3  # m, cloth on longer edges only pulls
+    folds: float = 13.5e-3  # m, cloth on longer edges only pulls
     cloth: float = 0.135  # kg/m2, a part of the thing's mass
     cord: float = 60.0  # N, what the seam pulls with per strain
     stitched: float = 0.01  # m beside the seam in which the cloth lies double
