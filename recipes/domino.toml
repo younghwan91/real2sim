@@ -29,7 +29,6 @@ stage_camera = "../runs/stage/domino/camera/001"
 stage_assets = "../runs/stage/domino/assets/005"
 stage_poses = "../runs/stage/domino/poses/004" # of register: the row standing and lying, frames 0-80 and 160-239
 stage_track = "../runs/stage/domino/poses/005" # of track, in the world of camera 001: all frames, a first rough series
-stage_params = "../runs/stage/domino/params/004" # of sysid.fit: MuJoCo, restitution 0, on the poses of track
 stage_look_assets = "../runs/stage/domino/assets/007"
 stage_appearance = "../runs/stage/domino/appearance/007"
 
@@ -63,9 +62,9 @@ use = "sysid.priors"
 inputs = { masks = "masks", assets = "register" }
 params = { materials = { support = "laminate" } } # what the table is made of, seen by eye
 
-[steps.fit] # sysid.fit: scene, params = prior, poses = track, register (camera, assets)
-use = "synth.fit"
-inputs = { params = "stage_params" }
+[steps.fit] # friction and density with which the engine moves like the clip. On Modal, a minute
+use = "sysid.fit"
+inputs = { scene = "scene", params = "prior", poses = "track", camera = "register", assets = "register" }
 
 [steps.roll]
 use = "engines.mujoco.rollout"

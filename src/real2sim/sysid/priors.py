@@ -1,10 +1,10 @@
 """What tables say about contact and density before anybody has looked at the motion.
 
-Friction and restitution of dry contact, as median and sigma; the sigma is wide because surfaces of one name differ:
+Friction of dry contact, as median and sigma; the sigma is wide because surfaces of one name differ:
 
-- wood on wood: sliding tests on dry wood particles give 0.33-0.43 for wood on wood, 0.31-0.58 for wood on a wall, and
-  rebounds of 0.41-0.53 (arXiv 1405.3049, sections 3 and 4). Tables say 0.25-0.5, oak on oak 0.32-0.48 while sliding,
-  0.07 when greased (engineeringtoolbox.com, "Friction coefficients", read 2026-12-28).
+- wood on wood: sliding tests on dry wood particles give 0.33-0.43 for wood on wood, 0.31-0.58 for wood on a wall
+  (arXiv 1405.3049, sections 3 and 4). Tables say 0.25-0.5, oak on oak 0.32-0.48 while sliding, 0.07 when greased
+  (engineeringtoolbox.com, "Friction coefficients", read 2026-12-28).
 - painted wood: dominoes slide on each other at about 0.2 (van Leeuwen, arXiv physics/0401018). No measurement of
   painted blocks was found, so the sigma covers 0.08 to 0.6.
 - plastic on wood: PVC on dry wood 0.30 (engrxiv.org 4339, citing Murase). Steel on chipboard, MDF and OSB 0.25-0.68 while
@@ -13,8 +13,13 @@ Friction and restitution of dry contact, as median and sigma; the sigma is wide 
   sliding, wood on metal 0.2-0.6.
 - nothing was found for laminate and for tape: such a pair gets `OTHER`, and its source says so.
 
+Restitution is left out, which means 0. The same particles rebound with 0.41-0.53 of their speed, but MuJoCo has another
+contact model for everything above 0, and that alone moves the resting places of the domino by 3 to 12 mm. With a rebound
+as strong as measured they move by 0.3 to 1.4 mm, in a planar solver with rigid contacts.
+
 Air-dry wood weighs 400 (white pine) to 705 kg/m^3 (beech, sugar maple), birch 625-689 (amesweb.info, "Density of wood",
-read 2026-12-28). The other densities are textbook values of the solid material; a hollow thing is lighter.
+read 2026-12-28), a tennis ball 56.0-59.4 g at 6.54-6.86 cm (ITF rules). The other densities are textbook values of the
+solid material; a hollow thing is lighter.
 """
 
 from __future__ import annotations
@@ -49,6 +54,8 @@ DENSITY = {  # kg/m^3: median, sigma of its logarithm
     "ceramic": (2300, 0.2),
     "paper": (700, 0.4),
     "rubber": (1200, 0.25),
+    "tennis ball": (365, 0.05),
+    "foam": (150, 0.8),
     "unknown": (900, 0.7),
 }
 WORDS = [  # the first that fits a label
@@ -56,6 +63,8 @@ WORDS = [  # the first that fits a label
     (r"\b(red|orange|yellow|green|blue|purple|pink|white|black)\b[\w ]*\bwood", "painted wood"),  # no wood's own
     (r"wood|oak|beech|pine|bamboo|cork", "wood"),
     (r"laminate|melamine", "laminate"),
+    (r"tennis", "tennis ball"),
+    (r"foam|felt|sponge", "foam"),
     (r"rubber|silicone|eraser", "rubber"),
     (r"plastic|acrylic|lego|nylon", "plastic"),
     (r"metal|steel|alumin|brass|iron|coin", "metal"),
@@ -70,14 +79,13 @@ def material(label: str) -> str:
     return next((said for word, said in WORDS if re.search(word, label.lower())), "unknown")
 
 
-def guess(a: str, b: str) -> tuple[Quantity, Quantity]:
-    """Friction and restitution of two materials."""
+def guess(a: str, b: str) -> Quantity:
+    """Friction of two materials."""
     pair = tuple(sorted((a, b)))
     median, sigma = RUBBER if "rubber" in pair else PAIRS.get(pair, OTHER)
     known = pair in PAIRS or "rubber" in pair
     source = f"sysid.priors: {pair[0]} on {pair[1]}{'' if known else ', no number found'}"
-    friction = Quantity(median, "1", sigma, 0.02, 2.0, "estimated", source, log=True)
-    return friction, Quantity(0.45, "1", 0.2, 0.0, 0.9, "estimated", source)
+    return Quantity(median, "1", sigma, 0.02, 2.0, "estimated", source, log=True)
 
 
 def table(masks: Masks, assets: Assets, materials: Mapping[str, str]) -> Params:
@@ -94,9 +102,7 @@ def table(masks: Masks, assets: Assets, materials: Mapping[str, str]) -> Params:
     for a, b in itertools.combinations([*touched, None], 2):  # None: the support
         if a.role == "dynamic" or (b and b.role == "dynamic"):
             pair = sorted((surface[a.id], surface[b.id] if b else "support"))
-            friction, restitution = guess(*(made_of[s] for s in pair))
-            values[f"/pairs/{'__'.join(pair)}:friction"] = friction
-            values[f"/pairs/{'__'.join(pair)}:restitution"] = restitution
+            values[f"/pairs/{'__'.join(pair)}:friction"] = guess(*(made_of[s] for s in pair))
     for a in touched:
         if a.role == "dynamic":
             median, sigma = DENSITY[made_of[surface[a.id]]]

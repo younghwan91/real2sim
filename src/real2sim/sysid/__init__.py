@@ -1,1 +1,1 @@
-"""The physical numbers: friction, restitution and density."""
+"""The physical numbers: friction and density."""

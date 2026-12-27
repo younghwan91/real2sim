@@ -20,6 +20,10 @@ inputs = { masks = "truth", clip = "film" }
 use = "synth.segment"
 inputs = { masks = "truth2", clip = "start2" }
 
+[steps.fit]
+use = "synth.fit"
+inputs = { params = "truth" }
+
 [steps.frames]
 use = "synth.draw"
 inputs = { rollout = "roll", camera = "register" }

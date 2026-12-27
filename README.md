@@ -88,8 +88,8 @@ Friction was fitted on this very recording, so this is no test yet. The test is 
 ## What you should know
 
 - **Boxes on a table, seen by a camera that stands still.** Balls, cans and other shapes are in work.
-- **The domino recipe does not run from a fresh clone yet.** Four of the 13 steps behind this film (`register`, `track`, `fit`, `light`) read stored
-  results that are not in this repository, some of them made by hand.
+- **The domino recipe does not run from a fresh clone yet.** Three of its steps (`register`, `track`, `light`) read stored results that are not in
+  this repository, some of them made by hand.
 - **Masks and drawing run on rented computers** through [Modal](https://modal.com), about 0.30 USD for this film. You need an account of your own there.
 
 ## Docs

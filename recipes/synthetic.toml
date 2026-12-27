@@ -21,9 +21,6 @@ inputs = { poses = "truth" }
 [steps.scene]
 params = { driver_frames = [0, 8] } # the stick arrives at frame 9
 
-[steps.fit]
-inputs = { params = "truth" }
-
 [steps.light]
 inputs = { assets = "truth", appearance = "truth" }
 

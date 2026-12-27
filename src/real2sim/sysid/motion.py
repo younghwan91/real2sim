@@ -1,6 +1,7 @@
 """What the video says about the motion, and how far a rollout is from it.
 
-Both are compared as the eight corners of each body's box through the camera, in pixels of a picture 640 wide. A
+Both are compared as the eight corners of each body's box through the camera, in pixels of a picture 640 wide; a round
+thing by what does not turn with a spin nobody sees, its centre or the ends of its axis. A
 difference counts as much as it is known: S = J C J' + model, with C the covariance of the measured pose (it knows that
 one camera sees depth badly), J the corners' slope against the pose, and `model` what no choice of parameters can explain:
 two pixels, a third of a frame along the motion, and how far the engine itself scatters when a body starts a hair's
@@ -12,12 +13,12 @@ friction open, resting places pin it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
-from ..contract import Asset, Assets, Camera, Poses, Rollout, Scene, geom
+from ..contract import Asset, Assets, Camera, Poses, Refused, Rollout, Scene, geom
 from ..contract.mesh import read_obj
 
 WIDTH = 640  # pixels: the scale of every error here
@@ -31,14 +32,13 @@ UNSEEN = 1000.0  # px, for a corner behind the camera or a rollout that blew up
 
 @dataclass
 class Seen:
-    """One body in the compared frames: N of them, those in which it was measured."""
+    """One body in the compared frames: N of them, those in which it was measured. K points stand for it."""
 
     id: str
-    corners: np.ndarray  # (8, 3) in the asset frame
+    points: np.ndarray  # (K, 3) in the asset frame
     rows: np.ndarray  # (N,) into `Motion.frames`
-    pixels: np.ndarray  # (N, 8, 2)
-    cover: np.ndarray  # (N, 16, 16) px^2, S without the engine's own scatter
-    white: np.ndarray  # (N, 16, 16), W with W' W = inverse of S
+    pixels: np.ndarray  # (N, K, 2)
+    white: np.ndarray  # (N, 2K, 2K), W with W' W = inverse of S
 
 
 class Motion:
@@ -48,15 +48,21 @@ class Motion:
         self.camera, self.scale = camera, WIDTH / camera.size[0]
         self.ids = [i for i in scene.pos0 if i in poses.pos]
         self.step = float(np.median(np.diff(poses.t)))
-        tracks = {i: _track(poses, i, scene.quat0[i]) for i in self.ids}
-        corners = {i: box_corners(assets.get(i), assets) for i in self.ids}
-        pictures = {i: self.project(corners[i], *tracks[i], poses.frames) for i in self.ids}
+        tracks = {i: (poses.pos[i], _followed(poses.quat[i], assets.get(i), scene.quat0[i])) for i in self.ids}
+        self.points = {i: points(assets.get(i), assets) for i in self.ids}
+        pictures = {i: self.project(self.points[i], *tracks[i], poses.frames) for i in self.ids}
         self.first = {i: _leaves(p) for i, p in pictures.items()}  # row of `poses`, None: never moves
         self.last = {i: _arrives(p) for i, p in pictures.items()}  # None: never seen at rest
-        moving = [n for n in self.first.values() if n is not None]
+        moving = {i: n for i, n in self.first.items() if n is not None}
         if not moving:
-            raise ValueError("nothing moves in this clip")
-        start = max(min(moving) - 1, 0)
+            raise Refused("nothing_moves", f"{', '.join(self.ids) or 'no body'}: no motion, so no friction to read")
+        start = max(min(moving.values()) - 1, 0)
+        self.places = {
+            i: np.nanmedian(p[: self.first[i]][:AFTER], 0) for i, p in pictures.items() if self.first[i] != 0
+        }
+        lead = min(moving, key=moving.get)
+        self.lead = lead if moving[lead] else None  # moves first; None: something moves from the first frame on
+        self.leaves = _crossing(poses.t, pictures[lead], self.places[lead]) if self.lead else None  # s
         rest = max((n for n in self.last.values() if n is not None), default=len(poses.t) - 1)
         end = min(rest + AFTER, len(poses.t))
         self.frames, self.t = poses.frames[start:end], poses.t[start:end]
@@ -65,90 +71,125 @@ class Motion:
         for i in self.ids:
             rows = np.flatnonzero(np.isfinite(pictures[i][start:end]).all((1, 2)))
             if len(rows):
-                cover = self._cover(poses, i, corners[i], tracks[i], pictures[i], start + rows)
-                self.bodies.append(Seen(i, corners[i], rows, pictures[i][start + rows], cover, _whiten(cover)))
+                cover = self._cover(poses, i, tracks[i], pictures[i], start + rows)
+                white = np.linalg.inv(np.linalg.cholesky(cover))
+                self.bodies.append(Seen(i, self.points[i], rows, pictures[i][start + rows], white))
+        before = slice(None, max(start, 1))
+        self.start_sigma = {i: np.nanmedian(poses.sigma(i)[before], 0)[[0, 1, 5]] for i in self.ids}  # m, m, rad
+        self.size = sum(b.pixels.size for b in self.bodies)  # of a row of residuals
+        # variance of each residual when its body is off by one sigma all the time
+        self.lasting = np.concatenate(
+            self._groups(lambda b, rows: np.full(b.pixels[rows].size, 1 / b.pixels[0].size), lambda n: 1 / n)
+        )
 
-    def project(self, corners: np.ndarray, pos: np.ndarray, quat: np.ndarray, frames: np.ndarray) -> np.ndarray:
-        """(N, 8, 2) pixels."""
-        world = np.einsum("nij,kj->nki", geom.quat_to_mat(quat), corners) + pos[:, None]
+    def project(self, points: np.ndarray, pos: np.ndarray, quat: np.ndarray, frames: np.ndarray) -> np.ndarray:
+        """(N, K, 2) pixels."""
+        world = np.einsum("nij,kj->nki", geom.quat_to_mat(quat), points) + pos[:, None]
         if self.camera.T_world_cam.ndim == 2:
             return self.camera.project(world)[0] * self.scale
         return np.stack([self.camera.project(w, f)[0] for w, f in zip(world, frames)]) * self.scale
 
-    def _cover(self, poses: Poses, i: str, corners: np.ndarray, track, picture: np.ndarray, rows: np.ndarray):
-        pos, quat = track[0][rows], track[1][rows]
-        slope = np.empty((len(rows), 16, 6))
-        for k in range(6):  # 3 m along and 3 rad about the world axes, as `Poses.info` counts them
-            step = np.zeros((1, 3))
-            step[0, k % 3] = 1e-5
-            sides = [
-                self.project(corners, pos + s * step, quat, poses.frames[rows])
-                if k < 3
-                else self.project(corners, pos, geom.quat_mul(geom.rotvec_to_quat(s * step), quat), poses.frames[rows])
-                for s in (1, -1)
+    def _cover(self, poses: Poses, i: str, track: tuple, picture: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        """(N, 2K, 2K) px^2: S of the docstring above."""
+        (pos, quat), frames, size = (x[rows] for x in track), poses.frames[rows], picture[0].size
+        slope = np.empty((len(rows), size, 6))
+        for k, step in enumerate(1e-5 * np.eye(6)):  # 3 m along and 3 rad about the world axes, as `Poses.info`
+            ends = [
+                self.project(self.points[i], pos + d[:3], geom.quat_mul(geom.rotvec_to_quat(d[3:]), quat), frames)
+                for d in (step, -step)
             ]
-            slope[:, :, k] = (sides[0] - sides[1]).reshape(len(rows), 16) / 2e-5
+            slope[:, :, k] = (ends[0] - ends[1]).reshape(len(rows), size) / 2e-5
         weak = np.diag([1.0] * 3 + [0.1] * 3)  # 1 m and 3 rad: a direction that was not observed at all
         spread = np.linalg.inv(poses.info[i][rows] + weak)
-        speed = _speed(picture)[rows].reshape(len(rows), 16)  # px per frame
+        speed = _speed(picture)[rows].reshape(len(rows), size)  # px per frame
         return (
             np.einsum("nij,njk,nlk->nil", slope, spread, slope)
             + LATE**2 * np.einsum("ni,nj->nij", speed, speed)
-            + FLOOR**2 * np.eye(16)
+            + FLOOR**2 * np.eye(size)
         )
 
-    # --- a rollout against it ------------------------------------------------------------------------
+    # --- rollouts against it -------------------------------------------------------------------------
 
-    def errors(self, rollout: Rollout | None) -> list[np.ndarray]:
-        """Per body (N, 8, 2) px, simulated minus measured."""
-        found = []
-        for b in self.bodies:
-            if rollout is None:
-                found.append(np.full_like(b.pixels, UNSEEN))
-                continue
-            pos, quat = rollout.at(b.id, self.t[b.rows])
-            error = self.project(b.corners, pos, quat, self.frames[b.rows]) - b.pixels
-            found.append(np.clip(np.nan_to_num(error, nan=UNSEEN), -UNSEEN, UNSEEN))
-        return found
+    def errors(self, rollouts: Sequence[Rollout | None]) -> list[np.ndarray]:
+        """Per body (R, N, K, 2) px, simulated minus measured."""
+        good = [n for n, r in enumerate(rollouts) if r is not None]
+        found = [np.full((len(rollouts), *b.pixels.shape), UNSEEN) for b in self.bodies]
+        if good:
+            clock = rollouts[good[0]].t
+            for b, error in zip(self.bodies, found):
+                t = np.clip(self.t[b.rows], clock[0], clock[-1])
+                k = np.clip(np.searchsorted(clock, t, side="right") - 1, 0, len(clock) - 2)
+                u = ((t - clock[k]) / (clock[k + 1] - clock[k]))[:, None]
+                pos, quat = (
+                    np.stack([(1 - u) * x[k] + u * x[k + 1] for x in series])
+                    for series in ([rollouts[n].pos[b.id] for n in good], [rollouts[n].quat[b.id] for n in good])
+                )
+                at = self.project(
+                    b.points, pos.reshape(-1, 3), quat.reshape(-1, 4), np.tile(self.frames[b.rows], len(good))
+                )
+                error[good] = at.reshape(len(good), *b.pixels.shape) - b.pixels
+        return [np.clip(np.nan_to_num(e, nan=UNSEEN), -UNSEEN, UNSEEN) for e in found]
 
-    def residuals(self, rollout: Rollout | None) -> np.ndarray:
-        """One vector whose sum of squares is the loss: 1 when everything is off by one sigma."""
-        parts = {False: [], True: []}
-        for b, error in zip(self.bodies, self.errors(rollout)):
-            r = np.einsum("nij,nj->ni", b.white, error.reshape(len(error), 16))
-            size = np.sqrt((r**2).mean(1) / ROBUST**2)
-            r = r * np.sqrt(2 / (1 + np.sqrt(1 + size**2)))[:, None]  # its square is Charbonnier's 2c^2(sqrt(1+s^2)-1)
-            for resting, part in parts.items():
-                rows = (b.rows >= self.rest) == resting
-                if rows.any():
-                    part.append(r[rows].ravel() / np.sqrt(16 * rows.sum()))  # each body counts the same
-        full = [np.concatenate(p) / np.sqrt(len(p)) for p in parts.values() if p]
-        return np.concatenate(full) / np.sqrt(len(full))
+    def residuals(self, rollouts: Sequence[Rollout | None]) -> np.ndarray:
+        """(R, M): the sum of squares of a row is the loss, 1 when everything is off by one sigma."""
+        white = {}
+        for b, error in zip(self.bodies, self.errors(rollouts)):
+            r = np.einsum("nij,rnj->rni", b.white, error.reshape(*error.shape[:2], -1))
+            size = (r**2).mean(-1, keepdims=True) / ROBUST**2
+            white[b.id] = r * np.sqrt(2 / (1 + np.sqrt(1 + size)))  # squared: Charbonnier's 2 c^2 (sqrt(1 + s) - 1)
+        parts = self._groups(
+            lambda b, rows: white[b.id][:, rows].reshape(len(rollouts), -1) / np.sqrt(b.pixels[rows].size),
+            lambda n: n**-0.5,
+        )
+        return np.concatenate(parts, -1)
 
-    def scatter(self, rollouts: Sequence[Rollout | None]) -> None:
-        """Count what the engine scatters by itself: `rollouts` differ only by a hair's breadth in the start."""
-        good = [self.errors(r) for r in rollouts if r is not None]
-        for k, b in enumerate(self.bodies):
-            moved = np.stack([g[k].reshape(-1, 16) for g in good])
-            moved = moved - np.median(moved, 0)
-            moved = np.clip(moved, -50, 50)
-            b.white = _whiten(b.cover + np.einsum("rni,rnj->nij", moved, moved) / max(len(good) - 1, 1))
+    def _groups(self, part, share) -> list[np.ndarray]:
+        """`part(body, rows)` of every body in motion, then at rest; each body and each of the two groups counts the same."""
+        groups = [[(b, (b.rows >= self.rest) == resting) for b in self.bodies] for resting in (False, True)]
+        groups = [[(b, rows) for b, rows in g if rows.any()] for g in groups]
+        full = [g for g in groups if g]
+        return [part(b, rows) * share(len(g) * len(full)) for g in full for b, rows in g]
 
-    def table(self, rollout: Rollout | None) -> dict[str, dict[str, float]]:
-        """In px at 640 width, per body and for `all`: rms from the first motion to rest, and at rest."""
-        rows = {
-            b.id: (np.linalg.norm(e, axis=-1), b.rows >= self.rest) for b, e in zip(self.bodies, self.errors(rollout))
-        }
-        table = {i: {"moving": _rms(d[~rest]), "rest": _rms(d[rest])} for i, (d, rest) in rows.items()}
-        table["all"] = {
-            "moving": _rms(np.concatenate([d[~rest] for d, rest in rows.values()])),
-            "rest": _rms(np.concatenate([d[rest] for d, rest in rows.values()])),
-        }
-        return table
+    def off_place(self, rollout: Rollout) -> dict[str, float]:
+        """How far, in px, each body starts from where it was measured standing."""
+        start = {i: self._picture(rollout, i, slice(0, 1))[0] for i in self.places}
+        return {i: float(np.linalg.norm(p - self.places[i], axis=-1).mean()) for i, p in start.items()}
+
+    def late(self, rollout: Rollout) -> float:
+        """Frames by which the first body starts to move later than in the video; infinite when it never does."""
+        picture = self._picture(rollout, self.lead, slice(None))
+        return (_crossing(rollout.t, picture, picture[0]) - self.leaves) / self.step
+
+    def _picture(self, rollout: Rollout, i: str, samples: slice) -> np.ndarray:
+        frames = np.clip(np.searchsorted(self.camera.t, rollout.t[samples]), 0, len(self.camera.t) - 1)
+        return self.project(self.points[i], rollout.pos[i][samples], rollout.quat[i][samples], frames)
+
+    def table(self, rollouts: Sequence[Rollout | None]) -> dict[str, dict[str, float]]:
+        """In px at 640 width, per body and for `all`: rms over the runs, from the first motion to rest and at rest. What
+        was not measured has no entry."""
+        table: dict[str, dict[str, float]] = {}
+        every: dict[str, list[np.ndarray]] = {"moving": [], "rest": []}
+        for b, error in zip(self.bodies, self.errors(rollouts)):
+            far, rest = np.linalg.norm(error, axis=-1), b.rows >= self.rest
+            for name, d in (("moving", far[:, ~rest].ravel()), ("rest", far[:, rest].ravel())):
+                if d.size:
+                    table.setdefault(b.id, {})[name] = _rms(d)
+                    every[name].append(d)
+        return table | {"all": {name: _rms(np.concatenate(d)) for name, d in every.items() if d}}
+
+
+def points(asset: Asset, assets: Assets) -> np.ndarray:
+    """(K, 3) in the asset frame: what stands for the body in the picture."""
+    corners = box_corners(asset, assets)
+    if asset.symmetry == "sphere":
+        return corners.mean(0, keepdims=True)
+    if asset.symmetry == "axis_z":
+        return corners.mean(0) * [1, 1, 0] + [[0, 0, z] for z in (corners[:, 2].min(), corners[:, 2].max())]
+    return corners
 
 
 def box_corners(asset: Asset, assets: Assets) -> np.ndarray:
-    """(8, 3) corners, in the asset frame, of the box around the collision shapes."""
+    """(8, 3) corners of the box around the collision shapes."""
     points = []
     for s in asset.collision:
         if s.kind == "convex":
@@ -167,8 +208,16 @@ def box_corners(asset: Asset, assets: Assets) -> np.ndarray:
 SIGNS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
 
 
-def _track(poses: Poses, i: str, quat0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    return poses.pos[i], poses.quat[i]
+def _followed(quat: np.ndarray, asset: Asset, start: np.ndarray) -> np.ndarray:
+    """The turns of a box, each written so that it goes on from the one before and the first from the scene's start: a
+    tracker may give any of the turns that look the same."""
+    if asset.symmetry != "box" or len(asset.collision) != 1:
+        return quat
+    turns, found, last = geom.box_turns(np.array(asset.collision[0].size)), quat.copy(), start
+    for n in np.flatnonzero(np.isfinite(quat).all(1)):
+        same = geom.quat_mul(quat[n], turns)
+        found[n] = last = same[np.argmin(geom.quat_angle(same, last))]
+    return found
 
 
 def _leaves(picture: np.ndarray) -> int | None:
@@ -190,6 +239,17 @@ def _arrives(picture: np.ndarray) -> int | None:
     return None if away[-AFTER:].any() else int(np.flatnonzero(away)[-1]) + 1 if away.any() else 0
 
 
+def _crossing(t: np.ndarray, picture: np.ndarray, place: np.ndarray) -> float:
+    """When the corners are for good more than STILL from their place, between two samples."""
+    seen = np.isfinite(picture).all((1, 2))
+    t, far = t[seen], np.linalg.norm(picture[seen] - place, axis=-1).mean(-1)
+    still = np.flatnonzero(far <= STILL)
+    if not len(still) or still[-1] == len(far) - 1:
+        return float(np.inf if len(still) else t[0])
+    k = still[-1]
+    return float(t[k] + (STILL - far[k]) / (far[k + 1] - far[k]) * (t[k + 1] - t[k]))
+
+
 def _apart(picture: np.ndarray, place: np.ndarray) -> np.ndarray:
     return np.linalg.norm(picture - place, axis=-1).mean(-1) > STILL
 
@@ -203,12 +263,5 @@ def _speed(picture: np.ndarray) -> np.ndarray:
     return np.nan_to_num(both).sum(0) / np.maximum(count, 1)
 
 
-def _whiten(cover: np.ndarray) -> np.ndarray:
-    return np.linalg.inv(np.linalg.cholesky(cover))
-
-
 def _rms(d: np.ndarray) -> float:
-    return float(np.sqrt((d**2).mean())) if d.size else float("nan")
-
-
-Values = Mapping[str, float]
+    return round(float(np.sqrt((d**2).mean())), 2)
