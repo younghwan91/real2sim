@@ -35,10 +35,10 @@ def compare(job: Job) -> None:
     `debug` writes the clip's frame number into the corner of both panes. `sheet` lists frames of the clip: `sheet.png`
     in the report's folder shows them, real above simulated.
 
-    That video is for judges and tools. `show.mp4` beside it is for people (`show = false` leaves it out): titles, both
-    sides in real time, then the `event`, its first and its last frame, five times slower, then as one picture with a line
-    that travels across it, the recording on its left. An empty `event` is the whole clip. `credit` says in the footer
-    whose video it is.
+    That video is for judges and tools. `show.mp4` beside it is for people (`show = false` leaves it out): titles,
+    both sides in real time, then the `event`, its first and its last frame, five times slower, then as one picture
+    with a line that travels across it, the recording on its left. An empty `event` is the whole clip. `credit` says
+    in the footer whose video it is.
     """
     from . import show, video
 
@@ -75,7 +75,8 @@ def compare(job: Job) -> None:
     runtime=Runtime(cpu=4),
 )
 def film(job: Job) -> None:
-    """The render as a clip with the clock and the size of the real one, so that whatever reads a video can read a render."""
+    """The render as a clip with the clock and the size of the real one, so that whatever reads a video can read a
+    render."""
     import dataclasses
 
     from . import video
@@ -111,14 +112,14 @@ def film(job: Job) -> None:
     uses=("engines.{engine}",),
 )
 def physics(job: Job) -> None:
-    """The rollout against the tracked `poses` of the take it simulates, and beside it what the same numbers say about things
-    whose worth is known: `still`, a scene that never moves; `other_take`, a second real take (`other_poses`, through
-    `other_camera` when it has one of its own); and, run here from `scene`, `first_guess`, the unfitted `prior`, and
-    `wrong_friction`, the fitted `params` with every friction times 1.5.
+    """The rollout against the tracked `poses` of the take it simulates, and beside it what the same numbers say about
+    things whose worth is known: `still`, a scene that never moves; `other_take`, a second real take (`other_poses`,
+    through `other_camera` when it has one of its own); and, run here from `scene`, `first_guess`, the unfitted
+    `prior`, and `wrong_friction`, the fitted `params` with every friction times 1.5.
 
-    `scattered` says whether a pass was luck: the share of `scattered_runs` with the fitted `params` that end right when every body
-    starts elsewhere by its measuring error and no less than the floor. Right is the same arrangement, and resting places within
-    `rest_limit`, the limit of the clip's gate file."""
+    `scattered` says whether a pass was luck: the share of `scattered_runs` with the fitted `params` that end right
+    when every body starts elsewhere by its measuring error and no less than the floor. Right is the same arrangement,
+    and resting places within `rest_limit`, the limit of the clip's gate file."""
     import numpy as np
 
     from ..contract import load_engine
@@ -179,11 +180,11 @@ def physics(job: Job) -> None:
     outputs={"report": Report},
 )
 def preflight(job: Job) -> None:
-    """Whether a prediction is whole enough to be scored, asked before one of the few exams is spent on it. Nothing of the take
-    is read, only the prediction itself.
+    """Whether a prediction is whole enough to be scored, asked before one of the few exams is spent on it. Nothing of
+    the take is read, only the prediction itself.
 
-    Refuses a rollout that ends before the clip, a driver that passes without touching a body, and bodies that move before it
-    arrives. Without a driver there is no contact to wait for, and the report says so."""
+    Refuses a rollout that ends before the clip, a driver that passes without touching a body, and bodies that move
+    before it arrives. Without a driver there is no contact to wait for, and the report says so."""
     import numpy as np
 
     from . import motion as see
@@ -219,7 +220,8 @@ def preflight(job: Job) -> None:
     uses=("engines.{engine}", "engines.mujoco"),
 )
 def speed(job: Job) -> None:
-    """How many seconds of the scene the engine computes in a second, loading included, and MuJoCo on the same machine beside it.
+    """How many seconds of the scene the engine computes in a second, loading included, and MuJoCo on the same machine
+    beside it.
 
     Give it the unfitted `params`: values fitted for one engine are refused by every other."""
     from .speed import machine, one_scene
@@ -263,14 +265,15 @@ def speed(job: Job) -> None:
     uses=("engines.{engine}",),
 )
 def audit(job: Job) -> None:
-    """Whether `rollout` and `frames` were simulated and drawn, and not taken from the video. Refuses `short_cut` when a check fails;
-    a check whose inputs are missing is left out, and the report says so.
+    """Whether `rollout` and `frames` were simulated and drawn, and not taken from the video. Refuses `short_cut` when
+    a check fails; a check whose inputs are missing is left out, and the report says so.
 
-    `scene`, `params`, `poses`, `clip`, `masks` and `frames` belong to the take of the rollout. `tracked` is what the real clip's tracker
-    finds in the drawn frames (`evaluate.film`). `appearance` was made from the main take, `regained` has the colour gains of this one;
-    `assets` are the simulated things, `dressed` the drawn ones. A take that is `predicted` may only use numbers that hold for every
-    take: `fitted` is the fit's own `params`. `driver_frames` are the first and last frame that show how the driver moves; `exam` counts the
-    scores of a held-out take."""
+    `scene`, `params`, `poses`, `clip`, `masks` and `frames` belong to the take of the rollout. `tracked` is what the
+    real clip's tracker finds in the drawn frames (`evaluate.film`). `appearance` was made from the main take,
+    `regained` has the colour gains of this one; `assets` are the simulated things, `dressed` the drawn ones. A take
+    that is `predicted` may only use numbers that hold for every take: `fitted` is the fit's own `params`.
+    `driver_frames` are the first and last frame that show how the driver moves; `exam` counts the scores of a
+    held-out take."""
     import numpy as np
 
     from ..contract import load_engine, placed
@@ -347,29 +350,37 @@ def audit(job: Job) -> None:
         "assets": Assets,
         "poses": Poses,
         "rollout": Rollout,
+        "before": Frames,
     },
-    optional=("rollout",),
+    optional=("rollout", "before"),
     outputs={"report": Report},
     params={"crf": 14},
     runtime=Runtime(cpu=2),
 )
 def look(job: Job) -> None:
-    """What gives the drawn `frames` away beside the `clip`: smear and bend of fast outlines, light and shadow on the table, colours,
-    sharpness, the driver, and pixels that flicker. Film and drawing are measured by the same code, and `..._off` is how far they are
-    from each other.
+    """What gives the drawn `frames` away beside the `clip`: smear and bend of fast outlines, light and shadow on the
+    table, colours, sharpness, the driver, and pixels that flicker. Film and drawing are measured by the same code,
+    and `..._off` is how far they are from each other.
 
-    `rollout` is the motion the frames were drawn from; without it they were drawn at the tracked `poses`. A drawing of a part of the
-    clip is measured as far as it goes: numbers about things at rest need frames in which they are."""
+    `rollout` is the motion the frames were drawn from; without it they were drawn at the tracked `poses`. A drawing
+    of a part of the clip is measured as far as it goes: numbers about things at rest need frames in which they are.
+
+    `before` is an earlier drawing of the clip, or a few pictures of one. With it the report begins with the areas in
+    which the new one got worse; that is for whoever decides which to keep, and no gate."""
     import numpy as np
 
     from . import motion as see
     from . import picture as at
-    from . import video
+    from . import versions, video
 
     clip, frames, masks, camera, assets, poses = (
         job.load(name) for name in ("clip", "frames", "masks", "camera", "assets", "poses")
     )
     number, every = video.same_moments(clip, frames), np.arange(len(clip))
+    if before := job.load("before"):
+        earlier = video.same_moments(clip, before)
+        if not len(both := np.intersect1d(number, earlier)):
+            raise Refused("no_common_frame", "the earlier drawing has none of the frames of this one")
     moves = [see.film(source, assets, camera, every, clip.t) for source in (poses, job.load("rollout") or poses)]
     begin, rest = (
         min(see.starts(m).min() for m in moves),
@@ -378,7 +389,7 @@ def look(job: Job) -> None:
 
     def side(motion: see.Motion, read, shown: np.ndarray) -> at.Side:
         still, late = shown < begin - 1, shown > rest + 2
-        return at.Side(motion, read, shown[still], shown[~still & ~late], shown[late])
+        return at.Side(see.closed(motion), read, shown[still], shown[~still & ~late], shown[late])
 
     real = side(moves[0], video.reader(clip), every)
     drawn = side(moves[1], video.reader(frames, number, like=clip), number)
@@ -390,8 +401,15 @@ def look(job: Job) -> None:
         )
         metrics["real/still_identical_share"], metrics["still_identical_share"] = shares
         notes.append(
-            f"pixels that stay the same from one still frame to the next, after one encoder: film {shares[0]:.1%}, drawing {shares[1]:.1%}"
+            f"pixels that stay the same from one still frame to the next, after one encoder: film {shares[0]:.1%}, "
+            f"drawing {shares[1]:.1%}"
         )
+    if before:
+        when = {"start": both[both < begin - 1], "end": both[both > rest + 2]}
+        when["motion"] = np.setdiff1d(both, np.concatenate(list(when.values())))
+        readers = video.reader(clip), video.reader(before, earlier), video.reader(frames, number)
+        numbers, lines = versions.against(*readers, when, masks, camera, assets)
+        metrics, notes = metrics | numbers, [*lines, *notes]
     job.save("report", Report(metrics, notes=[f"drawn by {frames.renderer} ({frames.mode})", *notes]))
 
 
