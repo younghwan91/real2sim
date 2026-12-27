@@ -8,7 +8,8 @@ What is different from the rigid scenes of `__init__.py`:
   to be, and at rest that does not matter.
 - **The shape without load** is found before each run (`_unloaded`), from the shape as it is seen and the numbers of the
   candidate, and kept for candidates with the same numbers. A pillow then starts within 0.1 mm of the seen shape and
-  moves by less than that in three seconds, as long as the shapes in the scene do not overlap.
+  moves by less than that in three seconds, as long as the shapes in the scene do not overlap. What does not lie still where it
+  was seen, because it falls or hangs, would start somewhere else: such a run is given up, with a warning.
 - **Triangles touch, not tetrahedra.** MuJoCo 4.2.0 loses contacts between the tetrahedra of a flex and any other shape,
   each for a single step: between a cube of foam and a plate in 13 of 235 steps, at most 4 of 25. A node that is pressed
   and has lost its contact is millimetres deep in the other thing one step later, 7.3 mm there. The triangles of the
@@ -50,11 +51,13 @@ TOUCH = 2  # contact bit of flexes: they touch each other and all geoms, geoms s
 ROUNDS = ((1, 0.1), (1, 0.1), (1, 0.1), (1, 0.05), (20, 0.0125), (20, 0.0125), (20, 0.0125))
 CLOSE = 1e-4  # m; when settling moves no node further than this from where it was seen, the search is over
 SINK = 1e-4  # m; how deep a thing lies in what carries it when the search begins
+AWAY = 5e-3  # m; what has to start further than this from where it was seen does not lie still there
 PUSH, STOP = 20.0, 100.0  # of contacts, in units of the step: overlaps go within some 5 steps and nothing bounces
 SLIDES = 0.02  # m/s
 LIFT = 10.0  # m; rigid things are taken this far away while the unloaded shape is looked for
 SKIN = 1e-4  # m; the triangles of a surface touch at this distance, and the table lies lower by as much for them
 THICK = 0.05  # m, half of a table top
+SKEW = 0.02  # m; how far the corners of a table top may be from those of a rectangle
 SHEET = 3e-4  # m; thickness of a cover in MuJoCo's cells: only its product with the stiffness counts
 
 
@@ -160,6 +163,11 @@ class SoftSimulator(Simulator):
         data = mujoco.MjData(model)
         things = [Thing(self, model, i, nodes, values) for i, nodes in scene.soft0.items()]
         starts = self._unloaded(model, data, things, values)
+        for thing, start in zip(things, starts):
+            if (off := np.linalg.norm(start - thing.seen, axis=1).max()) > AWAY:
+                why = f"{thing.name} does not lie still where it was seen and would start {1e3 * off:.0f} mm away"
+                warnings.warn(f"a run is given up: {why}", stacklevel=2)
+                return None
         times = scene.t0 + np.arange(-(-(len(clock) - 1) * self.steps // self.samples) + 1) * self.dt
         mujoco.mj_resetData(model, data)
         for thing, start in zip(things, starts):
@@ -430,13 +438,24 @@ def _step(model: mujoco.MjModel, data: mujoco.MjData, things: Sequence[Thing]) -
 
 def _board(corners: np.ndarray) -> tuple[np.ndarray, float, np.ndarray]:
     """Middle, turn and half sizes of the rectangle that four corners in a row come closest to."""
+    if len(corners) != 4:
+        raise Refused(
+            "no_rectangle", f"the table top has {len(corners)} corners; under soft things it has to be a rectangle"
+        )
     sides = np.roll(corners, -1, 0) - corners
     along, across = sides[0] - sides[2], sides[1] - sides[3]
     across_turned = np.array([across[1], -across[0]]) * np.sign(along @ [across[1], -across[0]])
     way = along + across_turned
     lengths = np.linalg.norm(sides, axis=1)
     half = np.array([lengths[0] + lengths[2], lengths[1] + lengths[3]]) / 4
-    return corners.mean(0), float(np.arctan2(way[1], way[0])), half
+    middle, turn = corners.mean(0), float(np.arctan2(way[1], way[0]))
+    there = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half
+    there = middle + there @ [[np.cos(turn), np.sin(turn)], [-np.sin(turn), np.cos(turn)]]
+    if (off := np.linalg.norm(there - corners, axis=1).max()) > SKEW:
+        raise Refused(
+            "no_rectangle", f"the corners of the table top are up to {100 * off:.0f} cm off the nearest rectangle"
+        )
+    return middle, turn, half
 
 
 def _whole(nodes: np.ndarray, move: np.ndarray) -> np.ndarray:

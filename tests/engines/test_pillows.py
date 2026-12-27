@@ -177,6 +177,32 @@ def test_two_pillows_that_touch_stand_still(tmp_path: Path) -> None:
         assert moved(made, name) < 5e-4
 
 
+@pytest.mark.parametrize("turn", [0.0, 0.6])
+def test_a_table_carries_a_soft_block_up_to_its_edge(turn: float, tmp_path: Path) -> None:
+    """The edge lies at 0.1 m, the block is 0.1 m wide. With its middle 2 cm inside it stays; 2 cm outside it would fall, and a run
+    can only start with what lies still."""
+    way = np.array([[np.cos(turn), np.sin(turn)], [-np.sin(turn), np.cos(turn)]])  # rows: along the table's two sides
+    corners = (np.array([[-0.1, -0.2], [0.1, -0.2], [0.1, 0.2], [-0.1, 0.2]]) @ way).tolist()
+    nodes, cells = grid((0.1, 0.1, 0.1), (2, 2, 2))
+    inside, outside = (np.concatenate([(nodes[:, :2] + [x, 0]) @ way, nodes[:, 2:]], 1) for x in (0.08, 0.12))
+    stays = simulate(
+        scene(tmp_path / "in", 0.6, {"block": (inside, cells)}, support=corners), FOAM, ROUGH, {"block": 30.0}
+    )
+    assert moved(stays, "block") < 2e-3
+    falls = scene(tmp_path / "out", 0.6, {"block": (outside, cells)}, support=corners)
+    with pytest.warns(UserWarning, match="block does not lie still where it was seen"):
+        assert load_engine("mujoco", falls, params(falls, FOAM, ROUGH, {"block": 30.0})).run([{}]) == [None]
+
+
+def test_a_soft_thing_in_the_air_is_not_put_down_silently(tmp_path: Path) -> None:
+    """A millimetre is what the shape of a real thing may be off; from 5 mm on it is another start than the one that was seen."""
+    nodes, cells = grid((0.1, 0.1, 0.1), (2, 2, 2))
+    low, high = (scene(tmp_path / str(up), 0.1, {"block": (nodes + [0, 0, up], cells)}) for up in (0.001, 0.02))
+    assert simulate(low, FOAM, ROUGH, {"block": 30.0}).soft["block"][0, :, 2].min() == pytest.approx(0, abs=1e-4)
+    with pytest.warns(UserWarning, match="block does not lie still where it was seen and would start 20 mm away"):
+        assert load_engine("mujoco", high, params(high, FOAM, ROUGH, {"block": 30.0})).run([{}]) == [None]
+
+
 # --- the rope ----------------------------------------------------------------------------------------
 
 
@@ -265,6 +291,9 @@ def test_what_it_cannot_do_it_refuses(tmp_path: Path) -> None:
     held = Soft("solid", material="foam", patches={"grip": [7]})
     rope = Rope("strap", "block", None, [0, 0, 1], speed=0.1, start=0.0, patch="grip")
     assert refusal(dataclasses.replace(good, soft={"block": held}, ropes=[rope]), full) == "rope_on_soft"
+    square = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+    for table in (square[:3], [*square[:2], [0.9, 1.0], [-0.9, 1.0]]):
+        assert refusal(dataclasses.replace(good, support=table), full) == "no_rectangle"
     two = scene(tmp_path / "two", 0.1, {"block": (nodes, cells), "other": (nodes + [1, 0, 0], cells)})
     assert refusal(two, params(two, FOAM, {"foam__support": 0.5})) == "no_friction"
     two = dataclasses.replace(two, surfaces={"block": "foam", "other": "wool"})
