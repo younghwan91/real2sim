@@ -1,5 +1,6 @@
 import dataclasses
 
+import cv2
 import numpy as np
 import pytest
 
@@ -88,6 +89,31 @@ def test_a_moving_camera_is_refused(still, tmp_path):
     moved = np.stack([np.roll(frame, i // 15, axis=1) for i, frame in enumerate(frames)])  # 1 px every half second
     with pytest.raises(Refused, match="moving_camera"):
         run(film(moved, tmp_path), tmp_path)
+
+
+def test_a_still_camera_before_a_scene_in_which_nearly_everything_moves(tmp_path):
+    """All that has texture is a cushion that is pushed, but for the edge of the table. A box says where that is."""
+    grain = cv2.GaussianBlur(np.random.default_rng(0).normal(0, 60, (180, 340, 1)).astype(np.float32), (0, 0), 1.5)
+    picture = np.full((216, 384, 3), 150, np.float32)
+    picture[190:, 12:360] = 70  # the table, two of its corners in view
+    frames = []
+    for n in range(30):
+        frame = picture.copy()
+        frame[4:184, 6 + n // 10 : 346 + n // 10] += 4 * grain[..., None]
+        frames.append(frame.clip(0, 255).astype(np.uint8))
+    clip = film(np.stack(frames), tmp_path)
+    with pytest.raises(Refused, match="moving_camera"):
+        run(clip, tmp_path / "all")
+    corners = [[4, 186, 40, 212], [340, 186, 376, 212]]
+    out, notes = run(clip, tmp_path / "held", still_in=corners)
+    assert out.static_camera is True and notes["camera_moves_px"] < 0.1
+    slid = film(np.stack([np.roll(frame, n // 20, axis=1) for n, frame in enumerate(frames)]), tmp_path)
+    with pytest.raises(Refused, match="moving_camera"):
+        run(slid, tmp_path / "slid", still_in=corners)
+    with pytest.raises(Refused, match="nothing_to_hold"):
+        run(clip, tmp_path / "plain", still_in=[[100, 186, 200, 212]])  # one straight edge
+    with pytest.raises(ValueError, match="do not all lie in the picture"):
+        run(clip, tmp_path / "beside", still_in=[[300, 186, 400, 212]])
 
 
 def test_repeated_frames_are_refused(still, tmp_path):
