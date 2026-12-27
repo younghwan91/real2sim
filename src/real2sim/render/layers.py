@@ -13,6 +13,9 @@ but the light it sends to the rest of the scene is the plate as it is: nobody kn
 is outside the picture.
 
 With a `Paint` the surfaces are drawn in colour as well, and no pixel of the picture comes from the plate; see `paint.py`.
+
+A soft thing has no pose: the motion gives the vertices of its drawn mesh, and they are taken at as many moments of the exposure
+as their path needs. A `drawn` one, a strap, is a rigid thing whose pose follows from its rope.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import dataclasses
 import functools
 import hashlib
 import json
+import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,15 +44,20 @@ if TYPE_CHECKING:
 
 MARGIN = 0.12  # m of table around the things where their shadow and reflection still count
 STEPS = 32  # poses while the shutter is open, less one; fits `motion_steps` in inside.py
+STRAIGHT = 0.05  # px by which a soft thing may miss its path between two of the moments at which it is drawn
 KEPT = 64  # pictures of the surfaces alone, one per lamp or set of lamps
 FEATHER = 16  # px over which the effect of the things fades to nothing at the edge of what was drawn
 
 Crop = tuple[int, int, int, int]  # x0, y0, x1, y1 px
 Poses = dict[str, tuple[np.ndarray, np.ndarray]]  # body -> positions (N, 3), quaternions (N, 4)
+Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 moments, V, 3) m, world
 
 
 class Motion(Protocol):
     def at(self, object_id: str, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]: ...
+
+    def surface(self, assets: Assets, object_id: str, t: np.ndarray) -> np.ndarray:
+        """(*t.shape, V, 3) m, world: the vertices of the visual mesh. Only asked for things that are `soft`."""
 
 
 def layers(
@@ -78,15 +87,15 @@ def layers(
     scene = _scene(assets, camera if size is None else _resized(camera, size), look, motion, tuple(hide), paint)
     room = studio()
     room.load(scene)
-    poses = _poses(scene, motion, t, look.camera)
-    crop = _crop(scene, poses)
+    poses, bends = _poses(scene, motion, t, look.camera), _bends(scene, motion, t, look.camera)
+    crop = _crop(scene, poses, bends)
     seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
     if not per_light:
-        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed)
+        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed, bends)
     one = [[{**x, "radiance": [float(i == n)] * 3} for i, x in enumerate(scene.lamps)] for n in range(len(scene.lamps))]
     dark = [{**x, "radiance": [0.0] * 3} for x in scene.lamps]
     lit_by = [*((lamps, 0.0) for lamps in one), (dark, 1.0)]
-    return [room.picture(scene, lamps, glow, poses, crop, samples, seed) for lamps, glow in lit_by]
+    return [room.picture(scene, lamps, glow, poses, crop, samples, seed, bends) for lamps, glow in lit_by]
 
 
 # --- the scene ---------------------------------------------------------------------------------------
@@ -105,6 +114,7 @@ class Scene:
     still: Poses
     plate: np.ndarray  # (H, W, 3) the light that came from there, before the lens; background objects glow with it
     paint: dict[str, dict[str, np.ndarray]] | None  # part -> its pictures `color`, `shine` and `rest`, see `paint.py`
+    assets: Assets
 
 
 def _resized(camera: Camera, size: tuple[int, int]) -> Camera:
@@ -128,6 +138,7 @@ def _scene(
     if look.plate is None:
         raise Refused("no_plate", "the look has no picture of the empty scene")
     parts, corners, still = [], {}, {}
+    soft = {a.id for a in assets.items if a.soft}
 
     def add(name: str, body: str, role: str, mesh: meshes.Part) -> None:
         material = look.materials.get(name) or look.materials.get(name.partition("/")[0])
@@ -135,9 +146,9 @@ def _scene(
             raise Refused("no_material", f"nothing says what {name} looks like")
         corners[name] = _box(mesh.vertices)
         parts.append({"name": name, "body": body, "mesh": mesh, "plate": role in ("support", "static", "background"),
-                      "material": _material(material, look, role)})  # fmt: skip
+                      "soft": body in soft, "material": _material(material, look, role)})  # fmt: skip
 
-    add("support", "support", "support", _ground(eye))
+    add("support", "support", "support", _table(assets.support) if assets.support else _ground(eye))
     still["support"] = np.zeros((1, 3)), np.eye(4)[:1]
     for asset in assets.items:
         if asset.id not in hide:
@@ -162,7 +173,7 @@ def _scene(
     if paint:  # which may go on beyond the borders of the plate
         above, aside = ((n - m) // 2 for n, m in zip(eye.size[::-1], light.shape))
         light = np.pad(light, ((above, above), (aside, aside), (0, 0)), "edge")
-    return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures)
+    return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures, assets)
 
 
 @functools.lru_cache(64)
@@ -205,7 +216,8 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
     file = Path(look.textures).resolve() / m.base_color_texture
     if role == "support":  # nobody says how the picture lies on it; its mean is enough for the light it throws back
         return {**made, "base_color": geom.srgb_to_linear(media.read_image(file) / 255).mean((0, 1)).tolist()}
-    return {**made, "texture": str(file)}
+    own = file.with_name(f"{file.stem}.glow{file.suffix}")  # light it gives off by itself, on the same mesh
+    return {**made, "texture": str(file)} | ({"own": str(own)} if own.exists() else {})
 
 
 def _ground(camera: Camera) -> meshes.Part:
@@ -230,6 +242,13 @@ def _ground(camera: Camera) -> meshes.Part:
     return meshes.Part(vertices, faces, np.broadcast_to([0.0, 0.0, 1.0], (len(faces), 3, 3)).copy(), None)
 
 
+def _table(corners: list[list[float]]) -> meshes.Part:
+    """The table top with its outline, (x, y) counter-clockwise seen from above."""
+    vertices = np.column_stack([np.asarray(corners, float), np.zeros(len(corners))])
+    faces = np.array([[0, i, i + 1] for i in range(1, len(corners) - 1)])
+    return meshes.Part(vertices, faces, np.broadcast_to([0.0, 0.0, 1.0], (len(faces), 3, 3)).copy(), None)
+
+
 def _box(points: np.ndarray) -> np.ndarray:
     low, high = points.min(0), points.max(0)
     return np.where(np.indices((2, 2, 2)).reshape(3, -1).T, high, low)
@@ -242,7 +261,7 @@ def _poses(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Poses:
     """All poses while the shutter is open for any row; one pose for what stands still."""
     times = t + (p.shutter_s + p.readout_s) * (np.arange(STEPS + 1) / STEPS - 0.5)
     poses = dict(scene.still)
-    for body in {part["body"] for part in scene.parts if not part["plate"]}:
+    for body in {part["body"] for part in scene.parts if not part["plate"] and not part["soft"]}:
         pos, quat = _at(motion, body, times)
         known = np.flatnonzero(np.isfinite(pos).all(-1) & np.isfinite(quat).all(-1))
         if STEPS // 2 not in known:
@@ -255,7 +274,40 @@ def _poses(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Poses:
     return poses
 
 
-def _crop(scene: Scene, poses: Poses) -> Crop | None:
+def _bends(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Bends:
+    """Where the drawn vertices of the soft things are while the shutter is open: at one moment when nothing moves, else at so
+    many that twice as many would find them on straight lines."""
+    window = p.shutter_s + p.readout_s
+    eye, ahead = scene.camera.T()[:3, 3], scene.camera.T()[:3, 2]
+    bends = {}
+    for body in sorted({part["body"] for part in scene.parts if part["soft"]}):
+
+        def places(share: np.ndarray, body: str = body) -> np.ndarray:
+            return motion.surface(scene.assets, body, t + window * share)
+
+        middle = places(np.zeros(1))
+        near = max(float(((middle - eye) @ ahead).min()), 0.05)
+        least = STRAIGHT * near / scene.camera.K[0, 0]  # m
+        ends = places(np.array([-0.5, 0.5])) if window else middle
+        picked = middle
+        if np.linalg.norm(ends - middle, axis=-1).max() > least:
+            picked = np.concatenate([ends[:1], middle, ends[1:]])
+            while len(picked) <= STEPS:
+                count = len(picked) - 1
+                between = places((np.arange(count) + 0.5) / count - 0.5)
+                off = np.linalg.norm((picked[1:] + picked[:-1]) / 2 - between, axis=-1).max()
+                if off < least:
+                    break
+                both = np.empty((2 * count + 1, *picked.shape[1:]))
+                both[::2], both[1::2] = picked, between
+                picked = both
+        for part in scene.parts:
+            if part["body"] == body:
+                bends[part["name"]] = picked[:, part["mesh"].lines]
+    return bends
+
+
+def _crop(scene: Scene, poses: Poses, bends: Bends | None = None) -> Crop | None:
     """The part of the picture with the things, their mirror images and MARGIN of table around them."""
     points = []
     around = np.array([[x, y, 0.0] for x in (-MARGIN, MARGIN) for y in (-MARGIN, MARGIN)])
@@ -265,6 +317,9 @@ def _crop(scene: Scene, poses: Poses) -> Crop | None:
             at = np.einsum("tij,cj->tci", geom.quat_to_mat(quat), scene.corners[part["name"]]) + pos[:, None]
             at = at.reshape(-1, 3)
             points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
+    for places in (bends or {}).values():
+        at = _box(places.reshape(-1, 3))
+        points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
     if not points:
         return None
     pixels, depth = scene.camera.project(np.concatenate(points))
@@ -315,14 +370,18 @@ class Studio:
         plate = str(self._store("plate", scene.plate))
         materials = {p["name"]: p["material"] for p in scene.parts}
         materials |= {
-            name: {**m, "texture": self._texture(m["texture"])} for name, m in materials.items() if "texture" in m
+            name: {**m, **{k: self._texture(m[k]) for k in ("texture", "own") if k in m}}
+            for name, m in materials.items()
+            if "texture" in m
         }
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
         for name, pictures in (scene.paint or {}).items():
             files = {kind: str(self._store(kind, picture)) for kind, picture in pictures.items()}
             materials[name] = materials[name] | files
         shape = _digest(
-            scene.optics, scene.projector, [[p[k] for k in ("name", "body", "plate", "mesh")] for p in scene.parts]
+            scene.optics,
+            scene.projector,
+            [[p[k] for k in ("name", "body", "plate", "soft", "mesh")] for p in scene.parts],
         )
         if shape != self.shape:
             parts = [{**p, "mesh": str(self._mesh(p["mesh"])), "material": materials[p["name"]]} for p in scene.parts]
@@ -347,8 +406,9 @@ class Studio:
         self.lit_by = (lamps, glow)
 
     def picture(
-        self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int
-    ) -> Layers:
+        self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int,
+        bends: Bends | None = None,
+    ) -> Layers:  # fmt: skip
         self.shine(lamps, glow)
         bare = self.bare_light(scene, samples)
         height, width = bare.surface.shape
@@ -356,11 +416,12 @@ class Studio:
         light = bare.scattered.copy(), bare.mirrored.copy()
         if crop:
             here = np.s_[crop[1] : crop[3], crop[0] : crop[2]]
-            arrays = self._draw(["things", "with"], crop, samples, seed, poses)
+            arrays = self._draw(["things", "with"], crop, samples, seed, poses, bends=bends)
             drawn = arrays["things/Combined"]
             color[here], alpha[here] = drawn[..., :3], np.clip(drawn[..., 3], 0, 1)
             seen = np.clip(arrays["with/Combined"][..., 3] / np.maximum(bare.surface[here], 1e-3), 0, 1)
-            weight = _feather(crop, scene.camera.size)
+            # Beyond the end of a table there is nothing whose light could change, only what the denoiser made of nothing.
+            weight = _feather(crop, scene.camera.size) * np.clip(2 * bare.surface[here] - 1, 0, 1)[..., None]
             for whole, now in zip(light, _light(arrays, "with")):
                 now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here])
                 whole[here] += weight * (now - whole[here])
@@ -390,13 +451,21 @@ class Studio:
         return self.bare[key]
 
     def _draw(
-        self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False
-    ) -> dict[str, np.ndarray]:
+        self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False,
+        bends: Bends | None = None,
+    ) -> dict[str, np.ndarray]:  # fmt: skip
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
         plain = {body: [pos.tolist(), quat.tolist()] for body, (pos, quat) in poses.items()}
         what = {"out": str(out), "layers": names, "crop": list(crop), "samples": samples, "seed": seed}
-        took = self.blender.ask("draw", **what, poses=plain, pinhole=pinhole)
+        caches = {}
+        for number, (part, places) in enumerate((bends or {}).items()):
+            file = out.with_name(f"{out.name}-{number}.pc2")
+            _write_cache(file, places)
+            caches[part] = [str(file), len(places)]
+        took = self.blender.ask("draw", **what, poses=plain, bends=caches, pinhole=pinhole)
+        for cache, _ in caches.values():
+            Path(cache).unlink()
         self.took.append({"layers": names, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})
         file = out.with_suffix(".npz")
         with np.load(file) as arrays:
@@ -423,6 +492,14 @@ class Studio:
         if not path.exists():
             np.savez(path, **{k: v for k, v in vars(part).items() if v is not None})
         return path
+
+
+def _write_cache(path: Path, places: np.ndarray) -> None:
+    """(T, V, 3) as a PC2 file, which Blender's Mesh Cache modifier plays."""
+    moments, vertices = places.shape[:2]
+    with path.open("wb") as file:
+        file.write(struct.pack("<12siiffi", b"POINTCACHE2\0", 1, vertices, 0.0, 1.0, moments))
+        file.write(np.ascontiguousarray(places, "<f4").tobytes())
 
 
 def _light(arrays: dict[str, np.ndarray], name: str) -> list[np.ndarray]:

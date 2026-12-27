@@ -6,8 +6,11 @@
 # contact (frame 89) and the way of the hand up to frame 84. The fit looks at the frames after it; its result is one constant set of numbers. One of
 # them is a shape: how much lower the pillow's top lies before the weight than frame 0 lets one guess (`lower_m`), fitted on frames up to 130.
 #
-# mock-pillow.toml runs the same steps on a drawn clip whose truth is known. Until every module below is in the repository, only that one can
-# be checked and run: there the missing ones have stand-ins.
+# mock-pillow.toml runs the same steps on a drawn clip whose truth is known.
+#
+# The chain has not run in one go yet; docs/build.md, "Merged, not proven", says which steps have run by themselves. By estimate it takes 25 minutes
+# of 16 cores for the fit, 10 of one core for the engine, 4 in five containers with a graphics card for the pictures, and more than an hour
+# for the scores.
 
 [[objects]]
 id = "pillow"
@@ -137,10 +140,10 @@ inputs = { scene = "scene", params = "fit.params" }
 
 # ---- how it looks ----
 
-[steps.plate]
+[steps.plate] # `leave_out`: a hand lets a green card down on the right pillow, on a stick. It has no mask, so those places count as never seen
 use = "plate.build"
 inputs = { clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape" }
-params = { first = 48 }
+params = { first = 48, leave_out = [[850, 0, 1280, 420], [760, 270, 1280, 420]] }
 runtime = { where = "modal", cpu = 4 }
 
 [steps.light] # one window: after the event nothing lies where it was
@@ -148,9 +151,10 @@ use = "light.fit"
 inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place", appearance = "plate" }
 params = { still = [[0, 48]] }
 
-[steps.skin] # frame 0 on the pillow
+[steps.skin] # frame 0 on the pillow; the kettlebell from two frames before it touches
 use = "render.skin"
 inputs = { clip = "film", masks = "masks", camera = "shape", assets = "light", poses = "place", appearance = "light" }
+params = { photos = [0, 84] }
 
 [steps.frames]
 use = "render.frames"

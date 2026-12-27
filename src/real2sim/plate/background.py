@@ -26,6 +26,10 @@ SAME = 4.0  # levels: two pictures of one pixel that differ by less show the sam
 VOTES = 3  # so many frames must agree on what a pixel shows
 BESIDE = 30  # px next to the table over which the change of its light fades out
 CODES = geom.srgb_to_linear(np.arange(256) / 255).astype(np.float32)
+COARSE = 4  # px of the picture per pixel of the light on a wall, which changes slowly
+# Of the moments that show a place of the wall: brighter than so many is without a shadow, more is flicker
+BRIGHT = 0.85
+STEADY = 0.03  # share by which the exposure may move before levels of different frames cannot be compared
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
@@ -46,13 +50,16 @@ class Background:
 
 
 def background(
-    film: np.ndarray, masks: Masks, first: int = 60, last: int = 25, table: np.ndarray | None = None
-) -> Background:
+    film: np.ndarray, masks: Masks, first: int = 60, last: int = 25, table: np.ndarray | None = None,
+    wall: np.ndarray | None = None, leave_out: Sequence[Sequence[int]] = (),
+) -> Background:  # fmt: skip
     """The end of the clip (its `last` frames at rest), filled from the start (the `first` ones). `table` (H, W) says where
-    the picture shows the table; there the shadows and the glow of the things are evened out."""
+    the picture shows the table; there the shadows and the glow of the things are evened out. `wall` (H, W): scenery behind
+    things that shade it as long as the clip lasts, see `unshaded`. `leave_out`: boxes [x0, y0, x1, y1] of the picture in which
+    something without a mask is or throws its shadow; they count as never seen."""
     if len(masks.frames) != len(film):
         raise Refused("masks_incomplete", f"{len(masks.frames)} of {len(film)} frames have masks")
-    things = union(masks, "dynamic")
+    things = union(masks, "dynamic", "drawn")
     if not things.any():
         raise Refused("nothing_moves", "no dynamic object is visible")
     rest = rest_windows(masks)
@@ -61,6 +68,8 @@ def background(
     away, away_before = (away_from(things[frames].any(0)) for frames in (fallen, standing))
     drivers = union(masks, "driver")
     room, always = _room(things, drivers, between), away_from(drivers.all(0))
+    for x0, y0, x1, y1 in leave_out:
+        room[:, y0:y1, x0:x1] = 0
     beside = [away_from((things[frames] | drivers[frames]).any(0)) for frames in (fallen, standing)]
     del things, drivers
     gain = exposure(film, (room == 0).any(0), rest.start)
@@ -85,6 +94,8 @@ def background(
     if between:  # its light is that of no state: only the fine detail is worth keeping
         source, there = _state(film, room, gain, between, between)
         whole, done = carry_over(whole, done, source, there > 0, fade=np.inf)
+    if wall is not None:
+        whole = unshaded(whole, film, room, gain, wall & done)
     if table is None:
         return Background(invent(whole, done), np.where(done, count, 0), gain, rest)
 
@@ -105,6 +116,35 @@ def background(
         whole, done = np.where((table | edge)[..., None], even, whole), np.where(table, shown, done)
     whole = invent(invent(whole, done, table), done, ~table)
     return Background(whole, np.where(done, count, 0), gain, rest)
+
+
+def unshaded(plate: np.ndarray, film: np.ndarray, room: np.ndarray, gain: np.ndarray, wall: np.ndarray) -> np.ndarray:
+    """The plate with the wall as bright as it is when no thing shades it. A shadow only takes light away, and it moves with its
+    thing: so of all moments that show a place, one of the brightest counts. The grain is that of the plate."""
+    height, width = wall.shape
+    size = (width // COARSE, height // COARSE)
+    small = lambda x: cv2.resize(np.asarray(x, np.float32), size, interpolation=cv2.INTER_AREA)
+    picks = spread(range(len(film)), 48)
+    light = np.stack([small(CODES[film[f]] / gain[f]).mean(-1) for f in picks])
+    free = np.stack([small((room[f] == 255) & wall) > 0.99 for f in picks])
+    seen, count = free.any(0), free.sum(0)
+    if not seen.any():
+        return plate
+    known = seen.astype(np.float32)
+    pick = np.clip(np.ceil(BRIGHT * count).astype(int) - 1, 0, None)
+    reach = cv2.GaussianBlur(known, (0, 0), 1)
+    for _ in range(2):  # the first time the edges of the shadows in the plate leave a ripple of a few percent
+        base, states = np.maximum(small(plate).mean(-1), 1e-4), []
+        for now, there in zip(light, free):
+            weight = np.maximum(cv2.GaussianBlur(there.astype(np.float32), (0, 0), 1), 1e-3)
+            ratio = cv2.GaussianBlur(np.where(there, now / base, 0), (0, 0), 1) / weight
+            usual = np.median(ratio[there]) if there.any() else 1  # what `gain` got wrong
+            states.append(np.where(there, ratio / usual, np.inf))
+        best = np.take_along_axis(np.sort(states, axis=0), pick[None], 0)[0]
+        best = cv2.GaussianBlur(np.where(seen, best, 0).astype(np.float32), (0, 0), 1) / np.maximum(reach, 1e-3)
+        best = cv2.resize(np.where(reach > 0.05, best, 1), (width, height), interpolation=cv2.INTER_LINEAR)
+        plate = np.where(wall[..., None], plate * best[..., None], plate).astype(np.float32)
+    return plate
 
 
 # --- frames ----------------------------------------------------------------------------------------
@@ -222,13 +262,15 @@ def _past_unmasked(
     that continues the steady pixels around it is the background. Edges that both windows show are left alone: they
     flicker when the thing trembles that they belong to."""
     restless, slopes = np.zeros(room.shape[1:], bool), []
+    moves = np.abs(gain - 1).max() > STEADY  # below that the levels of the film serve as they are
+    freed = lambda f, where: _levels(CODES[film[f][where]] / gain[f]) if moves else film[f][where]
     for window, light, seen in states:
         level = _levels(light) @ LUMA
         free, same = np.zeros(level.shape, int), np.zeros(level.shape, int)
         for f in spread(window, 40):
             open_ = room[f] == 255
             free += open_
-            same += open_ & (np.abs(film[f] @ LUMA - level) <= SAME)
+            same += open_ & (np.abs(freed(f, ...) @ LUMA - level) <= SAME)
         restless |= seen & (same < 0.6 * free)
         slopes.append(np.stack([cv2.Sobel(level, cv2.CV_32F, 1, 0), cv2.Sobel(level, cv2.CV_32F, 0, 1)]) / 8)
     steep = np.minimum(*(np.linalg.norm(g, axis=0) for g in slopes))
@@ -241,13 +283,13 @@ def _past_unmasked(
         return restless, np.zeros((0, 3), np.float32), np.zeros(0, int)
     around = _levels(continued(light, restless, seen & ~restless)[restless])
     picks = spread(range(len(film)), 120)
-    values = np.stack([film[f][restless] for f in picks])
+    values = np.stack([freed(f, restless) for f in picks])
     open_ = np.stack([room[f][restless] for f in picks]) == 255
     level, target = values @ LUMA, around @ LUMA
     often = np.stack([(open_ & (np.abs(level - x) <= SAME / 2)).sum(0) for x in level])
     fits = np.maximum(1 - np.abs(level - target) / (1.5 * SAME), 0) * open_
     best = np.take_along_axis(values, np.argmax(often * fits, 0)[None, :, None], 0)[0]
-    clean, votes = _typical(values, open_, best, gain[picks], SAME / 2)
+    clean, votes = _typical(values, open_, best, np.ones(len(picks), np.float32) if moves else gain[picks], SAME / 2)
     found = (np.max(often * fits, 0) > 0) & (votes >= VOTES)
     clean[~found] = np.where(
         target[~found, None] > 0, geom.srgb_to_linear(around[~found] / 255), light[restless][~found]

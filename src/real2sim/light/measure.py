@@ -38,7 +38,7 @@ def still(clip: Clip, masks: Masks, frames: tuple[int, int], profile: CameraProf
     at = {int(f): n for n, f in enumerate(masks.frames)}
     known = [at[int(f)] for f in picks if int(f) in at]
     covered = np.zeros(masks.size[::-1], bool)
-    for name in masks.ids("dynamic", "driver"):
+    for name in masks.ids("dynamic", "driver", "drawn"):
         covered |= masks.mask(name)[known].any(0)
     middle = np.median(shown, axis=0) / 255
     return Still(int(picks[len(picks) // 2]), profile.to_linear(middle), _fitted(grown(covered, GROWN), size))

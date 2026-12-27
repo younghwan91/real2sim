@@ -83,7 +83,7 @@ def _device(scene) -> str:
 
 
 def build(camera: dict, plate: dict, parts: list, lamps: list) -> dict:
-    """`parts`: {name, body, mesh (npz), plate: whether the plate shows it, material}. Parts of one body move together.
+    """`parts`: {name, body, mesh (npz), plate: whether the plate shows it, soft, material}. Parts of one body move together.
     `plate`: the camera that saw the plate, {size, K, T}."""
     scene = bpy.context.scene
     projector.update(plate, same=all(plate[k] == camera[k] for k in ("size", "K", "T")))
@@ -97,6 +97,11 @@ def build(camera: dict, plate: dict, parts: list, lamps: list) -> dict:
         item["body"] = part["body"]
         item.rotation_mode = "QUATERNION"
         item.cycles.motion_steps = 5  # 33 poses while the shutter is open
+        if part["soft"]:  # Cycles only looks for other shapes of a mesh when a modifier can change it
+            cache = item.modifiers.new("bend", "MESH_CACHE")
+            cache.cache_format, cache.play_mode, cache.time_mode = "PC2", "CUSTOM", "FRAME"
+            cache.interpolation, cache.deform_mode = "LINEAR", "OVERWRITE"
+            cache.forward_axis, cache.up_axis = "POS_Y", "POS_Z"  # as they are
         group = bpy.data.collections["surfaces" if part["plate"] else "things"].objects
         group.link(item)
         item.pass_index = len(group)
@@ -166,6 +171,13 @@ def paint(materials: dict) -> dict:
             texture.image = bpy.data.images.load(m["texture"], check_existing=True)
             texture.image.colorspace_settings.name = "sRGB"
             tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
+            if "own" in m:
+                own = tree.nodes.new("ShaderNodeTexImage")
+                own.image = bpy.data.images.load(m["own"], check_existing=True)
+                own.image.colorspace_settings.name = "sRGB"
+                tree.links.new(own.outputs["Color"], shader.inputs["Emission Color"])
+                shader.inputs["Emission Strength"].default_value = 1.0
+                made.cycles.emission_sampling = "NONE"  # far too weak to be worth rays of its own
         elif "color" not in m:
             shader.inputs["Base Color"].default_value = (*m["base_color"], 1.0)
         where = _seen_at(tree) if "color" in m or "glows" in m else None
@@ -303,18 +315,22 @@ def light(lamps: list, glow: float = 1.0) -> dict:
 # --- pictures ----------------------------------------------------------------------------------------
 
 
-def draw(out: str, layers: list, crop: list, samples: int, seed: int, poses: dict, pinhole: bool = False) -> dict:
-    """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing;
-    a body that is not in it is not drawn. `pinhole`: without the blur of the lens. Writes `out`.npz with the arrays of
-    `crop` = [x0, y0, x1, y1]."""
+def draw(
+    out: str, layers: list, crop: list, samples: int, seed: int, poses: dict, bends: dict, pinhole: bool = False
+) -> dict:
+    """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
+    `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. What is in neither is not drawn.
+    `pinhole`: without the blur of the lens. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
     began = time.perf_counter()
     scene = bpy.context.scene
     scene.cycles.samples, scene.cycles.seed = samples, seed
     camera = scene.camera.data
     camera.dof.use_dof = camera["has_lens"] and not pinhole
     for item in (*bpy.data.collections["things"].objects, *bpy.data.collections["surfaces"].objects):
-        item.hide_render = item["body"] not in poses
-        if not item.hide_render:
+        item.hide_render = item["body"] not in poses and item.name not in bends
+        if item.name in bends:
+            _bend(item, *bends[item.name])
+        elif not item.hide_render:
             _place(item, *poses[item["body"]])
     for layer in scene.view_layers:
         layer.use = layer.name in layers
@@ -347,6 +363,18 @@ def _place(item, positions: list, quaternions: list) -> None:
         frame = FRAME - 0.5 + k / (len(positions) - 1)
         item.keyframe_insert("location", frame=frame)
         item.keyframe_insert("rotation_quaternion", frame=frame)
+
+
+def _bend(item, path: str, moments: int) -> None:
+    item.animation_data_clear()
+    cache = item.modifiers["bend"]
+    cache.filepath, cache.eval_frame = path, 0.0
+    item.cycles.use_deform_motion = moments > 1
+    if moments > 1:
+        item.cycles.motion_steps = (moments - 1).bit_length() - 1  # Cycles takes 2 ** steps + 1 moments
+        for k in range(moments):  # one key for each, or the curve between two of them would decide what comes when
+            cache.eval_frame = k
+            cache.keyframe_insert("eval_frame", frame=FRAME - 0.5 + k / (moments - 1))
 
 
 def _read(path: str, size: list) -> dict:

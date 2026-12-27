@@ -97,6 +97,25 @@ def table_of(camera: Camera, assets: Assets, poses: Poses | None) -> np.ndarray:
     return (rays[..., 2] < 0) & (away_from(hidden > 0) > max(0.005 * width, 2))
 
 
+def wall_of(camera: Camera, assets: Assets, table: np.ndarray) -> np.ndarray:
+    """(H, W) bool: pixels whose background is a flat `background` object and not the table."""
+    width, height = camera.size
+    shown = np.zeros((height, width), np.uint8)
+    for asset in assets.items:
+        if asset.role == "background":
+            solid = read_obj(assets.visual_path(asset.id))
+            for face in solid.vertices[solid.faces]:
+                pixel, depth = camera.project(_above(face))
+                if len(pixel) and depth.min() > 0:
+                    cv2.fillConvexPoly(shown, np.round(np.clip(pixel, -1e4, 1e4) - 0.5).astype(np.int32), 1)
+    if assets.support:
+        ring = np.column_stack([np.array(assets.support), np.zeros(len(assets.support))])
+        pixel, _ = camera.project(ring)
+        table = np.zeros((height, width), np.uint8)
+        cv2.fillPoly(table, [np.round(np.clip(pixel, -1e4, 1e4) - 0.5).astype(np.int32)], 1)
+    return (shown > 0) & ~(table > 0)
+
+
 def _above(face: np.ndarray) -> np.ndarray:
     """The part of a flat face with z >= 0."""
     kept = []
