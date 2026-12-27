@@ -24,6 +24,7 @@ from .data import FPS, Event, Take, mean
 SIGMA = [5e-5] * 3 + [1e-3] * 3  # m and rad of one pose
 WINDOW = 7  # samples: 0.2 s, as long as `scene.build` looks
 HELD = 1e-3  # m, a body that moves less than this in the window was not let go in it
+DIGITS = 9  # of the numbers for an engine, see `snapped`
 
 
 @dataclasses.dataclass
@@ -83,7 +84,7 @@ def scene(event: Event, first: First, folder: Path) -> Scene:
     }
     if not inputs["assets"].exists():
         event.assets.save(inputs["assets"])
-    params = {"t0": first.t0} | ({"driver_frames": [0, 4]} if event.driven else {})
+    params = {"t0": float(snapped(first.t0))} | ({"driver_frames": [0, 4]} if event.driven else {})
     call(build, inputs, folder, params)
     made = Scene.load(folder / "scene")
     if event.driven:
@@ -92,7 +93,15 @@ def scene(event: Event, first: First, folder: Path) -> Scene:
         made = dataclasses.replace(made, driver_pos={event.part: pos}, driver_quat={event.part: quat})
     if first.linvel is not None:
         made = dataclasses.replace(made, linvel0={event.body: first.linvel}, angvel0={event.body: first.angvel})
-    return made
+    numbers = "pos0", "quat0", "linvel0", "angvel0", "driver_pos", "driver_quat"
+    return dataclasses.replace(made, **{n: {i: snapped(x) for i, x in getattr(made, n).items()} for n in numbers})
+
+
+def snapped(x: np.ndarray | float) -> np.ndarray:
+    """To the next multiple of 2^-30, a nanometre. The last digit that numpy finds depends on the kind of computer, and an
+    engine can make centimetres of it: one that let a cube hop on a tilting board did. Not to a round decimal: the recordings
+    are decimals, and what lies half way between two would again go either way."""
+    return np.round(np.asarray(x) * 2.0**30) / 2.0**30 + 0.0  # and no -0
 
 
 def path(event: Event, rollout: Rollout) -> np.ndarray:
