@@ -15,7 +15,7 @@ from real2sim.core.discover import discover
 from real2sim.core.recipe import RecipeError, load
 
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
-COMING = {"pillow": {"render.skin"}}  # recipes that name modules which are still to come
+COMING: dict[str, set[str]] = {}  # {recipe: modules that it names and that are still to come}
 
 
 @pytest.fixture(scope="module")

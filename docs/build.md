@@ -33,9 +33,9 @@ on results in the stage, which is not in the repository.
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
-| `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
+| `render` | `render.skin`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `appearance`: what moves is painted with pictures of it from before the event; `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile). Behind things that lie in the picture to the end the wall is taken as bright as when nothing shades it; `leave_out` names boxes in which something has no mask; `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
-| `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
+| `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance`. With two still windows, before and after the event, or with one, for a clip whose things never leave the picture: then something rigid has to throw a shadow on the scenery behind it, or it refuses (`no_shadow`) |
 | `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.bends`: `rollout`, `clip`, `masks`, `poses`, `camera`, `assets`, and `tracks`, `scene`, `params` when they are there → `report`: a thing that bends beside the film; `evaluate.cloth`: `frames`, `rollout`, `clip`, `masks`, `camera`, `assets`, `poses`, and `scene` when it is there → `report`: how it looks beside the film; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
@@ -104,6 +104,14 @@ track, and a look put together by a script. It was not drawn again.
 - `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
   weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
   front page, its stick and tape are farther.
+
+- **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
+  `sysid.soft` with the engine itself, and the steps that ask SuperDex again for the scores, in its container. A whole run takes by estimate 25 minutes of 16
+  cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers with a graphics card for the pictures, and more than an hour for the scores.
+  The fine folds of the cloth are no part of it: `bench/soft` presses them afterwards, 5 minutes on a graphics card.
+- `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
+  made with scripts from the same run they are 1.0 level apart in the median at frame 88 and 1.7 at frame 200 (95 %: 7.0 and 11.3). The clip itself is 13 to 14
+  levels away from both at the end.
 
 ## Facts about the clip, all measured
 

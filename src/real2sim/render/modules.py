@@ -1,4 +1,5 @@
-"""`render.frames`: the rollout as the clip's camera would have filmed it. Draws with Blender 5.3.1 (GNU GPL)."""
+"""`render.skin`: what the things that move are painted with. `render.frames`: the rollout as the clip's camera would have filmed it.
+Both draw with Blender 5.3.1 (GNU GPL)."""
 
 from __future__ import annotations
 
@@ -7,13 +8,46 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ..contract import Appearance, Assets, Camera, Frames, Job, Refused, Rollout, Runtime, module
+from ..contract import Appearance, Assets, Camera, Clip, Frames, Job, Masks, Poses, Refused, Rollout, Runtime, module
 
 if TYPE_CHECKING:
     from .paint import Paint
 
 CHUNK = 8  # frames of one call; each call starts a Blender of its own, which takes as long as two or three frames
 PREVIEW = 16  # samples
+
+
+@module(
+    "render.skin",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, "appearance": Appearance},
+    outputs={"appearance": Appearance},
+    params={
+        "frame": 0,  # everything lies still in it; the soft things carry its picture
+        "photos": None,  # frames in which the rigid things are photographed, [0, 84]; None: `frame` alone
+        "turns": 3,  # how often the drawing of `frame` is compared with the film
+        "samples": 96,
+    },
+    runtime=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=12, timeout_s=900),
+)
+def skin(job: Job) -> None:
+    """Textures for everything that moves, under the lamps of `appearance`. A soft thing: the picture of one still frame, as paint and
+    as light of its own. A rigid one that has texture coordinates and a mask in the named frames: photographs of it. What none of them
+    shows keeps the paint it came with."""
+    from .skin import Dresser
+
+    clip, masks, camera, assets, poses, look = (job.load(name) for name in job.module.inputs)
+    p = job.params
+    photos = p["photos"] or [p["frame"]]
+    if not all(0 <= n < len(clip) for n in (p["frame"], *photos)):
+        raise Refused("no_such_frames", f"the clip has the frames 0 to {len(clip) - 1}")
+    dresser = Dresser(clip, masks, camera, assets, poses, look, job.scratch / "textures", p["frame"], p["samples"])
+    for n, asset in enumerate(a for a in assets.items if a.soft):
+        job.note(**{asset.id: dresser.soft(asset.id, p["turns"], seed=n)})
+    for asset in assets.items:
+        if asset.role in ("dynamic", "driver", "drawn") and not asset.soft and asset.id not in dresser.hidden:
+            job.note(**{asset.id: dresser.rigid(asset.id, photos)})
+    job.save("appearance", dresser.look)
+    job.note(not_painted=dresser.hidden)
 
 
 @module(
@@ -42,6 +76,10 @@ def frames(job: Job) -> None:
     last = camera.t[numbers[-1]]
     if last > rollout.t[-1] + 1e-3:
         raise Refused("rollout_too_short", f"it ends at {rollout.t[-1]:.3f} s, the last frame is at {last:.3f} s")
+    # A thing led along the film's way instead of by its own physics is a question to an engine, never a film.
+    led = [i for i in rollout.driver_force if job.load("assets").get(i).role != "driver"]
+    if led:
+        raise Refused("no_result", f"{', '.join(led)} was moved by hand in this rollout")
     paint = job.map(mix_paint, [None])[0] if job.params["mode"] == "full" else None
     done = job.map(draw, [(numbers[i : i + CHUNK], paint) for i in range(0, len(numbers), CHUNK)])
     images = job.scratch / "images"
@@ -76,15 +114,20 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
 
     from .layers import layers, studio
     from .paint import without_plate
+    from .surfaces import filmed, settled
 
     began = time.perf_counter()
     assets, camera, look, rollout = (job.load(name) for name in ("assets", "camera", "appearance", "rollout"))
     numbers, paint = what
     samples = PREVIEW if job.params["mode"] == "preview" else job.params["samples"]
+    rest = None
+    if not paint and filmed(look) is not None:  # the run begins as the film did, with everything at rest
+        rest = layers(assets, camera, look, rollout, float(rollout.t[0]), samples=samples)
     with ThreadPoolExecutor(1) as darkroom:  # develops one picture while the next one is drawn
         waiting = []
         for n in numbers:
             now = layers(assets, camera, look, rollout, float(camera.t[n]), samples=samples, paint=paint)
+            now = settled(now, rest, look) if rest else now
             waiting.append(darkroom.submit(develop, now, without_plate(now, look) if paint else look, n))
         pictures = [picture.result() for picture in waiting]
     if paint:  # no pixel is a real one

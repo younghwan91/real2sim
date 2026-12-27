@@ -10,7 +10,9 @@ from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refu
     inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, "appearance": Appearance},
     outputs={"assets": Assets, "appearance": Appearance},
     params={
-        "still": None,  # [[first, end], [first, end]]: frames in which only the driver moves, before and after the event
+        # [[first, end], [first, end]]: frames in which only the driver moves, before and after the event. A single window: nothing
+        # lies still again after it, and the lamps are told from the shading of what is soft and the shadows on the scenery
+        "still": None,
         "rounds": 2,  # of drawing and solving; 0: only what the shadows and the mean colours tell
         "clean": 10,  # frames of each window from which the plate is worked out again
     },
@@ -22,13 +24,21 @@ def light_fit(job: Job) -> None:
     per paint make the drawings equal to the two still pictures, and the empty scene equal to the plate. Of `appearance` only
     the plate and the camera are used: lamps and materials are found from nothing. `assets` goes through as it came; the
     textures are in `appearance` and hold only for these meshes."""
-    from . import fit
+    from . import fit, one
 
     clip, masks, camera, assets, poses, look = (job.load(name) for name in job.module.inputs)
     if not job.params["still"]:
         raise Refused("no_still_frames", "the param `still` names the frames in which only the driver moves")
     if look.plate is None:
         raise Refused("no_plate", "the look has no picture of the empty scene")
+    if len(job.params["still"]) == 1:
+        stage = one.Stage(clip, masks, camera, assets, poses, look, tuple(job.params["still"][0]))
+        lights, about = one.find(stage)
+        look, plain = one.dressed(stage, lights, job.scratch / "textures")
+        job.save("appearance", look)
+        job.save("assets", assets)
+        job.note(**about, **plain, frame=stage.still.frame, not_there=stage.hidden)
+        return
     bench = fit.bench(clip, masks, camera, assets, poses, look, job.params["still"])
     look, lens = fit.focused(bench, look)
     look, found = fit.first(bench, look)
