@@ -22,7 +22,9 @@ def judged(tracks: Tracks, film, thing: str) -> tuple[np.ndarray, np.ndarray]:
 
 @pytest.fixture(scope="module")
 def played_back(soft, soft_inputs, tmp_path_factory):
-    """The module with RoboTracker (Apache-2.0), whose answers for this film were kept from a run on a GPU."""
+    """The module with RoboTracker (Apache-2.0), whose answers for this film were kept from a run on a GPU; and which places those
+    are answers for. Another ffmpeg makes another file of the same pictures, and some places are then chosen a few px
+    beside the stored ones: the stand-in does not see them."""
     if not KEPT.exists():
         pytest.skip("uv run python scripts/dev/fetch_clip.py mock-soft")
     kept = np.load(KEPT) / (64, 64, 1000)
@@ -30,19 +32,26 @@ def played_back(soft, soft_inputs, tmp_path_factory):
     zoom = np.array(robotracker.SIZE) / (x1 - x0, y1 - y0)
 
     def run(clip, places):
-        away = np.linalg.norm(places[:, None] / zoom + (x0, y0) - kept[0, :, :2], axis=-1)
-        assert len(clip) == len(kept) and away.min(1).max() < 3  # other places need another run
-        mine = kept[:, away.argmin(1)]
-        return places + (mine[..., :2] - mine[0, :, :2]) * zoom, mine[..., 2]
+        assert len(clip) == len(kept)
+        nearest, known = answered(places / zoom + (x0, y0))
+        mine = kept[:, nearest]
+        return places + (mine[..., :2] - mine[0, :, :2]) * zoom, mine[..., 2] * known
+
+    def answered(uv):
+        away = np.linalg.norm(uv[:, None] - kept[0, :, :2], axis=-1)
+        return away.argmin(1), away.min(1) < 3.1  # px; places lie on whole pixels, so rounding decides nothing here
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(robotracker, "load", lambda: run)
         job = call(modules.with_robotracker, soft_inputs, tmp_path_factory.mktemp("track"), SOFT)
-    return job, Tracks.load(job.outputs["tracks"])
+    tracks = Tracks.load(job.outputs["tracks"])
+    known = answered(tracks.uv[0])[1]
+    assert known.mean() > 0.85, "this is another film than the one the answers belong to"
+    return job, tracks, known
 
 
 def test_the_tracks_are_where_the_truth_is_and_the_sigma_says_how_far_off(soft, played_back):
-    _, tracks = played_back
+    _, tracks, _ = played_back
     for thing, median, most in (("sheet", 0.06, 0.3), ("ball", 0.3, 2.5)):
         off, sigma = judged(tracks, soft, thing)
         away = np.linalg.norm(off, axis=1)
@@ -52,8 +61,8 @@ def test_the_tracks_are_where_the_truth_is_and_the_sigma_says_how_far_off(soft, 
 
 
 def test_places_that_something_passed_in_front_of_are_found_again(soft, played_back):
-    _, tracks = played_back
-    on = tracks.object == 0
+    _, tracks, known = played_back
+    on = known & (tracks.object == 0)
     assert not tracks.visible[:, on].all(0).any()  # the bar hid every one of them
     assert tracks.visible[-1, on].mean() > 0.95
     hidden = np.isfinite(tracks.uv[:, on, 0]) & ~tracks.visible[:, on]
@@ -61,11 +70,11 @@ def test_places_that_something_passed_in_front_of_are_found_again(soft, played_b
 
 
 def test_the_job_says_what_was_chosen_refused_and_kept(played_back):
-    job, tracks = played_back
+    job, tracks, known = played_back
     assert job.notes["tracker"] == "robotracker" and job.notes["start"] == {"sheet": 0, "ball": 0}
     assert job.notes["chosen"]["sheet"] == (tracks.object == 0).sum() and job.notes["refused"]["sheet"] > 5
     assert 0 < job.notes["kept"]["ball"] <= job.notes["chosen"]["ball"]
-    assert tracks.moves[tracks.object == 1].all()
+    assert tracks.moves[known & (tracks.object == 1)].all() and not tracks.visible[-1, ~known].any()
 
 
 def test_lucas_kanade_needs_no_network_and_loses_what_is_hidden(soft, soft_inputs, tmp_path):
