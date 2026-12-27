@@ -1,4 +1,4 @@
-"""Brings the small files of GAUGE's rigid tasks to `data/clips/gauge-*`: trajectories, metadata, meshes, no videos.
+"""Brings the small files of GAUGE's rigid and foam tasks to `data/clips/gauge-*`: trajectories, metadata, meshes, no videos.
 
     uv run python -m real2sim.bench.fetch gauge-turntable gauge-slope-contact
 
@@ -27,6 +27,12 @@ REVISION = "033bbe0ecc5283128cae590c447875066847f298"
 HOST = "https://huggingface.co"
 REPOSITORY = "datasets/InternRobotics/GAUGE-Dataset"
 PREFIX = f"{HOST}/{REPOSITORY}/resolve/{REVISION}/"
+FOAM = {  # clip folder: the task's name in `data/deformable` and in `metadata/deformable`
+    "gauge-foam-compression": ("foam compression", "foam compressing"),
+    "gauge-foam-stretching": ("foam stretching", "foam stretching"),
+    "gauge-foam-bending": ("foam bending", "foam bending"),
+    "gauge-foam-shearing": ("foam shearing", "foam shearing"),
+}
 FOLDERS = {  # clip folder: the task's name at the source, the meshes it needs
     "gauge-slope-slider": ("slope slider", ["cube", "board"]),
     "gauge-turntable": ("turntable", ["cube", "plate"]),
@@ -89,14 +95,16 @@ def _get(file: dict[str, Any], folder: Path) -> dict[str, Any]:
 
 def fetch(clip: str) -> Path:
     """The clip's folder, complete, with `source.json` beside the files as the other clips have it."""
-    task, meshes = FOLDERS[clip]
+    kind = "deformable" if clip in FOAM else "rigid"
+    task, about = FOAM[clip] if clip in FOAM else (FOLDERS[clip][0],) * 2
+    meshes = [] if clip in FOAM else FOLDERS[clip][1]
     folder = CLIPS / clip
     if folder.exists():
         return folder
-    wanted = {"README.md", f"metadata/rigid/{task}.json", *(f"assets/obj/{m}.obj" for m in meshes)}
-    listed = _listing("", deep=False) + _listing("metadata/rigid") + _listing("assets/obj")
+    wanted = {"README.md", f"metadata/{kind}/{about}.json", *(f"assets/obj/{m}.obj" for m in meshes)}
+    listed = _listing("", deep=False) + _listing(f"metadata/{kind}") + _listing("assets/obj")
     files = [f for f in listed if f["path"] in wanted]
-    trials = [f for f in _listing(f"data/rigid/{task}/json") if re.search(r"/\d+\.json$", f["path"])]
+    trials = [f for f in _listing(f"data/{kind}/{task}/json") if re.search(r"/\d+\.json$", f["path"])]
     files += [f for f in trials if not f["path"].startswith(ELSEWHERE)]
     missing = wanted - {f["path"] for f in files}
     if missing:
@@ -142,5 +150,5 @@ def _source(clip: str, task: str, files: list[dict[str, Any]]) -> dict[str, Any]
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or FOLDERS:
+    for name in sys.argv[1:] or [*FOLDERS, *FOAM]:
         print(fetch(name))

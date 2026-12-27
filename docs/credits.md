@@ -3,7 +3,7 @@
 Which papers the code follows, and what it took from each of them.
 
 **Unless a line says otherwise, nothing was copied:** the modules were written anew. These lines do say otherwise. SAM 2.1 and 3.1, SAM 3D Objects,
-Memor, pi4, CoWTracker2, RoboTracker and the scorer of Physics-IQ are their authors' own code, fetched into containers. Tracks of points are made with CoWTracker2 (Lai, Monnier and Vedaldi, arXiv
+Memor, pi4, CoWTracker2, RoboTracker, ZOZO's contact solver and the scorer of Physics-IQ are their authors' own code, fetched into containers. Tracks of points are made with CoWTracker2 (Lai, Monnier and Vedaldi, arXiv
 2612.37752) where no other tracker is named. `bench/published.py` and `iq/published.py` repeat numbers from tables of others.
 
 A line means that the method is in the code today, not that the film on the front page used it. Where a method is older than the paper it was taken
@@ -73,6 +73,11 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | `parents/` | Puts a scene that others built from the same clip into our world, so that one call scores both. | [RoboSimStudio](https://arxiv.org/abs/2610.18835), Chen et al. 2026, whose toolkit an agent used to build the clip | Nothing in the code: what is scored is what was built with it. Its toolkit is Apache-2.0 |
 | `bench/score.py` (`rmse`, `dtw`, `spread`) | How far a simulated path is from the mean of the recorded ones, over how far these are from it themselves. | [GAUGE](https://arxiv.org/abs/2608.05948), Wang et al. 2026, section 3.2.2 | Formula |
 | `bench/published.py` (`TABLE`) | What other engines reach in the same test. | GAUGE, table 6 | **Numbers, copied one by one** |
+| `bench/soft/truth.py` (`pressed_ball`), `bench/soft/foam.py` | Puts engines for soft things in front of answers that are known: formulas, and foam blocks recorded by motion capture. | A ball on a thin layer: [Dimitriadis et al. 2002](https://doi.org/10.1016/S0006-3495%2802%2975620-8). The recordings: GAUGE | Formula; data, fetched |
+| `bench/soft/scene.py` | Holds the laws that engines have built in, to compare them at the same stiffness. | [Smith, de Goes and Kim 2018](https://doi.org/10.1145/3180491) | Formula |
+| `bench/soft/on_zozo.py` (`LAW`, `with_our_law`) | Computes the folds of a cloth around a filling under a weight that goes a given way. | ZOZO's contact solver: [Ando 2024](https://doi.org/10.1145/3687908) | **Their program** (Apache-2.0) at a pinned commit, in a container. **Changed: one header**, the law of its solids; the change is marked in it |
+| `bench/soft/zozo_read.py` (`stress_woven`) | The forces of woven cloth: stiff along two yarns, soft between them. | [Baraff and Witkin 1998](https://doi.org/10.1145/280814.280821) | Formula |
+| `bench/soft/sewn.py` (`crossings`, `laid_out`) | Finds where a cloth goes through itself, and lays a flat cut out in space so that every edge has its length. | [Möller and Trumbore 1997](https://doi.org/10.1080/10867651.1997.10487468); de Leeuw 1977, Applications of convex analysis to multidimensional scaling | Formulas |
 | `iq/official.py` (`measure`, `scores`) | Scores a film of ours by the benchmark that its clip comes from. | Physics-IQ; [Physics-IQ Verified](https://arxiv.org/abs/2606.18943), Rädsch et al. 2026 | **Their code** (Apache-2.0) at a pinned commit, fetched into a container and called there unchanged |
 | `iq/films.py` (`baselines`) | Makes the two films that know nothing: a picture held still, the input in a loop. | [Laplace](https://github.com/InviscidAI/laplace), InviscidAI 2026, `physiq_score.py` (MIT) | The two ffmpeg commands, so that its published scores come out |
 | `iq/published.py` (`SCORES`) | What others reach on the scenes of our clips. | Laplace, `per_clip.csv` | **Numbers, copied one by one** |
@@ -93,6 +98,9 @@ Crossref, the projects' own pages) on 28 December 2026. Something is missing or 
 | [Physics-IQ benchmark](https://github.com/google-deepmind/physics-IQ-benchmark), © 2024 DeepMind Technologies Limited | Videos CC BY 4.0, software Apache-2.0 | The first clips; none is in this repository, only frames of one in `docs/media/` |
 | [GAUGE dataset](https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset) | MIT | Motion-capture recordings for `recipes/bench.toml`; fetched, not part of this repository |
 | [Laplace's films for Physics-IQ Verified](https://huggingface.co/datasets/ziming-qiu/laplace-physics-iq-verified) | CC BY 4.0 | Show that our copy of the scorer gives the published scores; fetched into a container, not part of this repository |
+| [SuperDex Physics](https://github.com/facebookresearch/project_superdex) 1.2.0 of Meta | Apache-2.0 | Moves soft things in `bench/soft`; in containers only |
+| [Newton](https://github.com/newton-physics/newton) 1.9.0 with [Warp](https://github.com/NVIDIA/warp), its solver after [Chen et al. 2024](https://doi.org/10.1145/3658179) | Apache-2.0 | The same |
+| [ZOZO's contact solver](https://github.com/st-tech/ppf-contact-solver), release 2026-12-27-20-59 | Apache-2.0 | Cloth with folds in `bench/soft`; in containers only, one header changed |
 | [CoWTracker2](https://github.com/facebookresearch/cowtracker2) of Meta and the University of Oxford, whose weights hold a frozen DINOv3 image model of Meta | FAIR Noncommercial Research License, results included | Follows places, see above; `use = "points.robotracker"` does without it |
 | [RoboTracker](https://github.com/allenai/robotrack) of the Allen Institute for AI | Apache-2.0, the network MIT | Follows places, see above |
 | [timm](https://github.com/huggingface/pytorch-image-models), [einops](https://github.com/arogozhnikov/einops) | Apache-2.0; MIT | What the two networks need |
