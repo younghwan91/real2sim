@@ -84,6 +84,22 @@ def test_the_texture_has_the_colours_of_the_film(made) -> None:
     assert np.abs(np.median(dark, 0) - truth.PLASTIC * np.array(truth.DISC)).max() < 8
 
 
+def test_no_wood_shows_on_the_tape(made) -> None:
+    """At the ends of a strip a pixel of the film holds tape and wood: such places take the colour next to them."""
+    _, _, _, after = made
+    path = after.visual_path("stick")
+    look, picture = mesh.read_obj(path), media.read_image(path.parent / after.get("stick").texture).astype(float)
+    group, groups = "", []
+    for line in path.read_text().splitlines():
+        group = line.split()[1] if line.startswith("usemtl") else group
+        groups += [group] * line.startswith("f ")
+    u, v = np.moveaxis(look.uv.mean(1), -1, 0)
+    colour = picture[((1 - v) * picture.shape[0]).astype(int), (u * picture.shape[1]).astype(int)]
+    tape = np.array(groups) == "tape"
+    assert tape.sum() > 1000 and (~tape).sum() > 1000
+    assert (colour[tape].sum(-1) < 150).all()  # the wood has 500, the tape 104
+
+
 @pytest.mark.parametrize(
     ("change", "code"),
     [({"thing": "spoon"}, "no_such_thing"), ({"thing": "block"}, "no_pose"), ({"disc": "plate"}, "no_disc")],

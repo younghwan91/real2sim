@@ -15,7 +15,7 @@ from .turn import LUMA, Bare, Turn
 NEAR = 1.5e-3  # m by which a point may lie behind what is drawn there and still count as seen, more on a coarse grid
 GLOSS = 13  # px of the camera's grid: width of the brush that widens a mirror image, which a matt gloss smears
 FAR = 1e3  # m, the depth of a pixel in which nothing is drawn
-EDGE = 1.0e-3  # m next to the outline of a sheet where the frames show a mixture with what lies below
+EDGE = 1.0e-3  # m next to the outline of a sheet where the frames show a mixture with what lies below, at least 2 px
 GRAZING = 0.3  # cosine between view and surface below which a pixel also holds what lies beside the surface
 SPREAD = {
     "tape": 6.0,
@@ -112,7 +112,11 @@ def _patch(
     for _ in range(5):
         mean = (colours * weight[..., None]).sum(0) / np.maximum(weight.sum(0), 1e-6)[..., None]
         weight = weights / (1 + (np.abs(colours - mean).max(-1) / spread) ** 2) ** 2
-    known = (weights.max(0) > GRAZING**2) & (inside > EDGE if patch.inside is not None else True)
+    known = weights.max(0) > GRAZING**2
+    if patch.inside is not None:
+        # The cosine between the view and the normal of a sheet that lies flat tells how much of it a pixel covers.
+        flat = max(abs(film.camera.T()[2, 2]), GRAZING)
+        known &= inside > max(EDGE, 2 * float(np.median(depth)) / film.camera.K[0, 0] / flat)
     return _filled(mean.astype(np.float32), known)
 
 
