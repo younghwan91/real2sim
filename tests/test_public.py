@@ -13,7 +13,7 @@ NEVER = {
     "a key or token": r"\b(gh[pousr]_\w{20,}|github_pat_\w{20,}|hf_\w{20,}|a[ks]-\w{20,}|sk-\w{20,}|AKIA\w{12,})",
     "an e-mail address": r"\b[\w.+-]+@(?!users\.noreply\.github\.com|github\.com|anthropic\.com|modal\.com|example\.)[\w-]+\.(com|net|org|io|kr|ai)\b",
 }
-KEPT_OUT = r"\.(mp4|mov|h5|npz|pt|safetensors|ckpt|env|pem)$|^docs/(?!(build|contract|credits|dev)\.md$|media/)|^CLAUDE\.local\.md$|^runs/|^\.cache/"
+KEPT_OUT = r"\.(mp4|mov|h5|np[yz]|pt|safetensors|ckpt|env|pem)$|^docs/(?!(build|contract|credits|dev)\.md$|media/)|^CLAUDE\.local\.md$|^runs/|^\.cache/"
 
 
 def tracked() -> list[Path]:

@@ -32,6 +32,10 @@ none yet.
   spread of the fit in `sysid`. Run them when you change one of these areas, about 0.03 USD each:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
+- **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release
+  [`data`](https://github.com/younghwan91/real2sim/releases/tag/data) and has a `data/clips/mock-*/source.json` with its address and sha256;
+  `scripts/dev/fetch_clip.py mock-soft` brings it, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
+  release is never replaced: another one gets the next number, so that older commits still find theirs.
 
 ## A script in a container: offload.py
 
