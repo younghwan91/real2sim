@@ -6,7 +6,11 @@ import pytest
 from real2sim.bench.soft import foam, scenes, truth
 from real2sim.bench.soft.scene import volume
 
-foams = pytest.mark.skipif(not foam.folder("stretching").is_dir(), reason="the foam recordings are not here")
+
+def foams(task: str) -> object:
+    return pytest.param(
+        task, marks=pytest.mark.skipif(not foam.recordings(task, "soft"), reason="the foam recordings are not here")
+    )
 
 
 def test_a_squeezed_block_with_the_logarithm() -> None:
@@ -44,8 +48,7 @@ def test_the_scenes_have_sound_cells(name: str) -> None:
     assert soft.mass.sum() > 0
 
 
-@foams
-@pytest.mark.parametrize("task", ["stretching", "bending", "shearing"])
+@pytest.mark.parametrize("task", [foams("stretching"), foams("bending"), foams("shearing")])
 def test_the_foam_spreads_of_the_paper(task: str) -> None:
     for material in ("soft", "hard"):
         row = foam.TABLE[task, material]

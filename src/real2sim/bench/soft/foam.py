@@ -13,7 +13,6 @@ the last digit when a trial is compared with the mean of the other 19.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,9 +59,16 @@ def folder(task: str) -> Path:
     return CLIPS / f"gauge-foam-{task}"
 
 
-def takes(task: str, material: str) -> list[Take]:
+def recordings(task: str, material: str) -> list[Path]:
+    """Their files, in order. None before `scripts/dev/fetch_clip.py gauge-foam-<task>` has brought them: the folder itself is always there."""
     files = (folder(task) / f"data/deformable/foam_{task}/json/{material}").glob("*.json")
-    return [_take(json.loads(f.read_text())) for f in sorted(files, key=lambda f: int(re.sub(r"\\D", "", f.stem)))]
+    return sorted(files, key=lambda f: int(f.stem))
+
+
+def takes(task: str, material: str) -> list[Take]:
+    if not (files := recordings(task, material)):
+        raise FileNotFoundError(f"no recordings in {folder(task)}: run scripts/dev/fetch_clip.py {folder(task).name}")
+    return [_take(json.loads(f.read_text())) for f in files]
 
 
 def _take(file: dict) -> Take:
