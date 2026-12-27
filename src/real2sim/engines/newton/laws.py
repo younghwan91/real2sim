@@ -115,9 +115,9 @@ def slack_cloth(f0: wp.vec3, f1: wp.vec3, a0: float, a1: float, mu: float, la: f
 
 @wp.func
 def woven(f0: wp.vec3, f1: wp.vec3, a0: float, a1: float, pull: float, shear: float):
-    """The same for W = k/2 (e0^2 + e1^2) + shear (1 - cos a), docs/contract.md: f0 and f1 are what has become of a
-    metre of either yarn, e = |f| - 1, a is the angle by which the two have left the right angle, k = |pull|, all in
-    N/m. `pull` below 0 marks slack cloth: a yarn that is squeezed keeps only LEFT of its stiffness."""
+    """The same for W = k/2 (e0^2 + e1^2) + shear/2 (f0 . f1)^2, docs/contract.md: f0 and f1 are what has become of a
+    metre of either yarn, e = |f| - 1, k = |pull|, all in N/m. `pull` below 0 marks slack cloth: a yarn that is squeezed
+    keeps only LEFT of its stiffness."""
     k = wp.abs(pull)
     l0 = wp.max(wp.length(f0), 1.0e-6)
     l1 = wp.max(wp.length(f1), 1.0e-6)
@@ -129,18 +129,14 @@ def woven(f0: wp.vec3, f1: wp.vec3, a0: float, a1: float, pull: float, shear: fl
         k1 = LEFT * k
     u0 = f0 / l0
     u1 = f1 / l1
-    sine = wp.dot(u0, u1)
-    cosine = wp.max(wp.sqrt(wp.max(1.0 - sine * sine, 0.0)), 0.05)
-    b0 = a0 / l0
-    b1 = a1 / l1
-    turn = (b0 * (u1 - sine * u0) + b1 * (u0 - sine * u1)) / cosine  # how a changes with the node's place
-    force = -(k0 * (l0 - 1.0) * a0 * u0 + k1 * (l1 - 1.0) * a1 * u1 + shear * sine * turn)
+    both = wp.dot(f0, f1)  # the sine of the angle by which they left the right angle, as long as they keep their length
+    turn = a0 * f1 + a1 * f0  # how it changes with the node's place
+    force = -(k0 * (l0 - 1.0) * a0 * u0 + k1 * (l1 - 1.0) * a1 * u1 + shear * both * turn)
     t0 = wp.max(0.0, 1.0 - 1.0 / l0)  # what a pulled yarn holds sideways
     t1 = wp.max(0.0, 1.0 - 1.0 / l1)
-    every = k0 * a0 * a0 * t0 + k1 * a1 * a1 * t1
-    across = 2.0 * shear * sine / cosine * (b0 * b1 - 0.5 * sine * (b0 * b0 + b1 * b1))
-    across = wp.max(across, -every) + 0.008 * k * (a0 * a0 + a1 * a1)  # and as much more as Newton's sheet keeps
+    held = k0 * a0 * a0 * t0 + k1 * a1 * a1 * t1
+    every = held + wp.max(2.0 * shear * both * a0 * a1, -held)
     n = wp.normalize(wp.cross(f0, f1))
     block = k0 * a0 * a0 * (1.0 - t0) * wp.outer(u0, u0) + k1 * a1 * a1 * (1.0 - t1) * wp.outer(u1, u1)
-    block = block + shear * cosine * wp.outer(turn, turn) + every * wp.identity(n=3, dtype=float)
-    return force, block + across * wp.outer(n, n)
+    block = block + shear * wp.outer(turn, turn) + every * wp.identity(n=3, dtype=float)
+    return force, block + 0.008 * k * (a0 * a0 + a1 * a1) * wp.outer(n, n)  # as much more as Newton's sheet keeps

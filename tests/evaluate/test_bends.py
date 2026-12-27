@@ -295,6 +295,20 @@ def test_of_a_loose_cover_the_cloth_is_measured_and_not_the_filling(loose: Made)
     assert "overlap_above_2mm_ms" in broken(at.sound(stays, loose.world.assets, scene, loose.scorer.film.rules))
 
 
+def test_a_filling_that_leaves_its_cover_is_told(loose: Made) -> None:
+    run, scene = loose.world.run(), loose.world.scene
+    body, cloth = scene.soft0["pillow"], scene.cover0["pillow"]
+    wide = (cloth - cloth.mean(0)) * 1.05 + cloth.mean(0)
+
+    def out(cover: np.ndarray) -> float:
+        shapes = {name: {"pillow": np.stack([x] * 3)} for name, x in (("soft", body), ("cover", cover))}
+        return at.escaped(replace(run, soft_t=run.soft_t[:3], **shapes), scene)
+
+    assert out(wide) == 0
+    assert out(wide + [0.03, 0, 0]) == pytest.approx(0.03 - 0.05 * mock.HALF[0], abs=0.003)
+    assert at.escaped(replace(run, cover={}), scene) is None
+
+
 def test_points_tied_to_another_mesh_are_refused(made: Made, loose: Made) -> None:
     with pytest.raises(ArtifactError, match="tied to another mesh"):
         loose.scorer.look.through(loose.world.camera, 652).tie(made.world.tracks())

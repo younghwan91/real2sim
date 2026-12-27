@@ -1,7 +1,8 @@
 name: slow tests
 # Those marked `slow` run nowhere by themselves. To run them on a commit, push it to a branch of this name and delete that afterwards:
 #   git push origin HEAD:slow/register && gh run watch
-# The name of a folder in tests/ runs those of that folder, any other name all of them, which takes more than an hour.
+# The name of a folder in tests/ runs those of that folder, any other name all of them, which takes more than two hours.
+# slow/render and slow/light also fetch Blender and run every test of their folder: elsewhere those that draw are skipped.
 permissions:
   contents: read
 on:
@@ -25,7 +26,19 @@ jobs:
       - run: (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
       - run: uv sync --all-extras
       - run: uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
+      - name: Blender, the file and the place of src/real2sim/render/image.py
+        if: github.ref_name == 'slow/render' || github.ref_name == 'slow/light'
+        run: |
+          read -r release sum place libraries < <(uv run python -c "
+          from real2sim.render import image as i
+          print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
+          sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
+          curl -fsSL -o /tmp/blender.tar.xz "$release"
+          echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
+          sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
+          rm /tmp/blender.tar.xz && "$place/blender" --version
+          echo "WHICH=not modal and not gpu" >> "$GITHUB_ENV"
       - run: |
           area="tests/${GITHUB_REF_NAME#slow/}"
           [ -d "$area" ] || area="tests"
-          uv run pytest -q -n 4 --durations=25 -m "slow and not modal and not gpu" "$area"
+          uv run pytest -q -n 4 --durations=25 -m "${WHICH:-slow and not modal and not gpu}" "$area"

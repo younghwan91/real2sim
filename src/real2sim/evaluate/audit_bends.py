@@ -327,13 +327,16 @@ def fit_saw(params: Params, until: int) -> Finding:
 
 def drawn_cord(have: dict, file: str) -> Finding:
     """`cord_where_simulated` from the inputs of the audit."""
-    from .video import same_moments
+    from .video import moments_of
 
     rollout, scene, assets, camera = (have[name] for name in ("rollout", "scene", "assets", "camera"))
     weight, thing, rope = bends.who(rollout, scene, "")
-    film = bends.Film(bends.Rules.read(file), have["clip"], have["masks"], have["poses"], camera, thing, weight)
+    rules = bends.Rules.read(file)
+    film = bends.Film(rules, have["clip"], have["masks"], have["poses"], camera, thing, weight)
     run = bends.Run(rollout, film, bends.Look(assets, camera, film.columns, thing, weight, rope))
-    return cord_where_simulated(have["frames"], same_moments(have["clip"], have["frames"]), have["clip"], film, run)
+    return cord_where_simulated(
+        have["frames"], moments_of(have["clip"], have["frames"], rules.crop), have["clip"], film, run
+    )
 
 
 def cord_where_simulated(frames: Frames, rows: np.ndarray, clip: Clip, film: bends.Film, run: bends.Run) -> Finding:

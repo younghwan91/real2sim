@@ -31,6 +31,7 @@ BLUE, FEW, COAT, PRINT = (
 PARTS = {"coat": bends.COAT, "steel": bends.STEEL}  # materials of the weight's mesh
 INSIDE = 4  # px from the border of a part
 AROUND_CORD = 14  # rows on either side of the cord in which the cloth's brightness is read
+AROUND_STRAP = 6  # px around the strap in which its edges are looked for
 WALL, SHADE, GAP, STRAP = (
     3,
     (4, 110),
@@ -227,15 +228,19 @@ def print_seen(shown: Shown) -> float:
 
 
 def parts(film: Shown, other: Shown) -> Numbers:
-    """Brightness of coat, bare handle and strap, and how far it spreads."""
+    """Brightness of coat, bare handle and strap, and how far it spreads.
+
+    Where the drawing shows the strap is told by the simulated mesh. A renderer may draw a strap that is as wide as the film's and narrower than
+    that mesh; then wall shines into the line `parts_spread_off`. `parts_spread_off_seen` looks for the strap in the picture."""
     out: Numbers = {}
     off, spread = [], []
+
+    def inside(s: Shown, part: np.ndarray) -> np.ndarray | None:
+        part = cv2.erode(part.astype(np.uint8), np.ones((2 * INSIDE + 1,) * 2), borderValue=1) > 0
+        return np.percentile(s.grey[part], [5, 50, 95]) if part.sum() >= 200 else None
+
     for name in (*PARTS, "strap"):
-        seen = []
-        for s in (film, other):
-            part = s.strap if name == "strap" else s.parts[name]
-            part = cv2.erode(part.astype(np.uint8), np.ones((2 * INSIDE + 1,) * 2), borderValue=1) > 0
-            seen.append(np.percentile(s.grey[part], [5, 50, 95]) if part.sum() >= 200 else None)
+        seen = [inside(s, s.strap if name == "strap" else s.parts[name]) for s in (film, other)]
         if seen[0] is None:
             continue
         if seen[1] is None:  # not drawn
@@ -244,10 +249,30 @@ def parts(film: Shown, other: Shown) -> Numbers:
         out |= {f"{name}_spread_film": float(np.ptp(seen[0])), f"{name}_spread_drawn": float(np.ptp(seen[1]))}
         off.append(abs(seen[1][1] - seen[0][1]))
         spread.append(abs(np.log2(max(np.ptp(seen[1]), 0.5) / max(np.ptp(seen[0]), 0.5))))
+    if (
+        (seen := [inside(s, _dark(s)) for s in (film, other)])[0] is not None
+        and seen[1] is not None
+        and len(spread) > 1
+    ):
+        own = abs(np.log2(max(np.ptp(seen[1]), 0.5) / max(np.ptp(seen[0]), 0.5)))
+        out["parts_spread_off_seen"] = float(max(*spread[:-1], own))
     return out | {
         "parts_level_off": float(max(off)) if off else None,
         "parts_spread_off": float(max(spread)) if spread else None,
     }
+
+
+def _dark(s: Shown) -> np.ndarray:
+    """(H, C) bool: the strap by its own edges, halfway between its brightness and that of what lies around it. Bright spots inside of it
+    belong to it."""
+    around = cv2.dilate(s.strap.astype(np.uint8), np.ones((2 * AROUND_STRAP + 1,) * 2)) > 0
+    rim = around & ~s.strap & ~s.weight & ~s.cloth
+    if not s.strap.any() or not rim.any():
+        return s.strap
+    half = (np.median(s.grey[s.strap]) + np.median(s.grey[rim])) / 2
+    dark = (around & ~s.weight & ~s.cloth & (s.grey < half)).astype(np.uint8)
+    outlines, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return cv2.drawContours(np.zeros_like(dark), outlines, -1, 1, cv2.FILLED) > 0
 
 
 def cord_wide(shown: Shown) -> float | None:

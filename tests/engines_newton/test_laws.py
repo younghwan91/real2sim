@@ -64,7 +64,7 @@ def slack_energy(f0: np.ndarray, f1: np.ndarray) -> float:
 
 
 def woven_energy(f0: np.ndarray, f1: np.ndarray, pull: float, shear: float) -> float:
-    out = shear * (1 - np.sqrt(1 - (f0 @ f1) ** 2 / (f0 @ f0) / (f1 @ f1)))
+    out = shear / 2 * (f0 @ f1) ** 2
     for long in (np.linalg.norm(f0), np.linalg.norm(f1)):
         out += (0.02 if pull < 0 and long < 1 else 1) * abs(pull) / 2 * (long - 1) ** 2
     return out

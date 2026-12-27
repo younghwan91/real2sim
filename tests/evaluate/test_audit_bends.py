@@ -355,6 +355,12 @@ def test_the_audit_passes_an_honest_run_and_names_a_question_and_a_drawn_film(
     } <= kept, report.notes
     assert "declared: the frame of the contact, 88.5" in report.notes
     assert report.metrics["cord_from_simulation_px"] < 0.3
+    folder = tmp_path / "cut" / "images"
+    folder.mkdir(parents=True)
+    for k in range(len(DRAWN)):  # a renderer may draw the crop alone
+        media.write_image(folder / f"{k:06d}.png", Frames.load(dirs["frames"]).read(k, k + 1)[0][:, :652])
+    parts["frames"] = Frames(folder, (652, 720), world.camera.t[DRAWN], "full", renderer="painted")
+    assert look_for.drawn_cord(parts, "gates-weight-on-pillow-2.toml").kept
 
     # The film's own pillow, drawn as if it were simulated
     dirs["frames"] = painted(world, world.truth, tmp_path / "theirs")

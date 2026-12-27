@@ -206,6 +206,9 @@ rented computer, without loading.
 
 - **What is not right yet.** In the free run the weight arrives as in the film (frame 88.5, 94 mm/s down). Then it lies 18 mm too high at frame 129 and ends 15 mm
   too deep, and the seam's left end rises to 31 px, not 18. Why it rises that far is not explained.
+  Depth and front are two faults. With 0.734 of the weight in the hand instead of 0.64 the kettlebell ends as deep as the film's to 0.1 %, and the front stays
+  as wrong as it was: its movement off by 0.98 of itself, the seam 6.3 px of 640 too far in the median. What the film's band allows for that share, 0.47 to 0.75,
+  covers the first fault and not the second.
 - **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
   quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
   of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the

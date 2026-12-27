@@ -48,6 +48,12 @@ def same_moments(clip: Clip, frames: Frames) -> np.ndarray:
     return index
 
 
+def moments_of(clip: Clip, frames: Frames, crop: list[int]) -> np.ndarray:
+    """`same_moments` for pictures that show the whole frame or just this part of it."""
+    whole = tuple(frames.size) == tuple(clip.size)
+    return same_moments(clip if whole else Cut(clip, crop), frames)
+
+
 def reader(source: Clip | Frames, number: np.ndarray | None = None, like: Clip | None = None) -> Callable:
     """Pictures by the clip's frame numbers, (n, H, W, 3). `number`: which frame of the clip each drawn one belongs
     to. `like`: a film, whose file keeps colour more coarsely than brightness; the pictures get their colours as

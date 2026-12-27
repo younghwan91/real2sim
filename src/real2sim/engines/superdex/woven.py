@@ -6,8 +6,7 @@ The unloaded cloth is its flat cut: x and y are the two yarns, and two panels th
 
 with the stretches l1 and l2 of the yarns. A mesh too coarse to fold takes yarns that push nothing: then l - 1 counts above 0 only.
 c is the product of the two vectors that were the yarns' unit vectors: the sine of the angle by which they left the right angle, as
-long as they keep their length. docs/contract.md has shear (1 - cos) of that angle: the same while it is small, but at 20 degrees this cloth
-pulls back 6 % less and at 30 degrees 13 %. A strip pulled along a yarn has the stiffness `cover`, one along the bias
+long as they keep their length. A strip pulled along a yarn has the stiffness `cover`, one along the bias
 1 / (1 / (2 cover) + 1 / (4 shear)).
 The seam is sewn (1 - gathered) times as long as in the flat cut. That is the length without load of the yarns that run along it
 in the triangles at the seam, and of the seam itself, a cord of SEAM metres of doubled cloth, which only pulls.

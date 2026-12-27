@@ -18,8 +18,9 @@ camera = "../runs/stage/physiq-weight-on-pillow/camera/001"
 assets = "../runs/stage/physiq-weight-on-pillow-lower10/assets/000"
 poses = "../runs/stage/physiq-weight-on-pillow-lower10/poses/000"
 tracks = "../runs/stage/physiq-weight-on-pillow-lower10/tracks/000"
-scene = "../runs/stage/physiq-weight-on-pillow/scene/005"
-rollout = "../runs/stage/physiq-weight-on-pillow/rollout/007"
+scene = "../runs/stage/physiq-weight-on-pillow/scene/010"
+rollout = "../runs/stage/physiq-weight-on-pillow/rollout/009"
+params = "../runs/stage/physiq-weight-on-pillow/params/001"
 left_clip = "../runs/stage/physiq-weight-on-pillow-left/clip/000"
 left_camera = "../runs/stage/physiq-weight-on-pillow-left/camera/000"
 right_clip = "../runs/stage/physiq-weight-on-pillow-right/clip/000"
@@ -27,13 +28,13 @@ right_camera = "../runs/stage/physiq-weight-on-pillow-right/camera/000"
 
 [steps.bends_first]
 use = "evaluate.bends"
-inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = false, left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = "params", left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
 params = { file = "gates-weight-on-pillow.toml", again = false }
 runtime = { where = "modal", cpu = 2, memory_gb = 8 }
 
 [steps.bends]
 use = "evaluate.bends"
-inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = false, left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
+inputs = { rollout = "rollout", clip = "clip", masks = "masks", poses = "poses", camera = "camera", assets = "assets", scene = "scene", tracks = "tracks", params = "params", left_clip = "left_clip", left_camera = "left_camera", right_clip = "right_clip", right_camera = "right_camera" }
 params = { file = "gates-weight-on-pillow-2.toml", again = false }
 runtime = { where = "modal", cpu = 2, memory_gb = 8 }
 
