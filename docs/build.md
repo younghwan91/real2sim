@@ -1,7 +1,8 @@
-# Build page: the domino clip
+# Build page: the domino and the pillow
 
 Goal: `r2s run recipes/domino.toml` turns one real video into `compare.mp4` (real and simulated side by side), a report with
-picture, physics and speed numbers, and a scene that can be run again. Formats: `docs/contract.md`.
+picture, physics and speed numbers, and a scene that can be run again. `recipes/pillow.toml` does the same for a thing that bends. Most of this page was
+written for the domino, the first clip; what holds for the pillow says so. Formats: `docs/contract.md`.
 
 Words used here. A **take** is one recording; the scene was filmed twice. The **driver** is a thing moved from outside, here the stick. The **plate**
 is the picture of the empty scene. The **stage** is the folder `runs/stage/` with stored results. A **gate** is a limit a result has to keep. The
@@ -319,11 +320,26 @@ the hand decides when.
 - Every line has a control: a mistake that breaks it, tried on a drawn pillow or on the film itself.
 - `evaluate.cloth` reads the 15 lines on the look: light and folds of the front, the back that comes into view beside the weight, the weight's parts, and
   shadows. One of them asks too much: in `look/strap_off_share` the film itself breaks the limit when its strap hangs half a pixel aside. It stays as frozen;
-  `strap_off_between` beside it does not have that fault. No film that somebody called good has tried these limits yet.
+  `strap_off_between` beside it does not have that fault. No film that somebody called good has tried these limits.
 - A weight on a rope swings before it touches anything. The audit lets the engine run with the hand held still and asks whether the weight swings and turns
   as a pendulum does that no engine computed.
 - For every broken line the report says whether the frames a fit may see (up to 130) show it already. Only those may lead to a change.
-- No result is claimed.
+
+**What the runs kept**, on take 1, the recording whose frames up to 130 the numbers were fitted to. Take 2 is untouched. Kept / broken / not measured, when the engine
+is asked again for a run of equal depth:
+
+| Free run in SuperDex | First version, of 26 | Second, of 30 | Front of the pillow, error over movement |
+|---|---|---|---|
+| even filling, a cover alike in all directions | 11 / 13 / 2 | 14 / 14 / 2 | 0.95 |
+| loose top of the filling, top before the weight 1 cm lower | 12 / 14 / 0 | 17 / 13 / 0 | 0.57 |
+| **the same body in a woven cover, on a band that resists turning, numbers from the last fit: the film on the front page** | 11 / 14 / 1 | 15 / 15 / 0 | 0.98 |
+
+- So the last run is not the best by this count. It arrives as the filmed weight does, in the right frame, with the right speeds, and turns as it does; the run
+  before kept two more lines. The front of its pillow moves no better than one that does not move at all.
+- With the fine cloth that was pressed along it afterwards, which is what the film shows, the front is 0.54 off, read in the drawn run itself and not at equal depth.
+- Of the 15 lines on the look that film keeps 5, and the line on speed is broken: 565 s of one core for 6.5 s, where the limit is real time.
+- The audit keeps 10 checks of that run, breaks one and leaves 7 out. The broken one: with the hand held still the pillow moves by itself, by 1.8 px of 640, at a
+  fold in the corner that the camera does not see. No place that it sees moves by more than 0.11 px.
 
 ## When a pick has lost
 

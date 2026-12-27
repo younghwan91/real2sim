@@ -1,7 +1,7 @@
 [project]
 name = "real2sim"
 version = "0.0.0"
-description = "One video in, a simulation out: rebuilds a short clip of boxes on a table as a physics simulation, seen by the same camera."
+description = "One video in, a simulation out that looks filmed by the same camera and moves by its own physics."
 requires-python = ">=3.11"
 dependencies = ["numpy", "pillow"]
 
