@@ -2,7 +2,9 @@
 
 A pixel on an outline shows a mix of what lies on both sides: half and half where the outline runs through its centre,
 no matter whether the lens, the pixel's area or the motion during the exposure mixed them. So a pixel belongs to the
-thing that gives more than half of its light. The two colours are read close by, on both sides of the outline.
+thing that gives more than half of its light. The two colours are read close by, on both sides of the outline. They cannot tell
+where they are nearly the same, white cloth before a grey wall, or where a thing is so thin that none of its pixels shows its
+own colour: there the outline stays as the network drew it.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from ..contract import geom
 
 LINEAR = geom.srgb_to_linear(np.arange(256) / 255)
 NEARLY_EMPTY = 0.004  # share of the window around a pixel that must show a thing to know its colour there
+ALIKE = 0.3  # difference of two colours, as a share of the brighter one, below which they cannot tell two things apart
 
 
 def outlines(frames: np.ndarray, scores: list[np.ndarray], threads: int = 4) -> np.ndarray:
@@ -84,6 +87,14 @@ def sharpen(image: np.ndarray, labels: np.ndarray, band: int = 2, reach: float =
         rest = pixels[n] - color_b[n] - np.clip(share, 0, 1)[:, None] * step
         # A pair with one side far away explains the pixel less likely than two close neighbours.
         offer(n, rest, 0.01 * (np.minimum(near_a[n], near_b[n]) < 0.03), np.where(share > 0.5, a, b))
+    kept, table = labels[rows, cols], np.zeros((256, len(rows), 3), np.float32)
+    for i, (color, _) in colors.items():
+        table[i] = color
+    before, after = table[kept, np.arange(len(rows))], table[chosen, np.arange(len(rows))]
+    brighter = np.maximum(np.linalg.norm(before, axis=1), np.linalg.norm(after, axis=1))
+    alike = np.linalg.norm(before - after, axis=1) < ALIKE * brighter
+    thin = np.isin(kept, [i for i, (_, near) in colors.items() if not near.any()])
+    chosen = np.where(alike | thin, kept, chosen)
     result = labels.copy()
     result[rows, cols] = chosen
     return cv2.medianBlur(result, 3)

@@ -30,6 +30,7 @@ from .start import SIGNS, camera_axes
 TOUCH = 0.0003  # m, how well the lowest corners of a box at rest lie on the table
 LEVEL = np.sin(np.radians(5))  # edges closer to the horizontal than this lie on the table as a whole
 CAMERA = ("log_focal", "cx", "cy", "pitch", "roll", "log_height")
+FIRST = [0, 3, 4, 5]  # what a first camera can tell of them: all but the principal point
 STEP = np.array([1e-4, 1e-1, 1e-1, 1e-5, 1e-5, 1e-5])
 FOLLOWS = 1e-3  # weight of an outline that is only carried along
 FARTHEST = np.array([0.2, 30, 30, 0.1, 0.1, 0.2])  # one step may take the camera: edges are found only close by
@@ -88,6 +89,7 @@ class Prior:
     radius: float = 0.001  # m, of the rounded edges
     radius_sigma: float = 0.001
     lid_lean: float = np.radians(0.05)  # of the disc's lid against the table
+    camera: tuple[np.ndarray, np.ndarray] | None = None  # of a first camera, its numbers `FIRST` and their sigmas
     lid: float = 1.0  # how much the outline of the disc counts beside the boxes; `FOLLOWS`: it tells the camera nothing
 
 
@@ -213,6 +215,8 @@ def _priors(state: State, layout: Layout, prior: Prior) -> tuple[np.ndarray, np.
         info[layout.own(b)], gap[layout.own(b)] = 1 / prior.own**2, -state.own[b]
         lean = slice(layout.place(b).start + 3, layout.place(b).stop)
         info[lean], gap[lean] = 1 / prior.lean**2, -state.place[b, 3:]
+    if prior.camera is not None:
+        info[FIRST], gap[FIRST] = 1 / prior.camera[1] ** 2, prior.camera[0] - state.camera[FIRST]
     H, g = np.diag(info), info * gap
     for b in state.touching:
         height, by_pose, by_size, by_radius = touch(state.edges + state.own[b], state.radius, *state.rest[b])

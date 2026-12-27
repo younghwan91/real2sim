@@ -26,9 +26,10 @@ def objects(truth: Truth) -> list[dict]:
     ]
 
 
-def solve(truth: Truth, out: Path, **params) -> Job:
+def solve(truth: Truth, out: Path, first: Path | None = None, **params) -> Job:
     given = {"objects": objects(truth), "still": STILL, "driver": STILL, "rest": REST, **params}
-    return call(modules.solve, {k: truth.dir(k) for k in ("clip", "masks")}, out, given)
+    inputs = {k: truth.dir(k) for k in ("clip", "masks")} | ({"first": first} if first else {})
+    return call(modules.solve, inputs, out, given)
 
 
 def place(truth: Truth, solved: Path, out: Path) -> Job:
@@ -113,7 +114,7 @@ def scene_errors(truth: Truth, solved: Path) -> dict[str, list[float] | float]:
     T, _ = _to_level(truth)
     R, M = camera.T()[:3, :3], (T @ true_camera.T())[:3, :3]
     pitch = np.degrees(np.arcsin(-R[2, 2]) - np.arcsin(-M[2, 2]))
-    roll = np.degrees(np.arctan2(R[2, 0], -R[2, 1]) - np.arctan2(M[2, 0], -M[2, 1]))
+    roll = np.degrees(np.arctan2(-R[2, 0], -R[2, 1]) - np.arctan2(-M[2, 0], -M[2, 1]))
     found = mesh.read_obj(solved / "assets" / "meshes" / "disc.obj").vertices
     true_assets = truth.load("assets")
     disc = geom.transform(T, mesh.read_obj(true_assets.visual_path("disc")).vertices)

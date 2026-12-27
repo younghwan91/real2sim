@@ -7,9 +7,11 @@ What is different from the rigid scenes of `__init__.py`:
   `filling.py` in every step and replaces MuJoCo's own. MuJoCo's cells only say how stiff the solver has to take the solid
   to be, and at rest that does not matter.
 - **The shape without load** is found before each run (`_unloaded`), from the shape as it is seen and the numbers of the
-  candidate, and kept for candidates with the same numbers. A pillow then starts within 0.1 mm of the seen shape and
-  moves by less than that in three seconds, as long as the shapes in the scene do not overlap. What does not lie still where it
-  was seen, because it falls or hangs, would start somewhere else: such a run is given up, with a warning.
+  candidate, and kept for candidates with the same numbers. A pillow then starts within 0.2 mm of the seen shape and
+  moves by less than half a millimetre in the next seconds, also where it hangs over the edge of a table, as long as the
+  shapes in the scene do not overlap and what lies on the table lies flat on it. Where the cover is cut 3 % larger than the
+  solid and the filling is weak in tension, it creeps by 1.5 mm. What does not lie still where it was seen, because it
+  falls, hangs or rocks on an uneven underside, would start somewhere else: such a run is given up, with a warning.
 - **Triangles touch, not tetrahedra.** MuJoCo 4.2.0 loses contacts between the tetrahedra of a flex and any other shape,
   each for a single step: between a cube of foam and a plate in 13 of 235 steps, at most 4 of 25. A node that is pressed
   and has lost its contact is millimetres deep in the other thing one step later, 7.3 mm there. The triangles of the
@@ -46,11 +48,15 @@ from .contact import NEAR
 from .filling import Cover, Filling, Law
 
 TOUCH = 2  # contact bit of flexes: they touch each other and all geoms, geoms still meet only through pairs
-# The search for the unloaded shape, rounds of (steps, s per step). In a long step nothing swings and every node goes to where
-# the forces balance, but MuJoCo caps how hard a contact is, the softer the longer the step. So in the last rounds the
-# thing settles in short ones.
-ROUNDS = ((1, 0.1), (1, 0.1), (1, 0.1), (1, 0.05), (20, 0.0125), (20, 0.0125), (20, 0.0125))
-CLOSE = 1e-4  # m; when settling moves no node further than this from where it was seen, the search is over
+# The search for the unloaded shape
+LONG = 0.05  # s; in one step of this length nothing swings, and every node goes where the forces on it push
+SETTLE = 5  # such steps, after which a thing shows where it stands
+TRIES, ROUNDS = 3, 12  # at most so often the rounds and the settling are done, and so many rounds each time
+MEMORY = 8  # rounds that the next shape is mixed from
+BALANCED = 2e-5  # m; a long step that moves no node further than this ends the rounds
+CLOSE = 1e-4  # m; when neither the last round nor settling moves a node further than this, the search is over
+LOOSE = 0.02  # share of a cover's stiffness that the solver sees in the search where the cloth hangs loose
+GRIP = 0.5  # share of the friction that the search counts on: what needs all of it slips a little at the start of a run
 SINK = 1e-4  # m; how deep a thing lies in what carries it when the search begins
 AWAY = 5e-3  # m; what has to start further than this from where it was seen does not lie still there
 PUSH, STOP = 20.0, 100.0  # of contacts, in units of the step: overlaps go within some 5 steps and nothing bounces
@@ -168,7 +174,7 @@ class SoftSimulator(Simulator):
         things = [Thing(self, model, i, nodes, values) for i, nodes in scene.soft0.items()]
         starts = self._unloaded(model, data, things, values)
         for thing, start in zip(things, starts):
-            if (off := np.linalg.norm(start - thing.seen, axis=1).max()) > AWAY:
+            if (off := _most(start - thing.seen)) > AWAY:
                 why = f"{thing.name} does not lie still where it was seen and would start {1e3 * off:.0f} mm away"
                 warnings.warn(f"a run is given up: {why}", stacklevel=2)
                 return None
@@ -205,47 +211,71 @@ class SoftSimulator(Simulator):
     ) -> list[np.ndarray]:
         """Gives every thing its shape without load and returns the places of its nodes at the start.
 
-        The thing is laid down as it is seen and left alone for a moment. What it moves as a whole, onto what carries it,
-        is added to the start; the rest, by which it bends, is taken off the unloaded shape. After a few rounds it stands
-        as it is seen, and the start is where it stood still in the last one."""
+        In every round the thing is laid down as it is seen, with a shape without load to try, and one long step tells where
+        its nodes are pushed. The next shape is mixed from those of the last rounds so that the pushes cancel (`_mix`). When
+        hardly any push is left the thing may settle for a moment. What it moves as a whole, onto what carries it, is added
+        to the start, and if it still bends, the rounds begin again from there. The start is where it stood in the end."""
         if not things:
             return []
         key = tuple(sorted((k, v) for k, v in values.items() if not k.startswith("/ropes/")))
         if key not in self.found:
-            keep = model.opt.timestep, model.opt.iterations, model.opt.tolerance, model.flex_damping.copy()
-            model.opt.iterations, model.opt.tolerance, model.flex_damping[:] = 200, 1e-7, 0
+            option, changed = model.opt, (model.flex_damping, model.geom_friction, model.flex_friction)
+            numbers, arrays = (option.timestep, option.iterations, option.tolerance), [x.copy() for x in changed]
+            option.timestep, option.iterations, option.tolerance = LONG, 200, 1e-7
+            for x, share in zip(changed, (0, GRIP, GRIP)):
+                x *= share
             # Critically damped contacts: with the damping of the run they would still be on their way.
             self._harden(model, 2 * PUSH**0.5 / self.dt)
+            cuts = np.cumsum([len(thing.seen) for thing in things])[:-1]
             starts = [thing.seen - [0, 0, SINK] for thing in things]
-            shapes = [thing.seen.copy() for thing in things]
-            for steps, model.opt.timestep in ROUNDS:
-                self._lay(data, things, starts, shapes)
-                for _ in range(steps):
-                    _step(model, data, things)
-                self.found[key] = [(shape, thing.nodes(data)) for thing, shape in zip(things, shapes)]
-                moves = [thing.nodes(data) - start for thing, start in zip(things, starts)]
-                wholes = [_whole(start, move) for start, move in zip(starts, moves)]
-                bends = [move - whole for move, whole in zip(moves, wholes)]
-                if steps > 1 and max(np.linalg.norm(bend, axis=1).max() for bend in bends) < CLOSE:
-                    break
+            shape = np.concatenate([thing.seen for thing in things])
+            for _ in range(TRIES):
+                tried, pushed = [], []
+                for _ in range(ROUNDS):
+                    _, push = self._moves(model, data, things, starts, np.split(shape, cuts), 1)
+                    if _most(push) < BALANCED:
+                        break
+                    tried.append(shape)
+                    pushed.append(-push)
+                    shape = _mix(tried, pushed)
+                    if any(thing.folds(part) for thing, part in zip(things, np.split(shape, cuts))):
+                        shape = tried[-1] - push
+                wholes, bend = self._moves(model, data, things, starts, np.split(shape, cuts), SETTLE)
                 starts = [start + whole for start, whole in zip(starts, wholes)]
-                shapes = [shape - bend for shape, bend in zip(shapes, bends)]
-            model.opt.timestep, model.opt.iterations, model.opt.tolerance, model.flex_damping[:] = keep
+                if max(_most(push), _most(bend)) < CLOSE:
+                    break
+            self.found[key] = [(part, thing.nodes(data)) for thing, part in zip(things, np.split(shape, cuts))]
+            option.timestep, option.iterations, option.tolerance = numbers
+            for x, was in zip(changed, arrays):
+                x[:] = was
             self._harden(model, STOP / self.dt)
         for thing, (shape, _) in zip(things, self.found[key]):
             thing.rest(shape)
         return [start for _, start in self.found[key]]
 
-    def _lay(
-        self, data: mujoco.MjData, things: Sequence[Thing], starts: Sequence[np.ndarray], shapes: Sequence[np.ndarray]
-    ) -> None:
-        """Everything at rest: soft things at `starts`, with `shapes` as their shapes without load, and rigid ones far away."""
-        mujoco.mj_resetData(self.model, data)
+    def _moves(
+        self,
+        model: mujoco.MjModel,
+        data: mujoco.MjData,
+        things: Sequence[Thing],
+        starts: Sequence[np.ndarray],
+        shapes: Sequence[np.ndarray],
+        steps: int,
+    ) -> tuple[list[np.ndarray], np.ndarray]:
+        """How the nodes of soft things move that lie at `starts` with `shapes` as their shapes without load, rigid things far
+        away: each thing as a whole, and the rest, by which it bends, for all of them in one array."""
+        mujoco.mj_resetData(model, data)
         for i in [*self.dynamic, *self.scene.driver_t]:
             data.qpos[self._places(i)[2]] += LIFT
         for thing, start, shape in zip(things, starts, shapes):
             thing.rest(shape)
             thing.put(data, start)
+            thing.loosen(steps == 1)
+        for _ in range(steps):
+            _step(model, data, things)
+        moves = [thing.nodes(data) - start for thing, start in zip(things, starts)]
+        wholes = [_whole(start, move) for start, move in zip(starts, moves)]
+        return wholes, np.concatenate([move - whole for move, whole in zip(moves, wholes)])
 
 
 class Thing:
@@ -274,8 +304,9 @@ class Thing:
         self.home = model.body_pos[self.bodies]
         self.filling = Filling(self.cells, len(self.seen))
         self.cover = Cover(mesh.surface(self.cells), len(self.seen), get("slack", 0.0))
-        self.stiffness = model.flex_stiffness.reshape(-1)[model.flex_stiffnessadr[self.solid] :][: 24 * len(self.cells)]
-        self.stiffness = self.stiffness.reshape(-1, 24)
+        self.stiffness = _stiffness(model, self.solid, len(self.cells), 24)
+        self.sheet_stiffness = _stiffness(model, self.sheet, len(self.cover.faces), 21)
+        self.taut = self.sheet_stiffness.copy()  # once `fill` was there
         self.volumes = mesh.sizes(self.seen, self.cells)
 
     def fill(self, model: mujoco.MjModel) -> None:
@@ -284,8 +315,7 @@ class Thing:
         model.body_mass[self.bodies], model.body_inertia[self.bodies] = mass, mass[:, None] * 1e-5
         model.flex_damping[self.solid], model.flex_damping[self.sheet] = self.damping, 0
         self.stiffness[:, :22] *= self.law.mu
-        sheet = model.flex_stiffness.reshape(-1)[model.flex_stiffnessadr[self.sheet] :][: 21 * len(self.cover.faces)]
-        sheet *= self.cloth
+        self.sheet_stiffness *= self.cloth
 
     def rest(self, unloaded: np.ndarray) -> None:
         self.unloaded = unloaded
@@ -297,6 +327,16 @@ class Thing:
 
     def nodes(self, data: mujoco.MjData) -> np.ndarray:
         return data.qpos[self.places] + self.home
+
+    def loosen(self, on: bool) -> None:
+        """Whether the solver knows which cloth hangs loose in the seen shape. In a run cloth can become taut within a step,
+        so there it takes all of it to be taut."""
+        share = np.maximum(self.cover.taut(self.seen) ** 2, LOOSE) if on else np.ones(1)
+        self.sheet_stiffness[:] = self.taut * share[:, None]
+
+    def folds(self, unloaded: np.ndarray) -> bool:
+        """Whether a cell of this shape would have hardly any volume, or be inside out."""
+        return bool((mesh.sizes(unloaded, self.cells) < 0.2 * self.volumes).any())
 
     def load(self, data: mujoco.MjData) -> None:
         """Before `mj_step1`: our force, and our stiffness against being squeezed where MuJoCo reads its own."""
@@ -431,6 +471,12 @@ def _flex_id(model: mujoco.MjModel, name: str) -> int:
     return mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_FLEX, name)
 
 
+def _stiffness(model: mujoco.MjModel, flex: int, cells: int, numbers: int) -> np.ndarray:
+    """(cells, numbers) what the solver takes the cells of a flex to resist with; writing here changes the model."""
+    first = model.flex_stiffnessadr[flex]
+    return model.flex_stiffness.reshape(-1)[first : first + cells * numbers].reshape(cells, numbers)
+
+
 def _step(model: mujoco.MjModel, data: mujoco.MjData, things: Sequence[Thing]) -> None:
     for thing in things:
         thing.load(data)
@@ -468,6 +514,22 @@ def _whole(nodes: np.ndarray, move: np.ndarray) -> np.ndarray:
     shift = move.mean(0)
     inertia = (arm * arm).sum() * np.eye(3) - arm.T @ arm
     return shift + np.cross(np.linalg.solve(inertia, np.cross(arm, move).sum(0)), arm)
+
+
+def _most(move: np.ndarray) -> float:
+    return float(np.linalg.norm(move, axis=1).max())
+
+
+def _mix(tried: Sequence[np.ndarray], pushed: Sequence[np.ndarray]) -> np.ndarray:
+    """The next shape to try, from the last ones and the way in which each of them should have been different: the mix of
+    them in which these ways cancel best, and one step from there (Anderson 1965, J. ACM 12, 547)."""
+    shape, way = tried[-1], pushed[-1]
+    if len(tried) == 1:
+        return shape + way
+    shapes, ways = (np.diff(series[-MEMORY - 1 :], axis=0).reshape(-1, shape.size) for series in (tried, pushed))
+    square = ways @ ways.T
+    shares = np.linalg.solve(square + (1e-10 * np.trace(square) + 1e-30) * np.eye(len(square)), ways @ way.ravel())
+    return shape + way - (shares @ (shapes + ways)).reshape(shape.shape)
 
 
 def _between(times: np.ndarray, x: np.ndarray, clock: np.ndarray) -> np.ndarray:

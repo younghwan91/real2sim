@@ -1,0 +1,27 @@
+name: slow tests
+# Those marked `slow` run nowhere by themselves. To run them on a commit, push it to a branch of this name and delete that afterwards:
+#   git push origin HEAD:slow/register && gh run watch
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["slow/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  slow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
+      - run: uv sync --all-extras
+      - run: uv run python scripts/dev/fetch_clip.py mock-soft
+      - run: uv run pytest -q -n 4 --durations=25 -m "slow and not modal and not gpu"

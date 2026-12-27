@@ -21,7 +21,9 @@ on results in the stage, which is not in the repository.
 |---|---|
 | `ingest` | `ingest.clip`: file → `clip` |
 | `segment` | `segment.track`: `clip` → `masks` |
-| `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
+| `strong` | models whose makers give out the weights by hand. `strong.sam31.track`: `clip` → `masks`, in the place of `segment.track`, also by words; `strong.sam3d.whole`: `clip`, `masks`, `camera` → `assets`, `poses` of one thing, its back imagined; `strong.memor` for `geometry.start`. `python -m real2sim.strong.probe` says which of them your account may use, `python -m real2sim.strong.fetch` brings the weights once |
+| `geometry` | a first camera for scenes with few boxes or none. `geometry.start` (Memor; `geometry.start_pi4` asks pi4): `clip`, optional `masks` → `camera`, a guess with its point map and sigmas. `geometry.refine`: `clip`, `camera`, optional `masks` → `camera` after the straight lines and round rims of the picture, or a refusal |
+| `register` | `register.solve`: `clip`, `masks`, optional `first` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`. `first` is a camera to start from; it counts only while the blocks, asked without it, agree within 3 sigmas; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
 | `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
@@ -58,8 +60,10 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
 - **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
 - Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
-- **One licence reaches the results**: tracks from the default tracker, `points.track`, and whatever is fitted or filmed with them, are for noncommercial
-  research only. The free one is one word away: `use = "points.robotracker"`.
+- **Three licences reach the results.** What comes out of `points.track` (CoWTracker2), `geometry.start` (Memor) and `geometry.start_pi4`, and whatever is
+  fitted or filmed with it, is for noncommercial research only. `r2s run` says so in its last lines. For a free chain change two steps: `points.robotracker`
+  follows the places, and the camera comes from boxes of known size (`register.solve`) or is made by hand. No module here reads it off a single
+  still picture for free use; `domino.toml` needs none of the three.
 
 ## Merged, not proven
 
@@ -76,6 +80,13 @@ track, and a look put together by a script. It was not drawn again.
 - **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
   `sysid.fit` has not fitted this clip again.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
+- A first camera from one picture, focal length off by (rms) on six real pictures whose cameras are known: Memor 3.9 %, pi4 8.2 %. Both take a lens for wider
+  than it is where the picture says little (18 and 14 % on the pillow). `geometry.refine` brings it to 1 or 2 % where lines tell enough, and refuses otherwise, the
+  first domino clip among them. A lens that is known is worth more than either model (`focal_px`).
+- Masks: on two synthetic dominos SAM 2.1 and SAM 3.1 are equal at rest (IoU 0.985); in motion SAM 2.1 is better (0.835 against 0.775 at worst). At the edge of a white
+  pillow before a grey wall SAM 3.1 is (0.46 against 0.77 px). `segment.track` stays the default.
+- `strong.sam31.track` and `strong.sam3d.whole` have not run on a GPU as modules: their networks have, and the modules worked on the stored answers.
+- SAM 3D Objects imagines the back of a kettlebell well and makes a pillow 12 cm too short; where somebody measures, a shape made by hand is closer.
 - The three trackers of `points`, on two synthetic films with a bending sheet and a turning ball, error in px, median and 95 %: CoWTracker2 0.08 to 0.09 and
   0.27 to 0.34, RoboTracker 0.07 to 0.14 and 0.45 to 0.68, Lucas-Kanade 0.08 to 0.15 and 0.61 to 2.33. None of them can hold the plain top of a white
   pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).

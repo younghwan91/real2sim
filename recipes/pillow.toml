@@ -25,11 +25,11 @@ use = "ingest.clip"
 inputs = { clip = "clip" }
 params = { exposure_s = 0.011, readout_s = 0.031, still_in = [[60, 680, 200, 720], [200, 684, 640, 718], [700, 684, 1270, 718]] }
 
-[steps.masks]
-use = "segment.track"
+[steps.masks] # SAM 3.1 draws white cloth before a grey wall half as ragged. Its weights are given out by hand: `segment.track` does without
+use = "strong.sam31.track"
 inputs = { clip = "film" }
 
-[steps.eye] # camera and point map from frame 0; metres from the width of the kettlebell
+[steps.eye] # camera and point map from frame 0; metres from the width of the kettlebell. Memor: every result is for noncommercial research only
 use = "geometry.start"
 inputs = { clip = "film", masks = "masks" }
 
