@@ -28,6 +28,7 @@ on results in the stage, which is not in the repository.
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
+| `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
@@ -37,7 +38,7 @@ on results in the stage, which is not in the repository.
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
 | `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
-| `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds |
+| `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds. `python -m real2sim.bench.soft ENGINE SCENE` does the same for soft things: MuJoCo here, SuperDex, Newton and ZOZO's solver in containers |
 | `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
@@ -171,6 +172,29 @@ mean; the other three columns are the ones printed in the paper (arXiv 2608.0594
 - The contact rule of our adapter changed after the first scoring, which gave 0.82 and 1.33. Its author had seen this column at five time steps before
   it was known to be an exam. No parameter was chosen by it: the step is 1/960 s as before. The rule was repaired once more after that, because a
   test with a known answer found every rebound 2 % too weak; the two means stayed what they are here.
+
+## Engines for soft things beside known answers
+
+Four scenes whose answer comes from outside the engines. All solids have the same law, ours. "Cost" is seconds of computing per simulated second on one core of a
+rented computer, without loading.
+
+| | MuJoCo 4.2.0 flex | SuperDex 1.2.0 | Newton 1.9.0 VBD, on the CPU |
+|---|---|---|---|
+| cube pressed by 60 %, 116.6 N | −0.7 % (step 1 ms); cost 0.87 at 2 ms | +0.3 %; 0.16 | 0.0 %; 2.1 |
+| foam beam, sags by 3.446 mm, 525 nodes | −15.8 %, with quadratic cells −0.2 % | −15.9 %, has no others | 235 mm |
+| four pillows under a plate (US patent 7,682,693), one stiffness each, rms | 5.0, 6.1, 16.5, 8.7 mm; 14 | 2.4, 3.1, 15.9, 4.7 mm; 2.9 | not run |
+| 13.6 kg on a drawn pillow, 910 and 3,520 nodes; the depth goes to 140 mm | 127.0 and 134.6 mm; 3 and 13 | 126.7 and 133.6 mm; 2.1 and 9.6 | 124.6 mm; 19 |
+
+- SuperDex is the pick for a pillow, MuJoCo for a single sheet or a rope, because only it was measured there. A stiffness belongs to the mesh it was fitted on.
+- On GAUGE's six recordings of foam blocks both are 0.2 to 5.5 spreads of a repetition off, the three simulators in the paper 1.7 to 58.4. The blocks are led by
+  their ends, so this tests the shape and hardly the stiffness.
+- `engines/newton` solves a filling, its loose woven cover and the weight in one step, with our laws in the place of Newton's. It has run as an adapter only on a CPU with a
+  tiny pillow. It refuses a `tension` other than 1. Its cloth only pulls where its edges are longer than 13.5 mm, the bound of the contract; every run so far had
+  that bound at 6.2 mm, so 13.5 has not been tried. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
+  `squeeze` and the force.
+- Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
+  run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same
+  pillow, depending on whether the weight slides 14 mm towards the camera or 7 mm away. So the seam tells as much about that way as about the pillow.
 
 ## What the benchmark of our clips says
 

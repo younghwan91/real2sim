@@ -1,0 +1,461 @@
+{
+  "clip": "gauge-foam-compression",
+  "title": "GAUGE foam compression: motion-capture trajectories of all trials, task metadata and meshes, no videos",
+  "date_fetched": "2026-12-27",
+  "fetched_with": "python -m real2sim.bench.fetch",
+  "sources": [
+    {
+      "id": "gauge",
+      "name": "GAUGE dataset (Hugging Face InternRobotics/GAUGE-Dataset)",
+      "page": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset",
+      "url_prefix": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/",
+      "revision": "033bbe0ecc5283128cae590c447875066847f298",
+      "revision_note": "pinned commit, the same as in gauge-slope-slider-plastic-task2",
+      "licence": {
+        "name": "MIT",
+        "statement": "license: mit",
+        "statement_url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/blob/033bbe0ecc5283128cae590c447875066847f298/README.md (front matter; README.md here is a copy)",
+        "statement_read": "2026-12-27"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/README.md",
+      "size": 7130,
+      "sha256": "e7167ddd318a712bbdccabb17a256e396b9370c6a8bfb77829fe470eb7971508",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "metadata/deformable/foam_compressing.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/metadata/deformable/foam%20compressing.json",
+      "size": 4415,
+      "sha256": "3f94ff3eacedac434f9bb38b98eac35261847074df9f3e944da26cf0aec72f06",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/1.json",
+      "size": 74199,
+      "sha256": "f41a752845385c4aec01a4912da6ba9bceb86c81c12da341a6f2fca52d188b0b",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/10.json",
+      "size": 66507,
+      "sha256": "ea93c6b99f44213667bc323c8b90322931f24e590007524a9c3af5b0045d23c2",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/11.json",
+      "size": 64638,
+      "sha256": "a8fe66a63b4047570bf2871110d1edbfb73223c8f824067a981f4e19fa99503d",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/12.json",
+      "size": 62677,
+      "sha256": "ba6c0056a1d17c1f5c07b1a24b44b01a535dfc1b02ec5a32bcb3833a68929693",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/13.json",
+      "size": 62686,
+      "sha256": "5daf947c3fbc764f35e1483cf7bc27af31001571dd59fe28a425930528e081ab",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/14.json",
+      "size": 64602,
+      "sha256": "02cb7ba67d3f5b20af7c14311154033652f54d6684481bea014a95ac1ca62712",
+      "fetched_utc": "2026-12-27T18:08:47Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/15.json",
+      "size": 68453,
+      "sha256": "7cc787dfa56b54eac10bc7586ea0ff8f8d147311a2c02fdbf3cdce95192c5147",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/16.json",
+      "size": 64637,
+      "sha256": "a3db5a32292fa4f136f64c66294cc86bba22f2991a3942ea06124efb369f2cca",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/17.json",
+      "size": 64651,
+      "sha256": "2d5db1c7dfc86b33b5b1ce12d825abfc57e125461a8cfcc89131b66c2fd4f0e0",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/18.json",
+      "size": 70374,
+      "sha256": "67c8623eaa74612c4153e8d6afebd4ba343233659135a05124ca7b3c34c4bf8f",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/19.json",
+      "size": 76186,
+      "sha256": "e67c73d4337afac4e88d2f6e4a827e11600900b6fae0970c1f399687a5b0112f",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/2.json",
+      "size": 68455,
+      "sha256": "c317574348e81aea7e60d521abb4226958f95ce04d53ac8862403b8c7eab4751",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/20.json",
+      "size": 68479,
+      "sha256": "1ef7dc3889d9c889c215f6ae51a0f7500b422bb5aa5ae9095be25ef4b98bb393",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/3.json",
+      "size": 68473,
+      "sha256": "18f2a5fcc2d342ca35c5a38482d95f3e37961b430798a18c0e94380e33621418",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/4.json",
+      "size": 64657,
+      "sha256": "62a5b6db5d27b40f47119d4b9def2fd8b97bf64a9c0ad38e9d0cd6e569c76ea3",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/5.json",
+      "size": 64593,
+      "sha256": "17039f3d4fcb29628ef7ed4f89df73bec9dccf744f382c7313d25e49fff62420",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/6.json",
+      "size": 66544,
+      "sha256": "2477b6643e9d68c3f638d512aa4533e481eed39140f2ef0ee76e84c5b2b4f346",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/7.json",
+      "size": 66520,
+      "sha256": "f977916d0d4bf538f19a8744e73d887eff127e8452121361e648ccca0188c405",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/8.json",
+      "size": 66547,
+      "sha256": "d10eaf672375b6064e7e7c831eafa7a7e2dda0ef69d86aff7e6b857246ac9fd1",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/hard/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/hard/9.json",
+      "size": 66524,
+      "sha256": "18f3c1e29d3330df2752bfc53486005ea5cf9473fe4d51d857fc2d3cd93e8aba",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/1.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/1.json",
+      "size": 66576,
+      "sha256": "1a64dab467030c78ffddfaa20c629870c45f21f11e27daa994e2a8e33b5a29da",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/10.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/10.json",
+      "size": 68481,
+      "sha256": "7e40ade3b0c118f7aa08a6e5cda5051de39874078175bca6971d7f34f29c5677",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/11.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/11.json",
+      "size": 64678,
+      "sha256": "462e85e49680c8a783da10f3f01132bd80c0801dd3a796f38d1b9c6b14619eb0",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/12.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/12.json",
+      "size": 64663,
+      "sha256": "ce4f3eba3f80414e49d1ee1c55e49d91ea1ef6c0bcfd5680122728a7481464cb",
+      "fetched_utc": "2026-12-27T18:08:48Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/13.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/13.json",
+      "size": 66567,
+      "sha256": "e1526bb718e197e0fc3834972f13c215518d4439434c72ba18d845ba6cbceacb",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/14.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/14.json",
+      "size": 64680,
+      "sha256": "7859f8560b4366fedce0b818fdc72cd6bb2eb52fffee41439cec3f802aeaee63",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/15.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/15.json",
+      "size": 66564,
+      "sha256": "1aa4a48085aa12b026f0a897692bcc64b6477ad25947a787a820cf59db2a68db",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/16.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/16.json",
+      "size": 68497,
+      "sha256": "c7f5a2765831f1dce6e882d8332125e719693b1488b216c213a3898dc29e9aa5",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/17.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/17.json",
+      "size": 68501,
+      "sha256": "d903e6b79b4f525e7715f93ba26e4c5e8e6d9ce1a9207464a87ccbf7701aa123",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/18.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/18.json",
+      "size": 68473,
+      "sha256": "4587dc526a800ec915acac8ef8e51130910f48401eaaa3381c4b5efbde56015a",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/19.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/19.json",
+      "size": 68491,
+      "sha256": "32f48b15766efb521a3bc074566f23c3b1acd6aad05bc2685373bac66e1b5ef3",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/2.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/2.json",
+      "size": 68501,
+      "sha256": "a4d0f4c45215145bcd8f5db7ee4724315456c0395618ea19def1fad1e680a0ad",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/20.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/20.json",
+      "size": 64665,
+      "sha256": "dce52044fa308c2b062ef6129aaf89eeb2997515974d1a484373ab49930a1f6d",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/3.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/3.json",
+      "size": 70409,
+      "sha256": "2c7ac239b6d9a3d1a7b07250c46e609983e7e7d3367c05ff3475fb5c355b4dd3",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/4.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/4.json",
+      "size": 68471,
+      "sha256": "ff132c6e6df52c2cd116450cbad203da64c212c0508a9ed5709bb51c2c1d2f69",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/5.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/5.json",
+      "size": 62734,
+      "sha256": "b2e843ac2e0f3b2a79013a8aa9387827e76b955474860f7cb1ecfa22c06174e8",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/6.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/6.json",
+      "size": 62732,
+      "sha256": "97bab3c977ebb10d6c5e1ca441a33441675142696fef13d148295e395c88536f",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/7.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/7.json",
+      "size": 64647,
+      "sha256": "d85b0a4b15724c657b4f9270f58d89285ec83d46b4b52c823ca4ac983b6c8c7e",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/8.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/8.json",
+      "size": 68465,
+      "sha256": "20f37af546f7b5a96204aa097fed9fdc4e8bdcb42b2004edc26a9da38d1a34fe",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    },
+    {
+      "path": "data/deformable/foam_compression/json/soft/9.json",
+      "source": "gauge",
+      "url": "https://huggingface.co/datasets/InternRobotics/GAUGE-Dataset/resolve/033bbe0ecc5283128cae590c447875066847f298/data/deformable/foam%20compression/json/soft/9.json",
+      "size": 62722,
+      "sha256": "e197ef561998203aea1fbdec681be83991d5682c39714795d90381bb0528a451",
+      "fetched_utc": "2026-12-27T18:08:49Z",
+      "http_status": 200,
+      "remote_check": "hugging face git blob id: match"
+    }
+  ],
+  "file_count": 42,
+  "total_bytes": 2681464,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "python -m real2sim.bench.fetch"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "videos",
+      "why": "the score needs the motion capture only"
+    }
+  ],
+  "notes": [
+    "Local paths have underscores where the source has spaces; `url` keeps the original name."
+  ]
+}
