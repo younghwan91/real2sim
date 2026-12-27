@@ -8,11 +8,12 @@ import datetime
 import json
 import signal
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from .contract import REGISTRY, Report
-from .core import discover, runner, runs, stage
+from .core import discover, remote, runner, runs, stage
 from .core.recipe import Recipe, load
 from .core.store import Store
 
@@ -26,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     except (LookupError, ValueError, FileNotFoundError) as error:
         print(error, file=sys.stderr)
         return 2
+    except remote.AccountClosed as error:
+        print(error, file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
@@ -78,13 +82,34 @@ def _load(args: argparse.Namespace) -> Recipe:
 
 
 def _run(args: argparse.Namespace) -> int:
-    signal.signal(signal.SIGTERM, signal.default_int_handler)  # whoever stops the run, its containers end with it
     recipe = _load(args)
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
-    record = runner.run(recipe, Store(folder / "store" if args.from_scratch else None), folder, args.local, _say)
+    store = Store(folder / "store" if args.from_scratch else None)
+    with _stoppable():
+        record = runner.run(recipe, store, folder, args.local, _say)
     _say(f"{folder}: {_sum(record)}")
     return 0 if record["status"] == "done" else 1
+
+
+@contextlib.contextmanager
+def _stoppable() -> Iterator[None]:
+    """Whoever stops the run, its containers end with it. That takes a few seconds, in which a second signal does nothing: Ctrl-C
+    reaches this process twice under `uv run`, and the second one would leave the containers running."""
+
+    def stop(*_: Any) -> None:
+        for one in before:
+            signal.signal(one, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    before = {one: signal.getsignal(one) for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    for one in before:
+        signal.signal(one, stop)
+    try:
+        yield
+    finally:
+        for one, handler in before.items():
+            signal.signal(one, handler)
 
 
 def _say(line: str) -> None:

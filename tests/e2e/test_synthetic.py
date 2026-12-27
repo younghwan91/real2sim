@@ -153,7 +153,7 @@ def test_frames(made: Made) -> None:
     assert off.max() <= 3, f"frame {off.argmax()} is off by {off.max():.1f} levels in the mean"
 
 
-def test_side_by_side(made: Made) -> None:
+def test_side_by_side(record: dict[str, Any], made: Made) -> None:
     report: Report = made("compare.report")
     clip = made("film.clip")
     seen = media.read_video(Path(report.compare))
@@ -162,3 +162,5 @@ def test_side_by_side(made: Made) -> None:
     real, simulated = seen[:, :, :width].astype(int), seen[:, :, width:].astype(int)
     assert np.abs(real - clip.read()).mean() < 3
     assert np.abs(real - simulated).mean() < 5
+    shown = media.probe(record["folder"] / "show.mp4")["n_frames"]  # in real time, five times slower, with a line
+    assert shown > 5 * len(clip)

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from ..contract import Clip, Frames, Refused
+from ..contract import Clip, Frames, Refused, media
 
 COLUMNS, COLUMN = 4, 480  # of the sheet: pictures beside each other, and the width of one in px
+AT_ONCE = 64  # frames of the clip in memory
 
 
 def same_moments(clip: Clip, frames: Frames) -> np.ndarray:
@@ -22,14 +24,73 @@ def same_moments(clip: Clip, frames: Frames) -> np.ndarray:
     return index
 
 
+def reader(source: Clip | Frames, number: np.ndarray | None = None, like: Clip | None = None) -> Callable:
+    """Pictures by the clip's frame numbers, (n, H, W, 3). `number`: which frame of the clip each drawn one belongs to. `like`: a
+    film, whose file keeps colour more coarsely than brightness; the pictures get their colours as coarse as it."""
+    coarse = _colour_grid(like) if like else None
+
+    def read(frames: np.ndarray) -> np.ndarray:
+        rows = frames if number is None else np.searchsorted(number, frames)
+        steps = np.unique(np.diff(rows))
+        if len(steps) == 1:
+            pictures = source.read(int(rows[0]), int(rows[-1]) + 1, int(steps[0]))
+        else:
+            pictures = np.concatenate([source.read(int(k), int(k) + 1) for k in rows])
+        return np.stack([_coarse_colour(p, coarse) for p in pictures]) if coarse else pictures
+
+    return read
+
+
+def _colour_grid(clip: Clip) -> tuple[int, int] | None:
+    """(width, height) in which the film keeps its colours, when that is less than the working grid."""
+    file = media.probe(clip.video)
+    grid = tuple(file[side] // (2 if half else 1) for side, half in zip(("width", "height"), file["chroma"]))
+    return grid if grid[0] < clip.size[0] or grid[1] < clip.size[1] else None
+
+
+def _coarse_colour(picture: np.ndarray, grid: tuple[int, int]) -> np.ndarray:
+    size, whole = picture.shape[1::-1], picture.astype(np.float32)
+    grey = whole @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    tint = cv2.resize(
+        cv2.resize(whole - grey[..., None], grid, interpolation=cv2.INTER_AREA), size, interpolation=cv2.INTER_LINEAR
+    )
+    return np.clip(np.round(tint + grey[..., None]), 0, 255).astype(np.uint8)
+
+
+def unbroken(frames: np.ndarray, count: int) -> np.ndarray:
+    """The last so many of these frames that follow each other without a gap."""
+    gaps = np.flatnonzero(np.diff(frames) != 1)
+    return frames[gaps[-1] + 1 if len(gaps) else 0 :][-count:]
+
+
+def identical(
+    real: np.ndarray, drawn: np.ndarray, still: np.ndarray, folder: Path, fps: float, crf: int
+) -> tuple[float, float]:
+    """Share of the `still` pixels, film and drawing, that do not change from one frame to the next once both have gone through one
+    encoder beside each other, as in the video that people see."""
+    path, width = folder / "still.mp4", real.shape[2]
+    media.write_video(path, np.concatenate([real, drawn], 2), fps, crf)
+    green = media.read_video(path, (2 * width, real.shape[1]))[..., 1]
+    same = green[1:] == green[:-1]
+    return tuple(float(same[:, :, part][:, still].mean()) for part in (slice(width), slice(width, None)))
+
+
+def pairs(clip: Clip, frames: Frames, which: np.ndarray | None = None) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
+    """The clip's frame number, the real picture and the drawn one, pair after pair: `which` of the drawn frames, or all of them."""
+    index = same_moments(clip, frames)
+    which = np.arange(len(index)) if which is None else which
+    for part in (which[k : k + AT_ONCE] for k in range(0, len(which), AT_ONCE)):
+        first = index[part[0]]
+        real = clip.read(int(first), int(index[part[-1]]) + 1)
+        for k in part:
+            yield int(index[k]), real[index[k] - first], frames.read(int(k), int(k) + 1)[0]
+
+
 def side_by_side(clip: Clip, frames: Frames, swap: bool = False, number: bool = False) -> Iterator[np.ndarray]:
     """(H, 2 W, 3) pictures: real and simulated, untouched. `swap` puts the simulated one on the left."""
-    index = same_moments(clip, frames)
-    real = clip.read(int(index[0]), int(index[-1]) + 1)
-    for k, f in enumerate(index):
-        panes = [real[f - index[0]], frames.read(k, k + 1)[0]]
+    for f, *panes in pairs(clip, frames):
         if number:
-            panes = [_numbered(pane, int(f)) for pane in panes]
+            panes = [_numbered(pane, f) for pane in panes]
         yield np.concatenate(panes[::-1] if swap else panes, axis=1)
 
 

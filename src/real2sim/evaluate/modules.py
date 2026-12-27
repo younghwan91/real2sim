@@ -26,16 +26,21 @@ from ..contract import (
     "evaluate.compare",
     inputs={"clip": Clip, "frames": Frames},
     outputs={"report": Report},
-    params={"swap": False, "debug": False, "crf": 14, "sheet": []},
+    params={"swap": False, "debug": False, "crf": 14, "sheet": [], "show": True, "event": [], "credit": ""},
     runtime=Runtime(cpu=4),
 )
 def compare(job: Job) -> None:
     """Real on the left, simulated on the right (`swap` turns them), each on the clip's own grid, one encoder for both.
 
-    `debug` writes the clip's frame number into the corner of both panes. `sheet` lists frames of the clip: `sheet.png` in the
-    report's folder shows them, real above simulated.
+    `debug` writes the clip's frame number into the corner of both panes. `sheet` lists frames of the clip: `sheet.png`
+    in the report's folder shows them, real above simulated.
+
+    That video is for judges and tools. `show.mp4` beside it is for people (`show = false` leaves it out): titles, both
+    sides in real time, then the `event`, its first and its last frame, five times slower, then as one picture with a line
+    that travels across it, the recording on its left. An empty `event` is the whole clip. `credit` says in the footer
+    whose video it is.
     """
-    from . import video
+    from . import show, video
 
     clip, frames = job.load("clip"), job.load("frames")
     path = job.scratch / "compare.mp4"
@@ -51,9 +56,15 @@ def compare(job: Job) -> None:
     notes = [
         f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})"
     ]
+    if job.params["show"]:
+        for_people, rate, said = show.film(clip, frames, job.params["event"], job.params["credit"])
+        notes.append(f"show.mp4: {said}")
     job.save("report", Report(metrics, compare=path, notes=notes))
+    folder = job.outputs["report"]
+    if job.params["show"]:
+        media.write_video(folder / "show.mp4", for_people, rate, show.CRF)
     if job.params["sheet"]:
-        media.write_image(job.outputs["report"] / "sheet.png", video.sheet(clip, frames, job.params["sheet"]))
+        media.write_image(folder / "sheet.png", video.sheet(clip, frames, job.params["sheet"]))
 
 
 @module(
@@ -324,6 +335,64 @@ def audit(job: Job) -> None:
         raise Refused("short_cut", "; ".join(broken))
     metrics |= {f"checks_{what}": float(sum(n.startswith(what) for n in notes)) for what in ("kept", "left out")}
     job.save("report", Report(metrics, notes=notes))
+
+
+@module(
+    "evaluate.look",
+    inputs={
+        "clip": Clip,
+        "frames": Frames,
+        "masks": Masks,
+        "camera": Camera,
+        "assets": Assets,
+        "poses": Poses,
+        "rollout": Rollout,
+    },
+    optional=("rollout",),
+    outputs={"report": Report},
+    params={"crf": 14},
+    runtime=Runtime(cpu=2),
+)
+def look(job: Job) -> None:
+    """What gives the drawn `frames` away beside the `clip`: smear and bend of fast outlines, light and shadow on the table, colours,
+    sharpness, the driver, and pixels that flicker. Film and drawing are measured by the same code, and `..._off` is how far they are
+    from each other.
+
+    `rollout` is the motion the frames were drawn from; without it they were drawn at the tracked `poses`. A drawing of a part of the
+    clip is measured as far as it goes: numbers about things at rest need frames in which they are."""
+    import numpy as np
+
+    from . import motion as see
+    from . import picture as at
+    from . import video
+
+    clip, frames, masks, camera, assets, poses = (
+        job.load(name) for name in ("clip", "frames", "masks", "camera", "assets", "poses")
+    )
+    number, every = video.same_moments(clip, frames), np.arange(len(clip))
+    moves = [see.film(source, assets, camera, every, clip.t) for source in (poses, job.load("rollout") or poses)]
+    begin, rest = (
+        min(see.starts(m).min() for m in moves),
+        max(np.nan_to_num(see.all_rest(m), nan=np.inf) for m in moves),
+    )
+
+    def side(motion: see.Motion, read, shown: np.ndarray) -> at.Side:
+        still, late = shown < begin - 1, shown > rest + 2
+        return at.Side(motion, read, shown[still], shown[~still & ~late], shown[late])
+
+    real = side(moves[0], video.reader(clip), every)
+    drawn = side(moves[1], video.reader(frames, number, like=clip), number)
+    metrics, notes = at.compare(real, drawn, masks, assets, number)
+    metrics["still_identical_share"], metrics["real/still_identical_share"] = None, None
+    if len(run := video.unbroken(drawn.before, 24) if len(drawn.before) >= 6 else video.unbroken(drawn.after, 24)) >= 6:
+        shares = video.identical(
+            real.read(run), drawn.read(run), at.free(real, drawn, masks), job.scratch, clip.fps, job.params["crf"]
+        )
+        metrics["real/still_identical_share"], metrics["still_identical_share"] = shares
+        notes.append(
+            f"pixels that stay the same from one still frame to the next, after one encoder: film {shares[0]:.1%}, drawing {shares[1]:.1%}"
+        )
+    job.save("report", Report(metrics, notes=[f"drawn by {frames.renderer} ({frames.mode})", *notes]))
 
 
 PARTS = ("physics", "look", "speed", "audit", "compare")

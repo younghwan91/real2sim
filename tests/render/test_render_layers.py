@@ -14,6 +14,7 @@ from real2sim.contract.look import finish, mix
 from real2sim.contract.mesh import box
 from real2sim.render import layers
 from real2sim.render.cycles import BLENDER
+from real2sim.render.denoise import clean
 
 pytestmark = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 
@@ -125,6 +126,14 @@ def test_white_stays_white(tmp_path, height) -> None:
     assert np.abs(now.shadow - 1).mean() < 0.01
     assert np.abs(off).mean() < 0.002
     assert np.percentile(np.abs(off), 99.9) < 0.02
+
+
+def test_the_denoiser_leaves_even_light_alone() -> None:
+    """Up to the border of the picture, where the network alone makes a third too little."""
+    even = np.ones((90, 160, 3), np.float32)
+    off = np.abs(clean(even, even * [0, 0, 1], even[..., 0]) - 1)
+    print(f"off by {off.max():.4f} at most")
+    assert off.max() < 0.01
 
 
 def test_far_from_the_things_the_plate_is_untouched(truth_domino) -> None:

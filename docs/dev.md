@@ -46,6 +46,9 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
   `runs/<run>/logs/<step>.log`; so does an item of `job.map`. It is not tried again.
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+  When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
+  same command goes on from them.
+- **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.
 
 ## Branches
 

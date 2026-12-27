@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from real2sim.contract import Assets, Camera, Clip, Job, Params, Refused, Report, Rollout, Runtime, module
+from real2sim.contract import Assets, Camera, Clip, Frames, Job, Params, Refused, Report, Rollout, Runtime, module
 
 
 def rollout(x: float, samples: int = 4) -> Rollout:
@@ -91,6 +91,17 @@ def watch(job: Job) -> None:
     clip = job.load("clip")
     job.save("clip", clip)
     job.save("report", Report({"frames": len(clip), "mean": float(clip.read().mean())}, compare=clip.video))
+
+
+@module(
+    "toy.film",
+    inputs={"clip": Clip},
+    outputs={"frames": Frames},
+    params={"frames": None, "pick": None},
+    runtime=Runtime(where="modal", gpu="T4", cpu=0.5, memory_gb=0.5, timeout_s=60),
+)
+def film(job: Job) -> None:
+    raise Refused("no_card", "draws nothing")
 
 
 @module("toy.fit", inputs={"report": Report}, outputs={"params": Params}, uses=("{helper}",), params={"helper": "core"})

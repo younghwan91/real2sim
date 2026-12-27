@@ -24,7 +24,7 @@ The stage is not in the repository. From a fresh clone `offline.toml` runs. `syn
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout` |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
-| `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; public `layers()` |
+| `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile); `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` † | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance` |
 | `evaluate` | `evaluate.physics`, `evaluate.look` †, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
@@ -93,7 +93,7 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
 
 | Function | Owner | Users |
 |---|---|---|
-| `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light)` | render | light, evaluate |
+| `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light, paint)` | render | light, evaluate |
 | `contract.look.finish(layers, look, seed)` | contract | render, light |
 | `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |

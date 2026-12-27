@@ -1,12 +1,12 @@
 """Runs a recipe: every step as soon as what it needs is there, unless the store already has its result.
 
 Steps on this computer share its cores by the `cpu` they declare; steps on Modal all start at once. A step that
-refuses or fails stops only what depends on it. The run's directory holds
+refuses or fails stops only what depends on it; only an account that is closed ends the run. The run's directory holds
 
     run.json                      what every step did, rewritten after each change
     logs/<step>.log               what the step printed
     artifacts/<step>.<output>     links into the store
-    <name>                        the same for the recipe's [results]; of a report also <name>.json and its video
+    <name>                        the same for the recipe's [results]; of a report also <name>.json and its videos
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
-from ..contract import SPEC, Report
+from ..contract import SPEC, Clip, Frames, Report
 from . import remote, worker
 from .discover import where
 from .recipe import Recipe, Step, shielded
@@ -74,6 +74,8 @@ class _Run:
         running: dict[Future, tuple[str, float]] = {}  # -> step, cores it holds
         with ThreadPoolExecutor(max(1, len(self.steps))) as pool:
             try:
+                self._settle(ready)
+                self._announce()
                 while True:
                     self._settle(ready)
                     for name in list(ready):
@@ -138,12 +140,35 @@ class _Run:
                     else:
                         ready.append(name)
 
+    def _announce(self) -> None:
+        """Before anything is paid for: which of the steps that are left need graphics cards, and what they draw. One of them may
+        still turn out to be in the store, when the steps before it are done."""
+        rented = []
+        for name, step in self.recipe.steps.items():
+            gpu = step.runtime.gpu or (step.module.items or step.runtime).gpu
+            if gpu and self.steps[name]["status"] == "waiting" and not self._is_local(step):
+                rented.append(f"{name} ({gpu}{self._drawn(step)})")
+        if rented:
+            self.say(f"rents GPUs for {', '.join(rented)}")
+
+    def _drawn(self, step: Step) -> str:
+        """How many frames a step will draw: those that its `pick` or `frames` name, or the whole clip."""
+        if Frames not in step.module.outputs.values():
+            return ""
+        asked = step.module.params | step.params
+        first, last = asked.get("frames") or (0, -1)
+        clips = [len(Clip.load(path)) for (_, output), (path, _) in self.made.items() if output == Clip.TYPE]
+        count = len(asked.get("pick") or ()) or last + 1 - first or max(clips, default=0)
+        return f", {count} frames" if count else ", every frame of the clip"
+
     def _finish(self, name: str, outcome: Entry | dict[str, Any], cached: bool = False) -> None:
         """Take over the outcome of a step: its entry in the store, or what is known about its failure."""
         row = self.steps[name]
         if isinstance(outcome, dict):
             row |= {"status": "failed", **outcome}
             self._report(name, f"{row['error']} (see {self.folder / 'logs' / f'{name}.log'})")
+            if remote.CLOSED.search(row["error"]):
+                raise remote.AccountClosed(row["error"].partition(": ")[2])
             return
         entry = outcome
         row |= {key: entry.record[key] for key in ("key", "seconds", "notes", "outputs")}
@@ -174,6 +199,9 @@ class _Run:
                     (self.folder / f"{result}.json").symlink_to(path / "report.json")
                     if video := Report.load(path).compare:
                         (self.folder / f"{result}{video.suffix}").symlink_to(video)
+                    # the film for people: show.mp4 beside compare.mp4, show2.mp4 beside compare2.mp4
+                    if (film := path / "show.mp4").exists():
+                        (self.folder / f"show{result.removeprefix('compare')}.mp4").symlink_to(film)
 
     def _report(self, name: str, detail: str) -> None:
         self.say(f"{name:{self.width}}  {self.steps[name]['status']} {detail}".rstrip())
