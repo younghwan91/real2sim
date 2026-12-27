@@ -581,6 +581,9 @@ def test_an_engine_refuses_what_it_would_pass_over(scene: Scene) -> None:
     only_simulated(scene, fine | {"/ropes/strap:let_go": 0.3, "/objects/weight:dx": 0.01}, reads)
     with pytest.raises(Refused, match="nothing with /materials/fibre:slack = 0.13"):
         only_simulated(scene, fine | {"/materials/fibre:slack": 0.13}, reads)
+    only_simulated(scene, fine | {"/drivers/tongs:leads": 0.0}, reads)
+    with pytest.raises(Refused, match="nothing with /drivers/tongs:leads = 1"):
+        only_simulated(scene, fine | {"/drivers/tongs:leads": 1.0}, reads)
     only_simulated(scene, fine | {"/objects/pillow:fluffed": 0.0, "/objects/pillow:fluffed_share": 1.0}, reads)
     with pytest.raises(Refused, match="nothing with /objects/pillow:fluffed = 0.04"):
         only_simulated(scene, fine | {"/objects/pillow:fluffed": 0.04}, reads)

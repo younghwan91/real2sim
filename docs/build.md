@@ -27,6 +27,7 @@ on results in the stage, which is not in the repository.
 | `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
+| `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
 | `render` | `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
@@ -140,6 +141,9 @@ track, and a look put together by a script. It was not drawn again.
   convex mesh; collision flags change nothing) MuJoCo loses contacts, each for a single step: with a cube of foam under a plate in 13 of 235 steps, 1 to
   4 of the 25 contacts. A pressed node that has lost its contact is millimetres deep one step later: 7.3 mm there, where the triangles lost none and
   stayed within 0.5 to 1.2 mm. `engines/mujoco/soft.py` puts a second flex of triangles on the same nodes, which is also the cover.
+- **Thin sheets in MuJoCo 4.2.0**, four traps. A body made with `explicitinertial` needs `ipos = [0, 0, 0]`: left out, the centre of mass lies as far from the body as the body from the origin. A body whose place is set in every step needs
+  `gravcomp = 1`: else it falls a little within the step, and a clamp made of such bodies bends like a hinge (sag 17 % too large). The convex pieces of a pillow meet in steps of up to 1 mm, and the edge of a sheet catches on them; a height
+  field does not have them. The rows of a height field in XML start with the highest y.
 - **A soft scene misses the limit for speed today** (gate 7, real time): with the step as it ships 24.9 s for 6.5 s of a weight on a pillow with 895 nodes, a
   quarter of it; with a step four times as long 0.37 of it, and the force is then 0.6 N off. The law, the cells, the contacts and the rope are tested against
   formulas (`tests/engines/test_filling.py`, `test_pillows.py`). The numbers of the real pillow are first guesses, fitted to nothing yet.

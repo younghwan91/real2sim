@@ -18,7 +18,7 @@ from .artifacts import Params, Rollout, Scene
 from .module import Refused
 
 SAME_AS_ABSENT = {"restitution": 0.0, "loss": 0.0, "cover": 0.0, "slack": 0.0, "tension": 1.0}
-SAME_AS_ABSENT |= {"fluffed": 0.0, "fluffed_share": 1.0}
+SAME_AS_ABSENT |= {"fluffed": 0.0, "fluffed_share": 1.0, "leads": 0.0}
 EDGE = 0.01  # m, over which the loose top of a filling goes over into the rest
 PLACED = {"dx", "dy", "dyaw", "delay", "let_go", "stretch"}  # names that `placed` applies for every engine
 

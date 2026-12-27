@@ -510,7 +510,7 @@ def audit(job: Job) -> None:
     For a soft thing under a weight on a rope: `rope_frames` are the first and last frame that show how the hand lets it
     down, `fit_until` is the last frame that the fit may have seen, `file` the gate file with the clip's crop.
     `declared` are inputs that were read from the film against the rule and by somebody's decision; the report lists
-    them."""
+    them, and hands that are led by what they lay down."""
     import numpy as np
 
     from ..contract import load_engine, placed
@@ -581,7 +581,7 @@ def audit(job: Job) -> None:
         checks["exam"] = ((), lambda: look_for.few_exams(p["exam"]))
 
     said, metrics = look_for.counted(params, assets)
-    told = [f"declared: {what}" for what in p["declared"]]
+    told = [f"declared: {what}" for what in [*p["declared"], *soft.led_hands(effective, rollout, params)]]
     if p["settings"]:
         told.append(f"declared: the engine runs with settings that it does not ship with: {p['settings']}")
     notes, broken = [f"numbers: {said}", *told], []

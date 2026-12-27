@@ -19,6 +19,7 @@ from real2sim.contract import (
     CameraProfile,
     Frames,
     Params,
+    Quantity,
     Refused,
     Report,
     Rollout,
@@ -250,6 +251,35 @@ def test_a_question_to_an_engine_is_no_result(world: World, honest: Rollout) -> 
     assert look_for.is_result(world.scene, honest, world.assets).kept
     for scene, rollout in as_question(world, honest):
         assert look_for.is_result(scene, rollout, world.assets).kept is False
+
+
+def test_the_force_on_a_real_driver_is_no_question(world: World, honest: Rollout) -> None:
+    hand = replace(world.assets.get("kettlebell"), id="tongs", role="driver")
+    assets = replace(world.assets, items=[*world.assets.items, hand])
+    force = np.zeros((len(honest.t), 3))
+    assert look_for.is_result(world.scene, replace(honest, driver_force={"tongs": force}), assets).kept
+    both = replace(honest, driver_force={"tongs": force, "kettlebell": force})
+    assert look_for.is_result(world.scene, both, assets).kept is False
+
+
+def test_a_hand_that_is_led_is_named(world: World, honest: Rollout) -> None:
+    """Tongs that go down at 0.1 m/s hold the pillow by a patch. It touches the table at 1 s, and from then on leads them 30 mm aside."""
+    t = honest.t
+    way = np.stack([0 * t, 0 * t, 1 - 0.1 * (t - t[0])], 1)
+    aside = np.clip(t - t[0] - 1, 0, 1)[:, None] * [0.03, 0, 0]
+    scene = replace(
+        world.scene,
+        driver_t={"tongs": t}, driver_pos={"tongs": way}, driver_quat={"tongs": np.tile([1.0, 0, 0, 0], (len(t), 1))},
+        soft={"pillow": replace(world.scene.soft["pillow"], patches={"tongs": [0, 1]})},
+    )  # fmt: skip
+    touch = [{"t": float(t[0]) + 1, "a": "pillow", "b": "support"}]
+    made = replace(honest, pos=honest.pos | {"tongs": way + aside}, contacts=touch)
+    leads = Quantity(2.0, "m/s per N", 0.5, 0.0, 10.0, "estimated", "test", log=False)
+    params = replace(world.params, values=world.params.values | {"/drivers/tongs:leads": leads})
+    (said,) = look_for.led_hands(scene, made, params)
+    assert f"{t[0] + 1:.2f} s" in said and "2 m/s for every newton, by up to 30 mm" in said
+    assert "never touches" in look_for.led_hands(scene, replace(made, contacts=[]), params)[0]
+    assert look_for.led_hands(scene, made, world.params) == []
 
 
 def test_the_fit_says_what_it_has_seen(world: World) -> None:
