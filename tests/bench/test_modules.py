@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from made_up import recorded
 
 from real2sim.bench import compare, data, image, modules, replay, score
 from real2sim.bench.published import TABLE
@@ -12,8 +13,6 @@ from real2sim.bench.table import markdown
 from real2sim.contract import Poses, Refused, Report, Rollout, call, load_engine
 from real2sim.engines.mujoco.modules import rollout
 from real2sim.scene.modules import build
-
-here = pytest.mark.skipif(not list(data.CLIPS.glob("gauge-*")), reason="data/clips/gauge-* is not here")
 
 
 def recordings(count: int = 4) -> tuple[Poses, Rollout, np.ndarray]:
@@ -55,7 +54,7 @@ def test_score_refuses_what_it_cannot_compare(tmp_path: Path) -> None:
         scored(tmp_path, recordings(1)[0], made)
 
 
-@here
+@recorded
 def test_the_recipe_says_what_the_table_says(tmp_path: Path) -> None:
     """gauge -> scene.build -> engine -> score against the same event inside `compare`."""
     name = "slope_slider_2_plastic"
@@ -101,7 +100,7 @@ def test_the_video_stays_here() -> None:
     assert not sent(Path("gauge-slope-slider-plastic-task2/contact_sheet.jpg")) and not sent(Path("other/source.json"))
 
 
-@here
+@recorded
 @pytest.mark.parametrize("name", TABLE)
 def test_events_are_what_the_metadata_say(name: str, tmp_path: Path) -> None:
     event = data.load(name, tmp_path)

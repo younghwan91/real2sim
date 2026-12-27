@@ -3,9 +3,16 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from real2sim.bench.data import FPS, Event, Take
+from real2sim.bench.data import CLIPS, FPS, Event, Take
 from real2sim.contract import Asset, Assets, Shape, geom, mesh
+
+# The folders are always there, because git holds the `source.json` of each; the metadata come with the recordings.
+recorded = pytest.mark.skipif(
+    len(list(CLIPS.glob("gauge-*/metadata"))) < 6,
+    reason="the recordings are not here, see `real2sim.bench.fetch`",
+)
 
 G = geom.GRAVITY
 FRICTION, RESTITUTION = 0.23, 0.7
