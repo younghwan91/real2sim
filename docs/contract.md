@@ -136,12 +136,25 @@ every clip. Every other module copies the role from `masks`.
   w(l1) + w(l2) + w(l3) + U(J), where w(l) = mu/2 (l² − 1 − 2 ln l) and U is the volume part. A term counts `tension` times where its l, or J,
   is above 1. All of them are 0 and flat at 1, so the force does not jump. 1 is the law as above, loose fibres have about 0.01.
 - **The cover** of a solid pulls along each of its two main directions with `cover` · (l / (1 + `slack`) − 1) newtons per metre of cloth, when
-  that is positive, and never pushes: pressed cloth folds. `slack` is the share by which it may lengthen before it pulls.
+  that is positive, and never pushes: pressed cloth folds. `Soft.cover` says how it sits.
+  - `tied`: it shares the nodes of the solid's surface, and l counts from the unloaded filling. `slack` is the share by which it may lengthen first.
+  - `loose`: a cloth of its own that only touches the filling, with the friction `rub`, and is fine enough to fold: `cover_nodes` and `cover_faces`
+    in `Assets`, two panels cut alike and sewn together along their edge. `cover_flat` says where each node lay when they were cut. Both panels are
+    laid out as seen from above, so a node of the seam has one place, and the triangles of the lower panel are turned (`mesh.turned`).
+    The unloaded cloth does not depend on the filling: every edge has its flat length, but those of the seam (`mesh.seam` lists its nodes in
+    order) are shorter by the share `Soft.gathered`. Without `cover_flat` it is the shape that is seen at t0. All of it is scaled by
+    1 + `slack`, which is small then, −0.05 to 0.05, and below 0 holds the filling together.
+    The filling ends as far inside the cloth as the engines' contact between the two is thick, on the underside too, and the cloth is what lies on
+    the table. Its weight is a part of the thing's mass, not an addition. `Rollout.cover` has the nodes of the cloth, in the order in which the engine
+    got them even if it computes with finer ones, `Rollout.soft` those of the filling, and `Rollout.settings` the length of the edges.
+    An engine that cannot do this refuses the scene.
 - **`loss`** is the share of the work of one push that does not come back, not a time. An adapter that has only a damping time takes 0.05 times
   the length of the push for a loss of one half, and says so in `Rollout.settings`.
-- **The drawn mesh** is finer than the body and hangs on its nodes: `Assets.drawn(id, nodes)` gives its vertices. `mesh.hang` makes the
-  weights, once. They spread every vertex over many nodes, or a coarse body would show its facets. An engine that solves the cover by
-  itself writes the vertices down (`Rollout.drawn`). `Rollout.surface(assets, id, t)` picks the right ones for whoever draws or measures.
+- **The drawn mesh** is finer than the body and hangs on its nodes, or on those of the cloth when the cover is loose. `outside` gives the nodes that
+  count, in `Assets` at the start and in `Rollout` at any time, and `Rollout.surface(assets, id, t)` the vertices, for whoever draws or measures.
+  `mesh.hang` makes the weights, once: they spread every vertex over many nodes, or a coarse body would show its facets. On a cloth it takes the
+  places where the panels were cut, panel by panel. Followed places hang on the same nodes: `Assets.tie` ties them, `Tracks.ties` gives them back.
+  `Rollout.drawn` is for an engine that solves the vertices one by one.
 - **In a rollout** `Rollout.nodes(id, t)` gives the nodes at any time, in the order of the asset whatever the engine computes with;
   `soft[id][0]` is `Scene.soft0[id]` within 0.2 mm. They have a clock of their own, `Scene.soft_hz`: 60 per second for a thing
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
@@ -177,6 +190,7 @@ every clip. Every other module copies the role from `masks`.
 - No friction, `solref`, contact pair or solver option.
 - The adapter moves a driver along `driver_*` **and gives the solver its velocity**. In MuJoCo a mocap body counts as
   standing still; use a heavy free body whose `qpos` and `qvel` are set before every step.
+- An adapter calls `contract.only_simulated` with the names it computes with: what it would pass over in silence is refused (`not_simulated`).
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
   (in MuJoCo: explicit `<pair>`s). The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.
@@ -195,6 +209,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
   `engines/mujoco/modules.py`). It reads its inputs and params, writes its outputs, notes numbers with `job.note`. Heavy
   imports go inside the function. `uses=("engines.{engine}",)` names other areas whose code decides the result, so that
   the cache knows.
+- Some licences reach the results of a program. A module that uses such a one notes it, `job.note(terms="...")`. The runner hands it on to everything
+  that is made from the result: `terms` of each step in `run.json`, `note.json` on the stage, and the last lines of `r2s run`.
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
   never in the host environment. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
   `timeout_s` covers the whole map, their start included.

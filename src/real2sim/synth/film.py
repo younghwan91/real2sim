@@ -14,12 +14,17 @@ import dataclasses
 
 import numpy as np
 
-from ..contract import TYPES, Camera, Clip, Frames, Job, Masks, Params, Poses, Rollout, Runtime, module
+from ..contract import TYPES, Assets, Camera, Clip, Frames, Job, Masks, Params, Poses, Refused, Rollout, Runtime, module
 
 TRUTH = ("clip", "masks", "camera", "assets", "poses", "params", "scene", "rollout", "appearance", "frames")
 STEPS = {
     "register": ("camera", "assets", "poses"),
     "track": ("poses",),
+    "geometry": ("camera",),
+    "points": ("tracks",),
+    "tie": ("tracks",),
+    "roll": ("rollout",),
+    "skin": ("appearance",),
     "dress": ("assets",),
     "plate": ("appearance",),
     "light": ("assets", "appearance"),
@@ -109,18 +114,29 @@ def fit(job: Job) -> None:
 
 @module(
     "synth.draw",
-    inputs={"rollout": Rollout, "camera": Camera},
+    inputs={"rollout": Rollout, "camera": Camera, "assets": Assets},
+    optional=("assets",),
     outputs={"frames": Frames},
-    params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film`
+    params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film` or `synth.pillow`
     runtime=Runtime(cpu=2),
 )
 def draw(job: Job) -> None:
-    """For `render.frames`, without a graphics card: the scene of `synth.film`, with its true look, moved by any rollout."""
+    """For `render.frames`, without a graphics card: the scene of `synth.film`, with its true look, moved by any rollout. The
+    scene `pillow` is drawn with the shapes of `assets`, because a soft thing is drawn on its own nodes."""
     from . import scenes
     from .generate import LOOK, _film
     from .render import Eye, Renderer
 
     p, rollout, camera = job.params, job.load("rollout"), job.load("camera")
+    if p["scene"] == "pillow":
+        from . import bending
+
+        if (assets := job.load("assets")) is None:
+            raise Refused("no_assets", "the pillow is drawn with the shapes of `assets`: name them")
+        look = dataclasses.replace(LOOK, **p["look"])
+        bending.draw(rollout, camera, assets, job.scratch / "film", look=look, samples=p["samples"], seed=p["seed"])
+        (job.scratch / "film" / "frames").rename(job.outputs["frames"])
+        return
     stage = scenes.build(p["scene"], p["seed"], 0)
 
     def motion(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

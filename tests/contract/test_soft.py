@@ -16,16 +16,20 @@ from real2sim.contract import (
     Params,
     Poses,
     Quantity,
+    Refused,
     Rollout,
     Rope,
     Scene,
     Shape,
     Soft,
+    Tracks,
     geom,
     mesh,
+    only_simulated,
     placed,
     rescale,
 )
+from real2sim.synth import pillow
 
 SIZE = np.array([0.3, 0.2, 0.1])
 WHERE = np.array([0.4, 1.0, 0.05])  # the pillow's centre of mass, it lies on the table
@@ -201,7 +205,9 @@ REFUSED = {
         "nodes is not finite": lambda a: body(a, "nodes", edit(a.nodes["pillow"], 5, 1, to=np.nan)),
         "add up to 1": lambda a: body(a, "follow_weights", a.follow_weights["pillow"] * 1.01),
         "follow_weights is not finite": lambda a: body(a, "follow_weights", a.follow_weights["pillow"] * np.nan),
-        "numbers of the 36 nodes": lambda a: body(a, "follow_nodes", edit(a.follow_nodes["pillow"], 0, 0, to=36)),
+        "numbers of the 36 nodes of `outside`": lambda a: body(
+            a, "follow_nodes", edit(a.follow_nodes["pillow"], 0, 0, to=36)
+        ),
         "follow_nodes has shape": lambda a: body(a, "follow_nodes", a.follow_nodes["pillow"][:-1]),
         "follow_weights has shape": lambda a: body(a, "follow_weights", a.follow_weights["pillow"][:, :-1]),
         "hangs up to .* mm beside": lambda a: body(a, "follow_weights", np.roll(a.follow_weights["pillow"], 1, 0)),
@@ -214,6 +220,8 @@ REFUSED = {
         "patch 'corner' must be a name for some": lambda a: soft(a, patches={"corner": [0, 36]}),
         "bad material name": lambda a: soft(a, material="Fibre"),
         "a solid with a thickness": lambda a: soft(a, thickness=-1.0),
+        "only a solid has a loose cover": lambda a: covered(a, thickness=0.0),
+        "gathered 0.1 is a share": lambda a: soft(a, gathered=0.1),
         "expected one of": lambda a: soft(a, kind="jelly"),
         "counter-clockwise": lambda a: setattr(a, "support", a.support[::-1]),
         "support has shape": lambda a: setattr(a, "support", [[0.0, 0.0, 0.0]] * 4),
@@ -261,7 +269,9 @@ REFUSED = {
         "belong to soft things": lambda r: [r.soft.clear(), r.unloaded.clear()],
         "driver_force knows pillow": lambda r: r.driver_force.update(pillow=r.driver_force["weight"]),
         "driver_force/weight is not finite": lambda r: r.driver_force.update(weight=np.nan * r.driver_force["weight"]),
-        "drawn covers": lambda r: r.drawn.update(weight=r.soft["pillow"]),
+        "drawn knows": lambda r: r.drawn.update(weight=r.soft["pillow"]),
+        "cover knows": lambda r: r.cover.update(weight=r.soft["pillow"]),
+        "cover/pillow is not finite": lambda r: r.cover.update(pillow=r.soft["pillow"] * np.nan),
         r"drawn/pillow has shape \(35, 3\)": lambda r: r.drawn.update(pillow=r.soft["pillow"][0, 1:]),
         "object id strap appears twice": lambda r: [t.update(strap=t["weight"]) for t in (r.pos, r.quat)],
     },
@@ -421,13 +431,129 @@ def test_names_of_materials_and_ropes(tmp_path) -> None:
     number = Quantity(0.1, "1", 0.1, 0, 2, "estimated", "test")
     shared = ("/materials/fibre:young", "/materials/fibre:poisson", "/materials/fibre:exponent",
               "/materials/fibre:tension", "/materials/fibre:loss", "/materials/fibre:cover", "/materials/fibre:slack",
-              "/materials/paper:bending")  # fmt: skip
+              "/materials/fibre:rub", "/materials/paper:bending")  # fmt: skip
     one_take = ("/ropes/strap:let_go", "/ropes/strap:stretch", "/objects/pillow:dx")
     params = Params(dict.fromkeys((*shared, *one_take), number))
     assert set(Params.load(params.save(tmp_path / "p")).shared().values) == set(shared)
     for wrong in ("/objects/pillow:young", "/materials/fibre:density", "/ropes/strap:speed"):
         with pytest.raises(ArtifactError, match="bad parameter name"):
             Params({wrong: number}).save(tmp_path / "q")
+
+
+def sewn(n: int) -> dict[str, np.ndarray]:
+    """A cover of two panels with n x n nodes, the seam's in both: as it is seen, its triangles, and where it was cut."""
+    line = np.linspace(-1, 1, n)
+    place = np.stack(np.meshgrid(line, line, indexing="ij"), -1).reshape(-1, 2)
+    inner = np.abs(place).max(1) < 1
+    k = np.arange(n * n).reshape(n, n)
+    a, b, c, d = k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]
+    out = np.outer(line[1:] + line[:-1], line[1:] + line[:-1])[..., None] > 0  # so that no triangle lies in a corner
+    halves = [((a, b, c), (a, b, d)), ((a, c, d), (b, c, d))]
+    upper = np.concatenate([np.where(out, np.stack(x, -1), np.stack(y, -1)).reshape(-1, 3) for x, y in halves])
+    lower = np.where(inner, n * n + np.cumsum(inner) - 1, k.ravel())[upper][:, ::-1]
+    seen = np.c_[place * SIZE[:2] / 2, SIZE[2] / 2 * (1 - place**2).prod(1)]
+    return {
+        "nodes": np.concatenate([seen, seen[inner] * [1, 1, -1]]),
+        "faces": np.concatenate([upper, lower]),
+        "flat": 0.6 * SIZE[:2] * np.concatenate([place, place[inner]]),
+    }
+
+
+def covered(value: Assets | Scene, **more: object) -> None:
+    """The pillow with a loose cover and, in `Assets`, a finer drawn mesh that hangs on it."""
+    soft(value, cover="loose", **more)
+    cloth = sewn(13)
+    for name, table in cloth.items():
+        at = "cover0" if name == "nodes" and isinstance(value, Scene) else f"cover_{name}"
+        getattr(value, at)["pillow"] = table + WHERE if at == "cover0" else table
+    if isinstance(value, Assets):
+        fine = sewn(37)
+        uv = 0.5 + fine["flat"][fine["faces"]]
+        mesh.write_obj(value.meshes / "cover.obj", mesh.Mesh(fine["nodes"], fine["faces"], uv))
+        thing(value, "pillow", visual="cover.obj")
+        which, shares = np.empty((2, len(fine["nodes"]), 12))
+        for side in (0, 1):  # panel by panel, the seam's nodes with both
+            mine = np.unique(cloth["faces"][(mesh.turned(cloth["flat"], cloth["faces"]) < 0) == side])
+            here = np.unique(fine["faces"][(mesh.turned(fine["flat"], fine["faces"]) < 0) == side])
+            here = here[fine["nodes"][here, 2] != 0] if side else here  # and what lies on it is drawn with one
+            near, shares[here] = mesh.hang(fine["flat"][here], cloth["flat"][mine])
+            which[here] = mine[near]
+        value.follow_nodes["pillow"], value.follow_weights["pillow"] = which.astype(int), shares
+
+
+def test_a_loose_cover_has_a_mesh_and_a_cut_of_its_own(assets: Assets, scene: Scene, tmp_path) -> None:
+    for value in (assets, scene):
+        covered(value, gathered=0.08)
+        back = type(value).load(value.save(tmp_path / value.TYPE))
+        assert vars(back.items[0].soft if value is assets else back.soft["pillow"])["gathered"] == 0.08
+        np.testing.assert_array_equal(back.cover_flat["pillow"], value.cover_flat["pillow"])
+        good = value.cover_faces["pillow"]
+        value.cover_faces["pillow"] = good[:, ::-1]
+        assert "must all look outwards" in value.check()[0]
+        value.cover_faces["pillow"] = good[1:]
+        assert "sewn together along one closed line" in value.check()[0]
+        value.cover_faces["pillow"] = good
+        value.cover_flat.clear()
+        assert "gathers need cover_flat" in value.check()[0]
+        soft(value, gathered=0.0)
+        assert value.check() == [], "the shape that is seen may be all that is known"
+        soft(value, cover="tied")
+        assert "belong to every loose cover and to no other: []" in value.check()[0]
+        soft(value, cover="loose")
+        for table in (value.cover_faces, value.cover0 if value is scene else value.cover_nodes):
+            table.clear()
+        assert "belong to every loose cover" in value.check()[0], "an engine must not have to invent one"
+
+
+def test_the_cloth_moves_and_lies_with_its_pillow(scene: Scene) -> None:
+    covered(scene)
+    moved = placed(scene, {"/objects/pillow:dx": 0.02})
+    np.testing.assert_allclose(moved.cover0["pillow"], scene.cover0["pillow"] + [0.02, 0, 0])
+    scene.support, scene.cover0["pillow"] = [], scene.cover0["pillow"] - [0, 0, 0.002]
+    assert "lowest node lies 2.0 mm below the table" in scene.check()[0]
+
+
+def test_what_is_seen_hangs_on_a_loose_cover(assets: Assets, scene: Scene, rollout: Rollout) -> None:
+    covered(assets)
+    covered(scene)
+    with pytest.raises(ArtifactError, match="hangs on 290 nodes, not on 36"):
+        rollout.surface(assets, "pillow", 0.5)
+    flat, cloth = scene.cover_flat["pillow"], scene.cover0["pillow"]
+    fold = lambda x: 0.004 * np.sin(x[:, 0] / 0.02)[None] * rollout.soft_t[:, None]
+    rollout.cover["pillow"] = np.repeat(cloth[None], len(rollout.soft_t), 0)
+    rollout.cover["pillow"][..., 2] += fold(flat)
+    assert rollout.check() == []
+    seen, fine = rollout.surface(assets, "pillow", 1.0), sewn(37)
+    np.testing.assert_allclose(seen, fine["nodes"] + WHERE + [0, 0, 1] * fold(fine["flat"])[-1, :, None], atol=8e-4)
+    assert assets.outside("pillow")[0].shape == rollout.outside("pillow", 0.5).shape == (290, 3)
+
+    corners = fine["faces"][::50]  # places in the middle of triangles, and one a little above the cloth
+    places = fine["nodes"][corners].mean(1)
+    places[0, 2] += 1e-3
+    which, shares = assets.tie("pillow", places)
+    t = np.arange(2) / 30
+    n = len(places)
+    known = np.ones((2, n), bool)
+    tracks = Tracks((640, 480), ["pillow"], np.arange(2), t, np.ones((2, n, 2)), known, 1.0 * known, np.zeros(n, int),
+                    np.zeros(n, int), known[0], which, shares, {"pillow": mesh.digest(scene.cover_faces["pillow"])})  # fmt: skip
+    assert tracks.check() == []
+    with pytest.raises(ArtifactError, match="tied to another mesh"):
+        tracks.ties("pillow", assets.cells["pillow"])
+    columns, which, shares = tracks.ties("pillow", assets.outside("pillow")[1])
+    now = mesh.carry(rollout.outside("pillow", 1.0), which, shares)
+    np.testing.assert_allclose(now[1:], seen[corners[columns[1:]]].mean(1), atol=1e-9)
+
+
+def test_an_engine_refuses_what_it_would_pass_over(scene: Scene) -> None:
+    reads = {"young", "poisson", "density"}
+    fine = {"/materials/fibre:young": 3e3, "/materials/fibre:slack": 0.0, "/materials/fibre:tension": 1.0}
+    only_simulated(scene, fine | {"/ropes/strap:let_go": 0.3, "/objects/weight:dx": 0.01}, reads)
+    with pytest.raises(Refused, match="nothing with /materials/fibre:slack = 0.13"):
+        only_simulated(scene, fine | {"/materials/fibre:slack": 0.13}, reads)
+    covered(scene)
+    with pytest.raises(Refused, match="loose is that of pillow"):
+        only_simulated(scene, fine, reads)
+    only_simulated(scene, fine, reads, loose=True)
 
 
 def test_rescale_knows_bodies_covers_tables_and_point_maps(assets: Assets, tmp_path) -> None:
@@ -458,6 +584,50 @@ def test_the_surface_of_a_solid_looks_outwards() -> None:
     assert len(skin.faces) == 2 * 2 * (3 * 2 + 3 * 2 + 2 * 2)
     sheet = np.array([[0, 1, 2]])
     assert mesh.surface(sheet) is sheet and len(mesh.surface(sheet[:, :2])) == 0
+
+
+def test_the_seam_of_a_cloth_is_listed_once_around() -> None:
+    cloth = sewn(9)
+    way = mesh.seam(cloth["faces"], cloth["flat"])
+    around = cloth["flat"][way]
+    step = np.roll(around, -1, 0) - around
+    assert way[0] == 0 and len(way) == len(set(way.tolist())) == 32
+    np.testing.assert_allclose(
+        np.abs(step).sum(1), np.tile(np.repeat(SIZE[:2] * 1.2 / 8, 8), 2), err_msg="node by node"
+    )
+    assert (
+        np.abs(cloth["nodes"][way, 2]).max() == 0 and (around[:, 0] * step[:, 1] - around[:, 1] * step[:, 0] > 0).all()
+    )
+    upper = mesh.turned(cloth["flat"], cloth["faces"]) > 0
+    assert (cloth["nodes"][cloth["faces"]][upper][..., 2] >= 0).all() and upper.sum() * 2 == len(upper)
+    apart = pillow.skin(6, 24)  # two halves that only touch
+    with pytest.raises(ValueError, match="one closed line"):
+        mesh.seam(apart.faces, apart.vertices[:, :2])
+
+
+def test_the_nearest_place_on_a_mesh_is_found_beside_large_triangles_too() -> None:
+    rng = np.random.default_rng(1)
+    vertices = np.concatenate([rng.normal(0, 0.05, (60, 3)), rng.normal(0, 1.0, (30, 3))])
+    faces = np.concatenate([rng.permutation(60).reshape(-1, 3), 60 + rng.permutation(30).reshape(-1, 3)])
+    points = rng.normal(0, 0.6, (200, 3))
+    corners, shares = mesh.lay(points, vertices, faces)
+    assert shares.min() >= 0 and np.allclose(shares.sum(1), 1)
+    off = np.linalg.norm((vertices[corners] * shares[..., None]).sum(1) - points, axis=1)
+    fine = np.array([(i, j, 40 - i - j) for i in range(41) for j in range(41 - i)]) / 40
+    tried = np.linalg.norm(np.einsum("sc,fcx->fsx", fine, vertices[faces])[None] - points[:, None, None], axis=-1)
+    assert (off <= tried.min((1, 2)) + 1e-12).all() and (tried.min((1, 2)) - off).max() < 0.05
+
+
+def test_a_drawn_mesh_keeps_the_folds_of_a_coarser_cloth() -> None:
+    """Folds four edges long. The corners of its triangle alone would draw them as facets, and lose half of them."""
+    grid = lambda n: np.stack(np.meshgrid(*[np.linspace(-0.2, 0.2, n)] * 2, indexing="ij"), -1).reshape(-1, 2)
+    fold = lambda x: np.c_[x, 0.003 * np.sin(2 * np.pi * (0.8 * x[:, 0] + 0.6 * x[:, 1]) / 0.04)]
+    cloth, seen = grid(41), grid(97)
+    which, shares = mesh.hang(seen, cloth)
+    inside = np.abs(seen).max(1) < 0.18
+    assert which.shape == (97**2, 12)
+    off = np.linalg.norm(mesh.carry(fold(cloth), which, shares) - fold(seen), axis=1)[inside]
+    assert np.sqrt((off**2).mean()) < 0.12 * 0.003 / np.sqrt(2)
 
 
 def test_tied_points_follow_every_linear_motion() -> None:

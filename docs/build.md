@@ -22,7 +22,8 @@ on results in the stage, which is not in the repository.
 | `ingest` | `ingest.clip`: file → `clip` |
 | `segment` | `segment.track`: `clip` → `masks` |
 | `register` | `register.solve`: `clip`, `masks` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
-| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given |
+| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
+| `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes) |
@@ -57,6 +58,8 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
 - **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
 - Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
+- **One licence reaches the results**: tracks from the default tracker, `points.track`, and whatever is fitted or filmed with them, are for noncommercial
+  research only. The free one is one word away: `use = "points.robotracker"`.
 
 ## Merged, not proven
 
@@ -73,6 +76,10 @@ track, and a look put together by a script. It was not drawn again.
 - **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
   `sysid.fit` has not fitted this clip again.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
+- The three trackers of `points`, on two synthetic films with a bending sheet and a turning ball, error in px, median and 95 %: CoWTracker2 0.08 to 0.09 and
+  0.27 to 0.34, RoboTracker 0.07 to 0.14 and 0.45 to 0.68, Lucas-Kanade 0.08 to 0.15 and 0.61 to 2.33. None of them can hold the plain top of a white
+  pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).
+- `track.place` has found a hanging weight in one real take and two drawn ones, never in a second real take.
 - `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
   stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
@@ -163,6 +170,8 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 | `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |
 | `register.fit`: residuals and solver for a known body in a picture | register | track |
+| `track.rim`: `form_of(mesh)`, `rim(form, camera, pos, quat)`: the visible outline of any closed mesh and the pixels it covers; `through(form, camera, pos, quat, pixel)`: the place of its surface that a pixel shows | track | whoever measures an outline |
+| `track.hanging`: `Film`, `fit`, `halfway`; `track.tie`: `tie`, `wanders` | track | — |
 | `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
 

@@ -1,4 +1,9 @@
-"""`track.poses`: where every body is in every frame of a clip."""
+"""Where every thing is in every frame of a clip.
+
+`track.poses`: boxes that stand, fall and lie, and the stick that pushes them. `track.place` and `track.hanging`: a rigid thing
+of any shape that hangs on something and is let down, before it touches anything and in all frames; and where the soft things
+lie before that.
+"""
 
 from __future__ import annotations
 
@@ -8,9 +13,11 @@ from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
-from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, module
+from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, Tracks, module
+from .place import found
 from .shot import Shutter
 from .solve import solve
+from .tie import tie
 
 CORES = 8
 
@@ -61,3 +68,79 @@ def shutter_of(clip: Clip, exposure_s: float | None, readout_s: float | None) ->
             "no_shutter", "exposure_s and readout_s are neither in the clip nor given, and they are not measured here"
         )
     return Shutter(*map(float, times))
+
+
+KNOWN = {
+    "known_clip": Clip,
+    "known_masks": Masks,
+    "known_poses": Poses,
+}  # another take, in which the thing was found before
+HANGING = {
+    # where paint is seen that sits on the hanging thing: {"frame": f, "box": [x0, y0, x1, y1]}, a frame of `known_clip` when
+    # there is one. None: the turn about the upright axis comes from the outline alone, which says little of it
+    "print": None,
+    "exposure_s": None,  # as for `track.poses`
+    "readout_s": None,
+}
+
+
+@module(
+    "track.place",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, **KNOWN},
+    optional=tuple(KNOWN),
+    outputs={"poses": Poses},
+    params={"last": None, **HANGING},  # no frame after `last` is read: until then nothing has touched anything
+    runtime=Runtime(cpu=2, memory_gb=4, timeout_s=600),
+    uses=("register",),
+)
+def place(job: Job) -> None:
+    """The start of a scene in which something hangs: the hanging thing in every frame up to `last`, and x, y and the turn of
+    everything that lies there in the first one. `poses` says where that lay when its shape was made; only its place is new,
+    never the shape."""
+    clip, last = job.load("clip"), job.params["last"]
+    if last is None:
+        raise Refused("last_unknown", "say after which frame something may touch something")
+    out, notes = found(*_given(job, clip), job.load("poses"), min(int(last), len(clip) - 1), None)
+    job.save("poses", out)
+    job.note(**notes)
+
+
+@module(
+    "track.hanging",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, **KNOWN},
+    optional=tuple(KNOWN),
+    outputs={"poses": Poses},
+    params=dict(HANGING),
+    runtime=Runtime(cpu=2, memory_gb=4, timeout_s=900),
+    uses=("register",),
+)
+def whole(job: Job) -> None:
+    """The hanging thing in all frames, from the `poses` of `track.place`. For the fit and the score, never for the start."""
+    clip, before = job.load("clip"), job.load("poses")
+    out, notes = found(*_given(job, clip), before, len(clip) - 1, before)
+    job.save("poses", out)
+    job.note(**notes)
+
+
+def _given(job: Job, clip: Clip) -> tuple:
+    known = [job.load(name) for name in KNOWN]
+    if any(k is None for k in known) != all(k is None for k in known):
+        raise Refused("known_incomplete", f"{', '.join(KNOWN)} belong together")
+    shutter = shutter_of(clip, job.params["exposure_s"], job.params["readout_s"])
+    return clip, job.load("masks"), job.load("camera"), job.load("assets"), known, job.params["print"], shutter
+
+
+@module(
+    "track.tie",
+    inputs={"tracks": Tracks, "camera": Camera, "assets": Assets, "poses": Poses},
+    outputs={"tracks": Tracks},
+    runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
+    uses=("register",),
+)
+def tied(job: Job) -> None:
+    """The followed places of the soft things tied to their bodies, `poses` as `track.place` gives them."""
+    out, told = tie(*(job.load(name) for name in ("tracks", "camera", "assets", "poses")))
+    if not out.bound_to:
+        raise Refused("nothing_tied", f"no followed place lies on the body of a soft thing: {told}")
+    job.save("tracks", out)
+    job.note(**{f"{i}_{name}": count for i, counts in told.items() for name, count in counts.items()})

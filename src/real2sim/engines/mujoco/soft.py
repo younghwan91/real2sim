@@ -24,9 +24,10 @@ What is different from the rigid scenes of `__init__.py`:
 A table with an outline (`Scene.support`) is a board for soft things, which may hang over its edge; for rigid ones it is
 endless.
 
-Not done: sheets and strands, ropes on soft things, two kinds of cloth in one scene, the bending of a cover, the edge of a
-table under rigid things. The first three are refused, the other two are named in `Rollout.settings`. So is the share of the steps in which
-the solver ran into its limit, `unsolved_share`.
+Not done: sheets and strands, covers that only touch their filling, ropes on soft things, two kinds of cloth in one scene; the
+bending of a cover, `restitution` (what bounces is the filling), the edge of a table under rigid things. The first four are refused,
+the other three are named in `Rollout.settings`. So is the share of the steps in which the solver ran into its limit,
+`unsolved_share`.
 """
 
 from __future__ import annotations
@@ -72,6 +73,9 @@ class SoftSettings:
 
 
 class SoftSimulator(Simulator):
+    # `bending` and `restitution` are left out, and `Rollout.settings` says so.
+    reads = (*Simulator.reads, "young", "poisson", "exponent", "tension", "loss", "cover", "slack", "bending")
+
     # --- the model ---------------------------------------------------------------------------------
 
     def _pace(self, dt: float) -> tuple[int, float]:
@@ -391,7 +395,7 @@ class Log:
             "dt": self.simulator.dt, "integrator": "discrete", "cone": "elliptic", "solver": "cg", "rounding": "margin",
             "contacts": "mujoco", "cells": "tetrahedra, 0.7 of the energy from node averages",
             "damping_s": {thing.name: round(thing.damping + self.simulator.dt, 5) for thing in self.things},
-            "bending_of_covers": "none", "support": "endless for rigid things" if scene.support else "as given",
+            "bending_of_covers": "none", "rebound_of_contacts": "none", "support": "endless for rigid things" if scene.support else "as given",
             "unsolved_share": round(self.unsolved / len(times), 5),
         }  # fmt: skip
         count = int((clock[-1] - clock[0]) * scene.soft_hz + 1e-6) + 1

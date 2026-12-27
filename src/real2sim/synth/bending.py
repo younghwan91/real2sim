@@ -87,11 +87,7 @@ def make(
     rollout.save(out / "rollout")
     _scene(stage, kept, assets, rollout, out / "scene", count / fps)
 
-    def motion(t: np.ndarray) -> tuple:
-        still = np.zeros((*t.shape, 3)), np.broadcast_to([1.0, 0, 0, 0], (*t.shape, 4))
-        poses = [still, *(rollout.at(b.id, t) for b in stage.bodies[1:])]
-        return *(np.stack(x, -2) for x in zip(*poses)), {0: rollout.surface(assets, "pillow", t)}
-
+    motion = _motion(stage, rollout, assets)
     asked = {"scene": "pillow", "seed": seed, "take": 0}
     objects = [ObjectInfo(b.id, b.label, b.role, "owner", "synthetic") for b in stage.bodies]
     eyes = {name: Eye(stage.views[name].camera(size, t, np.zeros(5))) for name in ("main", *views)}
@@ -117,6 +113,34 @@ def make(
             "physics": rollout.settings}  # fmt: skip
     (out / "note.json").write_text(json.dumps(note, indent=1) + "\n")
     return Truth(out)
+
+
+def draw(
+    rollout: Rollout, camera: Camera, assets: Assets, folder: Path, *, look: CameraProfile, samples: int, seed: int
+) -> None:
+    """The film of `make("pillow", seed=seed)` with these things, moved by this rollout: `folder/frames`. A pillow with another
+    mesh than the true one has no pattern."""
+    kept, rng = run(), np.random.default_rng([99, seed])
+    stage = _stage(kept, rng)
+    for n, b in enumerate(stage.bodies):
+        own = mesh.read_obj(assets.visual_path(b.id))
+        same = own.faces.shape == b.mesh.faces.shape and np.allclose(own.uv, b.mesh.uv, atol=1e-4)
+        plain = {} if same or not b.soft else {"texture": None, "color": (CLOTH,) * 3}
+        stage.bodies[n] = replace(b, mesh=own, **plain)
+    renderer = Renderer(stage, camera.size, samples)
+    try:
+        generate._film(renderer, Eye(camera), look, _motion(stage, rollout, assets), folder, first_noise=0, clean=True)
+    finally:
+        renderer.close()
+
+
+def _motion(stage: Stage, rollout: Rollout, assets: Assets) -> generate.Motion:
+    def at(t: np.ndarray) -> tuple:
+        still = np.zeros((*t.shape, 3)), np.broadcast_to([1.0, 0, 0, 0], (*t.shape, 4))
+        poses = [still, *(rollout.at(b.id, t) for b in stage.bodies[1:])]
+        return *(np.stack(x, -2) for x in zip(*poses)), {0: rollout.surface(assets, "pillow", t)}
+
+    return at
 
 
 # --- what is there ----------------------------------------------------------------------------------------------------
@@ -308,25 +332,15 @@ def _tracks(
     row of the picture is read."""
     names = ["pillow", "kettlebell"]
     shapes = [mesh.read_obj(assets.visual_path(i)) for i in names]
-    faces, rows = [m.faces for m in shapes], np.linspace(-0.5, 0.5, 9 if profile.readout_s else 1)
-    middle_row, last = len(rows) // 2, max(len(rows) - 2, 0)
+    faces, rows = [m.faces for m in shapes], rows_of(profile.readout_s)
 
     def look(f: int, which: list[np.ndarray]) -> tuple[list[np.ndarray], list[np.ndarray]]:
         """Of some vertices of each body: their pixels, and whether frame f shows them."""
         pos, quat, bent = motion(camera.t[f] + rows * profile.readout_s)
         turned = np.einsum("nij,vj->nvi", geom.quat_to_mat(quat[:, 1]), shapes[1].vertices) + pos[:, 1, None]
         pixels, depth = zip(*(camera.project(x) for x in (bent[0], turned)))
-        uv = []
-        for p, w in zip(pixels, which):
-            u = p[middle_row][w]
-            for _ in range(
-                3 * (len(rows) > 1)
-            ):  # where a place is seen says when its row is read, and that where it is
-                at = np.clip(u[:, 1] / camera.size[1], 0, 1) * (len(rows) - 1)
-                n = np.minimum(at.astype(int), last)
-                u = p[n, w] + (p[n + 1, w] - p[n, w]) * (at - n)[:, None]
-            uv.append(u)
-        middle = [p[middle_row] for p in pixels], [d[middle_row] for d in depth]
+        uv = [in_their_rows(p[:, w], camera.size[1]) for p, w in zip(pixels, which)]
+        middle = [p[len(rows) // 2] for p in pixels], [d[len(rows) // 2] for d in depth]
         return uv, [_shows(seen[f], k, u) & _free(k, w, *middle, faces) for k, (u, w) in enumerate(zip(uv, which))]
 
     some = [rng.choice(len(m.vertices), min(1500, len(m.vertices)), replace=False) for m in shapes]
@@ -353,6 +367,22 @@ def _tracks(
         weights,
         {"pillow": mesh.digest(assets.cells["pillow"])},
     )
+
+
+def rows_of(readout_s: float) -> np.ndarray:
+    """(R,) places in a picture from its first row, -0.5, to its last, 0.5; one is enough when all are read at once."""
+    return np.linspace(-0.5, 0.5, 9) if readout_s else np.zeros(1)
+
+
+def in_their_rows(pixels: np.ndarray, height: int) -> np.ndarray:
+    """(N, 2) where the picture shows places whose pixels are (R, N, 2) at the times of `rows_of`: where a place is seen says
+    when its row is read, and that where it is."""
+    uv, every = pixels[len(pixels) // 2], np.arange(pixels.shape[1])
+    for _ in range(3 * (len(pixels) > 1)):
+        at = np.clip(uv[:, 1] / height, 0, 1) * (len(pixels) - 1)
+        n = np.minimum(at.astype(int), len(pixels) - 2)
+        uv = pixels[n, every] + (pixels[n + 1, every] - pixels[n, every]) * (at - n)[:, None]
+    return uv
 
 
 def _shows(seen: np.ndarray, body: int, uv: np.ndarray) -> np.ndarray:

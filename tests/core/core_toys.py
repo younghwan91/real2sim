@@ -47,6 +47,13 @@ def scale(job: Job) -> None:
     job.save("rollout", rollout(value(job.load("rollout")) * job.params["factor"]))
 
 
+@module("toy.licensed", inputs={"rollout": Rollout}, outputs={"rollout": Rollout}, params={"terms": "research only"})
+def licensed(job: Job) -> None:
+    """Works with something whose licence reaches its results."""
+    job.note(terms=job.params["terms"])
+    job.save("rollout", rollout(value(job.load("rollout")) + 1))
+
+
 @module("toy.rude", inputs={"rollout": Rollout}, outputs={"rollout": Rollout})
 def rude(job: Job) -> None:
     """Breaks the rules: it writes into its input."""

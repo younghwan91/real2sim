@@ -442,6 +442,10 @@ class Soft:
     thickness: float = 0.0  # m, of a sheet; of a strand its diameter; of a solid its cover, 0: it has none
     material: str = ""  # things of one material share `/materials/<material>:...`; empty = the thing's own id
     patches: dict[str, list[int]] = field(default_factory=dict)  # named sets of nodes, e.g. where a rope holds it
+    # The cover of a solid is `tied` to the nodes of its surface, or `loose`: a cloth of its own that only touches the filling
+    cover: Literal["tied", "loose"] = _later(default="tied")
+    # share by which the seam of a loose cover is sewn shorter than the edges of its two panels, see `mesh.seam`
+    gathered: float = _later(default=0.0)
 
     def volumes(self, nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
         """(..., C) m^3 of every cell. At t0, times the density, this is its mass: a pillow weighs the same whatever its
@@ -467,6 +471,10 @@ class Soft:
             p.append(f"a {self.kind} with a thickness of {self.thickness} m")
         if self.material and not OBJECT_ID.fullmatch(self.material):
             p.append(f"bad material name {self.material!r}")
+        if self.cover == "loose" and not (self.kind == "solid" and self.thickness > 0):
+            p.append("only a solid has a loose cover, and it needs a thickness")
+        if not 0 <= self.gathered < 0.5 or (self.gathered and self.cover != "loose"):
+            p.append(f"gathered {self.gathered} is a share below 0.5 of the seam of a loose cover")
         for name, patch in self.patches.items():
             if not OBJECT_ID.fullmatch(name) or not patch or not set(patch) <= set(range(len(nodes))):
                 p.append(f"patch {name!r} must be a name for some of the {len(nodes)} nodes")
@@ -505,7 +513,10 @@ class Asset:
 @dataclass
 class Assets(Artifact):
     """The things of a scene, each in its own frame. For every soft one: its body as nodes and cells, in the shape in which
-    it is seen before anything moves, already bent by its own weight, and how the drawn mesh hangs on that body."""
+    it is seen before anything moves, already bent by its own weight, and how the drawn mesh hangs on it.
+
+    What is seen, the drawn mesh and every followed place, hangs on the outermost body, see `outside`: the cloth of a loose
+    cover, otherwise the nodes themselves."""
 
     TYPE: ClassVar[str] = "assets"
     items: list[Asset] = field(default_factory=list)
@@ -514,9 +525,16 @@ class Assets(Artifact):
     size_sigma: float = 0.02  # relative 1-sigma of the sizes, without the camera's scale error
     nodes: dict[str, np.ndarray] = _arrays()  # (N, 3) m, asset frame
     cells: dict[str, np.ndarray] = _arrays()  # (C, 4 | 3 | 2) int, see `Soft`; `mesh.surface` gives the outer triangles
-    # On which nodes the vertex of the i-th `v` line of `visual` hangs, and their shares in it, as `mesh.hang` makes them
+    # On which nodes of `outside` the vertex of the i-th `v` line of `visual` hangs, and their shares in it, see `mesh.hang`
     follow_nodes: dict[str, np.ndarray] = _arrays()  # (V, K) int
     follow_weights: dict[str, np.ndarray] = _arrays()  # (V, K) every row has the sum 1, single shares may be below 0
+    # The cloth of every loose cover: two panels cut alike and sewn together along their edge. Without `cover_flat` its
+    # unloaded shape is the one that is seen
+    cover_nodes: dict[str, np.ndarray] = _arrays()  # (M, 3) m, asset frame, as it is seen at t0
+    cover_faces: dict[str, np.ndarray] = _arrays()  # (G, 3) int, counter-clockwise seen from outside
+    # (M, 2) m, where each node lies on its flat panel as it was cut. Both panels are laid out as seen from above, so a node
+    # of the seam has one place, and the triangles of the lower panel are turned
+    cover_flat: dict[str, np.ndarray] = _arrays()
     # corners (x, y) m of the table top, world, counter-clockwise seen from above; empty: it has no end
     support: list[list[float]] = _later(default_factory=list)
 
@@ -530,9 +548,27 @@ class Assets(Artifact):
         """Of its visual mesh, texture coordinates included."""
         return hashlib.sha256(self.visual_path(object_id).read_bytes()).hexdigest()
 
+    def outside(self, object_id: str) -> tuple[np.ndarray, np.ndarray]:
+        """Nodes (N, 3) and cells of the body on which everything hangs that is seen of a soft thing: the cloth of its loose
+        cover, or the thing itself. `Rollout.outside` has the same nodes later."""
+        if object_id in self.cover_nodes:
+            return self.cover_nodes[object_id], self.cover_faces[object_id]
+        return self.nodes[object_id], self.cells[object_id]
+
     def drawn(self, object_id: str, nodes: np.ndarray) -> np.ndarray:
-        """(..., V, 3) the vertices of a soft thing's visual mesh, in their order, when its nodes are at `nodes` (..., N, 3)."""
+        """(..., V, 3) the vertices of a soft thing's visual mesh, in their order, when the nodes of `outside` are at `nodes`
+        (..., N, 3)."""
+        if np.shape(nodes)[-2] != (known := len(self.outside(object_id)[0])):
+            raise ArtifactError(f"what is seen of {object_id} hangs on {known} nodes, not on {np.shape(nodes)[-2]}")
         return mesh.carry(nodes, self.follow_nodes[object_id], self.follow_weights[object_id])
+
+    def tie(self, object_id: str, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Nodes of `outside` and shares, both (P, K), for places (P, 3) m, asset frame, on the drawn mesh of a soft thing: they
+        go where it goes. For `Tracks`; a place beside the mesh gets the nearest one on it."""
+        seen = mesh.read_obj(self.visual_path(object_id))
+        corners, shares = mesh.lay(points, seen.vertices, seen.faces)
+        which, weights = self.follow_nodes[object_id][corners], self.follow_weights[object_id][corners]
+        return which.reshape(len(which), -1), (shares[..., None] * weights).reshape(len(which), -1)
 
     @classmethod
     def _restore(cls, name: str, value: Any) -> Any:
@@ -566,6 +602,10 @@ class Assets(Artifact):
         tables = ("nodes", "cells", "follow_nodes", "follow_weights")
         if odd := [name for name in tables if set(getattr(self, name)) != soft]:
             p.append(f"{', '.join(odd)} must cover exactly the soft things {sorted(soft)}")
+        loose = {a.id for a in self.items if a.soft and a.soft.cover == "loose"}
+        _cloths(
+            p, loose, self.cover_nodes, self.cover_faces, self.cover_flat, {a.id: a.soft for a in self.items if a.soft}
+        )
         if not p:
             p += [f"{a.id}: {problem}" for a in self.items if a.soft for problem in self._bends(a)]
         _outline(p, self.support)
@@ -584,11 +624,12 @@ class Assets(Artifact):
         drawn = _vertices(Path(self.meshes) / a.visual)
         if not (_shape(p, "follow_nodes", on, len(drawn), None) and _finite(p, "follow_weights", weights, *on.shape)):
             return p
-        if on.dtype.kind not in "iu" or not ((on >= 0) & (on < len(nodes))).all():
-            p.append(f"follow_nodes must be numbers of the {len(nodes)} nodes")
+        carrier = self.outside(a.id)[0]
+        if on.dtype.kind not in "iu" or not ((on >= 0) & (on < len(carrier))).all():
+            p.append(f"follow_nodes must be numbers of the {len(carrier)} nodes of `outside`")
         elif np.abs(weights.sum(1) - 1).max() > 1e-4:
             p.append("every row of follow_weights must add up to 1")
-        elif (beside := np.linalg.norm(self.drawn(a.id, nodes) - drawn, axis=1).max()) > 1e-3:
+        elif (beside := np.linalg.norm(self.drawn(a.id, carrier) - drawn, axis=1).max()) > 1e-3:
             p.append(f"the drawn mesh hangs up to {1e3 * beside:.1f} mm beside the vertices of {a.visual}")
         return p
 
@@ -601,6 +642,39 @@ def _has_uv(obj: Path) -> bool:
 def _vertices(obj: Path) -> np.ndarray:
     with obj.open() as lines:
         return np.array([line.split()[1:4] for line in lines if line.startswith("v ")], float).reshape(-1, 3)
+
+
+def _cloths(
+    problems: list[str],
+    loose: set[str],
+    nodes: dict[str, np.ndarray],
+    faces: dict[str, np.ndarray],
+    flat: dict[str, np.ndarray],
+    soft: dict[str, Soft],
+) -> None:
+    """The cloth of loose covers, in `Assets` and in `Scene`."""
+    if not set(flat) <= set(nodes) == set(faces) == loose:
+        problems.append(f"nodes and faces of a cloth belong to every loose cover and to no other: {sorted(loose)}")
+        return
+    problems += [f"{i}: gathers need cover_flat" for i in sorted(loose - set(flat)) if soft[i].gathered]
+    for i, x in nodes.items():
+        f, p = faces[i], []
+        if _finite(p, "cover_nodes", x, None, 3) and _shape(p, "cover_faces", f, None, 3):
+            edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+            if f.dtype.kind not in "iu" or not np.array_equal(np.unique(f), np.arange(len(x))):
+                p.append("cover_faces must be numbers of nodes, and every node belongs to a triangle")
+            elif len(np.unique(edges, axis=0)) < len(edges) or np.linalg.det(x[f]).sum() <= 0:
+                p.append("the triangles of the cloth must all look outwards")
+            elif i in flat and _finite(p, "cover_flat", flat[i], len(x), 2):
+                area = np.abs(mesh.turned(flat[i], f))
+                if area.min() <= 1e-6 * area.mean():
+                    p.append("cover_flat leaves triangles without an area")
+                else:
+                    try:
+                        mesh.seam(f, flat[i])
+                    except ValueError as error:
+                        p.append(str(error))
+        problems += [f"{i}: {problem}" for problem in p]
 
 
 def _outline(problems: list[str], corners: list[list[float]]) -> None:
@@ -728,7 +802,8 @@ class Tracks(Artifact):
     one column drift and are alike in neighbouring frames, so a column is one witness and not F of them. A place behind
     something else may have an estimate: `visible` is False there and `sigma` wide.
 
-    `nodes` and `weights` tie a place to the body of a soft thing, as the drawn mesh hangs on it; use them through `ties`.
+    `nodes` and `weights` tie a place to a soft thing, as the drawn mesh hangs on it: `Assets.tie` makes them, `ties` reads
+    them, and both speak of the nodes of `Assets.outside`.
     """
 
     TYPE: ClassVar[str] = "tracks"
@@ -747,7 +822,9 @@ class Tracks(Artifact):
     )  # (N, K) int, nodes of the thing's body, see `mesh.hang`; a row of -1:
     # this place is not tied to anything
     weights: np.ndarray | None = _array(default=None)  # (N, K) their shares in it, sum 1, single ones may be below 0
-    bound_to: dict[str, str] = field(default_factory=dict)  # object id -> `mesh.digest` of the cells of that body
+    # object id -> `mesh.digest` of the cells of `Assets.outside`
+    bound_to: dict[str, str] = field(default_factory=dict)
+    terms: str = _later(default="")  # under which the results of whoever followed them may be used; "" unknown
 
     def ties(self, object_id: str, cells: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(columns, nodes, weights) of the places tied to this body, for `mesh.carry`. Refuses any other body: there the
@@ -855,6 +932,8 @@ def rescale(
             meshes=meshes,
             metric=anchor != "none",
             nodes={i: x * factor for i, x in assets.nodes.items()},
+            cover_nodes={i: x * factor for i, x in assets.cover_nodes.items()},
+            cover_flat={i: x * factor for i, x in assets.cover_flat.items()},
             support=[[x * factor for x in corner] for corner in assets.support],
         ),
         replace(
@@ -957,7 +1036,9 @@ PARAMETERS = {
     "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
     "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
     "thickness; absent = 0, no cover",
-    "/materials/<material>:slack": "1; share by which a solid's cover may lengthen before it pulls; absent = 0",
+    "/materials/<material>:slack": "1; share by which a solid's cover is larger than what it is compared with, see "
+    "docs/contract.md; below 0 it is tight; absent = 0",
+    "/materials/<material>:rub": "1; friction between a loose cover and its filling; must be given for one",
     "/materials/<material>:tension": "1; stiffness of a solid that is pulled over that of the same solid pressed, see "
     "docs/contract.md; loose fibres about 0.01; absent = 1",
     "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
@@ -972,7 +1053,7 @@ PARAMETERS = {
 }
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
-    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|slack|bending)"
+    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|slack|rub|bending)"
     rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:(?:let_go|stretch)))"
 )
 
@@ -1117,6 +1198,9 @@ class Scene(Artifact):
     )  # what the soft things are made of; here each names its material
     soft0: dict[str, np.ndarray] = _arrays()  # (N, 3) m, their nodes at t0 in the world, in the order of `Assets.nodes`
     cells: dict[str, np.ndarray] = _arrays()  # (C, 4 | 3 | 2) int, as in `Assets`
+    cover0: dict[str, np.ndarray] = _arrays()  # (M, 3) m, the cloth of a loose cover at t0 in the world, as in `Assets`
+    cover_faces: dict[str, np.ndarray] = _arrays()  # (G, 3) int
+    cover_flat: dict[str, np.ndarray] = _arrays()  # (M, 2) m
     ropes: list[Rope] = _later(default_factory=list)
     soft_hz: float = _later(
         default=60.0
@@ -1178,13 +1262,15 @@ class Scene(Artifact):
         _outline(p, self.support)
         if not soft == set(self.soft0) == set(self.cells):
             p.append(f"soft0 and cells must cover exactly the soft things {sorted(soft)}")
+        loose = {i for i, s in self.soft.items() if s.cover == "loose"}
+        _cloths(p, loose, self.cover0, self.cover_faces, self.cover_flat, self.soft)
         if p:
             return p
         for i, what in self.soft.items():
             p += [f"{i}: {problem}" for problem in what.check(self.soft0[i], self.cells[i])]
             if self.roles.get(i) != "dynamic" or not what.material:
                 p.append(f"{i}: a soft thing is dynamic, and a scene names its material")
-            if (low := self.soft0[i][:, 2].min()) < -1e-3 and not self.support:
+            if (low := min(x[i][:, 2].min() for x in (self.soft0, self.cover0) if i in x)) < -1e-3 and not self.support:
                 p.append(f"{i}: its lowest node lies {-1e3 * low:.1f} mm below the table")
         if soft and not _whole(self.record_hz / self.soft_hz if self.soft_hz > 0 else 0):
             p.append(f"record_hz {self.record_hz} must be a multiple of soft_hz {self.soft_hz}")
@@ -1247,7 +1333,9 @@ class Rollout(Artifact):
     soft_t: np.ndarray | None = _array(default=None)  # (S,) s, clip time, the clock of `soft`: `Scene.soft_hz`
     # The nodes of every soft thing in the order of `Scene.soft0`, whatever the engine computes with; float32 is enough
     soft: dict[str, np.ndarray] = _arrays()  # (S, N, 3) m, world
-    # The vertices of its visual mesh, from an engine that solves the cover by itself. Read both through `surface`
+    # The nodes of every loose cover in the order of `Scene.cover0`: what is seen hangs on them, see `outside`
+    cover: dict[str, np.ndarray] = _arrays()  # (S, M, 3) m, world
+    # The vertices of its visual mesh, from an engine that solves them one by one. `surface` picks what there is
     drawn: dict[str, np.ndarray] = _arrays()  # (S, V, 3) m, world
     unloaded: dict[str, np.ndarray] = (
         _arrays()
@@ -1266,12 +1354,16 @@ class Rollout(Artifact):
         first and after the last sample as in `at`."""
         return _straight(self.soft_t, self.soft[object_id], t)
 
+    def outside(self, object_id: str, t: float | np.ndarray) -> np.ndarray:
+        """(*t.shape, N, 3) m, world: the nodes of `Assets.outside` at clip time t, for `Assets.drawn` and the ties of `Tracks`."""
+        return _straight(self.soft_t, self.cover.get(object_id, self.soft[object_id]), t)
+
     def surface(self, assets: Assets, object_id: str, t: float | np.ndarray) -> np.ndarray:
         """(*t.shape, V, 3) m, world: the vertices of a soft thing's visual mesh at clip time t, in their order. Whoever draws
         or measures its surface takes them from here."""
         if object_id not in self.drawn:
-            return assets.drawn(object_id, self.nodes(object_id, t))
-        first, own = self.drawn[object_id][0], assets.drawn(object_id, self.soft[object_id][0])
+            return assets.drawn(object_id, self.outside(object_id, t))
+        first, own = self.drawn[object_id][0], assets.drawn(object_id, self.outside(object_id, self.soft_t[0]))
         if first.shape != own.shape or np.linalg.norm(first - own, axis=1).max() > 1e-3:
             raise ArtifactError(f"drawn/{object_id} does not begin as the visual mesh of these assets")
         return _straight(self.soft_t, self.drawn[object_id], t)
@@ -1320,8 +1412,9 @@ class Rollout(Artifact):
         if not self.soft:
             return p if self.soft_t is None and self.squeeze is None else ["soft_t and squeeze belong to soft things"]
         _finite(p, "squeeze", self.squeeze, len(self.t))
-        if set(self.drawn) - set(self.soft):
-            p.append(f"drawn covers {sorted(self.drawn)}, soft only {sorted(self.soft)}")
+        for name, table in (("cover", self.cover), ("drawn", self.drawn)):
+            if set(table) - set(self.soft):
+                p.append(f"{name} knows {sorted(table)}, soft only {sorted(self.soft)}")
         if set(self.unloaded) != set(self.soft):
             p.append(f"unloaded covers {sorted(self.unloaded)}, soft covers {sorted(self.soft)}")
         if not _increasing(p, "soft_t", self.soft_t):
@@ -1333,8 +1426,9 @@ class Rollout(Artifact):
         for i, x in self.soft.items():
             if _finite(p, f"soft/{i}", x, len(self.soft_t), None, 3):
                 _finite(p, f"unloaded/{i}", self.unloaded.get(i), x.shape[1], 3)
-        for i, x in self.drawn.items():
-            _finite(p, f"drawn/{i}", x, len(self.soft_t), None, 3)
+        for name, table in (("cover", self.cover), ("drawn", self.drawn)):
+            for i, x in table.items():
+                _finite(p, f"{name}/{i}", x, len(self.soft_t), None, 3)
         return p
 
     def _hangs(self) -> list[str]:
