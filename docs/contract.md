@@ -228,7 +228,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
 - A module is a function `(Job) -> None` registered with `@module` in `src/real2sim/<area>/modules.py` (areas may nest:
   `engines/mujoco/modules.py`). It reads its inputs and params, writes its outputs, notes numbers with `job.note`. Heavy
   imports go inside the function. `uses=("engines.{engine}",)` names other areas whose code decides the result, so that
-  the cache knows.
+  the cache knows. `reads=("id", "prompt")` names the keys of the recipe's objects that it looks at. It is handed no others, so a new number
+  that only one step needs, such as how a pillow is sewn, does not make the others run again.
 - Some licences reach the results of a program. A module that uses such a one notes it, `job.note(terms="...")`. The runner hands it on to everything
   that is made from the result: `terms` of each step in `run.json`, `note.json` on the stage, and the last lines of `r2s run`.
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,

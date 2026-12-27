@@ -42,6 +42,11 @@ def make(job: Job) -> None:
     job.save("rollout", rollout(job.params["x"] + job.seed, job.params["samples"]))
 
 
+@module("toy.look", inputs={}, outputs={"rollout": Rollout}, params={"objects": []}, reads=("id", "prompt"))
+def look(job: Job) -> None:
+    job.save("rollout", rollout(len(job.params["objects"])))
+
+
 @module("toy.scale", inputs={"rollout": Rollout}, outputs={"rollout": Rollout}, params={"factor": 2.0})
 def scale(job: Job) -> None:
     job.save("rollout", rollout(value(job.load("rollout")) * job.params["factor"]))
