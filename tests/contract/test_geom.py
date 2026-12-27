@@ -76,3 +76,13 @@ def test_far_points_do_not_fold_back_into_the_picture() -> None:
 def test_srgb_round_trip() -> None:
     x = np.linspace(0, 1, 256, dtype=np.float32)
     np.testing.assert_allclose(geom.linear_to_srgb(geom.srgb_to_linear(x)), x, atol=1e-5)
+
+
+def test_the_shortest_turn_from_up_to_a_direction() -> None:
+    ways = np.random.default_rng(1).normal(size=(50, 3)) * [1, 1, 0.3]
+    quat = geom.up_to(ways)
+    np.testing.assert_allclose(
+        geom.quat_to_mat(quat)[:, :, 2], ways / np.linalg.norm(ways, axis=1, keepdims=True), atol=1e-9
+    )
+    assert np.abs(quat[:, 3]).max() == 0, "no turn about the vertical"
+    np.testing.assert_allclose(geom.up_to([0, 0, 2.0]), [1, 0, 0, 0])

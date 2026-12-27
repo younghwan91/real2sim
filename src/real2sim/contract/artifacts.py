@@ -29,12 +29,12 @@ from xml.etree import ElementTree
 import numpy as np
 from PIL import Image
 
-from . import geom, media
+from . import geom, media, mesh
 
 SPEC = "r2s/1"
 _ID = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"  # no double underscore: it separates the two ids of a pair
 OBJECT_ID = re.compile(_ID)
-Role = Literal["dynamic", "driver", "static", "background"]
+Role = Literal["dynamic", "driver", "static", "background", "drawn"]
 
 
 class ArtifactError(ValueError):
@@ -59,9 +59,21 @@ def _file(**kw: Any) -> Any:
     return field(metadata={"store": "file"}, **kw)
 
 
+def _later(**kw: Any) -> Any:
+    """A field that the first artifacts did not have. While it holds its default it is left out of the file, so that what
+    does not need it stays as it was, byte for byte, and code from before the field still reads it."""
+    return field(metadata={"later": True} | kw.pop("metadata", {}), **kw)
+
+
+def _unused(f: dataclasses.Field, value: Any) -> bool:
+    default = f.default_factory() if f.default is dataclasses.MISSING and "later" in f.metadata else f.default
+    return "later" in f.metadata and value == default
+
+
 def _plain(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        said = ((f, getattr(value, f.name)) for f in dataclasses.fields(value))
+        return {f.name: _plain(v) for f, v in said if not _unused(f, v)}
     if isinstance(value, dict):
         return {str(k): _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -98,6 +110,8 @@ class Artifact:
         for f in dataclasses.fields(self):
             value = getattr(self, f.name)
             store = f.metadata.get("store")
+            if _unused(f, value):
+                continue
             if store == "array":
                 if value is not None:
                     arrays[f.name] = np.asarray(value)
@@ -307,6 +321,9 @@ class Camera(Artifact):
     scale_sigma: float = 1.0  # relative 1-sigma of that factor, shared by camera, assets and poses, see `rescale`
     scale_anchor: str = "none"  # none | gravity | robot | known_size | marker | model
     residual_px: float | None = None  # RMS reprojection error the module measured; None: only a first guess
+    # NPZ file with the shape of what one still picture shows: `xyz` (h, w, 3) m in the camera's axes (x right, y down, z
+    # forward) on a raster over the whole picture, `confidence` (h, w) 0..1
+    points: Path | None = _later(default=None, metadata={"store": "file"})
 
     def T(self, frame: int = 0) -> np.ndarray:
         return self.T_world_cam if self.T_world_cam.ndim == 2 else self.T_world_cam[frame]
@@ -330,6 +347,8 @@ class Camera(Artifact):
             p.append(f"residual_px is {self.residual_px}; a guess has None")
         if self.metric != (self.scale_anchor != "none"):
             p.append("a camera is metric exactly when it names its scale anchor")
+        if self.points is not None:
+            _exists(p, "points", self.points)
         return p
 
 
@@ -341,7 +360,7 @@ class ObjectInfo:
     id: str
     label: str  # what it is, in words
     role: Role  # dynamic: physics moves it; driver: something outside the scene moves it; static: it is touched and
-    # never moves; background: never touched
+    # never moves; background: never touched; drawn: never simulated, it is drawn along the rope of the same id
     role_source: Literal["owner", "motion", "default"] = (
         "default"  # who says so: the recipe, the measured motion, nobody
     )
@@ -415,11 +434,56 @@ class Shape:
 
 
 @dataclass
+class Soft:
+    """What a thing that bends is made of. Its shape is a table of nodes and a table of cells between them, kept under the
+    thing's id in `Assets` and in `Scene`: a cell of a solid has four nodes, of a sheet three, of a strand two."""
+
+    kind: Literal["solid", "sheet", "strand"]
+    thickness: float = 0.0  # m, of a sheet; of a strand its diameter; of a solid its cover, 0: it has none
+    material: str = ""  # things of one material share `/materials/<material>:...`; empty = the thing's own id
+    patches: dict[str, list[int]] = field(default_factory=dict)  # named sets of nodes, e.g. where a rope holds it
+
+    def volumes(self, nodes: np.ndarray, cells: np.ndarray) -> np.ndarray:
+        """(..., C) m^3 of every cell. At t0, times the density, this is its mass: a pillow weighs the same whatever its
+        stiffness is."""
+        across = {"solid": 1.0, "sheet": self.thickness, "strand": np.pi / 4 * self.thickness**2}
+        return mesh.sizes(nodes, cells) * across[self.kind]
+
+    def check(self, nodes: np.ndarray, cells: np.ndarray) -> list[str]:
+        p: list[str] = []
+        corners = {"solid": 4, "sheet": 3, "strand": 2}[self.kind]
+        if not (_finite(p, "nodes", nodes, None, 3) and _shape(p, "cells", cells, None, corners)):
+            return p
+        if cells.dtype.kind not in "iu" or not np.array_equal(np.unique(cells), np.arange(len(nodes))):
+            return ["cells must be numbers of nodes, and every node belongs to a cell"]
+        size = mesh.sizes(nodes, cells)
+        if turned := int((size <= 1e-6 * np.abs(size).mean()).sum()):
+            p.append(f"{turned} of {len(cells)} cells are flat or turned inside out")
+        if self.kind == "sheet":
+            edges = np.concatenate([cells[:, [0, 1]], cells[:, [1, 2]], cells[:, [2, 0]]])
+            if len(np.unique(edges, axis=0)) < len(edges):
+                p.append("neighbouring triangles of a sheet must face the same way")
+        if not (self.thickness > 0 if self.kind != "solid" else self.thickness >= 0):
+            p.append(f"a {self.kind} with a thickness of {self.thickness} m")
+        if self.material and not OBJECT_ID.fullmatch(self.material):
+            p.append(f"bad material name {self.material!r}")
+        for name, patch in self.patches.items():
+            if not OBJECT_ID.fullmatch(name) or not patch or not set(patch) <= set(range(len(nodes))):
+                p.append(f"patch {name!r} must be a name for some of the {len(nodes)} nodes")
+        return p
+
+
+@dataclass
 class Asset:
     """One object's geometry. The asset frame's origin is the centre of mass at uniform density.
 
     A `background` object is only there to be reflected or to cast light and shadow: its mesh is in world
     coordinates, it has no pose, no collision shape and no place in `Scene` or `Rollout`.
+
+    A `drawn` one is a strap or a cable: its mesh starts at the origin, where the rope of the same id holds its body, and
+    goes up along +z to the rope's upper end; x and y are the world's while it hangs straight down, see `Rollout.at`.
+
+    A soft one is `dynamic` and has no collision shape: its cells are what touches.
     """
 
     id: str
@@ -435,15 +499,26 @@ class Asset:
     surface: str = ""  # objects with the same surface share contact values; empty = the object's own id
     texture: str | None = None  # PNG in `meshes/` on the OBJ's UVs, as photographed, light still in it
     method: str = ""
+    soft: Soft | None = _later(default=None)  # None: a rigid thing
 
 
 @dataclass
 class Assets(Artifact):
+    """The things of a scene, each in its own frame. For every soft one: its body as nodes and cells, in the shape in which
+    it is seen before anything moves, already bent by its own weight, and how the drawn mesh hangs on that body."""
+
     TYPE: ClassVar[str] = "assets"
     items: list[Asset] = field(default_factory=list)
     meshes: Path | None = _file(default=None)  # directory named `meshes`
     metric: bool = False  # as `Camera.metric`
     size_sigma: float = 0.02  # relative 1-sigma of the sizes, without the camera's scale error
+    nodes: dict[str, np.ndarray] = _arrays()  # (N, 3) m, asset frame
+    cells: dict[str, np.ndarray] = _arrays()  # (C, 4 | 3 | 2) int, see `Soft`; `mesh.surface` gives the outer triangles
+    # On which nodes the vertex of the i-th `v` line of `visual` hangs, and their shares in it, as `mesh.hang` makes them
+    follow_nodes: dict[str, np.ndarray] = _arrays()  # (V, K) int
+    follow_weights: dict[str, np.ndarray] = _arrays()  # (V, K) every row has the sum 1, single shares may be below 0
+    # corners (x, y) m of the table top, world, counter-clockwise seen from above; empty: it has no end
+    support: list[list[float]] = _later(default_factory=list)
 
     def get(self, object_id: str) -> Asset:
         return {a.id: a for a in self.items}[object_id]
@@ -455,11 +530,16 @@ class Assets(Artifact):
         """Of its visual mesh, texture coordinates included."""
         return hashlib.sha256(self.visual_path(object_id).read_bytes()).hexdigest()
 
+    def drawn(self, object_id: str, nodes: np.ndarray) -> np.ndarray:
+        """(..., V, 3) the vertices of a soft thing's visual mesh, in their order, when its nodes are at `nodes` (..., N, 3)."""
+        return mesh.carry(nodes, self.follow_nodes[object_id], self.follow_weights[object_id])
+
     @classmethod
     def _restore(cls, name: str, value: Any) -> Any:
         if name != "items":
             return value
-        return [Asset(**{**a, "collision": [Shape(**s) for s in a["collision"]]}) for a in value]
+        made = [Asset(**{**a, "collision": [Shape(**s) for s in a["collision"]]}) for a in value]
+        return [dataclasses.replace(a, soft=Soft(**a.soft)) if a.soft else a for a in made]
 
     def check(self) -> list[str]:
         p: list[str] = []
@@ -470,9 +550,11 @@ class Assets(Artifact):
             p += [f"{a.id}: {problem}" for s in a.collision for problem in s.check()]
             if a.id in ("support", "world") or not OBJECT_ID.fullmatch(a.surface or a.id):
                 p.append(f"{a.id}: reserved id, or bad surface name {a.surface!r}")
-            if a.role != "background" and not a.collision:
+            if a.role not in ("background", "drawn") and not a.collision and not a.soft:
                 p.append(f"{a.id} has no collision shape")
-            if a.role == "dynamic" and not (a.volume > 0 and len(a.inertia) == 3 and min(a.inertia) > 0):
+            if a.soft and (a.role != "dynamic" or a.collision):
+                p.append(f"{a.id}: a soft thing is dynamic, and its cells are its only shape")
+            if a.role == "dynamic" and not a.soft and not (a.volume > 0 and len(a.inertia) == 3 and min(a.inertia) > 0):
                 p.append(f"{a.id} needs a volume and an inertia")
             names = [a.visual] + [s.mesh for s in a.collision if s.kind == "convex"]
             names += [a.texture] if a.texture else []
@@ -480,12 +562,55 @@ class Assets(Artifact):
             p += [f"{a.id}: {n} is missing" for n in missing]
             if not missing and not _has_uv(Path(self.meshes) / a.visual):
                 p.append(f"{a.id}: {a.visual} has no texture coordinates")
+        soft = {a.id for a in self.items if a.soft}
+        tables = ("nodes", "cells", "follow_nodes", "follow_weights")
+        if odd := [name for name in tables if set(getattr(self, name)) != soft]:
+            p.append(f"{', '.join(odd)} must cover exactly the soft things {sorted(soft)}")
+        if not p:
+            p += [f"{a.id}: {problem}" for a in self.items if a.soft for problem in self._bends(a)]
+        _outline(p, self.support)
+        return p
+
+    def _bends(self, a: Asset) -> list[str]:
+        """What is wrong with a soft thing's body and with the drawn mesh on it."""
+        nodes, cells, on, weights = (t[a.id] for t in (self.nodes, self.cells, self.follow_nodes, self.follow_weights))
+        if p := a.soft.check(nodes, cells):
+            return p
+        volume, off = a.soft.volumes(nodes, cells).sum(), np.linalg.norm(mesh.middle(nodes, cells))
+        if abs(a.volume / volume - 1) > 0.01:
+            p.append(f"volume is {a.volume:.4g} m^3, that of the cells is {volume:.4g}")
+        if off > 0.005:
+            p.append(f"the centre of mass lies {off:.3f} m beside the origin of the asset frame")
+        drawn = _vertices(Path(self.meshes) / a.visual)
+        if not (_shape(p, "follow_nodes", on, len(drawn), None) and _finite(p, "follow_weights", weights, *on.shape)):
+            return p
+        if on.dtype.kind not in "iu" or not ((on >= 0) & (on < len(nodes))).all():
+            p.append(f"follow_nodes must be numbers of the {len(nodes)} nodes")
+        elif np.abs(weights.sum(1) - 1).max() > 1e-4:
+            p.append("every row of follow_weights must add up to 1")
+        elif (beside := np.linalg.norm(self.drawn(a.id, nodes) - drawn, axis=1).max()) > 1e-3:
+            p.append(f"the drawn mesh hangs up to {1e3 * beside:.1f} mm beside the vertices of {a.visual}")
         return p
 
 
 def _has_uv(obj: Path) -> bool:
     with obj.open() as lines:
         return any(line.startswith("vt ") for line in lines)
+
+
+def _vertices(obj: Path) -> np.ndarray:
+    with obj.open() as lines:
+        return np.array([line.split()[1:4] for line in lines if line.startswith("v ")], float).reshape(-1, 3)
+
+
+def _outline(problems: list[str], corners: list[list[float]]) -> None:
+    """The table top: a convex shape, so that every engine can build it from planes or as one block."""
+    x = np.asarray(corners, float)
+    if len(x) and _finite(problems, "support", x, None, 2):
+        ahead = np.roll(x, -1, 0) - x
+        after = np.roll(ahead, -1, 0)
+        if len(x) < 3 or (ahead[:, 0] * after[:, 1] - ahead[:, 1] * after[:, 0]).min() <= 0:
+            problems.append("support needs at least three corners, counter-clockwise around a convex table top")
 
 
 # --- S2, second half ------------------------------------------------------------------------------
@@ -501,6 +626,9 @@ class Poses(Artifact):
     One camera knows a position far better across the ray than along it, and may know a tilt but not a spin. `info` says
     so: with r = (measured - x) as 3 metres and 3 radians (rotation vector) in world axes at the asset origin,
     r @ info @ r is the squared number of sigmas. Zero in a direction means "not observed".
+
+    A soft thing has the place of its asset frame here as long as nothing has touched it, and NaN from then on: a video
+    does not show poses of its nodes. How its surface moves is in `Tracks`.
     """
 
     TYPE: ClassVar[str] = "poses"
@@ -591,11 +719,104 @@ def _curve(times: np.ndarray, t: np.ndarray) -> np.ndarray:
     return ends + (step * u * (1 - u))[..., None] * ((1 - u)[..., None] * at_b - u[..., None] * at_c)
 
 
+@dataclass
+class Tracks(Artifact):
+    """Where marked places on the surface of things are in every picture: measured data, never drawn and never simulated.
+
+    Column n is one place on the thing `objects[object[n]]`, chosen in the row `start[n]` and followed from there to both
+    ends of the clip. `sigma` is the error against the very place that was chosen, so it grows on the way; the errors of
+    one column drift and are alike in neighbouring frames, so a column is one witness and not F of them. A place behind
+    something else may have an estimate: `visible` is False there and `sigma` wide.
+
+    `nodes` and `weights` tie a place to the body of a soft thing, as the drawn mesh hangs on it; use them through `ties`.
+    """
+
+    TYPE: ClassVar[str] = "tracks"
+    size: tuple[int, int] = (1280, 720)  # `Clip.size`, the grid of `uv`
+    objects: list[str] = field(default_factory=list)  # ids
+    frames: np.ndarray = _array(default=None)  # (F,) int, clip frames
+    t: np.ndarray = _array(default=None)  # (F,) s, `Clip.t` of those frames
+    uv: np.ndarray = _array(default=None)  # (F, N, 2) px, NaN where unknown
+    visible: np.ndarray = _array(default=None)  # (F, N) bool, seen in this picture and measured there
+    sigma: np.ndarray = _array(default=None)  # (F, N) px, 1-sigma of x and of y alike, NaN where unknown
+    object: np.ndarray = _array(default=None)  # (N,) int, index into `objects`
+    start: np.ndarray = _array(default=None)  # (N,) int, the row in which the place was chosen
+    moves: np.ndarray = _array(default=None)  # (N,) bool, it moved in the world while the clip ran
+    nodes: np.ndarray | None = _array(
+        default=None
+    )  # (N, K) int, nodes of the thing's body, see `mesh.hang`; a row of -1:
+    # this place is not tied to anything
+    weights: np.ndarray | None = _array(default=None)  # (N, K) their shares in it, sum 1, single ones may be below 0
+    bound_to: dict[str, str] = field(default_factory=dict)  # object id -> `mesh.digest` of the cells of that body
+
+    def ties(self, object_id: str, cells: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(columns, nodes, weights) of the places tied to this body, for `mesh.carry`. Refuses any other body: there the
+        numbers of its nodes mean something else."""
+        if self.bound_to.get(object_id) != mesh.digest(cells):
+            raise ArtifactError(f"the tracks on {object_id} are tied to another mesh; tie them again")
+        columns = np.flatnonzero((self.object == self.objects.index(object_id)) & (self.nodes[:, 0] >= 0))
+        return columns, self.nodes[columns], self.weights[columns]
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, self.objects)
+        if not (
+            _frame_numbers(p, self.frames) and _increasing(p, "t", self.t) and _shape(p, "object", self.object, None)
+        ):
+            return p
+        rows, n = len(self.frames), len(self.object)
+        for name, *want in (
+            ("t", rows), ("uv", rows, n, 2), ("visible", rows, n), ("sigma", rows, n), ("start", n), ("moves", n)
+        ):  # fmt: skip
+            _shape(p, name, getattr(self, name), *want)
+        if p:
+            return p
+        if self.visible.dtype != bool or self.moves.dtype != bool:
+            p.append("visible and moves must be bool")
+        for name, end in (("object", len(self.objects)), ("start", rows)):
+            index = getattr(self, name)
+            if index.dtype.kind not in "iu" or np.any((index < 0) | (index >= end)):
+                p.append(f"{name} must be numbers from 0 to {end - 1}")
+        if p:
+            return p
+        known = np.isfinite(self.uv).all(-1)
+        if np.any(known != np.isfinite(self.uv).any(-1)) or np.any(known != np.isfinite(self.sigma)):
+            p.append("uv and sigma must be known at the same places, or NaN together")
+        elif np.any(self.sigma[known] <= 0):
+            p.append("sigma must be positive")
+        elif not (known & self.visible)[self.start, np.arange(n)].all():
+            p.append("a point must be known and visible in its row `start`")
+        if np.any(self.visible & ~known):
+            p.append("a visible point needs a place")
+        elif np.any(((self.uv < 0) | (self.uv > self.size)) & self.visible[..., None]):
+            p.append("a visible point lies outside the picture")
+        return p + self._untied()
+
+    def _untied(self) -> list[str]:
+        """What is wrong with the ties."""
+        p: list[str] = []
+        if (self.nodes is None) != (self.weights is None):
+            return ["nodes and weights belong together"]
+        if self.nodes is None:
+            return ["bound_to names a body, but nothing is tied"] if self.bound_to else []
+        rows = len(self.object)
+        if _shape(p, "nodes", self.nodes, rows, None) and _shape(p, "weights", self.weights, *self.nodes.shape):
+            tied = (self.nodes >= 0).all(1)
+            if self.nodes.dtype.kind not in "iu" or np.any(self.nodes[~tied] != -1):
+                p.append("nodes must be numbers of nodes, or -1 in a whole row")
+            elif not np.allclose(self.weights[tied].sum(1), 1, atol=1e-4):
+                p.append("the weights of a tied place must add up to 1")
+            loose = {self.objects[k] for k in np.unique(self.object[tied])} - set(self.bound_to)
+            p += [f"bound_to must name the body of {i}" for i in sorted(loose)]
+        return p + [f"bound_to[{k!r}] is no sha256" for k, v in self.bound_to.items() if not SHA256.fullmatch(v)]
+
+
 def rescale(
     camera: Camera, assets: Assets, poses: Poses, factor: float, sigma: float, anchor: str, meshes: Path
 ) -> tuple[Camera, Assets, Poses]:
     """The same scene with every length multiplied by `factor`. Camera, assets and poses share one frame, so they
-    change together; `meshes` is the directory (named `meshes`) for the scaled OBJ files."""
+    change together; `meshes` is the directory (named `meshes`) for the scaled OBJ files, and the point map of the camera
+    goes beside it."""
     replace = dataclasses.replace
     T = np.array(camera.T_world_cam, dtype=np.float64)
     T[..., :3, 3] *= factor
@@ -617,13 +838,25 @@ def rescale(
             ],
             volume=a.volume * factor**3,
             inertia=[x * factor**2 for x in a.inertia],
+            soft=a.soft and replace(a.soft, thickness=a.soft.thickness * factor),
         )
         for a in assets.items
     ]
+    points = camera.points and meshes.with_name("points.npz")
+    if points:
+        with np.load(camera.points) as seen:
+            np.savez_compressed(points, **{**seen, "xyz": seen["xyz"] * np.float32(factor)})
     unit = np.diag([1 / factor] * 3 + [1.0] * 3)
     return (
-        replace(camera, T_world_cam=T, metric=anchor != "none", scale_sigma=sigma, scale_anchor=anchor),
-        replace(assets, items=items, meshes=meshes, metric=anchor != "none"),
+        replace(camera, T_world_cam=T, metric=anchor != "none", scale_sigma=sigma, scale_anchor=anchor, points=points),
+        replace(
+            assets,
+            items=items,
+            meshes=meshes,
+            metric=anchor != "none",
+            nodes={i: x * factor for i, x in assets.nodes.items()},
+            support=[[x * factor for x in corner] for corner in assets.support],
+        ),
         replace(
             poses,
             metric=anchor != "none",
@@ -693,8 +926,10 @@ class Quantity:
     source: str  # module and evidence, one line
     log: bool = False
     identifiable: bool | None = None  # None: not tested; False: the clip cannot tell, the prior stands
-    engine: str | None = None  # the engine whose contact model this value belongs to, `Rollout.engine` before the @;
-    # None: a physical property
+    engine: str | None = (
+        None  # the engine whose contact model or soft body this value belongs to, `Rollout.engine` before
+    )
+    # the @; None: a physical property. A stiffness also belongs to the mesh it was fitted with
 
     def check(self) -> list[str]:
         if not (np.isfinite(self.value) and self.lo <= self.value <= self.hi and self.sigma >= 0):
@@ -713,16 +948,28 @@ class Quantity:
 PARAMETERS = {
     "/pairs/<a>__<b>:friction": "1; the coefficient the contact between surfaces a and b really has (a <= b)",
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
-    "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset; absent = 1000",
+    "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
+    # Of what soft things are made of, `Soft.material`. The first two must be given:
+    "/materials/<material>:young": "Pa; slope of the stress-strain curve at small strain",
+    "/materials/<material>:poisson": "1; how much it gets wider when it is squeezed, 0 to 0.5",
+    "/materials/<material>:exponent": "1; how fast a solid stiffens when it is squeezed: n in the law of docs/contract.md, "
+    "0 the logarithm, 3 a mass of fibres; absent = 3",
+    "/materials/<material>:loss": "1; share of the work of one push that does not come back, 0 to 1; absent = 0",
+    "/materials/<material>:cover": "N/m; stretch stiffness of a solid's cover, its own Young's modulus times its "
+    "thickness; absent = 0, no cover",
+    "/materials/<material>:bending": "N m; bending stiffness of a sheet, or of a solid's cover; absent = that of a plate "
+    "with its stretch stiffness and thickness",
     # These belong to one take and never move to another, see `Params.shared` and `engine.placed`:
     "/objects/<id>:dx": "m; the body starts this much further along world x",
     "/objects/<id>:dy": "m; the same along y",
     "/objects/<id>:dyaw": "rad; the body starts turned by this much about the vertical through its origin",
     "/drivers/<id>:delay": "s; the driver does everything this much later",
+    "/ropes/<id>:let_go": "1; share of the body's weight below which the hand stops paying out; absent = `Rope.let_go`",
 }
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:density|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
-    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay))"
+    rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|loss|cover|bending)"
+    rf"|(?P<take>objects/{_ID}:(?:dx|dy|dyaw)|drivers/{_ID}:delay|ropes/{_ID}:let_go))"
 )
 
 
@@ -739,7 +986,7 @@ class Params(Artifact):
         return self.values[name].value
 
     def shared(self) -> Params:
-        """What holds for every take of the scene: without start offsets and driver delays."""
+        """What holds for every take of the scene: without start offsets, driver delays and the hands on the ropes."""
         return dataclasses.replace(self, values={k: q for k, q in self.values.items() if not _of_one_take(k)})
 
     @classmethod
@@ -767,49 +1014,108 @@ def _of_one_take(name: str) -> bool:
 
 
 @dataclass
+class Rope:
+    """A strap of fixed length that a hand lets down: it pulls the body it holds and never pushes.
+
+    Its upper end rests at `top` until `start` and then goes straight down, at `pace`: slower while the thing below carries
+    part of the weight, and not at all when the hand feels no more than `let_go` of it. The length is the distance between
+    its two ends at the first state.
+    """
+
+    id: str  # also the id of the `drawn` asset that shows it, if there is one
+    body: str  # the dynamic thing it holds
+    point: list[float] | None  # (3,) m, where it holds a rigid body, in that body's frame; None: see `patch`
+    top: list[float]  # (3,) m, world, the upper end until `start`
+    speed: float  # m/s, downwards
+    start: float  # s, clip time
+    let_go: float = 0.05  # share of the body's weight
+    patch: str | None = (
+        None  # by which of `Soft.patches` it holds a soft thing: each of these nodes takes an equal share
+    )
+
+    def pace(self, share: float) -> float:
+        """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
+        0.1 s."""
+        return self.speed * float(np.clip((share - self.let_go) / 0.15, 0, 1))
+
+    def upper(self, t: float) -> np.ndarray:
+        """(3,) m, the upper end at clip time t as long as the rope has carried the whole weight."""
+        return np.asarray(self.top, float) - [0.0, 0.0, self.speed * max(0.0, t - self.start)]
+
+
+@dataclass
 class Scene(Artifact):
     """The scene as geometry and first state, made from assets and poses only. An engine adapter takes it together
     with `Params`; docs/contract.md says what `mjcf/scene.xml` contains (no friction, density 1000).
 
     Each object id is also the MJCF body name. Driver bodies follow the `driver_*` time series; no force from the scene
     moves them. Nothing holds a dynamic body.
+
+    Soft things are dynamic too, but they are not in `scene.xml`: an engine builds them from `soft`, `soft0` and `cells`.
+    They stand still at t0, in the shape their own weight gives them; the shape without any load is the engine's to find.
     """
 
     TYPE: ClassVar[str] = "scene"
     mjcf: Path = _file(default=None)  # directory named `mjcf` with scene.xml and its meshes
-    roles: dict[str, Role] = field(default_factory=dict)  # every object that is not background
+    roles: dict[str, Role] = field(default_factory=dict)  # every object that is neither background nor drawn
     surfaces: dict[str, str] = field(default_factory=dict)  # object id -> surface
     metric: bool = False  # as `Camera.metric`
     t0: float = 0.0  # clip time at which the rollout starts
     duration: float = 0.0  # s
     record_hz: float = 480.0  # samples per second of the rollout, 16 per frame: impacts are sharp in time
-    pos0: dict[str, np.ndarray] = _arrays()  # (3,) state of dynamic bodies at t0
+    pos0: dict[str, np.ndarray] = _arrays()  # (3,) state of dynamic rigid bodies at t0
     quat0: dict[str, np.ndarray] = _arrays()  # (4,)
     linvel0: dict[str, np.ndarray] = _arrays()  # (3,) m/s, of the centre of mass, world axes
     angvel0: dict[str, np.ndarray] = _arrays()  # (3,) rad/s, world axes
     driver_t: dict[str, np.ndarray] = _arrays()  # (N,) s, clip time
     driver_pos: dict[str, np.ndarray] = _arrays()  # (N, 3)
     driver_quat: dict[str, np.ndarray] = _arrays()  # (N, 4)
+    soft: dict[str, Soft] = _later(
+        default_factory=dict
+    )  # what the soft things are made of; here each names its material
+    soft0: dict[str, np.ndarray] = _arrays()  # (N, 3) m, their nodes at t0 in the world, in the order of `Assets.nodes`
+    cells: dict[str, np.ndarray] = _arrays()  # (C, 4 | 3 | 2) int, as in `Assets`
+    ropes: list[Rope] = _later(default_factory=list)
+    soft_hz: float = _later(
+        default=60.0
+    )  # samples per second of the nodes in the rollout: 60 for a thing let down slowly,
+    # 240 for one that falls and is stopped within 50 ms; a whole part of `record_hz`
+    support: list[list[float]] = _later(default_factory=list)  # as `Assets.support`
 
     @property
     def xml(self) -> Path:
         return Path(self.mjcf) / "scene.xml"
 
+    def held(self, rope: Rope) -> np.ndarray:
+        """(3,) m, world, the lower end of a rope at t0. Its length is the distance from here to `rope.upper(t0)`."""
+        if rope.patch is not None:
+            return self.soft0[rope.body][self.soft[rope.body].patches[rope.patch]].mean(0)
+        return self.pos0[rope.body] + geom.quat_to_mat(self.quat0[rope.body]) @ rope.point
+
+    @classmethod
+    def _restore(cls, name: str, value: Any) -> Any:
+        if name == "soft":
+            return {i: Soft(**v) for i, v in value.items()}
+        return [Rope(**r) for r in value] if name == "ropes" else value
+
     def check(self) -> list[str]:
         p: list[str] = []
-        _ids(p, self.roles)
-        if "background" in self.roles.values() or set(self.surfaces) != set(self.roles):
-            p.append("roles hold no background objects, and every object has a surface")
-        dynamic = {i for i, r in self.roles.items() if r == "dynamic"}
+        _ids(p, [*self.roles, *(r.id for r in self.ropes)])
+        if {"background", "drawn"} & set(self.roles.values()) or set(self.surfaces) != set(self.roles):
+            p.append("roles hold neither background nor drawn objects, and every object has a surface")
+        soft = set(self.soft)
+        dynamic = {i for i, r in self.roles.items() if r == "dynamic"} - soft
         drivers = {i for i, r in self.roles.items() if r == "driver"}
         if self.mjcf is None or not self.xml.exists():
             p.append("mjcf/scene.xml is missing")
         else:
-            p += [f"scene.xml has no body {i}" for i in sorted(set(self.roles) - _bodies(self.xml))]
+            bodies = _bodies(self.xml)
+            p += [f"scene.xml has no body {i}" for i in sorted(set(self.roles) - soft - bodies)]
+            p += [f"{i} is soft and must not be in scene.xml" for i in sorted(soft & bodies)]
         for name, width in (("pos0", 3), ("quat0", 4), ("linvel0", 3), ("angvel0", 3)):
             table = getattr(self, name)
             if set(table) != dynamic:
-                p.append(f"{name} must cover exactly the dynamic bodies {sorted(dynamic)}")
+                p.append(f"{name} must cover exactly the dynamic rigid bodies {sorted(dynamic)}")
             for i, value in table.items():
                 if _finite(p, f"{name}/{i}", value, width) and name == "quat0":
                     _unit(p, f"{name}/{i}", value[None])
@@ -827,7 +1133,40 @@ class Scene(Artifact):
                         p.append(f"driver_t/{i} must cover the rollout from t0 to t0 + duration")
         if not (self.duration > 0 and self.record_hz > 0):
             p.append("duration and record_hz must be positive")
+        _outline(p, self.support)
+        if not soft == set(self.soft0) == set(self.cells):
+            p.append(f"soft0 and cells must cover exactly the soft things {sorted(soft)}")
+        if p:
+            return p
+        for i, what in self.soft.items():
+            p += [f"{i}: {problem}" for problem in what.check(self.soft0[i], self.cells[i])]
+            if self.roles.get(i) != "dynamic" or not what.material:
+                p.append(f"{i}: a soft thing is dynamic, and a scene names its material")
+            if (low := self.soft0[i][:, 2].min()) < -1e-3 and not self.support:
+                p.append(f"{i}: its lowest node lies {-1e3 * low:.1f} mm below the table")
+        if soft and not _whole(self.record_hz / self.soft_hz if self.soft_hz > 0 else 0):
+            p.append(f"record_hz {self.record_hz} must be a multiple of soft_hz {self.soft_hz}")
+        return p + [f"rope {r.id}: {problem}" for r in self.ropes for problem in ([] if p else self._hangs(r))]
+
+    def _hangs(self, r: Rope) -> list[str]:
+        """What is wrong with a rope."""
+        if self.roles.get(r.body) != "dynamic":
+            return [f"{r.body} is no dynamic thing of this scene"]
+        if r.body in self.soft:
+            if r.point is not None or r.patch not in self.soft[r.body].patches:
+                return [f"it needs one of the patches of {r.body}, {sorted(self.soft[r.body].patches)}, and no point"]
+        elif r.patch is not None or np.shape(r.point) != (3,) or not np.isfinite(r.point).all():
+            return [f"it needs a point (3,) of {r.body}, and no patch"]
+        if np.shape(r.top) != (3,) or not np.isfinite([*r.top, r.start]).all():
+            return ["top must be a place (3,) and start a time"]
+        p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
+        if not r.upper(self.t0)[2] > self.held(r)[2]:
+            p.append("its upper end must be above the place where it holds")
         return p
+
+
+def _whole(ratio: float) -> bool:
+    return ratio >= 1 and abs(ratio - round(ratio)) < 1e-6 * ratio
 
 
 def _bodies(xml: Path) -> set[str]:
@@ -846,19 +1185,42 @@ class Rollout(Artifact):
 
     TYPE: ClassVar[str] = "rollout"
     t: np.ndarray = _array(default=None)  # (T,) s, clip time
-    pos: dict[str, np.ndarray] = _arrays()  # (T, 3) every body of `Scene.roles`; static ones do not change
+    pos: dict[str, np.ndarray] = _arrays()  # (T, 3) every rigid body of `Scene.roles`; static ones do not change
     quat: dict[str, np.ndarray] = _arrays()  # (T, 4)
     overlap: np.ndarray = _array(default=None)  # (T,) m, deepest overlap of any two bodies at each sample
     contacts: list[dict] = field(default_factory=list)  # {"t", "a", "b"} first touch of each pair, ids or `support`
     engine: str = ""  # name@version
     settings: dict = field(default_factory=dict)  # everything that changes the result: dt, solver, iterations
+    soft_t: np.ndarray | None = _array(default=None)  # (S,) s, clip time, the clock of `soft`: `Scene.soft_hz`
+    soft: dict[str, np.ndarray] = (
+        _arrays()
+    )  # (S, N, 3) m, world: the nodes of every soft thing in the order of `Scene.soft0`,
+    # whatever the engine computes with; float32 is enough
+    unloaded: dict[str, np.ndarray] = (
+        _arrays()
+    )  # (N, 3) m: the shape without weight and contacts that the engine has found
+    squeeze: np.ndarray | None = _array(default=None)  # (T,) volume of the smallest cell as a share of its volume in
+    # `unloaded` (area of a sheet, length of a strand); 0 or less: inside out
+    rope_top: dict[str, np.ndarray] = _arrays()  # (T, 3) m, world: the upper end of every rope, by the rope's id
+    rope_low: dict[str, np.ndarray] = _arrays()  # (T, 3) m, world: where it holds its body
+    rope_pull: dict[str, np.ndarray] = _arrays()  # (T,) N, never below 0
+
+    def nodes(self, object_id: str, t: float | np.ndarray) -> np.ndarray:
+        """(*t.shape, N, 3) m, world: the nodes of a soft thing at clip time t, straight between two samples. Before the
+        first and after the last sample as in `at`."""
+        return _straight(self.soft_t, self.soft[object_id], t)
 
     def at(self, object_id: str, t: float | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Pose at clip time t: position (..., 3), quaternion (..., 4). After the last sample things stay where they are.
 
         Up to 0.05 s before the first one they move as in the first step: the shutter opens for the upper rows of the
         first frame before the time of that frame.
+
+        By the id of a rope: the pose of the `drawn` asset that shows it, from its lower end straight towards its upper one.
         """
+        if object_id in self.rope_top:
+            low, top = (_straight(self.t, x[object_id], t) for x in (self.rope_low, self.rope_top))
+            return low, geom.up_to(top - low)
         pos, quat = self.pos[object_id], self.quat[object_id]
         early = np.clip(np.asarray(t, dtype=np.float64) - self.t[0], -0.05, 0)[..., None] / (self.t[1] - self.t[0])
         turn = geom.quat_to_rotvec(geom.quat_mul(quat[1], geom.quat_conj(quat[0])))
@@ -867,14 +1229,12 @@ class Rollout(Artifact):
 
     def check(self) -> list[str]:
         p: list[str] = []
-        _ids(p, self.pos)
+        _ids(p, [*self.pos, *self.soft, *self.rope_top])
         if set(self.quat) != set(self.pos):
             p.append(f"quat covers {sorted(self.quat)}, pos covers {sorted(self.pos)}")
         if not _increasing(p, "t", self.t):
             return p
-        steps = np.diff(self.t.astype(np.float64))
-        if np.abs(steps / steps.mean() - 1).max() > 1e-2:
-            p.append("t must be uniform")
+        _uniform(p, "t", self.t)
         _finite(p, "overlap", self.overlap, len(self.t))
         for i in self.pos:
             _finite(p, f"pos/{i}", self.pos[i], len(self.t), 3)
@@ -882,7 +1242,53 @@ class Rollout(Artifact):
                 _unit(p, f"quat/{i}", self.quat[i])
         if "@" not in self.engine:
             p.append("engine must be name@version")
+        return p + self._bends() + self._hangs()
+
+    def _bends(self) -> list[str]:
+        """What is wrong with the soft things."""
+        p: list[str] = []
+        if not self.soft:
+            return p if self.soft_t is None and self.squeeze is None else ["soft_t and squeeze belong to soft things"]
+        _finite(p, "squeeze", self.squeeze, len(self.t))
+        if set(self.unloaded) != set(self.soft):
+            p.append(f"unloaded covers {sorted(self.unloaded)}, soft covers {sorted(self.soft)}")
+        if not _increasing(p, "soft_t", self.soft_t):
+            return p
+        _uniform(p, "soft_t", self.soft_t)
+        step = float(self.soft_t[1] - self.soft_t[0])
+        if abs(self.soft_t[0] - self.t[0]) > 1e-6 or not -1e-6 < self.t[-1] - self.soft_t[-1] < step + 1e-6:
+            p.append("soft_t must start with t and end less than one of its own steps before the end of t")
+        for i, x in self.soft.items():
+            if _finite(p, f"soft/{i}", x, len(self.soft_t), None, 3):
+                _finite(p, f"unloaded/{i}", self.unloaded.get(i), x.shape[1], 3)
         return p
+
+    def _hangs(self) -> list[str]:
+        """What is wrong with the ropes."""
+        p: list[str] = []
+        if not set(self.rope_top) == set(self.rope_low) == set(self.rope_pull):
+            return ["rope_top, rope_low and rope_pull must cover the same ropes"]
+        for i, pull in self.rope_pull.items():
+            _finite(p, f"rope_top/{i}", self.rope_top[i], len(self.t), 3)
+            _finite(p, f"rope_low/{i}", self.rope_low[i], len(self.t), 3)
+            if _finite(p, f"rope_pull/{i}", pull, len(self.t)) and pull.min() < 0:
+                p.append(f"rope {i} pushes with up to {-pull.min():.3g} N")
+        return p
+
+
+def _uniform(problems: list[str], name: str, t: np.ndarray) -> None:
+    steps = np.diff(t.astype(np.float64))
+    if np.abs(steps / steps.mean() - 1).max() > 1e-2:
+        problems.append(f"{name} must be uniform")
+
+
+def _straight(times: np.ndarray, x: np.ndarray, t: float | np.ndarray) -> np.ndarray:
+    """(*t.shape, *x.shape[1:]) straight lines between the samples. After the last one things stay where they are; up to
+    0.05 s before the first one they move as in the first step."""
+    t = np.clip(np.asarray(t, dtype=np.float64), times[0] - 0.05, times[-1])
+    i = np.clip(np.searchsorted(times, t, side="right") - 1, 0, len(times) - 2)
+    u = ((t - times[i]) / (times[i + 1] - times[i])).reshape(t.shape + (1,) * (x.ndim - 1))
+    return x[i] + (x[i + 1] - x[i]) * u
 
 
 # --- S5 --------------------------------------------------------------------------------------------
@@ -902,6 +1308,7 @@ class Material:
     ior: float = 1.5
     metallic: float = 0.0
     coat: float = 0.0
+    through: float = _later(default=0.0)  # share of the scattered light that leaves on the far side of a thin sheet
 
 
 @dataclass
@@ -943,6 +1350,9 @@ class CameraProfile:
     curve: list[float] = field(
         default_factory=list
     )  # the file's linear light at display level 0..255, increasing; [] = sRGB
+    # (F, 3) factor on the whole picture in every frame of the clip, linear, scene colours, on top of `gain`: a camera that
+    # changes its exposure while it films. [] = it does not. The plate, paint and lamps are what is left after dividing by it
+    gain_t: list[list[float]] = _later(default_factory=list)
 
     def to_linear(self, display: np.ndarray) -> np.ndarray:
         """Display values 0..1, as a player shows them -> linear light of the scene. A channel at 0 or 1 may have been cut."""
@@ -1007,6 +1417,10 @@ class Appearance(Artifact):
         if colors.size and (colors.shape != (3, 3) or not np.allclose(colors.sum(1), 1, atol=1e-3)):
             p.append("camera.colors needs 3 rows of 3 that add up to 1: white stays white")
         p += [f"painted_on[{k!r}] is no sha256" for k, v in self.painted_on.items() if not SHA256.fullmatch(v)]
+        p += [f"{k}: through is a share, not {m.through}" for k, m in self.materials.items() if not 0 <= m.through <= 1]
+        moving = np.asarray(self.camera.gain_t, float)
+        if moving.size and _finite(p, "camera.gain_t", moving, None, 3) and moving.min() <= 0:
+            p.append("camera.gain_t must be positive")
         return p
 
 
@@ -1071,6 +1485,5 @@ class Report(Artifact):
         return p
 
 
-TYPES: dict[str, type[Artifact]] = {
-    c.TYPE: c for c in (Clip, Camera, Masks, Assets, Poses, Robot, Params, Scene, Rollout, Appearance, Frames, Report)
-}
+_ALL = (Clip, Camera, Masks, Assets, Poses, Tracks, Robot, Params, Scene, Rollout, Appearance, Frames, Report)
+TYPES: dict[str, type[Artifact]] = {c.TYPE: c for c in _ALL}

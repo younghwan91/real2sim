@@ -100,7 +100,7 @@ def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
 
     from ..contract.look import behind, finish
 
-    picture = np.round(finish(now, look, number) * 255).astype(np.uint8)
+    picture = np.round(finish(now, look, number, frame=number) * 255).astype(np.uint8)
     png = cv2.imencode(".png", picture[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
     changed = np.abs(behind(now, look).mean(-1) / np.maximum(look.plate.mean(-1), 1e-6) - 1) > 0.05
     real = 1 - now.alpha

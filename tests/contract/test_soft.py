@@ -1,0 +1,435 @@
+"""Things that bend, the ropes that hold them or something else, and what engines and renderers read of both."""
+
+import dataclasses
+import itertools
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from real2sim.contract import (
+    ArtifactError,
+    Asset,
+    Assets,
+    Camera,
+    Params,
+    Poses,
+    Quantity,
+    Rollout,
+    Rope,
+    Scene,
+    Shape,
+    Soft,
+    geom,
+    mesh,
+    placed,
+    rescale,
+)
+
+SIZE = np.array([0.3, 0.2, 0.1])
+WHERE = np.array([0.4, 1.0, 0.05])  # the pillow's centre of mass, it lies on the table
+GRIP = [0.0, 0.0, 0.12]  # where the strap holds the weight, above its centre of mass
+
+
+def brick(counts=(4, 3, 3), size=SIZE) -> tuple[np.ndarray, np.ndarray]:
+    """Nodes and tetrahedra of a box around the origin."""
+    axes = [np.linspace(-s / 2, s / 2, n) for s, n in zip(size, counts)]
+    nodes = np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3)
+    number = np.arange(len(nodes)).reshape(counts)
+    cells = []
+    for corner in itertools.product(*(range(n - 1) for n in counts)):
+        for order in itertools.permutations(range(3)):  # from corner to corner along the three axes
+            way = np.cumsum([corner, *np.eye(3, dtype=int)[list(order)]], axis=0)
+            cells.append([number[tuple(p)] for p in way])
+    cells = np.array(cells)
+    turned = mesh.sizes(nodes, cells) < 0
+    cells[turned] = cells[turned][:, [0, 2, 1, 3]]
+    return nodes, cells
+
+
+@pytest.fixture
+def assets(tmp_path: Path) -> Assets:
+    """A pillow whose drawn mesh is finer and a little larger than its body, a weight, and the strap that lets it down."""
+    folder = tmp_path / "meshes"
+    folder.mkdir()
+    weight, strap = mesh.box((0.1, 0.1, 0.1), 0.01), mesh.box((0.03, 0.002, 1.0)).moved((0, 0, 0.5))
+    skin = mesh.box(SIZE + 0.01, 0.02)
+    for name, made in (("pillow", skin), ("weight", weight), ("strap", strap)):
+        mesh.write_obj(folder / f"{name}.obj", made)
+    nodes, cells = brick()
+    which, shares = mesh.hang(skin.vertices, nodes)
+    pillow = Asset("pillow", "dynamic", [], "pillow.obj", float(SIZE.prod()), [], surface="cotton",
+                   soft=Soft("solid", thickness=0.0005, material="fibre", patches={"corner": [0, 1]}))  # fmt: skip
+    held = Asset("weight", "dynamic", [Shape("box", [0.1] * 3, rounding=0.01)], "weight.obj", 1e-3, [0.0017] * 3)
+    return Assets(
+        [pillow, held, Asset("strap", "drawn", [], "strap.obj", 0.0, [])],
+        folder,
+        metric=True,
+        nodes={"pillow": nodes},
+        cells={"pillow": cells},
+        follow_nodes={"pillow": which},
+        follow_weights={"pillow": shares.astype(np.float32)},
+        support=[[-1.0, 0.2], [1.0, 0.2], [1.0, 2.0], [-1.0, 2.0]],
+    )
+
+
+@pytest.fixture
+def scene(assets: Assets, tmp_path: Path) -> Scene:
+    folder = tmp_path / "mjcf"
+    folder.mkdir()
+    (folder / "scene.xml").write_text('<mujoco><worldbody><body name="weight"/></worldbody></mujoco>')
+    return Scene(
+        folder,
+        {"pillow": "dynamic", "weight": "dynamic"},
+        {"pillow": "cotton", "weight": "iron"},
+        True,
+        duration=1.0,
+        pos0={"weight": WHERE + [0, 0, 0.3]},
+        quat0={"weight": np.array([1.0, 0, 0, 0])},
+        linvel0={"weight": np.zeros(3)},
+        angvel0={"weight": np.zeros(3)},
+        soft={"pillow": assets.get("pillow").soft},
+        soft0={"pillow": assets.nodes["pillow"] + WHERE},
+        cells=dict(assets.cells),
+        ropes=[Rope("strap", "weight", GRIP, [0.4, 1.0, 1.47], speed=0.1, start=0.2)],
+        support=assets.support,
+    )
+
+
+@pytest.fixture
+def rollout(scene: Scene) -> Rollout:
+    """The weight goes down at 0.1 m/s, and the pillow gets flat in step with it."""
+    t, soft_t = np.arange(481) / 480, np.arange(61) / 60
+    down = np.zeros((len(t), 3))
+    down[:, 2] = -0.1 * t
+    pos, x = scene.pos0["weight"] + down, scene.soft0["pillow"]
+    flat = 1 - 0.5 * soft_t[:, None] * [0, 0, 1.0]
+    return Rollout(
+        t,
+        {"weight": pos},
+        {"weight": np.tile([1.0, 0, 0, 0], (len(t), 1))},
+        0 * t,
+        engine="toy@1",
+        soft_t=soft_t,
+        soft={"pillow": (x * flat[:, None]).astype(np.float32)},
+        unloaded={"pillow": x.astype(np.float32)},
+        squeeze=1 - 0.5 * t,
+        rope_top={"strap": scene.ropes[0].top + down},
+        rope_low={"strap": pos + GRIP},
+        rope_pull={"strap": 9.81 * (1 - t)},
+    )
+
+
+# --- files ------------------------------------------------------------------------------------------------------------
+
+
+def test_soft_things_and_ropes_survive_a_round_trip(assets: Assets, scene: Scene, rollout: Rollout, tmp_path) -> None:
+    for name, value in (("assets", assets), ("scene", scene), ("rollout", rollout)):
+        back = type(value).load(value.save(tmp_path / "out" / name))
+        type(value).load(back.save(tmp_path / "again" / name))
+        for f in dataclasses.fields(value):
+            old, new = getattr(value, f.name), getattr(back, f.name)
+            if f.metadata.get("store") == "arrays":
+                assert set(old) == set(new)
+                for i in old:
+                    np.testing.assert_array_equal(new[i], old[i])
+                    assert new[i].dtype == old[i].dtype
+            elif f.metadata.get("store") is None:
+                assert new == old
+
+
+OLD = {  # what the files said before anything could bend
+    "assets": {"type", "spec", "items", "meshes", "metric", "size_sigma", "arrays"},
+    "scene": {"type", "spec", "mjcf", "roles", "surfaces", "metric", "t0", "duration", "record_hz", "arrays"},
+    "rollout": {"type", "spec", "contacts", "engine", "settings", "arrays"},
+    "camera": {"type", "spec", "size", "metric", "scale_sigma", "scale_anchor", "residual_px", "arrays"},
+    "appearance": {"type", "spec", "materials", "lights", "camera", "textures", "painted_on", "arrays"},
+}
+
+
+def test_an_artifact_without_soft_things_is_written_as_before(truth_domino, tmp_path) -> None:
+    for name, keys in OLD.items():
+        said = json.loads((truth_domino.load(name).save(tmp_path / name) / f"{name}.json").read_text())
+        assert set(said) == keys, name
+        assert not [a for a in said["arrays"] if a.split("/")[0] in ("soft", "soft_t", "nodes", "cells", "squeeze")]
+        if name == "assets":
+            assert all("soft" not in a for a in said["items"])
+        if name == "appearance":
+            assert "gain_t" not in said["camera"] and all("through" not in m for m in said["materials"].values())
+
+
+# --- what is refused --------------------------------------------------------------------------------------------------
+
+
+def edit(table: np.ndarray, *where: int, to: float | np.ndarray) -> np.ndarray:
+    table = np.array(table)
+    table[where] = to
+    return table
+
+
+def soft(value: Assets | Scene, **change: object) -> None:
+    """Another `Soft` for the pillow."""
+    if isinstance(value, Assets):
+        value.items = [dataclasses.replace(a, soft=dataclasses.replace(a.soft, **change)) if a.soft else a
+                       for a in value.items]  # fmt: skip
+    else:
+        value.soft = {i: dataclasses.replace(s, **change) for i, s in value.soft.items()}
+
+
+def thing(value: Assets, i: str, **change: object) -> None:
+    value.items = [dataclasses.replace(a, **change) if a.id == i else a for a in value.items]
+
+
+def body(value: Assets | Scene, name: str, table: np.ndarray) -> None:
+    getattr(value, name)["pillow"] = table
+
+
+def rope(value: Scene, **change: object) -> None:
+    value.ropes = [dataclasses.replace(value.ropes[0], **change)]
+
+
+REFUSED = {
+    "assets": {
+        "1 of 72 cells are flat or turned": lambda a: body(
+            a, "cells", edit(a.cells["pillow"], 3, to=a.cells["pillow"][3][[1, 0, 2, 3]])
+        ),
+        "every node belongs to a cell": lambda a: body(a, "nodes", np.vstack([a.nodes["pillow"], [0, 0, 0.2]])),
+        "cells must be numbers of nodes": lambda a: body(a, "cells", edit(a.cells["pillow"], 0, 0, to=99)),
+        r"cells has shape \(72, 3\)": lambda a: body(a, "cells", a.cells["pillow"][:, :3]),
+        "nodes is not finite": lambda a: body(a, "nodes", edit(a.nodes["pillow"], 5, 1, to=np.nan)),
+        "add up to 1": lambda a: body(a, "follow_weights", a.follow_weights["pillow"] * 1.01),
+        "follow_weights is not finite": lambda a: body(a, "follow_weights", a.follow_weights["pillow"] * np.nan),
+        "numbers of the 36 nodes": lambda a: body(a, "follow_nodes", edit(a.follow_nodes["pillow"], 0, 0, to=36)),
+        "follow_nodes has shape": lambda a: body(a, "follow_nodes", a.follow_nodes["pillow"][:-1]),
+        "follow_weights has shape": lambda a: body(a, "follow_weights", a.follow_weights["pillow"][:, :-1]),
+        "hangs up to .* mm beside": lambda a: body(a, "follow_weights", np.roll(a.follow_weights["pillow"], 1, 0)),
+        "nodes, cells must cover exactly the soft things": lambda a: [a.nodes.clear(), a.cells.clear()],
+        "volume is 1 m": lambda a: thing(a, "pillow", volume=1.0),
+        "beside the origin of the asset frame": lambda a: body(a, "nodes", a.nodes["pillow"] + WHERE),
+        "its cells are its only shape": lambda a: thing(a, "pillow", collision=[Shape("sphere", [0.1])]),
+        "a soft thing is dynamic": lambda a: thing(a, "pillow", role="static"),
+        "weight has no collision shape": lambda a: thing(a, "weight", collision=[]),
+        "patch 'corner' must be a name for some": lambda a: soft(a, patches={"corner": [0, 36]}),
+        "bad material name": lambda a: soft(a, material="Fibre"),
+        "a solid with a thickness": lambda a: soft(a, thickness=-1.0),
+        "expected one of": lambda a: soft(a, kind="jelly"),
+        "counter-clockwise": lambda a: setattr(a, "support", a.support[::-1]),
+        "support has shape": lambda a: setattr(a, "support", [[0.0, 0.0, 0.0]] * 4),
+    },
+    "scene": {
+        "lowest node lies 2.0 mm below the table": lambda s: [
+            setattr(s, "support", []),
+            body(s, "soft0", s.soft0["pillow"] - [0, 0, 0.002]),
+        ],
+        "soft and must not be in scene.xml": lambda s: s.xml.write_text(
+            '<mujoco><worldbody><body name="weight"/><body name="pillow"/></worldbody></mujoco>'
+        ),
+        "scene.xml has no body weight": lambda s: s.xml.write_text("<mujoco/>"),
+        "pos0 must cover exactly the dynamic rigid bodies": lambda s: s.pos0.update(pillow=np.zeros(3)),
+        "soft0 and cells must cover": lambda s: s.soft0.clear(),
+        "a scene names its material": lambda s: soft(s, material=""),
+        "multiple of soft_hz": lambda s: setattr(s, "soft_hz", 100.0),
+        "neither background nor drawn": lambda s: [s.roles.update(strap="drawn"), s.surfaces.update(strap="strap")],
+        "object id weight appears twice": lambda s: rope(s, id="weight"),
+        "table is no dynamic thing": lambda s: rope(s, body="table"),
+        "needs one of the patches of pillow": lambda s: rope(s, body="pillow"),
+        r"patches of pillow, \['corner'\], and no point": lambda s: rope(s, body="pillow", point=None, patch="edge"),
+        "it needs a point": lambda s: rope(s, point=None),
+        "and no patch": lambda s: rope(s, patch="corner"),
+        "speed -0.1": lambda s: rope(s, speed=-0.1),
+        "let_go 1.0": lambda s: rope(s, let_go=1.0),
+        "upper end must be above": lambda s: rope(s, top=[0.4, 1.0, 0.1]),
+        "top must be a place": lambda s: rope(s, top=[0.4, 1.0]),
+    },
+    "rollout": {
+        "pushes with up to 5 N": lambda r: r.rope_pull.update(strap=edit(r.rope_pull["strap"], 7, to=-5.0)),
+        "must cover the same ropes": lambda r: r.rope_low.clear(),
+        "soft_t must start with t": lambda r: setattr(r, "soft_t", r.soft_t / 2),
+        "soft_t must be uniform": lambda r: setattr(r, "soft_t", r.soft_t**2),
+        "squeeze has shape": lambda r: setattr(r, "squeeze", None),
+        "unloaded covers": lambda r: r.unloaded.clear(),
+        r"unloaded/pillow has shape \(35, 3\)": lambda r: r.unloaded.update(pillow=r.unloaded["pillow"][:-1]),
+        "soft/pillow is not finite": lambda r: r.soft.update(pillow=r.soft["pillow"] * np.nan),
+        "belong to soft things": lambda r: [r.soft.clear(), r.unloaded.clear()],
+        "object id strap appears twice": lambda r: [t.update(strap=t["weight"]) for t in (r.pos, r.quat)],
+    },
+}
+
+
+@pytest.mark.parametrize(("name", "message"), [(name, m) for name, cases in REFUSED.items() for m in cases])
+def test_what_an_engine_or_a_renderer_could_misread_is_refused(request, tmp_path, name: str, message: str) -> None:
+    value = request.getfixturevalue(name)
+    assert value.check() == []
+    REFUSED[name][message](value)
+    with pytest.raises(ArtifactError, match=message):
+        value.save(tmp_path / "bad")
+
+
+def test_a_thing_may_hang_over_the_edge_of_a_table_that_has_one(scene: Scene) -> None:
+    body(scene, "soft0", scene.soft0["pillow"] - [0, 0, 0.03])
+    assert scene.support and scene.check() == []
+
+
+@pytest.mark.parametrize("kind", ["sheet", "strand"])
+def test_sheets_and_strands(kind: str) -> None:
+    x = np.array([[0.0, 0, 0], [0.1, 0, 0], [0.1, 0.1, 0], [0, 0.1, 0]])
+    cells = np.array([[0, 1, 2], [0, 2, 3]] if kind == "sheet" else [[0, 1], [1, 2], [2, 3]])
+    thing = Soft(kind, thickness=0.002)
+    assert thing.check(x, cells) == []
+    want = [0.005 * 0.002] * 2 if kind == "sheet" else [0.1 * np.pi * 1e-6] * 3
+    np.testing.assert_allclose(thing.volumes(x, cells), want)
+    assert dataclasses.replace(thing, thickness=0.0).check(x, cells) == [f"a {kind} with a thickness of 0.0 m"]
+    if kind == "sheet":
+        cells[1] = cells[1][::-1]
+        assert thing.check(x, cells) == ["neighbouring triangles of a sheet must face the same way"]
+
+
+# --- what is read -----------------------------------------------------------------------------------------------------
+
+
+def test_nodes_between_two_samples_and_for_the_first_shutter(rollout: Rollout) -> None:
+    x = rollout.soft["pillow"].astype(float)
+    assert rollout.nodes("pillow", 0.5).shape == x[0].shape
+    many = rollout.nodes("pillow", np.array([[0.0, 1.5 / 60, 9.0], [-0.01, -0.05, -7.0]]))
+    assert many.shape == (2, 3, *x[0].shape)
+    np.testing.assert_allclose(many[0], [x[0], (x[1] + x[2]) / 2, x[-1]], atol=1e-7)
+    np.testing.assert_allclose(many[1], [x[0] - k * (x[1] - x[0]) for k in (0.6, 3, 3)], atol=1e-7)
+
+
+def test_the_drawn_mesh_bends_with_the_nodes(assets: Assets) -> None:
+    x, seen = assets.nodes["pillow"], mesh.read_obj(assets.visual_path("pillow")).vertices
+    np.testing.assert_allclose(assets.drawn("pillow", x), seen, atol=1e-6)
+    turned = lambda p: p @ np.array([[1, 0.2, 0], [0, 0.9, -0.3], [0.1, 0, 0.5]]) + WHERE
+    np.testing.assert_allclose(assets.drawn("pillow", turned(x)), turned(seen), atol=1e-6)
+    both = assets.drawn("pillow", np.stack([x, turned(x)]))
+    np.testing.assert_allclose(both, [seen, turned(seen)], atol=1e-6)
+
+
+def test_a_rope_is_drawn_from_its_lower_to_its_upper_end(rollout: Rollout) -> None:
+    sway = rollout.rope_low["strap"] + 0.3 * rollout.t[:, None] * [1, -0.5, 0]
+    rollout.rope_low["strap"] = sway
+    t = np.array([0.0, 0.123, 1.0])
+    pos, quat = rollout.at("strap", t)
+    assert pos.shape == (3, 3) and quat.shape == (3, 4)
+    top = np.stack([np.interp(t, rollout.t, x) for x in rollout.rope_top["strap"].T], -1)
+    length = np.linalg.norm(top - pos, axis=1)
+    np.testing.assert_allclose(pos + geom.quat_to_mat(quat)[:, :, 2] * length[:, None], top, atol=1e-9)
+    np.testing.assert_allclose(quat[0], [1, 0, 0, 0], atol=1e-12)
+    assert rollout.at("strap", 0.5)[1].shape == (4,)
+
+
+def test_the_hand_and_the_length_of_its_strap(scene: Scene) -> None:
+    (strap,) = scene.ropes
+    np.testing.assert_allclose(scene.held(strap), WHERE + [0, 0, 0.42])
+    np.testing.assert_allclose([strap.upper(t)[2] for t in (0.0, 0.2, 0.7)], [1.47, 1.47, 1.42])
+    np.testing.assert_allclose([strap.pace(share) for share in (1.0, 0.2, 0.125, 0.05, 0.0)], [0.1, 0.1, 0.05, 0, 0])
+    by_corner = dataclasses.replace(strap, body="pillow", point=None, patch="corner")
+    np.testing.assert_allclose(scene.held(by_corner), scene.soft0["pillow"][:2].mean(0))
+
+
+def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) -> None:
+    nothing = placed(scene, {"/materials/fibre:young": 3e3, "/objects/weight:density": 7e3})
+    np.testing.assert_array_equal(nothing.soft0["pillow"], scene.soft0["pillow"])
+    assert nothing.ropes == scene.ropes
+    values = {"/objects/pillow:dx": 0.01, "/objects/pillow:dyaw": np.pi / 2, "/ropes/strap:let_go": 0.12}
+    values |= {"/objects/weight:dx": -0.02, "/objects/weight:dy": 0.03, "/objects/weight:dyaw": 0.5}
+    before = scene.soft0["pillow"].copy()
+    moved = placed(scene, values)
+    x, y, z = (before - WHERE).T
+    np.testing.assert_allclose(moved.soft0["pillow"], np.stack([-y, x, z], 1) + WHERE + [0.01, 0, 0], atol=1e-12)
+    np.testing.assert_allclose(
+        moved.ropes[0].top, [0.38, 1.03, 1.47], atol=1e-12, err_msg="it hangs straight as before"
+    )
+    assert moved.ropes[0].let_go == 0.12 and scene.ropes[0].let_go == 0.05
+    np.testing.assert_array_equal(scene.soft0["pillow"], before, err_msg="the scene itself must not change")
+    assert moved.check() == []
+
+
+def test_names_of_materials_and_ropes(tmp_path) -> None:
+    number = Quantity(0.1, "1", 0.1, 0, 2, "estimated", "test")
+    shared = ("/materials/fibre:young", "/materials/fibre:poisson", "/materials/fibre:exponent",
+              "/materials/fibre:loss", "/materials/fibre:cover", "/materials/paper:bending")  # fmt: skip
+    params = Params(dict.fromkeys((*shared, "/ropes/strap:let_go", "/objects/pillow:dx"), number))
+    assert set(Params.load(params.save(tmp_path / "p")).shared().values) == set(shared)
+    for wrong in ("/objects/pillow:young", "/materials/fibre:density", "/ropes/strap:speed"):
+        with pytest.raises(ArtifactError, match="bad parameter name"):
+            Params({wrong: number}).save(tmp_path / "q")
+
+
+def test_rescale_knows_bodies_covers_tables_and_point_maps(assets: Assets, tmp_path) -> None:
+    np.savez_compressed(tmp_path / "points.npz", xyz=np.ones((3, 4, 3), np.float32), confidence=np.full((3, 4), 0.5))
+    K, T = np.array([[60.0, 0, 32], [0, 60, 24], [0, 0, 1]]), geom.look_at([0, -1, 1], [0, 0, 0])
+    camera = Camera((64, 48), K, T, np.arange(2) / 30, points=tmp_path / "points.npz")
+    camera = Camera.load(camera.save(tmp_path / "camera"))
+    poses = Poses(np.arange(2), np.arange(2) / 30)
+    big = rescale(camera, assets, poses, 2.0, 0.04, "known_size", tmp_path / "big" / "meshes")
+    assert big[1].check() == [] and big[1].support[0] == [-2.0, 0.4]
+    assert big[1].get("pillow").soft == dataclasses.replace(assets.get("pillow").soft, thickness=0.001)
+    np.testing.assert_allclose(big[1].nodes["pillow"], 2 * assets.nodes["pillow"])
+    with np.load(Camera.load(big[0].save(tmp_path / "far")).points) as seen:
+        assert seen["xyz"].dtype == np.float32 and (seen["xyz"] == 2).all() and (seen["confidence"] == 0.5).all()
+
+
+# --- the body as a mesh -----------------------------------------------------------------------------------------------
+
+
+def test_the_surface_of_a_solid_looks_outwards() -> None:
+    nodes, cells = brick()
+    skin = mesh.Mesh(nodes, mesh.surface(cells))
+    volume, com, _ = mesh.solid(skin)
+    assert volume == pytest.approx(SIZE.prod()) == pytest.approx(mesh.sizes(nodes, cells).sum())
+    np.testing.assert_allclose(com, mesh.middle(nodes, cells), atol=1e-12)
+    a, b, c = np.moveaxis(nodes[skin.faces], 1, 0)
+    assert (np.cross(b - a, c - a) * (a + b + c)).sum(1).min() > 0, "a face looks inwards"
+    assert len(skin.faces) == 2 * 2 * (3 * 2 + 3 * 2 + 2 * 2)
+    sheet = np.array([[0, 1, 2]])
+    assert mesh.surface(sheet) is sheet and len(mesh.surface(sheet[:, :2])) == 0
+
+
+def test_tied_points_follow_every_linear_motion() -> None:
+    nodes, _ = brick()
+    points = np.random.default_rng(0).uniform(-0.6, 0.6, (500, 3)) * SIZE  # some lie outside
+    which, shares = mesh.hang(points, nodes)
+    assert which.shape == shares.shape == (500, 32) and np.abs(shares).sum(1).max() < 5
+    linear = lambda p: p @ np.array([[1, 0.2, 0], [0, 0.9, -0.3], [0.1, 0, 0.2]]) + WHERE
+    np.testing.assert_allclose(mesh.carry(linear(nodes), which, shares), linear(points), atol=1e-9)
+    np.testing.assert_allclose(shares.sum(1), 1)
+    sheet = np.stack([*np.meshgrid(np.arange(5.0), np.arange(5.0)), np.zeros((5, 5))], -1).reshape(-1, 3)
+    beside = mesh.carry(sheet, *mesh.hang([[1.3, 2.2, 0.1]], sheet))
+    np.testing.assert_allclose(beside, [[1.3, 2.2, 0]], atol=1e-9, err_msg="tied to the nearest place on the sheet")
+
+
+@pytest.mark.parametrize("what", ["sheet", "solid"])
+def test_a_bent_thing_shows_no_facets(what: str) -> None:
+    """White cloth, bent over a roll. A sheet with nodes every 10 mm, a cushion of 22 cm with 910 nodes 3 to 5 cm apart."""
+    size, roll = ((0.18, 0.12, 0.0), 0.15) if what == "sheet" else ((0.6, 0.4, 0.22), 0.4)
+
+    def bent(p: np.ndarray) -> np.ndarray:
+        angle, far = p[..., 0] / roll, roll + p[..., 2]
+        return np.stack([far * np.sin(angle), p[..., 1], far * np.cos(angle)], -1)
+
+    def shown(p: np.ndarray) -> np.ndarray:
+        """Display levels of every small face under a lamp and a sky."""
+        n = np.cross(np.diff(p, axis=0)[:, :-1], np.diff(p, axis=1)[:-1])
+        n /= np.linalg.norm(n, axis=-1, keepdims=True)
+        lamp = np.array([-0.5, -0.6, 0.62]) / np.linalg.norm([-0.5, -0.6, 0.62])
+        return 255 * geom.linear_to_srgb(0.75 * np.clip(n @ lamp, 0, None) + 0.25 * (0.5 + 0.5 * n[..., 2]))
+
+    if what == "sheet":
+        nodes = np.stack(
+            [*np.meshgrid(*(np.linspace(-s / 2, s / 2, n) for s, n in zip(size, (19, 13)))), np.zeros((13, 19))], -1
+        )
+    else:
+        nodes = brick((13, 10, 7), np.array(size))[0]
+    nodes = nodes.reshape(-1, 3)
+    x, y = np.meshgrid(*(np.linspace(-0.4 * s, 0.4 * s, 90) for s in size[:2]), indexing="ij")
+    fine = np.stack([x, y, 0 * x + size[2] / 2], -1)
+    drawn = mesh.carry(bent(nodes), *mesh.hang(fine.reshape(-1, 3), nodes)).reshape(fine.shape)
+    steps = np.abs(np.diff(shown(drawn), axis=0) - np.diff(shown(bent(fine)), axis=0))
+    assert np.quantile(steps, 0.99) < 1.0, "a step between two neighbouring faces that a smooth cloth does not have"
+
+
+def test_a_body_is_named_by_its_cells() -> None:
+    _, cells = brick()
+    assert mesh.digest(cells) == mesh.digest(cells.astype(np.int32)) != mesh.digest(cells[::-1])
