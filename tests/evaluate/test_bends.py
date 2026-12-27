@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from mock_pillow import Engine, Law, World
 
-from real2sim.contract import Artifact, Clip, Masks, Refused, Report, Rollout, Tracks, call, geom, mesh
+from real2sim.contract import Artifact, ArtifactError, Clip, Masks, Refused, Report, Rollout, Tracks, call, geom, mesh
 from real2sim.evaluate import bends as at
 from real2sim.evaluate import drawn, gates, seam
 from real2sim.evaluate.modules import bends, summary
@@ -67,9 +67,21 @@ def made(tmp_path_factory: pytest.TempPathFactory) -> Made:
             world.assets, world.scene  # noqa: B018  # written again, the same
     dirs = {path.name: path for path in (folder / "saved").iterdir()}
     clip, masks, tracks = Clip.load(dirs["clip"]), Masks.load(dirs["masks"]), Tracks.load(dirs["tracks"])
+    return Made(world, dirs, scorer(world, clip, masks, tracks))
+
+
+def scorer(world: World, clip: Clip, masks: Masks, tracks: Tracks) -> at.Scorer:
     film = at.Film(at.Rules.read(SECOND), clip, masks, world.poses, world.camera, "pillow", "kettlebell", tracks)
     look = at.Look(world.assets, world.camera, film.columns, "pillow", "kettlebell", "strap")
-    return Made(world, dirs, at.Scorer(film, look, tracks, world.scene.soft0["pillow"]))
+    return at.Scorer(film, look, tracks, world.truth.surface(world.assets, "pillow", 0.0))
+
+
+@pytest.fixture(scope="session")
+def loose(made: Made, tmp_path_factory: pytest.TempPathFactory) -> Made:
+    """The same world, only that a cloth of its own lies on the filling, and what is seen hangs on it."""
+    world = World(tmp_path_factory.mktemp("loose"), loose=True)
+    clip, masks = Clip.load(made.dirs["clip"]), Masks.load(made.dirs["masks"])
+    return Made(world, made.dirs, scorer(world, clip, masks, world.tracks()))
 
 
 @pytest.fixture
@@ -263,6 +275,33 @@ def test_every_mistake_breaks_its_line(made: Made, mistake: str) -> None:
 
 def test_the_true_run_breaks_nothing(made: Made) -> None:
     assert not broken(made.score(made.world.run()))
+
+
+def test_of_a_loose_cover_the_cloth_is_measured_and_not_the_filling(loose: Made) -> None:
+    run, scene = loose.world.run(), loose.world.scene
+    flat = loose.world.run(Law(cover=0.0))
+    assert not broken(loose.score(run))
+    hidden = broken(loose.score(replace(run, soft=flat.soft), sound=False))
+    assert not hidden & {"front_off_share", "front_far_off_share", "piping_median_px", "outline_p95_px"}, hidden
+    seen = broken(loose.score(replace(run, cover=flat.cover), sound=False))
+    assert {"front_off_share", "front_far_off_share", "piping_median_px"} <= seen, seen
+    sags = replace(run, cover=loose.world.run(Law(sag=0.0024)).cover)
+    assert "before_contact_px" in broken(loose.score(sags, sound=False))
+    stays = replace(run, cover={"pillow": np.repeat(scene.cover0["pillow"][None], len(run.soft_t), 0)})
+    assert "overlap_above_2mm_ms" in broken(at.sound(stays, loose.world.assets, scene, loose.scorer.film.rules))
+
+
+def test_points_tied_to_another_mesh_are_refused(made: Made, loose: Made) -> None:
+    with pytest.raises(ArtifactError, match="tied to another mesh"):
+        loose.scorer.look.through(loose.world.camera, 652).tie(made.world.tracks())
+
+
+def test_what_an_engine_draws_by_itself_is_what_is_measured(made: Made) -> None:
+    run = made.world.run()
+    for law, asked in ((Law(), False), (Law(cover=0.0), True)):
+        skin = made.world.run(law).surface(made.world.assets, "pillow", run.soft_t).astype(np.float32)
+        found = broken(made.score(replace(run, drawn={"pillow": skin}), sound=False))
+        assert ({"front_off_share", "front_far_off_share", "piping_median_px"} <= found) is asked, found
 
 
 def test_a_run_that_never_gets_so_deep_is_not_measured(made: Made) -> None:

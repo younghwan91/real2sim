@@ -48,6 +48,12 @@ def honest(world: World) -> Rollout:
     return world.run()
 
 
+@pytest.fixture(scope="module")
+def loose(tmp_path_factory: pytest.TempPathFactory) -> World:
+    """The same pillow with a cover that only lies on the filling."""
+    return World(tmp_path_factory.mktemp("loose"), loose=True)
+
+
 def led_by_the_film(world: World, honest: Rollout) -> Rollout:
     """The weight goes the way of the film's, and the pull is that of the honest run."""
     way = world.truth.pos["kettlebell"]
@@ -91,6 +97,27 @@ def test_a_short_cut_in_the_rollout_is_seen(world: World, honest: Rollout, name:
     good, bad = check(world, honest), check(world, cheat(world, honest))
     assert good.kept, good.said
     assert bad.kept is False, bad.said
+
+
+def test_a_loose_cover_is_looked_at_too(loose: World) -> None:
+    run, scene, assets = loose.run(), loose.scene, loose.assets
+    cloth, beside = run.cover["pillow"], {"pillow": scene.cover0["pillow"] + [0.004, 0, 0]}
+    left = np.argsort(cloth[0, :, 0])[:12]
+    pinned = np.where(np.isin(np.arange(cloth.shape[1]), left)[:, None], cloth[0], cloth)
+    other = replace(run, cover=loose.run(Law(late=3.0)).cover)
+    dressed = replace(assets, cover_nodes={"pillow": assets.cover_nodes["pillow"] * 1.01})
+    checks: list[tuple[Finding, Finding]] = [
+        (rigid.run_again(run, loose.run(), "analytic"), rigid.run_again(other, loose.run(), "analytic")),
+        (look_for.nobody_holds(scene, run), look_for.nobody_holds(scene, replace(run, cover={"pillow": pinned}))),
+        (rigid.only_looks(assets, assets, run), rigid.only_looks(assets, dressed, run)),
+        *(tuple(look(s) for s in (scene, replace(scene, cover0=beside))) for look in (
+            lambda s: look_for.starts_as_shaped(s, assets),
+            lambda s: look_for.built_from_the_start(s, loose.camera, assets, loose.poses, mock.ROPE_FRAMES),
+        )),
+    ]  # fmt: skip
+    for good, bad in checks:
+        assert good.kept, good.said
+        assert bad.kept is False, bad.said
 
 
 def changed(scene: Scene, **rope: object) -> Scene:

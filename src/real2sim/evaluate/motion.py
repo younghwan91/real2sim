@@ -138,6 +138,12 @@ def solids(assets: Assets, asset: Asset) -> list[np.ndarray]:
     return [_points(assets, s) @ geom.quat_to_mat(np.array(s.quat)).T + s.pos for s in asset.collision]
 
 
+def soft_tables(rollout: Rollout) -> list[tuple[str, str, np.ndarray]]:
+    """Everything that moves of the soft things: id, name of the table in the rollout, and places (S, N, 3). A filling, the cloth of a
+    loose cover, and the drawn vertices of an engine that solves them one by one."""
+    return [(i, name, x) for name in ("soft", "cover", "drawn") for i, x in getattr(rollout, name).items()]
+
+
 def _points(assets: Assets, shape: Shape) -> np.ndarray:
     """(P, 3) whose hull is the shape, in the shape's own frame."""
     if shape.kind == "convex":

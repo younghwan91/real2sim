@@ -20,9 +20,9 @@ from scipy.spatial import ConvexHull, cKDTree
 
 from ..contract import Assets, Camera, Clip, Masks, Poses, Refused, Rollout, Scene, Tracks, geom, mesh
 from . import drawn, gates, seam
-from .motion import WIDTH, solids
+from .motion import WIDTH, soft_tables, solids
 
-CLOTH, CORD, OTHER = 1, 2, 3  # what a pixel of a drawn picture shows
+CLOTH, CORD, COAT, STEEL, ROPE, OTHER = 1, 2, 3, 4, 5, 6  # what a pixel of a drawn picture shows
 FINE = 2  # the drawing's pixels per pixel of the working grid
 TOUCHED = 0.1  # px that the cord goes down on average when the weight has touched the film's pillow
 FREE = 5.0  # px: a followed point this near to the cord is left out, the cord has its own lines
@@ -108,7 +108,7 @@ class Film:
         self.rules, self.clip, self.camera, self.t = rules, clip, camera, clip.t
         self.columns = rules.crop[2]
         self._seen, self._rows = masks.mask(thing)[:, :, : self.columns], masks.frames
-        self.stand = Stand.of(*poses.at(weight, clip.t), camera)
+        self.stand, self.poses = Stand.of(*poses.at(weight, clip.t), camera), poses
         self.last = np.flatnonzero(clip.t > clip.t[-1] - rules.end_s + 1e-9)
         self._tracks = None
         if tracks is not None and thing in tracks.objects:
@@ -130,6 +130,11 @@ class Film:
         many = seen.sum(0)
         mean = np.where(seen[..., None], uv, 0).sum(0) / np.maximum(many, 1)[:, None]
         return _px(np.where((many > len(rows) / 2)[:, None], mean, np.nan), self.camera)
+
+    def start_seen(self, masks: Masks, things: list[str]) -> np.ndarray:
+        """(H, C) bool: the pixels that these things cover in the last still frame."""
+        row = int(np.searchsorted(masks.frames, self.rules.still[1]))
+        return np.any([masks.mask(i)[row][:, : self.columns] for i in things if i in masks.bits], 0)
 
     @cached_property
     def contact(self) -> float:
@@ -224,15 +229,17 @@ class Look:
         self.assets, self.camera, self.columns = assets, camera, columns
         self.thing, self.weight, self.rope = thing, weight, rope
         self.ties: tuple[np.ndarray, np.ndarray] | None = None
-        self._meshes = {}
+        self.meshes = {}
         for a in assets.items:
             if a.role != "background":
-                shape = mesh.read_obj(assets.visual_path(a.id))
-                number = np.full(len(shape.faces), OTHER)
+                shape, made_of = mesh.read_obj(assets.visual_path(a.id)), drawn.groups(assets.visual_path(a.id))
+                number = np.full(len(shape.faces), ROPE if a.id == rope else OTHER)
                 if a.id == thing:
-                    number = np.where(drawn.groups(assets.visual_path(a.id)) == "piping", CORD, CLOTH)
-                self._meshes[a.id] = shape.vertices, shape.faces, number
-        if not (self._meshes[thing][2] == CORD).any():
+                    number = np.where(made_of == "piping", CORD, CLOTH)
+                elif a.id == weight:
+                    number = np.where(made_of == "steel", STEEL, COAT)
+                self.meshes[a.id] = shape.vertices, shape.faces, number
+        if not (self.meshes[thing][2] == CORD).any():
             raise Refused("no_cord", f"the drawn mesh of {thing} has no part `piping`")
 
     def through(self, camera: Camera, columns: int) -> Look:
@@ -241,21 +248,25 @@ class Look:
         return other
 
     def tie(self, tracks: Tracks) -> np.ndarray:
-        """Binds the followed points to the nodes; (N,) which of the points on the thing are bound."""
-        columns, nodes, weights = tracks.ties(self.thing, self.assets.cells[self.thing])
+        """Binds the followed points to their places on the drawn mesh, because they were followed in pictures of it: they go where it
+        goes, whatever carries it. (N,) which of the points on the thing are bound."""
+        nodes, cells = self.assets.outside(self.thing)
+        columns, which, weights = tracks.ties(self.thing, cells)
+        vertices, faces, _ = self.meshes[self.thing]
         mine = np.flatnonzero(tracks.object == tracks.objects.index(self.thing))
         bound = np.isin(mine, columns)
-        self.ties = np.zeros((len(mine), nodes.shape[1]), int), np.full((len(mine), nodes.shape[1]), np.nan)
-        self.ties[0][bound], self.ties[1][bound] = nodes, weights
+        self.ties = np.zeros((len(mine), 3), int), np.full((len(mine), 3), np.nan)
+        self.ties[0][bound], self.ties[1][bound] = mesh.lay(mesh.carry(nodes, which, weights), vertices, faces)
         return bound
 
     def points(self, rollout: Rollout, t: float) -> np.ndarray:
         """(N, 3) m, the followed points."""
-        return mesh.carry(rollout.nodes(self.thing, t), *self.ties)
+        return mesh.carry(rollout.surface(self.assets, self.thing, t), *self.ties)
 
-    def state(self, rollout: Rollout, t: float) -> State:
+    def picture(self, rollout: Rollout, t: float) -> np.ndarray:
+        """(H * FINE, C * FINE) which thing or part each pixel of the crop shows."""
         things = []
-        for i, (vertices, faces, number) in self._meshes.items():
+        for i, (vertices, faces, number) in self.meshes.items():
             if i in rollout.soft:
                 placed = rollout.surface(self.assets, i, t)
             elif i in rollout.pos or i in rollout.rope_top:
@@ -264,7 +275,10 @@ class Look:
             else:
                 continue
             things.append((placed, faces, number))
-        picture = drawn.show(things, self.camera, FINE)[:, : self.columns * FINE]
+        return drawn.show(things, self.camera, FINE)[:, : self.columns * FINE]
+
+    def state(self, rollout: Rollout, t: float) -> State:
+        picture = self.picture(rollout, t)
         shows = np.isin(picture, (CLOTH, CORD)).reshape(len(picture) // FINE, FINE, self.columns, FINE)
         points = None
         if self.ties is not None:
@@ -485,9 +499,10 @@ def judged(film: Film, run: Run, scene: Scene | None) -> Numbers:
     if scene is not None:
         moved = [0.0]
         early = run.rollout.soft_t < run.touch
-        for i, nodes in run.rollout.soft.items():
-            first = film.camera.project(scene.soft0[i])[0]
-            for x in nodes[early]:
+        for i, name, places in soft_tables(run.rollout):
+            begin = {"soft": scene.soft0, "cover": scene.cover0}.get(name, {i: places[0]})[i]
+            first = film.camera.project(begin)[0]
+            for x in places[early]:
                 moved.append(float(np.linalg.norm(film.camera.project(x)[0] - first, axis=-1).max()))
         out["before_contact_px"] = float(_px(np.array(max(moved)), film.camera))
     return out
@@ -579,29 +594,46 @@ def needed_share(film: Film, runs: list[Run]) -> float | None:
 _GRID = np.array([(i, j, 6 - i - j) for i in range(7) for j in range(7 - i)]) / 6  # 28 points of a triangle
 
 
-def overlap(rollout: Rollout, assets: Assets, cells: dict[str, np.ndarray], support: list[list[float]]) -> np.ndarray:
+def overlap(
+    rollout: Rollout,
+    assets: Assets,
+    cells: dict[str, np.ndarray],
+    support: list[list[float]],
+    cloth: dict[str, np.ndarray] | None = None,
+) -> np.ndarray:
     """(S,) m, the deepest that the outer surface of a soft thing lies in a rigid one, under the table or in another soft thing, in
-    every recorded shape."""
+    every recorded shape. A thing with a loose cover has two surfaces, the filling's and that of its `cloth` (its triangles), and
+    neither may. Of a skin that an engine solves vertex by vertex the vertices are asked, which lie close together."""
     deep = np.zeros(len(rollout.soft_t))
     rigid = {a.id: [Piece(p) for p in solids(assets, a)] for a in assets.items if a.id in rollout.pos and a.collision}
     outer = {i: mesh.surface(cells[i]) for i in rollout.soft}
+    faces = {"soft": outer, "cover": cloth or {}}
+    skins = [(i, x, faces[name][i] if name in faces else None) for i, name, x in soft_tables(rollout)]
     for k, t in enumerate(rollout.soft_t):
         poses = {i: rollout.at(i, float(t)) for i in rigid}
         shapes = {i: x[k].astype(float) for i, x in rollout.soft.items()}
-        for i, x in shapes.items():
+        for i, places, triangles in skins:
+            x = places[k].astype(float)
             on_table = _within(x[:, :2], support)
             deep[k] = max(deep[k], -x[on_table, 2].min(initial=0.0))
-            corners = x[outer[i]]
+            corners = x[:, None] if triangles is None else x[triangles]
             middle = corners.mean(1)
             size = np.linalg.norm(corners - middle[:, None], axis=-1).max(1)
             for j, pieces in rigid.items():
                 pos, quat = poses[j]
-                deep[k] = max(
-                    deep[k], _inside(*((v - pos) @ geom.quat_to_mat(quat) for v in (corners, middle)), size, pieces)
-                )
-        for i, j in ((i, j) for i in shapes for j in shapes if i != j):
-            deep[k] = max(deep[k], _inside_soft(shapes[i][outer[i]], shapes[j], cells[j], shapes[j][outer[j]]))
+                there = [(v - pos) @ geom.quat_to_mat(quat) for v in (corners, middle)]
+                deep[k] = max(deep[k], _inside(*there, size, pieces))
+            for j, nodes in shapes.items():
+                if j != i:
+                    deep[k] = max(deep[k], _inside_soft(corners, nodes, cells[j], nodes[outer[j]]))
     return deep
+
+
+def _points(corners: np.ndarray) -> np.ndarray:
+    """(P, 3) evenly spaced points of triangles (T, 3, 3); of single places (T, 1, 3) these."""
+    if corners.shape[1] == 1:
+        return corners[:, 0]
+    return np.einsum("bk,tkd->tbd", _GRID, corners).reshape(-1, 3)
 
 
 def _within(xy: np.ndarray, outline: list[list[float]]) -> np.ndarray:
@@ -637,13 +669,13 @@ def _inside(corners: np.ndarray, middle: np.ndarray, size: np.ndarray, pieces: l
         if len(near):
             near = near[piece.outside(middle[near]) < size[near]]  # the others cannot reach into it
         if len(near):
-            deep = max(deep, float(-piece.outside(np.einsum("bk,tkd->tbd", _GRID, corners[near]).reshape(-1, 3)).min()))
+            deep = max(deep, float(-piece.outside(_points(corners[near])).min()))
     return deep
 
 
 def _inside_soft(corners: np.ndarray, nodes: np.ndarray, cells: np.ndarray, outer: np.ndarray) -> float:
     """m, how deep the points of some triangles lie in a body of tetrahedra: their distance to its surface."""
-    points = np.einsum("bk,tkd->tbd", _GRID, corners).reshape(-1, 3)
+    points = _points(corners)
     low, high = nodes.min(0), nodes.max(0)
     points = points[((points > low) & (points < high)).all(1)]
     if not len(points):
@@ -654,7 +686,7 @@ def _inside_soft(corners: np.ndarray, nodes: np.ndarray, cells: np.ndarray, oute
     edges = np.moveaxis(body[near][..., 1:, :] - first[..., None, :], -1, -2)
     share = np.linalg.solve(edges, (points[:, None] - first)[..., None])[..., 0]
     held = ((share >= 0).all(-1) & (share.sum(-1) <= 1)).any(1)
-    skin = cKDTree(np.einsum("bk,tkd->tbd", _GRID, outer).reshape(-1, 3))
+    skin = cKDTree(_points(outer))
     return float(skin.query(points[held])[0].max(initial=0.0))
 
 
@@ -667,7 +699,7 @@ def longest_ms(deep: np.ndarray, limit: float, t: np.ndarray) -> float:
 
 def sound(rollout: Rollout, assets: Assets, scene: Scene, rules: Rules) -> Numbers:
     """What needs no film: nothing lies in another thing, and no cell is turned inside out."""
-    deep = overlap(rollout, assets, scene.cells, scene.support)
+    deep = overlap(rollout, assets, scene.cells, scene.support, scene.cover_faces)
     turned = sum(int((mesh.sizes(x, scene.cells[i]).min(0) <= 0).sum()) for i, x in rollout.soft.items())
     return {
         "overlap_above_2mm_ms": longest_ms(deep, rules.overlap_m, rollout.soft_t),
@@ -683,10 +715,11 @@ def sound(rollout: Rollout, assets: Assets, scene: Scene, rules: Rules) -> Numbe
 class Scorer:
     """The film, and everything that is asked of a run against it."""
 
-    def __init__(self, film: Film, look: Look, tracks: Tracks | None, soft0: np.ndarray | None) -> None:
+    def __init__(self, film: Film, look: Look, tracks: Tracks | None, skin: np.ndarray | None) -> None:
+        """`skin`: the drawn vertices of the thing in the world, before anything moves."""
         self.film, self.look = film, look
         self.use = self.far = None
-        if tracks is not None and film.start.points is not None and soft0 is not None:
+        if tracks is not None and film.start.points is not None and skin is not None:
             bound = look.tie(tracks)
             first = film.start.points
             cord = np.stack([np.arange(film.columns) + 0.5, film.start.cord], 1)
@@ -694,7 +727,7 @@ class Scorer:
             use = bound & np.isfinite(first).all(1)
             use[use] = cKDTree(cord).query(first[use])[0] > FREE
             use &= first[:, 0] < film.columns * WIDTH / film.camera.size[0]
-            places = mesh.carry(soft0, *look.ties)
+            places = mesh.carry(skin, *look.ties)
             self.use, self._places = use, places
 
     def far_from(self, run: Run) -> np.ndarray:

@@ -147,6 +147,7 @@ class Law:
 class World:
     folder: Path
     law: Law = field(default_factory=Law)
+    loose: bool = False  # the cover is a cloth of its own: it lies on the filling, and what is seen hangs on it
 
     @cached_property
     def camera(self) -> Camera:
@@ -158,9 +159,11 @@ class World:
         meshes.mkdir(parents=True, exist_ok=True)
         nodes, cells = body()
         middle = mesh.middle(nodes, cells)
+        used, cloth = np.unique(mesh.surface(cells), return_inverse=True)
+        carrier = nodes[used] if self.loose else nodes
         vertices, faces, cord = skin()
-        on, weights = mesh.hang(vertices - middle, nodes - middle)
-        vertices = mesh.carry(nodes - middle, on, weights)
+        on, weights = mesh.hang(vertices - middle, carrier - middle)
+        vertices = mesh.carry(carrier - middle, on, weights)
         _obj(meshes / "pillow.obj", vertices, {"cloth": faces[~cord], "piping": faces[cord]})
         ball = mesh.sphere(RADIUS, 400)
         _obj(meshes / "kettlebell.obj", ball.vertices, {"coat": ball.faces})
@@ -169,12 +172,14 @@ class World:
         volume = 4 / 3 * np.pi * RADIUS**3
         items = [
             Asset("pillow", "dynamic", [], "pillow.obj", float(mesh.sizes(nodes, cells).sum()), [0.02] * 3, surface="cotton",
-                  soft=Soft("solid", 0.0005, "pillow")),
+                  soft=Soft("solid", 0.0005, "pillow", cover="loose" if self.loose else "tied")),
             Asset("kettlebell", "dynamic", [Shape("sphere", [RADIUS])], "kettlebell.obj", volume, [0.0022] * 3, surface="iron"),
             Asset("strap", "drawn", [], "strap.obj", 0.0, [0.0] * 3),
         ]  # fmt: skip
         made = Assets(items, meshes, True, nodes={"pillow": nodes - middle}, cells={"pillow": cells},
-                      follow_nodes={"pillow": on}, follow_weights={"pillow": weights})  # fmt: skip
+                      follow_nodes={"pillow": on}, follow_weights={"pillow": weights},
+                      cover_nodes={"pillow": carrier - middle} if self.loose else {},
+                      cover_faces={"pillow": cloth.reshape(-1, 3)} if self.loose else {})  # fmt: skip
         self._middle = middle
         return made
 
@@ -232,13 +237,18 @@ class World:
             places[there:, 2] += swing
         places[:, 0] += law.aside
         x0, every = scene.soft0["pillow"], slice(None, None, 4)
-        nodes = np.stack([x0 + law.moved(x0, d) for d in depth[every]])
-        nodes[..., 2] -= law.sag * np.clip(t[every] / 0.5, 0, 1)[:, None] * x0[:, 2] / TOP
+
+        def bent(start: np.ndarray) -> np.ndarray:
+            out = np.stack([start + law.moved(start, d) for d in depth[every]])
+            out[..., 2] -= law.sag * np.clip(t[every] / 0.5, 0, 1)[:, None] * start[:, 2] / TOP
+            return out.astype(np.float32)
+
         quat = np.tile(scene.quat0["kettlebell"], (len(t), 1))
         met = [] if touch is None else [{"t": touch, "a": "kettlebell", "b": "pillow"}]
         return Rollout(
             t, {"kettlebell": places}, {"kettlebell": quat}, np.zeros(len(t)), met, "analytic@1",
-            soft_t=t[every], soft={"pillow": nodes.astype(np.float32)}, unloaded={"pillow": x0}, squeeze=np.full(len(t), 0.3),
+            soft_t=t[every], soft={"pillow": bent(x0)}, cover={i: bent(x) for i, x in scene.cover0.items()},
+            unloaded={"pillow": x0}, squeeze=np.full(len(t), 0.3),
             rope_top={"strap": tops}, rope_low={"strap": places + above}, rope_pull={"strap": shares * MASS * G},
         )  # fmt: skip
 
@@ -329,7 +339,6 @@ class World:
 
     def tracks(self, noise: float = 0.15) -> Tracks:
         """Points on the front that stay in view, followed with an error that grows on the way, px."""
-        nodes = self.scene.soft0["pillow"]
         vertices, faces, _ = skin()
         corners = vertices[faces]
         normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
@@ -339,8 +348,8 @@ class World:
         facing = ((eye - middle) * normal).sum(1) / np.maximum(size, 1e-12)
         far = np.linalg.norm(middle[:, :2] - AXIS, axis=1)
         middle = middle[(facing > 0.35) & (far > 0.12) & (middle[:, 1] < MIDDLE[1])]
-        on, weights = mesh.hang(middle, nodes)
-        moving = mesh.carry(self.truth.nodes("pillow", self.camera.t), on, weights)
+        on, weights = self.assets.tie("pillow", middle - self._middle)
+        moving = mesh.carry(self.truth.outside("pillow", self.camera.t), on, weights)
         uv = self.camera.project(moving)[0]
         inside = ((uv > 2) & (uv < np.array(SIZE) - 2)).all((0, 2))
         uv, on, weights = uv[:, inside], on[inside], weights[inside]
@@ -351,7 +360,7 @@ class World:
         rows, n = uv.shape[:2]
         return Tracks(SIZE, ["pillow"], np.arange(rows), self.camera.t, uv + way, np.ones((rows, n), bool), np.full((rows, n), noise + 0.05),
                       np.zeros(n, int), np.zeros(n, int), np.ones(n, bool), on, weights,
-                      {"pillow": mesh.digest(self.scene.cells["pillow"])})  # fmt: skip
+                      {"pillow": mesh.digest(self.assets.outside("pillow")[1])})  # fmt: skip
 
 
 @dataclass
