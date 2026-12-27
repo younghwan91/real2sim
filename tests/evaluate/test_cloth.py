@@ -48,6 +48,7 @@ class Painted:
     glint: float = 0.8  # of the bare iron
     cord: float = 5.0  # px thick
     strap: bool = True
+    narrow: float = 0.0  # px that the painted strap is narrower than the simulated one, on its left
     band: float = 0.8  # light on the wall right of the weight, where a shadow lies at the end
     shadow: float = 0.3  # of the hanging weight on the pillow
     gap: float = 0.25  # light on the table right below the pillow
@@ -74,7 +75,7 @@ class Painted:
         light = np.where(seen & (np.abs(Y - 500 - 10 * np.sin(X / 60)) < self.cord / 2), 0.002, light)
         light = np.where(steel, 0.03 * (1 + self.glint * np.sin(X / 4)), light)
         light = np.where(body, 0.007 * self.coat * (1 + 0.3 * np.sin(X / 9)), light)
-        light = np.where(strap & self.strap, 0.02, light)
+        light = np.where(strap & self.strap & (X > 391 + self.narrow), 0.02, light)
         colour = light[..., None] * np.array([1.0, 0.97, 0.93], np.float32)
         if self.print_:
             blue = body & (np.abs(Y - weight - 60) < 9) & (np.abs(X - 400) < 25)
@@ -174,6 +175,14 @@ def test_numbers_beside_the_lines_say_which_part_it_is() -> None:
     assert made["steel_level_drawn"] == pytest.approx(made["steel_level_film"], rel=0.05)
     for side in ("left", "right"):
         assert made[f"back_{side}_folds_drawn"] < 0.6 * made[f"back_{side}_folds_film"]
+
+
+def test_wall_beside_a_narrower_strap_is_no_glint_on_it() -> None:
+    """The mask of the drawn strap comes from the simulated mesh. The line keeps that; the number beside it finds the strap's edges."""
+    made = score(Painted(narrow=6.0))
+    assert "parts_spread_off" in broken(made) and made["parts_spread_off_seen"] < 0.585
+    flat = score(Painted(narrow=6.0, glint=0.1))
+    assert flat["parts_spread_off_seen"] > 0.585  # the bare iron still counts
 
 
 def test_what_is_not_drawn_is_not_measured() -> None:

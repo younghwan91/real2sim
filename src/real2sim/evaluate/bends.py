@@ -707,6 +707,40 @@ def _inside_soft(corners: np.ndarray, nodes: np.ndarray, cells: np.ndarray, oute
     return float(skin.query(points[held])[0].max(initial=0.0))
 
 
+def escaped(rollout: Rollout, scene: Scene, shapes: int = 12) -> float | None:
+    """m, how far the filling sticks out of its loose cover in some shapes over the whole run. Nobody sees it, because the cloth is drawn,
+    but then the cloth does not hold what it seems to hold. None: no cover is loose."""
+    worst = None
+    for i, cloth in rollout.cover.items():
+        skin, faces, worst = np.unique(mesh.surface(scene.cells[i])), scene.cover_faces[i], worst or 0.0
+        for k in np.unique(np.linspace(0, len(cloth) - 1, shapes).astype(int)):
+            places, nodes = rollout.soft[i][k][skin].astype(float), cloth[k].astype(float)
+            corners, outwards = nodes[faces], np.zeros_like(nodes)
+            across = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            np.add.at(outwards, faces.ravel(), np.repeat(across, 3, 0))
+            near = cKDTree(nodes).query(places)[1]
+            places = places[
+                ((places - nodes[near]) * outwards[near]).sum(1) > 0
+            ]  # the others lie behind the nearest node
+            if len(places) and not (held := _held(places, corners)).all():
+                places = places[~held]
+                there = mesh.carry(nodes, *mesh.lay(places, nodes, faces))
+                worst = max(worst, float(np.linalg.norm(there - places, axis=1).max()))
+    return worst
+
+
+def _held(points: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """(P,) bool: whether points lie inside of a closed sheet of triangles (T, 3, 3): the solid angle under which they see it."""
+    turns = []
+    for some in np.array_split(points, len(points) // 64 + 1):
+        a, b, c = np.moveaxis(corners[None] - some[:, None, None], 2, 0)
+        la, lb, lc = (np.linalg.norm(x, axis=-1) for x in (a, b, c))
+        volume = (a * np.cross(b, c)).sum(-1)
+        flat = la * lb * lc + (a * b).sum(-1) * lc + (b * c).sum(-1) * la + (c * a).sum(-1) * lb
+        turns.append(2 * np.arctan2(volume, flat).sum(1) / (4 * np.pi))
+    return np.concatenate(turns) > 0.5
+
+
 def longest_ms(deep: np.ndarray, limit: float, t: np.ndarray) -> float:
     """ms for which it stays deeper than the limit, every recorded shape counted for its share of the clock."""
     over = np.concatenate([[False], deep > limit, [False]])
@@ -732,6 +766,8 @@ def sound(rollout: Rollout, assets: Assets, scene: Scene, rules: Rules, until: f
         "overlap_max_mm": 1e3 * float(deep.max()),
         "smallest_cell_share": float(rollout.squeeze.min()),
     }
+    if (out_of_cover := escaped(rollout, scene)) is not None:
+        out["filling_outside_cover_mm"] = 1e3 * out_of_cover
     return out | ({} if until is None else {f"fit/{name}": value for name, value in by(until).items()})
 
 

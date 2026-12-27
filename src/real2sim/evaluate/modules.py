@@ -408,8 +408,7 @@ def cloth(job: Job) -> None:
     weight, thing, rope = at.who(rollout, scene, job.params["thing"])
     film = at.Film(rules, clip, masks, poses, camera, thing, weight)
     run = at.Run(rollout, film, at.Look(assets, camera, film.columns, thing, weight, rope))
-    whole = tuple(frames.size) == tuple(clip.size)  # or only the crop is drawn
-    number = video.same_moments(clip if whole else video.Cut(clip, rules.crop), frames)
+    number = video.moments_of(clip, frames, rules.crop)
     real, drawn, around = look_at.moments(film, run, masks, clip, frames, number)
     table = look_at.table_top(assets.support, film)
     seen = film.start_seen(masks, [i for i in (thing, weight, rope) if i])
