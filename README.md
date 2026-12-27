@@ -16,12 +16,13 @@ and draws the result as if your camera had filmed it.
 </div>
 
 <p align="center">
-  <img alt="Two films side by side: a stick on a turntable tips the first of six painted blocks and the row falls; left the real recording, right the simulation" src="docs/media/domino.gif" width="960">
+  <img alt="A stick on a turntable tips the first of six painted blocks and the row falls: the real video and the simulation side by side, then slower, then both in one picture with a line between them" src="docs/media/domino.gif" width="960">
 </p>
 
-<p align="center"><sub>Left: the recording, scene <code>block-domino</code> (take 1, centre view) of the <a href="https://github.com/google-deepmind/physics-IQ-benchmark">Physics-IQ benchmark</a> by S. Motamed, L. Culp, K. Swersky,
-P. Jaini and R. Geirhos, © 2024 DeepMind Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; changed: shortened, scaled down, converted to GIF. Right: the simulation. Its empty table and
-wall are taken from the same recording; blocks, stick, shadows, mirror images and every motion of the blocks are computed.</sub></p>
+<p align="center"><sub>The real video beside the simulation: first in real time, then slower, then in one picture with a travelling line, the recording on its left and the simulation on
+its right. Recording: scene <code>block-domino</code> (take 1, centre view) of the <a href="https://github.com/google-deepmind/physics-IQ-benchmark">Physics-IQ benchmark</a> by S. Motamed, L. Culp, K. Swersky,
+P. Jaini and R. Geirhos, © 2024 DeepMind Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; changed: shortened, slowed down in
+parts, scaled down, labelled, converted to GIF. In the simulation the empty table and wall are taken from the same recording; blocks, stick, shadows, mirror images and every motion of the blocks are computed.</sub></p>
 
 > [!NOTE]
 > Early days. You cannot run your own clip yet. One clip has been taken from video to film, some of its steps still by hand, and you can
