@@ -141,6 +141,10 @@ def _scene(
     still["support"] = np.zeros((1, 3)), np.eye(4)[:1]
     for asset in assets.items:
         if asset.id not in hide:
+            if look.painted_on.get(asset.id) not in (None, assets.mesh_sha256(asset.id)):
+                raise Refused(
+                    "other_mesh", f"the textures of {asset.id} were painted on another mesh than {asset.visual}"
+                )
             if asset.role in ("static", "background"):
                 still[asset.id] = _still(asset, motion, eye)
             for group, mesh in _mesh(assets.visual_path(asset.id)).items():
@@ -306,6 +310,9 @@ class Studio:
         """Send what differs from the last scene."""
         plate = str(self._store("plate", scene.plate))
         materials = {p["name"]: p["material"] for p in scene.parts}
+        materials |= {
+            name: {**m, "texture": self._texture(m["texture"])} for name, m in materials.items() if "texture" in m
+        }
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
         if scene.paint:
             files = {name: str(self._store(name, getattr(scene.paint, name))) for name in ("color", "shine", "rest")}
@@ -397,6 +404,14 @@ class Studio:
         if not path.exists():
             np.save(path, np.asarray(array, np.float32))
         return path
+
+    def _texture(self, file: str) -> str:
+        """A copy named after its content: Cycles keeps a picture by its name, also when the file is written again."""
+        content = Path(file).read_bytes()
+        path = self.blender.folder / f"texture-{hashlib.sha256(content).hexdigest()[:16]}{Path(file).suffix}"
+        if not path.exists():
+            path.write_bytes(content)
+        return str(path)
 
     def _mesh(self, part: meshes.Part) -> Path:
         path = self.blender.folder / f"mesh-{_digest(part)}.npz"
