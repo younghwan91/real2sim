@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import time
 from collections.abc import Callable
 from pathlib import Path
 
 import core_toys
 import pytest
-from core_toys import states
+from core_toys import states, was_stopped
 
 from real2sim.contract import Report, Rollout
 from real2sim.core import runner, stage
@@ -192,11 +191,13 @@ def test_an_interruption_stops_the_steps(run: Callable[..., dict], tmp_path: Pat
     def interrupt(line: str) -> None:
         raise KeyboardInterrupt  # while the step is only just starting
 
-    began = time.monotonic()
     with pytest.raises(KeyboardInterrupt):
         run('[steps.long]\nuse = "toy.wait"\nparams.seconds = 30.0\n', say=interrupt)
-    assert time.monotonic() - began < 25
-    assert json.loads((tmp_path / "runs" / "r1" / "run.json").read_text())["steps"]["long"]["status"] == "stopped"
+    folder = tmp_path / "runs" / "r1"
+    assert json.loads((folder / "run.json").read_text())["steps"]["long"]["status"] == "stopped"
+    assert was_stopped(folder, "long")
+    ended = run('[steps.long]\nuse = "toy.wait"\nparams.seconds = 0.0\n')
+    assert not was_stopped(ended["folder"], "long")
     assert not list((Store().root / ".tmp").iterdir())
 
 

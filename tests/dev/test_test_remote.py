@@ -211,10 +211,8 @@ def test_a_run_past_its_limit_is_interrupted_and_reported(container) -> None:
 
 def test_a_run_nobody_reads_stops_itself(container, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(remote, "WATCH", 0.5)
-    started = time.monotonic()
     verdict, _ = container("import time\ndef test_slow():\n    time.sleep(60)\n")
-    assert time.monotonic() - started < 20
-    assert remote.exit_status(verdict) == 128 + 9
+    assert remote.exit_status(verdict) == 128 + 9  # killed; a test that is left alone passes after a minute
 
 
 # --- at home -----------------------------------------------------------------------------------
