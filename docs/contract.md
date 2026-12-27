@@ -150,12 +150,13 @@ every clip. Every other module copies the role from `masks`.
     order) are shorter by the share `Soft.gathered`. Without `cover_flat` it is the shape that is seen at t0. All of it is scaled by
     1 + `slack`, which is small then, −0.05 to 0.05, and below 0 holds the filling together.
     With `cover_shear` the cover is woven. Along each of its two yarns, x and y of `cover_flat`, it answers with `cover` · (l / (1 + `slack`) − 1)
-    newtons per metre, pulled and pressed alike; between the yarns with `cover_shear` · sin(angle by which they left the right angle), both ways.
-    Pressed yarns fold the cloth, so its edges have to be fine enough for folds (13 mm; at 25 mm the seam of the first pillow lies 4 to 7 px lower).
-    The triangles along the seam have their gathered length there, not the flat one. As an energy it is `cover`/2 · (e_x² + e_y²) + `cover_shear` ·
-    (1 − cos a) per square metre of unloaded cloth, with e = l / (1 + `slack`) − 1 of each yarn and a that angle. For a test: a strip cut along a yarn has
-    the stiffness `cover`, one cut at 45 degrees 4 / (2 / `cover` + 1 / `cover_shear`); 3000 and 45 N/m give 175. Without `cover_shear` the rule above
-    holds: it pulls along its main directions, alike in all of them, and never pushes.
+    newtons per metre, pulled and pressed alike; between the yarns with `cover_shear` · sin a · cos a, both ways, where a is the angle by which they left
+    the right angle. Pressed yarns fold the cloth, so its edges have to be fine enough for folds (13 mm; at 25 mm the seam of the first pillow lies 4 to
+    7 px lower). The triangles along the seam have their gathered length there, not the flat one. As an energy it is `cover`/2 · (e_x² + e_y²) +
+    `cover_shear`/2 · (y1 · y2)² per square metre of unloaded cloth, with e = l / (1 + `slack`) − 1 of each yarn, and y1 and y2 the two vectors that were
+    their unit vectors. Another usual form, `cover_shear` · (1 − cos a), is the same for small angles; at 30 degrees ours pulls back 13 % less. For a
+    test: a strip cut along a yarn has the stiffness `cover`, one cut at 45 degrees 4 / (2 / `cover` + 1 / `cover_shear`); 3000 and 45 N/m give 175.
+    Without `cover_shear` the rule above holds: it pulls along its main directions, alike in all of them, and never pushes.
     The filling ends as far inside the cloth as the engines' contact between the two is thick, on the underside too, and the cloth is what lies on
     the table. Its weight is a part of the thing's mass, not an addition. `Rollout.cover` has the nodes of the cloth, in the order in which the engine
     got them even if it computes with finer ones, `Rollout.soft` those of the filling, and `Rollout.settings` the length of the edges.
