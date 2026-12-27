@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 
-from ..contract import TYPES, Clip, Job, Masks, Params, Poses, Runtime, module
+import numpy as np
+
+from ..contract import TYPES, Camera, Clip, Frames, Job, Masks, Params, Poses, Rollout, Runtime, module
 
 TRUTH = ("clip", "masks", "camera", "assets", "poses", "params", "scene", "rollout", "appearance", "frames")
 STEPS = {
@@ -76,6 +78,35 @@ def fit(job: Job) -> None:
     params = job.load("params")
     job.save("params", params)
     job.save("shared", params.shared())
+
+
+@module(
+    "synth.draw",
+    inputs={"rollout": Rollout, "camera": Camera},
+    outputs={"frames": Frames},
+    params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film`
+    runtime=Runtime(cpu=2),
+)
+def draw(job: Job) -> None:
+    """For `render.frames`, without a graphics card: the scene of `synth.film`, with its true look, moved by any rollout."""
+    from . import scenes
+    from .generate import LOOK, _film
+    from .render import Eye, Renderer
+
+    p, rollout, camera = job.params, job.load("rollout"), job.load("camera")
+    stage = scenes.build(p["scene"], p["seed"], 0)
+
+    def motion(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        poses = [rollout.at(b.id, t) for b in stage.bodies]
+        return np.stack([pos for pos, _ in poses], -2), np.stack([quat for _, quat in poses], -2)
+
+    renderer = Renderer(stage, camera.size, p["samples"])
+    try:
+        look = dataclasses.replace(LOOK, **p["look"])
+        _film(renderer, Eye(camera), look, motion, job.scratch / "film", first_noise=0, clean=True)
+    finally:
+        renderer.close()
+    (job.scratch / "film" / "frames").rename(job.outputs["frames"])
 
 
 def _hand_out(job: Job) -> None:

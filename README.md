@@ -39,10 +39,11 @@ This tests the physics part only. The recipe draws a small film of falling block
 start positions and friction to the simulation; none of them is measured from the film. The engine computes the fall, and the fall of a second
 take of which it gets only the first 0.3 seconds. Both are scored against the truth.
 
-You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`, whose halves both show the input film,
-because drawing the simulation needs a container on Modal. `uv run r2s show offline-<time>` prints what every step did.
+You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`: the input film on the left, the
+simulation on the right. Both are drawn by the same simple renderer; the one for real clips needs a container on Modal.
+`uv run r2s show offline-<time>` prints what every step did.
 
-The run takes about 15 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
+The run takes about 20 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
 Ubuntu), [uv](https://docs.astral.sh/uv/) and ffmpeg. macOS and Windows do not work yet.
 
 ## How it works
