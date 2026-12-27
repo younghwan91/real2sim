@@ -1,6 +1,7 @@
 name: slow tests
 # Those marked `slow` run nowhere by themselves. To run them on a commit, push it to a branch of this name and delete that afterwards:
 #   git push origin HEAD:slow/register && gh run watch
+# The name of a folder in tests/ runs those of that folder, any other name all of them, which takes more than an hour.
 permissions:
   contents: read
 on:
@@ -24,4 +25,7 @@ jobs:
       - run: (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
       - run: uv sync --all-extras
       - run: uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
-      - run: uv run pytest -q -n 4 --durations=25 -m "slow and not modal and not gpu"
+      - run: |
+          area="tests/${GITHUB_REF_NAME#slow/}"
+          [ -d "$area" ] || area="tests"
+          uv run pytest -q -n 4 --durations=25 -m "slow and not modal and not gpu" "$area"
