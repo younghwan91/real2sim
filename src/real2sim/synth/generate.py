@@ -48,7 +48,8 @@ LOOK = CameraProfile(vignette=[-0.10, -0.05, 0.0], shutter_s=0.015, readout_s=0.
 STEP_PX, BAND_PX = 2.0, 1.0
 FINE = 4  # A lens with distortion needs outlines on smaller pixels: light can be interpolated, a body's number cannot.
 
-Motion = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]  # clip times (...) -> (..., B, 3), (..., B, 4)
+# Clip times (...) -> poses of all bodies (..., B, 3), (..., B, 4), and the vertices of soft ones, see `Renderer.place`.
+Motion = Callable[[np.ndarray], tuple]
 
 
 def make(
@@ -209,6 +210,9 @@ def _moved(before: Placed, now: Placed) -> np.ndarray:
     for old, new, limit in zip(before, now, (1e-6, 1e-5)):
         both = np.concatenate([old, new])
         moved |= np.abs(both - both[-1:]).reshape(len(both), len(moved), -1).max((0, 2)) > limit
+    for n, x in now.bent.items():
+        both = np.concatenate([before.bent[n], x])
+        moved[n] |= np.abs(both - both[-1:]).max() > 1e-5
     return moved
 
 

@@ -57,7 +57,7 @@ def placed(scene: Scene, values: Mapping[str, float]) -> Scene:
                 soft0[i] = moved(scene.soft0[i])
             for r in ropes:
                 if r.body == i:
-                    r.top = moved(r.top).tolist()
+                    r.top, r.path = moved(r.top).tolist(), [[t, *moved(place)] for t, *place in r.path]
     for i in scene.driver_t:
         driver_t[i] = scene.driver_t[i] + values.get(f"/drivers/{i}:delay", 0.0)
     return dataclasses.replace(scene, pos0=pos0, quat0=quat0, soft0=soft0, driver_t=driver_t, ropes=ropes)

@@ -1,7 +1,7 @@
 """A thing that a hand lets down on a strap: its state at the start, and the hand.
 
-Both come from the frames in which the strap carries the whole weight: `rope_frames`, before the first contact, and the time
-before them in which the thing hangs still. From then on the hand is a rule (`contract.Rope`), not a measurement.
+Both come from the frames in which the strap carries the whole weight, before the first contact. The hand is an outside driver
+in them, so its way may be read from the clip; from the last of them on it is a rule (`contract.Rope`), not a measurement.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from ..contract import Asset, Assets, Refused, Rope, geom, mesh
 from . import start
 
 UNEVEN = np.array([0.005, np.radians(2)])  # a hand is no motor: rms off an even motion in metres and in radians
-EARLY = np.radians(5)  # a thing on a strap turns from the first moment on, the real one only when the hand moves
+TURNS = np.radians(5)  # nothing on a strap changes how fast it turns; the real one may be this far off an even turning
+WINDOW = 5  # frames before and after each one whose places tell where the thing is and how it speeds up
 
 
 def body(assets: Assets, falls: dict[str, float]) -> tuple[str, str]:
@@ -30,52 +31,62 @@ def hang(
     rope: str, asset: Asset, assets: Assets, t0: float, length: float, first: float, series: tuple[np.ndarray, ...]
 ) -> tuple[start.State, Rope, dict[str, Any]]:
     """From the measured poses of the thing up to the last one before it touches anything (t, pos, quat, info); from the
-    time `first` on it is let down evenly."""
+    time `first` on it is let down evenly.
+
+    Up to the last pose the hand goes the way on which the thing comes down as it was seen; from there on it keeps the even
+    motion.
+    """
     t, pos, quat, _ = series
     even = t >= first - 1e-9
-    if even.sum() < 5:
+    if even.sum() < 5 or t[0] > t0 + 0.1 or t[-1] <= t0:
         raise Refused(
-            "hanging_not_seen", f"{asset.id} was measured in {even.sum()} frames of rope_frames; 5 are needed"
+            "hanging_not_seen", f"{asset.id} was measured in {even.sum()} frames of rope_frames, from {t[0]:.2f} s"
         )
-    middle, turned = t[even].mean(), quat[even][even.sum() // 2]
-    ago = t[even] - middle
-    off = geom.quat_to_rotvec(geom.quat_mul(quat[even], geom.quat_conj(turned)))
+    ago = t[even] - t[even].mean()
     velocity, place = np.polyfit(ago, pos[even], 1)
-    (*_, spin), lean = np.polyfit(ago, off, 1)  # it turns about the vertical, as a thing on a strap does
-    turned = geom.quat_mul(geom.rotvec_to_quat(lean), turned)
-    away = pos[even] - place - ago[:, None] * velocity, off - lean - ago[:, None] * [0, 0, spin]
-    uneven = np.array([np.sqrt((x**2).sum(1).mean()) for x in away])
-    if np.any(uneven > UNEVEN) or not velocity[2] < 0:
+    uneven = np.sqrt(((pos[even] - place - ago[:, None] * velocity) ** 2).sum(1).mean())
+    turned = quat[even][-1]
+    off = geom.quat_to_rotvec(
+        geom.quat_mul(quat, geom.quat_conj(turned))
+    )  # a thing on a strap turns about the vertical
+    wobble = np.sqrt((off[even][:, :2] - off[even][:, :2].mean(0)) ** 2).max()
+    if uneven > UNEVEN[0] or wobble > 3 * UNEVEN[1] or not velocity[2] < 0:
         raise Refused(
             "not_let_down_evenly",
-            f"{asset.id} is {1e3 * uneven[0]:.1f} mm and {np.degrees(uneven[1]):.1f} degrees off an even motion "
-            f"at {-1e3 * velocity[2]:.0f} mm/s down",
+            f"{asset.id} is {1e3 * uneven:.1f} mm off an even motion at {-1e3 * velocity[2]:.0f} mm/s down",
         )
+    turned = geom.quat_mul(geom.rotvec_to_quat([*off[even][:, :2].mean(0), 0]), turned)
 
-    # The hand begins where the line of the even motion leaves the height at which the thing hung still.
-    before = start.state(asset, t[0], *(x[~even] for x in series)) if (~even).sum() >= 5 else None
-    rests = before is not None and not before.linvel.any()
-    begins = middle + (before.pos[2] - place[2]) / velocity[2] if rests else t0
-    yaw, last = spin * (t[-1] - middle), place + (t[-1] - middle) * velocity
-    if t0 < begins:  # it goes from the place at which it hung still to the last one, evenly, and turns on the way
-        at, linear, aside = before.pos, np.zeros(3), (last - before.pos)[:2] / (t[-1] - begins)
-        yaw0 = geom.quat_to_rotvec(geom.quat_mul(before.quat, geom.quat_conj(turned)))[2]
-        spin = (yaw - yaw0) / (t[-1] - t0)
-        if abs(spin) * (begins - t0) > EARLY:
-            raise Refused("starts_too_early", f"{asset.id} turns; start the scene at {begins - 0.1:.2f} s or later")
-    else:
-        at, linear, aside = place + (t0 - middle) * velocity, velocity, velocity[:2]
-    turned = geom.quat_mul(geom.rotvec_to_quat([0, 0, yaw - spin * (t[-1] - t0)]), turned)
+    rows = np.append(t0, t[t > t0 + 1e-6])
+    # What comes after the last pose is the even motion: the way runs into it, and its end does not hang on a few poses.
+    later = t[-1] + np.arange(1, WINDOW + 1) * np.median(np.diff(t))
+    known = np.append(t, later), np.vstack([pos, place + (later - t[even].mean())[:, None] * velocity])
+    at, speeds, gains = (np.array(x) for x in zip(*(_local(*known, now) for now in rows)))
+    (spin, yaw), used = np.polyfit(t[t >= t0 - 1e-9] - t0, np.unwrap(off[t >= t0 - 1e-9, 2]), 1), t >= t0 - 1e-9
+    uneven_turn = np.abs(np.unwrap(off[used, 2]) - yaw - spin * (t[used] - t0)).max()
+    if uneven_turn > TURNS:
+        raise Refused(
+            "starts_too_early", f"{asset.id} turns by {np.degrees(uneven_turn):.0f} degrees unevenly from t0 on"
+        )
+    turned = geom.quat_mul(geom.rotvec_to_quat([0, 0, yaw]), turned)
     up = geom.quat_to_mat(turned)[2]
     above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
+    # A thing that is pulled sideways hangs behind the hand, by as much of its distance as the pull is of gravity.
+    top = at + [0, 0, above + length] + (above + length) / geom.GRAVITY * gains * [1, 1, 0]
     speed = float(-velocity[2])
-    top = at + [0, 0, above + length] - np.array([*aside, -speed]) * max(0.0, t0 - begins)
-    notes = {"speed_mm_s": 1e3 * speed, "drift_mm_s": (1e3 * aside).round(1).tolist(), "begins_s": float(begins),
-             "uneven_mm": 1e3 * float(uneven[0]), "turns_deg_s": np.degrees(spin), "lean_deg": np.degrees(np.arccos(up[2])),
-             "held_above_mm": 1e3 * above, "frames": int(even.sum())}  # fmt: skip
-    state = start.State(at, turned, linear, np.array([0, 0, spin]), int(even.sum()))
-    hand = Rope(rope, asset.id, (up * above).tolist(), top.tolist(), speed, float(begins), drift=aside.tolist())
-    return state, hand, notes
+    hand = Rope(rope, asset.id, (up * above).tolist(), top[-1].tolist(), speed, float(rows[-1]), drift=velocity[:2].tolist(),
+                path=np.column_stack([rows, top]).tolist())  # fmt: skip
+    notes = {"speed_mm_s": 1e3 * speed, "drift_mm_s": (1e3 * velocity[:2]).round(1).tolist(), "uneven_mm": 1e3 * float(uneven),
+             "measured_until_s": float(rows[-1]), "turns_deg_s": np.degrees(spin), "uneven_turn_deg": np.degrees(uneven_turn),
+             "lean_deg": np.degrees(np.arccos(up[2])), "held_above_mm": 1e3 * above, "frames": int(even.sum())}  # fmt: skip
+    return start.State(at[0], turned, speeds[0], np.array([0, 0, spin]), int(even.sum())), hand, notes
+
+
+def _local(t: np.ndarray, pos: np.ndarray, now: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Place, speed and acceleration at a time, from a cubic through the measured places around it."""
+    near = np.argsort(np.abs(t - now), kind="stable")[: 2 * WINDOW + 1]
+    cubic = np.polyfit(t[near] - now, pos[near], 3)
+    return cubic[3], cubic[2], 2 * cubic[1]
 
 
 def _held(shape: mesh.Mesh, up: np.ndarray) -> float:

@@ -135,14 +135,16 @@ every clip. Every other module copies the role from `masks`.
 - **`loss`** is the share of the work of one push that does not come back, not a time. An adapter that has only a damping time takes 0.05 times
   the length of the push for a loss of one half, and says so in `Rollout.settings`.
 - **The drawn mesh** is finer than the body and hangs on its nodes: `Assets.drawn(id, nodes)` gives its vertices. `mesh.hang` makes the
-  weights, once. They spread every vertex over many nodes, or a coarse body would show its facets.
+  weights, once. They spread every vertex over many nodes, or a coarse body would show its facets. An engine that solves the cover by
+  itself writes the vertices down (`Rollout.drawn`). `Rollout.surface(assets, id, t)` picks the right ones for whoever draws or measures.
 - **In a rollout** `Rollout.nodes(id, t)` gives the nodes at any time, in the order of the asset whatever the engine computes with;
   `soft[id][0]` is `Scene.soft0[id]` within 0.2 mm. They have a clock of their own, `Scene.soft_hz`: 60 per second for a thing
   that is let down slowly, 240 for one that falls and is stopped within 50 ms.
 - **A rope** (`Rope`) is a strap of fixed length in a hand. The hand lets its end down at a constant speed, slows down when the thing below
   carries part of the weight, and stops when the strap carries no more than `let_go` of it: speed · clip((pull / weight − let_go) / 0.15, 0, 1),
   with the pull smoothed over 0.1 s (`Rope.pace`). A hand that also moves sideways does so with `drift`, until the thing first touches
-  something. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
+  something. Before that the hand is an outside driver like any other: its upper end may follow the way that was measured (`path`), up to
+  the last frame that the scene may look at. An engine asks `Rope.next` where the upper end goes. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
   of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` replaces the
   scene's value and does not go to another take.
 - The rollout keeps both ends and the pull of every rope. `Rollout.at(rope id, t)` is the pose of the `drawn` asset with the same id: its

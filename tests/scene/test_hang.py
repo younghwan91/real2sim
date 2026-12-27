@@ -74,22 +74,42 @@ def built(truth: Path, out: Path, poses: Poses | None = None, **params) -> Scene
     return Scene.load(out / "scene")
 
 
-def test_a_weight_on_a_strap_starts_as_it_hangs_and_comes_down_as_it_did(truth: Path, tmp_path: Path) -> None:
+def let_down(scene: Scene, until: float, dt: float = 1 / 960) -> tuple[np.ndarray, np.ndarray]:
+    """Times and places of a weight without size on its strap, as any engine would move it: gravity, and never farther from
+    the upper end than the strap is long."""
+    (rope,) = scene.ropes
+    x, v, t = scene.pos0["weight"].copy(), scene.linvel0["weight"].copy(), scene.t0
+    top = rope.upper(t)
+    long, times, places = np.linalg.norm(top - x), [t], [x]
+    while t < until:
+        top, t = rope.next(top, t, dt, share=1.0, free=True), t + dt
+        new = x + (v - [0, 0, geom.GRAVITY * dt]) * dt
+        new = top + (new - top) * min(1.0, long / np.linalg.norm(new - top))
+        x, v = new, (new - x) / dt
+        times.append(t)
+        places.append(x)
+    return np.array(times), np.array(places)
+
+
+def test_a_weight_on_a_strap_comes_down_on_the_way_that_was_seen(truth: Path, tmp_path: Path) -> None:
+    """Also sideways: a hand that only repeated the way of the weight would leave it swinging 9 mm behind."""
     scene = built(truth, tmp_path)
     (rope,) = scene.ropes
     assert (rope.id, rope.body) == ("strap", "weight") and set(scene.roles) == {"pillow", "weight"}
-    np.testing.assert_allclose(scene.pos0["weight"], [0.05, 1.18, 0.45], atol=1e-6)
-    np.testing.assert_allclose([rope.speed, rope.start], [SPEED, BEGINS], rtol=1e-3)
-    np.testing.assert_allclose(scene.angvel0["weight"], [0, 0, SPIN], rtol=0.3, atol=1e-6)  # it begins a little early
-    assert not scene.linvel0["weight"].any()
-    t = np.linspace(BEGINS, TOUCH / 30, 9)
-    pos, quat = way(t)
+    np.testing.assert_allclose(scene.pos0["weight"], [0.05, 1.18, 0.45], atol=2e-3)
+    np.testing.assert_allclose([rope.speed, *rope.drift], [SPEED, *DRIFT], rtol=1e-3)
+    assert rope.start == pytest.approx(LAST / 30) and rope.path[-1][0] == rope.start
+    t, x = let_down(scene, TOUCH / 30)
+    off = np.linalg.norm(x - way(t)[0], axis=1)
+    assert off.max() < 0.004 and off[-1] < 0.002, "the hand began within one frame, the smoothed one takes a few"
+
+
+def test_it_turns_evenly_and_arrives_as_it_was_seen(truth: Path, tmp_path: Path) -> None:
+    scene = built(truth, tmp_path)
+    t = np.linspace(1.0, LAST / 30, 9)
     turned = geom.quat_mul(geom.rotvec_to_quat((t[:, None] - 1.0) * scene.angvel0["weight"]), scene.quat0["weight"])
-    assert geom.quat_angle(scene.quat0["weight"], LEAN) < 1e-3
-    went = np.array([rope.upper(x) - rope.upper(1.0) for x in t])
-    np.testing.assert_allclose(scene.pos0["weight"] + went, pos, atol=1e-4)
-    off = np.degrees(geom.quat_angle(turned, quat))
-    assert off.max() < np.degrees(SPIN) * (BEGINS - 1.0) and off[-1] < 0.5, "right again when it arrives"
+    assert np.degrees(geom.quat_angle(turned, way(t)[1])).max() < 2
+    assert scene.angvel0["weight"][:2].tolist() == [0, 0] and scene.angvel0["weight"][2] == pytest.approx(SPIN, rel=0.3)
 
 
 def test_the_strap_holds_straight_above_the_centre_of_mass(truth: Path, tmp_path: Path) -> None:
@@ -98,7 +118,7 @@ def test_the_strap_holds_straight_above_the_centre_of_mass(truth: Path, tmp_path
     (rope,) = scene.ropes
     held = scene.held(rope)
     np.testing.assert_allclose(held[:2], scene.pos0["weight"][:2], atol=1e-9)
-    np.testing.assert_allclose(rope.upper(scene.t0) - held, [0, 0, 0.8], atol=1e-9)
+    np.testing.assert_allclose(rope.upper(scene.t0) - held, [0, 0, 0.8], atol=1e-3)
     solid, bar = pillow.weight()
     ring = (bar.vertices.reshape(33, -1, 3)[:, :-1] - mesh.solid(solid)[1]).mean(1)  # the bar's middle line
     beside = np.array(rope.point) - ring
@@ -108,13 +128,13 @@ def test_the_strap_holds_straight_above_the_centre_of_mass(truth: Path, tmp_path
 
 
 def test_a_scene_may_begin_on_the_way_down(truth: Path, tmp_path: Path) -> None:
-    scene = built(truth, tmp_path, t0=2.0)
+    scene = built(truth, tmp_path, t0=1.5)
     (rope,) = scene.ropes
-    np.testing.assert_allclose(scene.pos0["weight"], way(np.array([2.0]))[0][0], atol=1e-4)
-    np.testing.assert_allclose(scene.linvel0["weight"], [*DRIFT, -SPEED], atol=1e-6)
-    np.testing.assert_allclose(rope.drift, DRIFT, atol=1e-6)
-    assert np.linalg.norm(rope.upper(2.0) - scene.held(rope)) == pytest.approx(1.0)
-    assert rope.start == pytest.approx(BEGINS, abs=1e-3) and rope.top[2] > rope.upper(2.0)[2]
+    np.testing.assert_allclose(scene.pos0["weight"], way(np.array([1.5]))[0][0], atol=1e-3)
+    np.testing.assert_allclose(scene.linvel0["weight"], [*DRIFT, -SPEED], atol=2e-3)
+    assert np.linalg.norm(rope.upper(1.5) - scene.held(rope)) == pytest.approx(1.0, abs=1e-3)
+    t, x = let_down(scene, TOUCH / 30)
+    assert np.linalg.norm(x - way(t)[0], axis=1).max() < 0.002
 
 
 def test_nothing_after_the_last_frame_reaches_the_scene(truth: Path, tmp_path: Path) -> None:
@@ -138,8 +158,10 @@ def test_noise_of_a_tracker_moves_the_start_by_less_than_itself(truth: Path, tmp
     poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(rng.normal(0, np.radians(0.3), pos.shape)), quat)
     poses.info["weight"][:] = np.diag([1e6] * 3 + [np.degrees(1 / 0.3) ** 2] * 3)
     scene, true = built(truth, tmp_path, poses), way(np.array([1.0]))[0][0]
-    assert np.linalg.norm(scene.pos0["weight"] - true) < 0.001
-    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=0.02) and abs(scene.ropes[0].start - BEGINS) < 1 / 30
+    assert np.linalg.norm(scene.pos0["weight"] - true) < 0.002
+    assert scene.ropes[0].speed == pytest.approx(SPEED, rel=0.02)
+    t, x = let_down(scene, TOUCH / 30)
+    assert np.linalg.norm(x - way(t)[0], axis=1).max() < 0.006
 
 
 def test_a_pillow_lies_where_it_was_seen_and_on_the_table(truth: Path, tmp_path: Path) -> None:
@@ -189,13 +211,18 @@ def test_what_cannot_be_told_is_refused(truth: Path, tmp_path: Path, change, cod
         call(build, inputs, tmp_path / "out", {"t0": 1.0, "rope_frames": ROPE})
 
 
-def test_a_start_long_before_the_hand_moves_is_refused(truth: Path, tmp_path: Path) -> None:
+def test_a_start_long_before_a_thing_turns_is_refused(truth: Path, tmp_path: Path) -> None:
+    """In the scene it turns evenly from t0 on; here it hangs still for a second and then turns by 40 degrees."""
+    poses = Poses.load(truth / "poses")
+    turn = np.clip(poses.t - BEGINS, 0, None)[:, None] * [0, 0, 5 * SPIN]
+    poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(turn), LEAN)
     with pytest.raises(Refused, match="starts_too_early"):
-        built(truth, tmp_path, t0=0.0)
+        built(truth, tmp_path, poses, t0=0.0)
+    built(truth, tmp_path, poses, t0=1.1)
 
 
 def test_another_place_of_the_same_take(truth: Path, tmp_path: Path) -> None:
     """Start offsets move weight and strap together: it still hangs straight."""
     scene = placed(built(truth, tmp_path), {"/objects/weight:dx": 0.02, "/objects/weight:dyaw": 0.4})
     (rope,) = scene.ropes
-    np.testing.assert_allclose((rope.upper(scene.t0) - scene.held(rope))[:2], 0, atol=1e-9)
+    np.testing.assert_allclose((rope.upper(scene.t0) - scene.held(rope))[:2], 0, atol=1e-3)

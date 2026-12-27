@@ -242,6 +242,8 @@ REFUSED = {
         "upper end must be above": lambda s: rope(s, top=[0.4, 1.0, 0.1]),
         "top must be a place": lambda s: rope(s, top=[0.4, 1.0]),
         "drift a speed": lambda s: rope(s, drift=[0.0, 0.0, 0.1]),
+        "rows of": lambda s: rope(s, path=[[0.1, 0, 0, 1], [0.0, 0, 0, 1]]),
+        "from t0 or earlier to `start`": lambda s: rope(s, path=[[0.0, 0.4, 1.0, 1.5], [0.1, 0.4, 1.0, 1.47]]),
     },
     "rollout": {
         "pushes with up to 5 N": lambda r: r.rope_pull.update(strap=edit(r.rope_pull["strap"], 7, to=-5.0)),
@@ -253,6 +255,8 @@ REFUSED = {
         r"unloaded/pillow has shape \(35, 3\)": lambda r: r.unloaded.update(pillow=r.unloaded["pillow"][:-1]),
         "soft/pillow is not finite": lambda r: r.soft.update(pillow=r.soft["pillow"] * np.nan),
         "belong to soft things": lambda r: [r.soft.clear(), r.unloaded.clear()],
+        "drawn covers": lambda r: r.drawn.update(weight=r.soft["pillow"]),
+        r"drawn/pillow has shape \(35, 3\)": lambda r: r.drawn.update(pillow=r.soft["pillow"][0, 1:]),
         "object id strap appears twice": lambda r: [t.update(strap=t["weight"]) for t in (r.pos, r.quat)],
     },
 }
@@ -307,6 +311,22 @@ def test_the_drawn_mesh_bends_with_the_nodes(assets: Assets) -> None:
     np.testing.assert_allclose(both, [seen, turned(seen)], atol=1e-6)
 
 
+def test_a_cover_that_the_engine_solved_is_drawn_instead(assets: Assets, rollout: Rollout) -> None:
+    t = np.array([0.0, 0.26, 0.9])
+    plain = rollout.surface(assets, "pillow", t)
+    np.testing.assert_array_equal(plain, assets.drawn("pillow", rollout.nodes("pillow", t)))
+    waves = np.sin(np.arange(plain.shape[1]))
+    rollout.drawn["pillow"] = assets.drawn("pillow", rollout.soft["pillow"])
+    rollout.drawn["pillow"][..., 2] += 0.004 * rollout.soft_t[:, None] * waves
+    assert rollout.check() == []
+    off = rollout.surface(assets, "pillow", t) - plain
+    np.testing.assert_allclose(off[..., 2], 0.004 * t[:, None] * waves, atol=1e-6)
+    for wrong in (rollout.drawn["pillow"][:, ::-1], rollout.drawn["pillow"][:, :-1]):
+        rollout.drawn["pillow"] = wrong
+        with pytest.raises(ArtifactError, match="does not begin as the visual mesh"):
+            rollout.surface(assets, "pillow", t)
+
+
 def test_a_rope_is_drawn_from_its_lower_to_its_upper_end(rollout: Rollout) -> None:
     sway = rollout.rope_low["strap"] + 0.3 * rollout.t[:, None] * [1, -0.5, 0]
     rollout.rope_low["strap"] = sway
@@ -328,6 +348,23 @@ def test_the_hand_and_the_length_of_its_strap(scene: Scene) -> None:
     np.testing.assert_allclose(dataclasses.replace(strap, drift=[0.02, -0.03]).upper(0.7), [0.41, 0.985, 1.42])
     by_corner = dataclasses.replace(strap, body="pillow", point=None, patch="corner")
     np.testing.assert_allclose(scene.held(by_corner), scene.soft0["pillow"][:2].mean(0))
+
+
+def test_the_hand_goes_the_measured_way_and_then_by_the_rule(scene: Scene) -> None:
+    rope(scene, path=[[0.0, 0.41, 1.0, 1.50], [0.1, 0.40, 1.0, 1.49], [0.2, 0.4, 1.0, 1.47]], drift=[0.02, 0.0])
+    assert scene.check() == []
+    (strap,) = scene.ropes
+    np.testing.assert_allclose([strap.upper(t) for t in (-1, 0.05, 0.2, 0.3)],
+                               [[0.41, 1, 1.5], [0.405, 1, 1.495], [0.4, 1, 1.47], [0.402, 1, 1.46]])  # fmt: skip
+    top, t, dt = strap.upper(0.0), 0.0, 0.01
+    for k in range(60):
+        top, t = strap.next(top, t, dt, share=1.0 if k < 40 else 0.125, free=k < 30), t + dt
+        if k == 29:
+            np.testing.assert_allclose(top, [0.402, 1, 1.46], atol=1e-9)
+    np.testing.assert_allclose(top, [0.402, 1, 1.46 - 0.01 - 0.01], atol=1e-9, err_msg="sideways until the first touch")
+    assert strap.next(top, t, dt, share=0.05, free=False).tolist() == top.tolist(), "the hand feels nothing and rests"
+    moved = placed(scene, {"/objects/weight:dx": 0.1})
+    assert moved.check() == [] and moved.ropes[0].path[1] == pytest.approx([0.1, 0.5, 1.0, 1.49])
 
 
 def test_what_belongs_to_one_take_moves_soft_things_and_ropes_too(scene: Scene) -> None:

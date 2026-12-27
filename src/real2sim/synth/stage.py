@@ -37,6 +37,7 @@ class Body:
     linvel: np.ndarray = field(default_factory=lambda: np.zeros(3))
     angvel: np.ndarray = field(default_factory=lambda: np.zeros(3))
     motion: Motion | None = None  # drivers only
+    soft: bool = False  # its shape changes: every picture gets the vertices of `mesh` anew, in the world
 
 
 def body(

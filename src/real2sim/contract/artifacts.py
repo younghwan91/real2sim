@@ -1017,20 +1017,24 @@ def _of_one_take(name: str) -> bool:
 class Rope:
     """A strap of fixed length that a hand lets down: it pulls the body it holds and never pushes.
 
-    Its upper end rests at `top` until `start` and then goes down at `pace`: slower while the thing below carries part of the
-    weight, and not at all when the hand feels no more than `let_go` of it. On the way it may `drift` sideways, until the body
-    first touches something. The length is the distance between its two ends at the first state.
+    Until `start` its upper end rests at `top`, or it goes the way that was measured, `path`. From then on it goes down at
+    `pace`: slower while the thing below carries part of the weight, and not at all when the hand feels no more than `let_go`
+    of it; and it may `drift` sideways, until the body first touches something. An engine asks for `upper(t0)` and then, step
+    by step, for `next`. The length is the distance between the two ends at the first state.
     """
 
     id: str  # also the id of the `drawn` asset that shows it, if there is one
     body: str  # the dynamic thing it holds
     point: list[float] | None  # (3,) m, where it holds a rigid body, in that body's frame; None: see `patch`
-    top: list[float]  # (3,) m, world, the upper end until `start`
+    top: list[float]  # (3,) m, world, the upper end at `start`
     speed: float  # m/s, downwards
     start: float  # s, clip time
     let_go: float = 0.05  # share of the body's weight
     patch: str | None = None  # which of `Soft.patches` it holds of a soft thing; each node takes an equal share
     drift: list[float] = _later(default_factory=lambda: [0.0, 0.0])  # m/s along world x and y
+    # rows of (t, x, y, z), s and m: the upper end before `start`, measured while the body touches nothing; the last row is
+    # `start` and `top`
+    path: list[list[float]] = _later(default_factory=list)
 
     def pace(self, share: float) -> float:
         """m/s, how fast the hand goes down when the rope carries this share of the body's weight, its mean over the last
@@ -1038,8 +1042,18 @@ class Rope:
         return self.speed * float(np.clip((share - self.let_go) / 0.15, 0, 1))
 
     def upper(self, t: float) -> np.ndarray:
-        """(3,) m, the upper end at clip time t as long as the rope has carried the whole weight."""
+        """(3,) m, the upper end at clip time t as long as the rope has carried the whole weight and the body is free."""
+        if t < self.start and self.path:
+            times, *places = np.transpose(self.path)
+            return np.array([np.interp(t, times, x) for x in places])
         return np.asarray(self.top, float) + np.array([*self.drift, -self.speed]) * max(0.0, t - self.start)
+
+    def next(self, top: np.ndarray, t: float, dt: float, share: float, free: bool) -> np.ndarray:
+        """(3,) m, the upper end at t + dt when it is at `top` at clip time t. `share`: as in `pace`; `free`: the body has
+        touched nothing so far."""
+        if t < self.start:
+            return self.upper(t + dt)
+        return top + np.array([*(self.drift if free else (0.0, 0.0)), -self.pace(share)]) * dt
 
 
 @dataclass
@@ -1158,6 +1172,12 @@ class Scene(Artifact):
             return [f"it needs a point (3,) of {r.body}, and no patch"]
         if np.shape(r.top) != (3,) or np.shape(r.drift) != (2,) or not np.isfinite([*r.top, *r.drift, r.start]).all():
             return ["top must be a place (3,), drift a speed (2,) and start a time"]
+        if r.path:
+            way = np.asarray(r.path, float)
+            if way.ndim != 2 or way.shape[1] != 4 or not np.isfinite(way).all() or np.any(np.diff(way[:, 0]) <= 0):
+                return ["path must be rows of (t, x, y, z), one after the other"]
+            if np.abs(way[-1] - [r.start, *r.top]).max() > 1e-6 or way[0, 0] > self.t0 + 1e-6:
+                return ["path must go from t0 or earlier to `start` and `top`"]
         p = [] if r.speed >= 0 and 0 <= r.let_go < 1 else [f"speed {r.speed} below 0, or let_go {r.let_go} not in 0..1"]
         if not r.upper(self.t0)[2] > self.held(r)[2]:
             p.append("its upper end must be above the place where it holds")
@@ -1191,13 +1211,13 @@ class Rollout(Artifact):
     engine: str = ""  # name@version
     settings: dict = field(default_factory=dict)  # everything that changes the result: dt, solver, iterations
     soft_t: np.ndarray | None = _array(default=None)  # (S,) s, clip time, the clock of `soft`: `Scene.soft_hz`
-    soft: dict[str, np.ndarray] = (
-        _arrays()
-    )  # (S, N, 3) m, world: the nodes of every soft thing in the order of `Scene.soft0`,
-    # whatever the engine computes with; float32 is enough
+    # The nodes of every soft thing in the order of `Scene.soft0`, whatever the engine computes with; float32 is enough
+    soft: dict[str, np.ndarray] = _arrays()  # (S, N, 3) m, world
+    # The vertices of its visual mesh, from an engine that solves the cover by itself. Read both through `surface`
+    drawn: dict[str, np.ndarray] = _arrays()  # (S, V, 3) m, world
     unloaded: dict[str, np.ndarray] = (
         _arrays()
-    )  # (N, 3) m: the shape without weight and contacts that the engine has found
+    )  # (N, 3) m: its shape without weight and contacts, as the engine found it
     squeeze: np.ndarray | None = _array(default=None)  # (T,) volume of the smallest cell as a share of its volume in
     # `unloaded` (area of a sheet, length of a strand); 0 or less: inside out
     rope_top: dict[str, np.ndarray] = _arrays()  # (T, 3) m, world: the upper end of every rope, by the rope's id
@@ -1208,6 +1228,16 @@ class Rollout(Artifact):
         """(*t.shape, N, 3) m, world: the nodes of a soft thing at clip time t, straight between two samples. Before the
         first and after the last sample as in `at`."""
         return _straight(self.soft_t, self.soft[object_id], t)
+
+    def surface(self, assets: Assets, object_id: str, t: float | np.ndarray) -> np.ndarray:
+        """(*t.shape, V, 3) m, world: the vertices of a soft thing's visual mesh at clip time t, in their order. Whoever draws
+        or measures its surface takes them from here."""
+        if object_id not in self.drawn:
+            return assets.drawn(object_id, self.nodes(object_id, t))
+        first, own = self.drawn[object_id][0], assets.drawn(object_id, self.soft[object_id][0])
+        if first.shape != own.shape or np.linalg.norm(first - own, axis=1).max() > 1e-3:
+            raise ArtifactError(f"drawn/{object_id} does not begin as the visual mesh of these assets")
+        return _straight(self.soft_t, self.drawn[object_id], t)
 
     def at(self, object_id: str, t: float | np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Pose at clip time t: position (..., 3), quaternion (..., 4). After the last sample things stay where they are.
@@ -1249,6 +1279,8 @@ class Rollout(Artifact):
         if not self.soft:
             return p if self.soft_t is None and self.squeeze is None else ["soft_t and squeeze belong to soft things"]
         _finite(p, "squeeze", self.squeeze, len(self.t))
+        if set(self.drawn) - set(self.soft):
+            p.append(f"drawn covers {sorted(self.drawn)}, soft only {sorted(self.soft)}")
         if set(self.unloaded) != set(self.soft):
             p.append(f"unloaded covers {sorted(self.unloaded)}, soft covers {sorted(self.soft)}")
         if not _increasing(p, "soft_t", self.soft_t):
@@ -1260,6 +1292,8 @@ class Rollout(Artifact):
         for i, x in self.soft.items():
             if _finite(p, f"soft/{i}", x, len(self.soft_t), None, 3):
                 _finite(p, f"unloaded/{i}", self.unloaded.get(i), x.shape[1], 3)
+        for i, x in self.drawn.items():
+            _finite(p, f"drawn/{i}", x, len(self.soft_t), None, 3)
         return p
 
     def _hangs(self) -> list[str]:
