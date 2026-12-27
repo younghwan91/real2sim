@@ -109,9 +109,9 @@ def test_the_file_that_can_be_fetched_is_the_one_the_code_wants() -> None:
     assert [(f["path"], f["sha256"]) for f in listed] == [(bending.RUN.name, bending.RUN_SHA256)]
 
 
-def test_without_its_run_or_with_another_one_it_refuses(tmp_path, monkeypatch) -> None:
+def test_without_its_run_or_with_another_one_it_does_not_go_on(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(bending, "RUN", tmp_path / "mock-pillow" / "run-1.npz")
-    with pytest.raises(Refused, match="fetch_clip.py mock-pillow"):
+    with pytest.raises(FileNotFoundError, match="fetch_clip.py mock-pillow"):  # it can be fetched, so nothing is kept
         bending.run()
     bending.RUN.parent.mkdir()
     bending.RUN.write_bytes(b"another run")

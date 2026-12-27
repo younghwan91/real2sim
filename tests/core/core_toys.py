@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+import real2sim
+from real2sim import core
 from real2sim.contract import Assets, Camera, Clip, Frames, Job, Params, Refused, Report, Rollout, Runtime, module
 
 
@@ -40,6 +42,13 @@ def make(job: Job) -> None:
     print("making", job.params["x"])
     job.note(objects=[info["id"] for info in job.params["objects"]], array=np.arange(2))
     job.save("rollout", rollout(job.params["x"] + job.seed, job.params["samples"]))
+
+
+@module("toy.where", inputs={}, outputs={"rollout": Rollout})
+def where(job: Job) -> None:
+    """Says where the code is that runs, and where it takes the project to be."""
+    job.note(code=real2sim.__file__, project=str(core.PROJECT))
+    job.save("rollout", rollout(0))
 
 
 @module("toy.look", inputs={}, outputs={"rollout": Rollout}, params={"objects": []}, reads=("id", "prompt"))

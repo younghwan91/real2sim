@@ -28,9 +28,10 @@ from pathlib import Path
 import numpy as np
 
 from ..contract import Asset, Assets, Refused, Shape, geom, mesh
+from ..core import PROJECT
 from .published import TABLE
 
-CLIPS = Path(__file__).resolve().parents[3] / "data" / "clips"
+CLIPS = PROJECT / "data" / "clips"
 REVISION = "033bbe0ecc5283128cae590c447875066847f298"  # of the dataset, everywhere
 FPS = 30.0
 NAME = re.compile(r"(?P<family>[a-z]+_[a-z]+|turntable)(?:_(?P<task>\d))?(?:_(?P<material>wood|plastic|metal))?")
@@ -167,7 +168,7 @@ def _alike(takes: list[Take], part: str) -> list[Take]:
 def _hashes(clip: str) -> dict[str, str]:
     file = CLIPS / clip / "source.json"
     if not file.exists():
-        raise Refused("no_data", f"{clip} is missing: uv run python -m real2sim.bench.fetch")
+        raise FileNotFoundError(f"{clip} is missing: uv run python -m real2sim.bench.fetch")
     source = json.loads(file.read_text())
     if source["sources"][0]["revision"] != REVISION:
         raise Refused("other_data", f"{clip} is not revision {REVISION} of the dataset")
