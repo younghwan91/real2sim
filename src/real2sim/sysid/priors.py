@@ -28,6 +28,7 @@ everything that it touches. `soft_priors` has the pillow.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
 from collections.abc import Mapping, Sequence
@@ -120,6 +121,30 @@ def density(asset: Asset, made_of: str, mass_kg: float | None) -> Quantity:
         raise Refused("unknown_material", f"{asset.id}: {what}; say it in `materials`, or its `mass_kg` in `objects`")
     low, high = (float(median * np.exp(k * 3 * sigma)) for k in (-1, 1))
     return Quantity(float(median), "kg/m^3", sigma, low, high, provenance, f"sysid.priors: {source}", log=True)
+
+
+def better(
+    params: Params, known: Params | None = None, measured: Mapping[str, Sequence[float]] | None = None
+) -> Params:
+    """The first guesses with what is known better: numbers of another clip of the same things, as far as this scene has them,
+    without what belonged to that take; and on top `measured`, {name: [value, sigma]}, read off this one."""
+    values = dict(params.values)
+    if known is not None:
+        values |= {name: q for name, q in known.shared().values.items() if name in values}
+    for name, (value, sigma) in (measured or {}).items():
+        if name not in values:
+            raise Refused("no_such_number", f"`measured` has {name}; there are {', '.join(sorted(values))}")
+        was = values[name]
+        if not (was.lo <= value <= was.hi and sigma > 0):
+            raise Refused(
+                "out_of_range", f"`measured` says {value} +- {sigma} for {name}, from {was.lo:g} to {was.hi:g}"
+            )
+        low, high = (value * np.exp(k * sigma) if was.log else value + k * sigma for k in (-3, 3))
+        values[name] = dataclasses.replace(
+            was, value=float(value), sigma=float(sigma), lo=float(max(low, was.lo)), hi=float(min(high, was.hi)),
+            provenance="measured", source="the recipe: measured in this take",
+        )  # fmt: skip
+    return Params(values)
 
 
 def table(masks: Masks, assets: Assets, materials: Mapping[str, str], objects: Sequence[Mapping] = ()) -> Params:

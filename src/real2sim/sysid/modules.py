@@ -8,18 +8,22 @@ from ..contract import Assets, Camera, Job, Masks, Params, Poses, Runtime, Scene
 
 @module(
     "sysid.priors",
-    inputs={"masks": Masks, "assets": Assets},
+    inputs={"masks": Masks, "assets": Assets, "known": Params},
     outputs={"params": Params},
+    optional=("known",),
     params={
         "materials": {},
         "objects": [],  # the recipe's list; `mass_kg` where somebody knows it
+        "measured": {},  # {name: [value, sigma]} of this take, sigma of the logarithm where the number is known to a factor
     },
 )
 def priors(job: Job) -> None:
-    """`materials` = { support = "laminate" } says what no label says."""
-    from .priors import table
+    """`materials` = { support = "laminate" } says what no label says. `known`: numbers fitted on another clip of the same
+    things."""
+    from .priors import better, table
 
-    job.save("params", table(job.load("masks"), job.load("assets"), **job.params))
+    guess = table(job.load("masks"), job.load("assets"), job.params["materials"], job.params["objects"])
+    job.save("params", better(guess, job.load("known"), job.params["measured"]))
 
 
 @module(

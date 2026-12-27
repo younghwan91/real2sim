@@ -5,10 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from real2sim.contract import Asset, Assets, Masks, Quantity, Refused, Shape, Soft
+from real2sim.contract import Asset, Assets, Masks, Params, Quantity, Refused, Shape, Soft
 from real2sim.contract.artifacts import ObjectInfo
 from real2sim.sysid.modules import priors
-from real2sim.sysid.priors import table
+from real2sim.sysid.priors import better, table
 
 LABELS = {
     "pillow": "left white pillow with dark piping",
@@ -97,3 +97,36 @@ def test_a_known_mass_is_enough_for_a_thing_without_a_name() -> None:
     values = numbers(LABELS | {"kettlebell": "round black thing"})
     assert values["/objects/kettlebell:density"].provenance == "measured"
     assert "no number found" in values["/pairs/cotton__iron:friction"].source
+
+
+def test_a_number_that_was_measured_in_this_take_wins() -> None:
+    before = Params(numbers())
+    after = better(
+        before, measured={"/ropes/strap:let_go": [0.68, 0.07], "/materials/pillow:young": [1200, 0.2]}
+    ).values
+    pull, young = after["/ropes/strap:let_go"], after["/materials/pillow:young"]
+    assert (pull.value, pull.sigma, pull.provenance) == (0.68, 0.07, "measured") and not pull.check()
+    assert young.lo == pytest.approx(1200 * np.exp(-0.6)) and young.hi == pytest.approx(1200 * np.exp(0.6))
+    assert before.values["/ropes/strap:let_go"].provenance == "estimated"  # the first guess itself is untouched
+
+
+@pytest.mark.parametrize(
+    ("measured", "code"),
+    [({"/ropes/strap:letgo": [0.5, 0.1]}, "no_such_number"), ({"/ropes/strap:let_go": [1.2, 0.1]}, "out_of_range")],
+)
+def test_a_measured_number_has_to_be_one_of_the_scene(measured: dict, code: str) -> None:
+    with pytest.raises(Refused, match=code):
+        better(Params(numbers()), measured=measured)
+
+
+def test_another_clip_hands_over_its_material_and_not_its_hand() -> None:
+    fitted = Params({k: Quantity(q.value * 0.9, q.unit, q.sigma / 4, q.lo * 0.8, q.hi, "identified", "a fit", q.log, True)
+                     for k, q in numbers().items()})  # fmt: skip
+    here = things()
+    here.items = [a for a in here.items if a.id == "pillow"]  # no weight and no strap in this clip
+    said = Masks([ObjectInfo("pillow", LABELS["pillow"], "dynamic", "owner")])
+    guess = table(said, here, {"support": "wood"})
+    values = better(guess, known=fitted).values
+    assert values["/materials/pillow:young"].source == "a fit" and set(values) == set(guess.values)
+    with_strap = better(Params(numbers()), known=fitted).values
+    assert with_strap["/ropes/strap:let_go"].provenance == "estimated"

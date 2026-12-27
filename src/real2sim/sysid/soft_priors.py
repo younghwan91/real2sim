@@ -22,8 +22,8 @@ beside the plate and the cover carry a part that the column gives to the filling
   sleeve (arXiv 2612.28265, S1.2). A cover with wrinkles gives way before it stretches, so it may well be less.
 - bending: 1.5e-6 to 4e-6 N m for soft woven cotton (US 5,427,156, 0.015 to 0.040 gf cm^2/cm), more for a stiff one.
 - density: 600 g fill some 35 litres, 12 to 23 kg/m^3, and a cover of 135 g/m^2 on both sides adds about 3.
-- let_go: a weight on a pillow topples when nothing holds it upright. In a simulation without a cover the strap has to carry
-  0.3 to 0.4 of the weight; a cover helps to hold it, so it may be less.
+- let_go: how much a strap still carries when the hand stops belongs to the hand. A weight on a simulated pillow stays
+  upright from 0.1 to 0.4 on; beyond that anything is possible, so a take in which it can be measured should measure it.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ COVER = {
         "bending": _factor(4e-6, "N m", 0.7, "soft woven cotton, US 5,427,156, and room for a stiffer one"),
     }
 }
-LET_GO = _share(0.3, 0.12, 0.0, 0.6, "a strap that keeps a weight upright on a simulated pillow")
+LET_GO = _share(0.4, 0.2, 0.0, 0.95, "a strap that keeps a weight upright on a simulated pillow, or carries more")
 
 
 def soft(asset: Asset, made_of: str) -> dict[str, Quantity]:
