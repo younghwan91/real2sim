@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import time
-from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from ..contract import Appearance, Assets, Camera, Frames, Job, Refused, Rollout, Runtime, module
+
+if TYPE_CHECKING:
+    from .paint import Paint
 
 CHUNK = 8  # frames of one call; each call starts a Blender of its own, which takes as long as two or three frames
 PREVIEW = 16  # samples
@@ -26,7 +28,8 @@ PREVIEW = 16  # samples
         # the paint and the lamps that make them look as in the plate; preview: `plate` with few samples
         "mode": "plate",
     },
-    runtime=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=8, timeout_s=900),
+    runtime=Runtime(where="modal", cpu=1, timeout_s=1800),
+    items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=8, timeout_s=900),
 )
 def frames(job: Job) -> None:
     camera, rollout = job.load("camera"), job.load("rollout")
@@ -39,7 +42,8 @@ def frames(job: Job) -> None:
     last = camera.t[numbers[-1]]
     if last > rollout.t[-1] + 1e-3:
         raise Refused("rollout_too_short", f"it ends at {rollout.t[-1]:.3f} s, the last frame is at {last:.3f} s")
-    done = job.map(draw, [numbers[i : i + CHUNK] for i in range(0, len(numbers), CHUNK)])
+    paint = job.map(mix_paint, [None])[0] if job.params["mode"] == "full" else None
+    done = job.map(draw, [(numbers[i : i + CHUNK], paint) for i in range(0, len(numbers), CHUNK)])
     images = job.scratch / "images"
     images.mkdir()
     pictures = [picture for part in done for picture in part["pictures"]]
@@ -52,26 +56,38 @@ def frames(job: Job) -> None:
     job.note(
         device=done[0]["device"], seconds_per_frame=round(seconds, 2), frames=len(numbers), pictures=done[0]["took"]
     )
+    if paint:
+        job.note(
+            empty_scene_off_levels=round(paint.off, 2),
+            mirror_weakened_share=round(float((paint.shine < 0.9).mean()), 3),
+        )
 
 
-def draw(job: Job, numbers: list[int]) -> dict[str, Any]:
-    """The finished pictures of these clip frames."""
+def mix_paint(job: Job, _: None) -> Paint:
+    from .paint import fit_paint
+
+    given = (job.load(name) for name in ("assets", "camera", "appearance", "rollout"))
+    return fit_paint(*given, samples=job.params["samples"])
+
+
+def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
+    """The finished pictures of some clip frames."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from .layers import empty, layers, studio
+    from .layers import layers, studio
+    from .paint import without_plate
 
     began = time.perf_counter()
     assets, camera, look, rollout = (job.load(name) for name in ("assets", "camera", "appearance", "rollout"))
-    mode = job.params["mode"]
-    samples = PREVIEW if mode == "preview" else job.params["samples"]
-    behind = replace(look, plate=empty(assets, camera, look, rollout, samples=samples)) if mode == "full" else look
+    numbers, paint = what
+    samples = PREVIEW if job.params["mode"] == "preview" else job.params["samples"]
     with ThreadPoolExecutor(1) as darkroom:  # develops one picture while the next one is drawn
         waiting = []
         for n in numbers:
-            now = layers(assets, camera, look, rollout, float(camera.t[n]), samples=samples)
-            waiting.append(darkroom.submit(develop, now, behind, n))
+            now = layers(assets, camera, look, rollout, float(camera.t[n]), samples=samples, paint=paint)
+            waiting.append(darkroom.submit(develop, now, without_plate(now, look) if paint else look, n))
         pictures = [picture.result() for picture in waiting]
-    if mode == "full":  # no pixel is a real one
+    if paint:  # no pixel is a real one
         pictures = [picture | {"plate_share": 0.0, "relit_share": 0.0} for picture in pictures]
     about = studio().blender.about
     return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": about["device"],
