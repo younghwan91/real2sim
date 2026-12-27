@@ -1,0 +1,122 @@
+# The first thing that bends: a kettlebell let down on a pillow by a strap (Physics-IQ, CC BY 4.0).
+#
+#     r2s run recipes/pillow.toml
+#
+# Take 1, centre camera, is the only video that anything is made from. What the scene may know of it: the shapes and places before the first
+# contact (frame 89) and the way of the hand up to frame 84. The fit looks at the frames after it; its result is one constant set of numbers.
+#
+# mock-pillow.toml runs the same steps on a drawn clip whose truth is known. Until every module below is in the repository, only that one can
+# be checked and run: there the missing ones have stand-ins. The summary against the limits comes in with the file of the limits.
+
+objects = [
+  { id = "pillow", label = "left white pillow with dark piping", role = "dynamic", surface = "cotton", prompt = { frame = 0, box = [0, 283, 730, 653] } },
+  { id = "pillow_right", label = "right white pillow with dark piping", role = "static", surface = "cotton", prompt = { frame = 0, box = [653, 281, 1280, 661] } }, # a stiff neighbour to lean on
+  { id = "kettlebell", label = "black kettlebell, 30 LB", role = "dynamic", surface = "iron", mass_kg = 13.6, kind = "round", size_m = [0.148], size_sigma = 0.027, prompt = { frame = 86, box = [353, 9, 588, 299] } },
+  { id = "strap", label = "black rubber band around the handle", role = "drawn", surface = "strap", prompt = { frame = 239, box = [466, 0, 503, 227] } },
+]
+
+[inputs]
+clip = "../data/clips/physiq-weight-on-pillow/full-videos/take-1/30FPS/0194_full-videos_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4"
+
+# ---- what is there and how it moves ----
+
+[steps.film] # nearly everything in this picture moves, so the camera is checked on the front of the table alone
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { exposure_s = 0.011, readout_s = 0.031, still_in = [[60, 680, 200, 720], [200, 684, 640, 718], [700, 684, 1270, 718]] }
+
+[steps.masks]
+use = "segment.track"
+inputs = { clip = "film" }
+
+[steps.eye] # camera and point map from frame 0; metres from the width of the kettlebell
+use = "geometry.start"
+inputs = { clip = "film", masks = "masks" }
+
+[steps.shape] # both pillows, the kettlebell, the band, the wall, the table's outline, and where they lie
+use = "softshape.build"
+inputs = { clip = "film", masks = "masks", camera = "eye" }
+
+[steps.place] # the start: no frame after `last` is read. It hands the places of the pillows on
+use = "track.place"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "shape" }
+params = { last = 84 }
+
+[steps.follow] # the kettlebell in every frame: for the fit and the scores, never for the scene
+use = "track.hanging"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place" }
+
+[steps.points] # places on the cloth. Its results are for research only; `points.robotracker` is free
+use = "points.track"
+inputs = { clip = "film", masks = "masks" }
+params = { things = ["pillow"] }
+
+[steps.tied]
+use = "track.tie"
+inputs = { tracks = "points", camera = "shape", assets = "shape", poses = "place" }
+
+# ---- how it moves by itself ----
+
+[steps.scene] # the band: 0.66 m from the bar to the hand and 1.34 times its own length, while it carries the whole kettlebell
+use = "scene.build"
+inputs = { camera = "shape", assets = "shape", poses = "place" }
+params = { t0 = 1.5, rope_frames = [60, 84], rope_m = 0.66, rope_stretch = 1.34 }
+
+[steps.prior] # `measured`: what the band says about the hand, read off its width
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "shape" }
+params = { materials = { support = "wood" }, measured = { "/ropes/strap:let_go" = [0.68, 0.06] } }
+
+[steps.fit]
+use = "sysid.soft"
+inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape" }
+
+[steps.roll]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+
+# ---- how it looks ----
+
+[steps.plate]
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape" }
+params = { first = 48 }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.light] # one window: after the event nothing lies where it was
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place", appearance = "plate" }
+params = { still = [[0, 48]] }
+
+[steps.skin] # frame 0 on the pillow
+use = "render.skin"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "light", poses = "place", appearance = "light" }
+
+[steps.frames]
+use = "render.frames"
+inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
+params = { frames = [45, 200] }
+
+# ---- how close it is ----
+
+[steps.compare]
+use = "evaluate.compare"
+inputs = { clip = "film", frames = "frames" }
+params = { sheet = [60, 88, 100, 112, 124, 140, 160, 199], event = [84, 134], credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.bends] # outline, piping, places and depth against the clip
+use = "evaluate.bends"
+inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape", tracks = "tied", scene = "scene", params = "fit.params" }
+
+[steps.speed] # with the first guess, as for the domino
+use = "evaluate.speed"
+inputs = { scene = "scene", params = "prior" }
+
+[steps.audit]
+use = "evaluate.audit"
+inputs = { scene = "scene", params = "fit.params", rollout = "roll", camera = "shape", assets = "shape", poses = "follow", clip = "film", masks = "masks", frames = "frames", appearance = "skin", dressed = "light" }
+
+[results]
+compare = "compare"
+report = "bends"
