@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal, get_args
 
@@ -40,7 +40,7 @@ Look = Literal[
 LOOKS: tuple[str, ...] = get_args(Look)
 STEP = 1e-4  # m, the unit of `Course.move`
 CHANGE = re.compile(r"(thickness|yield):(.+)")  # of every part of a group, as in "yield:front rails"
-# N on the obstacle; m/s^2 of a sensor, along its own axes, which turn with the car; J; share of the whole mass
+# N on the obstacle, along its axes; m/s^2 of a sensor, along its own, which turn with the car; J; share of the whole mass
 SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_ID}|added_mass")
 
 
@@ -202,7 +202,7 @@ class Obstacle:
 
 @dataclass
 class Load:
-    """What the thing carries beside its own parts: a dummy, instruments, ballast."""
+    """What the thing carries beside the masses that its own deck has: ballast, or what a dummy weighs more than the deck's."""
 
     name: str
     kg: float
@@ -311,8 +311,8 @@ class Impact(Artifact):
 class Course(Artifact):
     """How every node went and what gave way, as an engine computed it in one run.
 
-    `x0` and `move` have the rows of `Structure.nodes`, `strain` and `gone` those of `Structure.shells`. The rows before the first touch
-    are those of `Impact.before`.
+    `x0` and `move` have the rows of `Structure.nodes`, `strain` and `gone` those of `Structure.shells`. It begins as early as the film
+    that it is laid beside, see `with_run_up`.
     """
 
     TYPE: ClassVar[str] = "course"
@@ -345,6 +345,45 @@ class Course(Artifact):
         pick = slice(None) if rows is None else rows
         a, b = (self.move[k][..., pick, :].astype(np.float32) for k in (i, i + 1))
         return self.x0[pick] + STEP * (a + (b - a) * share[..., None, None])
+
+    def with_run_up(self, structure: Structure, impact: Impact, times: np.ndarray) -> Course:
+        """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
+        then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
+        without a load and flat where they stand."""
+        x, ahead = self.x0.astype(np.float64), impact.ahead()
+        left, turned = np.cross([0.0, 0.0, 1.0], ahead), np.asarray(impact.T_world_car)[:3, :3]
+        wheels = []
+        for axle in structure.axles:
+            both = structure.nodes_of(axle.parts)
+            for its in (both[structure.nodes[both, 1] > 0], both[structure.nodes[both, 1] <= 0]):
+                if len(its):
+                    spokes = (structure.nodes[its] - axle.place) @ turned.T
+                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), axle.place[2]))
+
+        def earlier(t: float) -> np.ndarray:
+            way = impact.speed.value * (t - self.t[0])
+            now = x + way * ahead
+            for its, spokes, axis, radius in wheels:
+                now[its] = spokes @ geom.quat_to_mat(geom.rotvec_to_quat(way / radius * left)).T + axis + way * ahead
+            now[:, 2] = np.maximum(now[:, 2], 0.0)
+            return now
+
+        first = earlier(times[0]).astype(np.float32)
+        move, shift = np.empty((len(times) + len(self.t), *x.shape), np.int16), np.rint((x - first) / STEP)
+        for k, t in enumerate(times):
+            move[k] = self.way(earlier(t), first)
+        for k, row in enumerate(self.move, len(times)):  # one by one: all of them as floats would fill the memory
+            move[k] = np.clip(row + shift, -32767, 32767)
+        return replace(self, t=np.r_[times, self.t], x0=first, move=move)
+
+    def into(self, told: Impact, meant: Impact) -> Course:
+        """The same course in the world of another impact: the obstacle of the one that the engine was `told` stands where that of the
+        other does. So a camera that is measured once more moves a course and does not ask for a new one."""
+        T = np.asarray(meant.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
+        move = self.move
+        if not np.allclose(T[:3, :3], np.eye(3), atol=1e-6):
+            move = np.stack([np.clip(np.rint(row @ T[:3, :3].T), -32767, 32767).astype(np.int16) for row in self.move])
+        return replace(self, x0=geom.transform(T, self.x0).astype(np.float32), move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""
