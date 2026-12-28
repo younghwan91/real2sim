@@ -142,6 +142,7 @@ def rehearse(job: Job) -> None:
         "other": "",  # address of a second page: made-up crashes to try out beside computed ones, or the other way round
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
+    uses=("dashboard",),
 )
 def export(job: Job) -> None:
     from dataclasses import asdict

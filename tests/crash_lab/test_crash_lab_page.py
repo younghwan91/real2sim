@@ -120,7 +120,7 @@ def test_colours_and_sizes_stand_in_the_tokens_alone():
     assert not re.search(r"#[0-9a-f]{3,8}\b|rgb\(", sheet.replace(ramp, ""))
     used, known = (
         set(re.findall(r"var\((--[\w-]+)", sheet)),
-        set(re.findall(r"^\s+(--[\w-]+):", (WEB / "tokens.css").read_text(), re.MULTILINE)),
+        set(re.findall(r"^\s+(--[\w-]+):", libraries.TOKENS.read_text(), re.MULTILINE)),
     )
     assert used - known == {"--at"}
 

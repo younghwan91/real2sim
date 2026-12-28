@@ -28,6 +28,8 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
 | `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car: flat pictures, six minutes of a processor | nothing |
 | `crash` | that car in a real test: its film and the model. Its camera, engine and pictures are still to come | |
+| `crash-lab` | the page on which anybody changes the crash, so far with crashes that the formula makes up: four minutes of a processor, then `python -m real2sim.crash.lab` and the folder that it names | nothing |
+| `crash-lab-rival` | what a neural solver makes of the same crashes beside the small model of that page, asked for crashes from which neither has learned | the account; or `--local` with PhysicsNeMo installed, hours of a processor |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
 
@@ -79,6 +81,7 @@ repository yet. What is there has not all been proven: see "Merged, not proven".
 | `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
 | `car` | a car that somebody has cut into finite elements. `car.read`: `archive` (the zip of the model) → `structure`: parts with their looks and groups by their makers' names, and which of them anybody sees |
 | `crash` | a thing that crumples against an obstacle. `crash.mock`: `structure`, `impact` → `course` by a formula, for tests and for whoever waits for an engine. `crash.staged`: `structure` → `camera`, `impact` as they are in the film of a real test; `crash.draw`: `structure`, `course`, `impact`, `camera` → `frames` in flat colours, a second each; `crash.filmed`: `frames` → `clip`, stored slowly as laboratories do |
+| `crash.lab` | what becomes of one computed crash when somebody changes it. `crash.lab.plan`: `structure` → `plan`: which crashes to compute for so much money, in an order whose every beginning is of use; `crash.lab.impact` → what the engine is told for one of them; `crash.lab.digest`: `structure`, `impact`, `course` → `digest`, what the cabin sees of it at equal steps of its way; `crash.lab.reduce`: such digests → `library`: the car cut into patches that move alike, and how far the weighted sum of the runs is from each one that was left out; `crash.lab.export` → `page`, a folder that needs no server behind it. `crash.lab.rehearse` makes up all the runs by the formula, `crash.lab.rival` asks a neural solver the same questions |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
@@ -339,6 +342,7 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 | `scene.hang`: `body`: which rope holds which thing; `held`: the bar it lies around | scene | track |
 | `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
+| `dashboard.libraries`: what others wrote for a page, fetched once and checked | dashboard | `crash.lab` |
 
 ## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
 
