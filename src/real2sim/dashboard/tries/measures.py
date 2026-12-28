@@ -22,11 +22,12 @@ from ...contract import Camera, Poses, Refused, Rollout
 from ...evaluate import motion as see
 from ...evaluate import physics as score
 from .changes import Case
-from .words import Say, capital, named, with_particle
+from .words import Say, named, with_particle
 
 MM = 1e3
 FLOOR = 1e-4, np.radians(0.1)  # m and rad: no start is known better than this, as `evaluate.physics` has it
 READINGS = 8  # of the film, for each run that measures the luck
+STOOD = 0.02  # s; what touches so soon after the start stood together from the start
 Far = dict[str, Any]  # {"way": mm, "rest": mm, "things": {id: mm at the end}}; None: this run cannot say
 IN_FILM_AND_RUN = {"en": "the same detector on the film and on the run", "ko": "영상과 시뮬레이션을 같은 방법으로 잼"}
 BY_THE_ENGINE = {"en": "the contacts of the physics engine", "ko": "물리 엔진이 계산한 접촉"}
@@ -109,9 +110,7 @@ class Ruler:
                 row = {"id": name, "say": say, "unit": unit, "value": value, "real": real, "original": original}
                 made.append(row | {"measured_by": by})
 
-        touch = [_touch(r, c) for r, c in ((run, case), (other, self.was))]
-        if say := self._touching(case):
-            add("touches", "s", say, BY_THE_ENGINE, touch[0], None, touch[1])
+        add("touches", "s", _touching(case), BY_THE_ENGINE, _touch(run, case), None, _touch(other, self.was))
         three = sims[0], self.real, sims[1]
         for name, what, say in HAPPENS:
             if name != "moves" or not self.was.scene.ropes:  # what a hand lets down moves from the start
@@ -123,14 +122,6 @@ class Ruler:
             heights = [None if m is None or rope.body not in m.ids else _height(m, rope.body) for m in three]
             add("height", "mm", say, IN_FILM_AND_RUN, *heights)
         return made
-
-    def _touching(self, case: Case) -> Say | None:
-        """What it is called when the thing from outside, or the one on a strap, first touches another."""
-        first = next(iter(_outside(self.was)), None)
-        if first is None:
-            return None
-        en, ko = named(case.names, first).values()
-        return {"en": capital(f"the {en} touches"), "ko": f"{with_particle(ko, '이', '가')} 처음 닿음"}
 
     # --- motions -----------------------------------------------------------------------------------
 
@@ -190,10 +181,18 @@ def _outside(case: Case) -> list[str]:
     return [*case.scene.driver_t, *(r.body for r in case.scene.ropes)]
 
 
+def _touching(case: Case) -> Say:
+    """What it is called when the thing from outside first touches another, or when two that nobody moves meet."""
+    if not (outside := _outside(case)):
+        return {"en": "Two things meet", "ko": "두 물건이 처음 닿음"}
+    en, ko = named(case.names, outside[0]).values()
+    return {"en": f"The {en} touches", "ko": f"{with_particle(ko, '이', '가')} 처음 닿음"}
+
+
 def _touch(run: Rollout, case: Case) -> float | None:
     outside = set(_outside(case))
-    pairs = ((c["t"], {c["a"], c["b"]}) for c in run.contacts)
-    return next((float(t) for t, pair in pairs if pair & outside and "support" not in pair and t > run.t[0]), None)
+    pairs = ((float(c["t"]), {c["a"], c["b"]}) for c in run.contacts if c["t"] > run.t[0] + STOOD)
+    return next((t for t, pair in pairs if "support" not in pair and (pair & outside or not outside)), None)
 
 
 def _time(motion: see.Motion, frame: float) -> float | None:

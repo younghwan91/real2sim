@@ -81,6 +81,17 @@ def test_what_happens_and_when(ruler: Ruler, run: Rollout, case: Case) -> None:
     assert all(set(fact["say"]) == {"en", "ko"} and set(fact["measured_by"]) == {"en", "ko"} for fact in facts.values())
 
 
+def test_without_anything_from_outside_the_first_two_that_meet_count(
+    ruler: Ruler, run: Rollout, case: Case, tmp_path
+) -> None:
+    alone = changed(case, plain({"things": {"stick": {"gone": True}}}, case), tmp_path)
+    stood, met = {"t": 0.001, "a": "blue", "b": "green"}, {"t": 0.7, "a": "pink", "b": "red"}
+    meet = dataclasses.replace(run, contacts=[{"t": 0.0, "a": "blue", "b": "support"}, stood, met])
+    own = Ruler(alone, ruler.camera, ruler.followed)
+    [touch] = [fact for fact in own.facts(meet, alone, meet) if fact["id"] == "touches"]
+    assert touch["value"] == 0.7  # what stood together from the start did not meet
+
+
 def test_things_that_came_or_went_do_not_stop_the_measuring(ruler: Ruler, run: Rollout, case: Case, tmp_path) -> None:
     ball = {"id": "ball_1", "kind": "ball", "size_m": [0.02], "pos": [0.0, 0.7, 0.1]}
     other = changed(case, plain({"things": {"yellow": {"gone": True}}, "added": [ball]}, case), tmp_path)
