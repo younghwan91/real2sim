@@ -144,11 +144,11 @@ class Answers:
             made += self._of_a_kind(head)
         if pushed:
             its = self.starter
-            line = _line_of(common.PUSHERS[its["kind"]], common.of_material(its["material"]))
+            line = _line_of(common.PUSHERS[its["kind"]], common.in_words(common.MATERIALS, its["material"]))
             made.append(_question("starter", "starter" in self.said, line, answer=its))
         ground = self.ground
         behind = [{"en": "with a wall behind", "ko": "뒤에 벽 있음"}] if ground["wall"] else []
-        line = _line_of(common.of_material(ground["material"]), *behind)
+        line = _line_of(common.in_words(common.GROUNDS, ground["material"]), *behind)
         made.append(_question("ground", "ground" in self.said, line, answer=ground))
         if self.found["rest"] is None or self.found["still"] is None:
             times = [frame / self.found["fps"] for frame in self.when.values() if frame is not None]
@@ -164,7 +164,7 @@ class Answers:
         named = self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
         known = named and size is not None and size["by"] != "line"
-        called = _line_of(_both(what["name"]), common.of_material(what["material"]))
+        called = _line_of(_both(what["name"]), common.in_words(common.MATERIALS, what["material"]))
         long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
         return [
             _question(f"what.{head}", named, called, answer=what, names=names, **its),

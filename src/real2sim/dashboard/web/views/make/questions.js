@@ -17,12 +17,26 @@ import { Picture } from "./picture.js";
 const CM = 100;
 const LONGEST_CM = 300;
 const FIRST_CHIPS = 6;
+const FEW = 3;
 
 /** What the page can offer, the same for every film. */
 const useOffers = () => useAnswer("drafts").value?.offers;
 
 /** @param {{off?: boolean, onNext: () => void, say?: string}} props */
-const Next = ({ off = false, onNext, say: word }) => html`<${Button} kind="main" off=${off} onPress=${onNext}>${word ?? t("make.right")}<//>`;
+const Next = ({ off = false, onNext, say: word }) => html`<${Button} kind="main" off=${off} onPress=${onNext}>${word ?? t("make.next")}<//>`;
+
+/** The first few of many choices, with the chosen one, until somebody asks for the others.
+ * @param {{label: string, options: {id: string, say: import("../../api.js").Say}[], value: string, onChange: (value: string) => void}} props */
+function Few({ label, options, value, onChange }) {
+  const [all, showAll] = useState(false);
+  const shown = options.filter((one, i) => all || i < FEW || one.id === value);
+  return html`
+    <div class="make-few">
+      <${Chips} label=${label} value=${value} onChange=${onChange} options=${shown.map((one) => ({ value: one.id, say: say(one.say) }))} />
+      ${!all && html`<${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("make.more")}<//>`}
+    </div>
+  `;
+}
 
 /** @param {Draft} its @param {string[]} ids */
 const thingsOf = (its, ids) => its.things.filter((thing) => ids.includes(thing.id));
@@ -44,7 +58,7 @@ function Things({ its, tell, onward, mode, setMode }) {
   const change = async (next, done) => {
     if (await tell({ things: { list: next } })) {
       choose();
-      if (done) toast(done, { say: t("common.undo"), onPress: () => tell({ things: { list } }) });
+      if (done) toast(done, { say: t("move.undo"), onPress: () => tell({ things: { list } }) });
     }
   };
   const takeAway = () => change(list.filter(({ id }) => !chosen.includes(id)), t("make.taken_away"));
@@ -141,7 +155,7 @@ function What({ its, question, tell, onward }) {
   return html`
     <h2>${QUESTIONS.what.title(question)}</h2>
     <${Cuts} things=${its_things} />
-    ${its_things.length > 1 && html`<p class="make-alike">${t("make.alike", { n: its_things.length })} <${Button} kind="quiet" onPress=${split}>${t("make.not_alike")}<//></p>`}
+    ${its_things.length > 1 && html`<p class="make-alike"><span>${t("make.alike", { n: its_things.length })}</span><${Button} kind="quiet" onPress=${split}>${t("make.not_alike")}<//></p>`}
     <${Chips} label=${QUESTIONS.what.title(question)} value=${own ? OTHER : answer.name} onChange=${pick}
       options=${[...names.slice(0, FIRST_CHIPS).map((name) => ({ value: name.name.en, say: say(name.name) })), ...(known && names.indexOf(known) >= FIRST_CHIPS ? [{ value: known.name.en, say: say(known.name) }] : []), { value: OTHER, say: t("make.something_else") }]} />
     ${own && html`
@@ -153,8 +167,7 @@ function What({ its, question, tell, onward }) {
       ]} />
     `}
     <h3>${t("make.made_of")}</h3>
-    <${Chips} label=${t("make.made_of")} value=${answer.material} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })}
-      options=${(offers?.materials ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+    <${Few} label=${t("make.made_of")} value=${answer.material} options=${offers?.materials ?? []} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })} />
     <div class="acts"><${Next} off=${!answer.name} onNext=${next} /></div>
   `;
 }
@@ -239,8 +252,7 @@ function Starter({ its, question, tell, onward }) {
     <${Chips} label=${t("make.what_pushes")} value=${answer.kind} onChange=${(/** @type {string} */ kind) => setAnswer({ ...answer, kind })}
       options=${(offers?.starters ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
     <h3>${t("make.made_of")}</h3>
-    <${Chips} label=${t("make.made_of")} value=${answer.material} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })}
-      options=${(offers?.materials ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+    <${Few} label=${t("make.made_of")} value=${answer.material} options=${offers?.materials ?? []} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })} />
     <div class="acts"><${Next} onNext=${next} /></div>
   `;
 }
@@ -255,8 +267,7 @@ function Ground({ its, question, tell, onward }) {
   };
   return html`
     <h2>${t("make.stand_on")}</h2>
-    <${Chips} label=${t("make.stand_on")} value=${answer.material} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })}
-      options=${(offers?.grounds ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+    <${Few} label=${t("make.stand_on")} value=${answer.material} options=${offers?.grounds ?? []} onChange=${(/** @type {string} */ material) => setAnswer({ ...answer, material })} />
     ${its.ground.wall && html`
       <h3>${t("make.wall")}</h3>
       <${Segmented} label=${t("make.wall")} value=${answer.wall} onChange=${(/** @type {boolean} */ wall) => setAnswer({ ...answer, wall })}

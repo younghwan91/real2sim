@@ -40,9 +40,9 @@ EDGES = {"box": 3, "cylinder": 2, "sphere": 1}  # how many numbers a size has
 FITS = 0.15  # by so much of itself what is seen of a thing may differ from what one of a known size would show
 
 
-def of_material(name: str) -> dict[str, str]:
-    """A material in the middle of a sentence, of a thing or of what it stands on."""
-    say = next((row["say"] for row in (*MATERIALS, *GROUNDS) if row["id"] == name), {"en": name, "ko": name})
+def in_words(choices: Sequence[dict[str, Any]], name: str) -> dict[str, str]:
+    """One of `MATERIALS` or `GROUNDS` in the middle of a sentence."""
+    say = next((row["say"] for row in choices if row["id"] == name), {"en": name, "ko": name})
     return {"en": say["en"].lower(), "ko": say["ko"]}
 
 

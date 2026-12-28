@@ -7,7 +7,7 @@ import { listen, send } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { Button, Dialog, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
-import { Steps } from "./draft.js";
+import { Head } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
@@ -22,16 +22,16 @@ export function JobView({ id }) {
   const [its, setIts] = useState(/** @type {Told | null} */ (null));
   const [silent, setSilent] = useState(false);
   const [looked, setLooked] = useState(/** @type {string | null} */ (null)); // the step whose picture somebody has asked for
-  const { trouble } = useAnswer(`jobs/${id}`);
-  useEffect(() => listen(`jobs/${id}/events`, setIts, setSilent), [id]);
-  if (trouble) return html`<${Lost} trouble=${trouble}><${Button} to="/">${t("common.home")}<//><//>`;
-  if (!its) return html`<${Waiting} what=${t("make.asking_run")} />`;
+  const { value: about, trouble } = useAnswer(`jobs/${id}`);
+  useEffect(() => (about ? listen(`jobs/${id}/events`, setIts, setSilent) : undefined), [Boolean(about)]);
+  const head = html`<${Head} name=${about ? say(about.title) : t("make.title")} here="make" />`;
+  if (!its) return html`${head}${trouble ? html`<${Lost} trouble=${trouble} />` : html`<${Waiting} what=${t("make.asking_run")} />`}`;
 
   const pictured = its.steps.filter((step) => step.picture);
   const shown = pictured.find((step) => step.step === looked) ?? pictured.at(-1);
   const running = its.steps.filter((step) => step.state === "running");
   return html`
-    <${Steps} here="make" />
+    ${head}
     <div class="make-draft">
       <div class="stage make-stage">
         ${its.scene
@@ -43,7 +43,7 @@ export function JobView({ id }) {
       <aside class="make-beside">
         ${its.state === "running" && html`<${Going} id=${id} its=${its} running=${running} silent=${silent} />`}
         ${its.state === "done" && html`
-          <section class="make-open"><h2>${t("make.finished")}</h2><p>${t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) })}</p>
+          <section class="make-open"><h2>${t("make.finished")}</h2><p>${its.usd > 0 ? t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) }) : t("make.took_free", { time: timeLeft(its.seconds) })}</p>
             <div class="acts"><${Button} kind="main" to=${`/scene/${its.scene}/compare`}>${t("make.look_at_it")}<//></div>
           </section>
         `}
@@ -66,8 +66,8 @@ function Going({ id, its, running, silent }) {
   };
   return html`
     <section class="make-open">
-      <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("make.starting")}</h2>
-      <progress aria-label=${t("make.how_far")} max="1" value=${its.seconds / Math.max(its.seconds + left, 1)}></progress>
+      <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("home.starting")}</h2>
+      <progress aria-label=${t("home.progress")} max="1" value=${its.seconds / Math.max(its.seconds + left, 1)}></progress>
       ${running.map((step) => html`<p key=${step.step}>${say(step.now)}</p>`)}
       ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}
       <p><small>${its.usd > 0 ? t("make.spent", { usd: dollars(its.usd) }) : ""} ${t("make.leave")}</small></p>

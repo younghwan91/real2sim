@@ -6,6 +6,7 @@ import { send } from "../../api.js";
 import { go, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
 import { FilmChecks } from "./film.js";
+import { Head } from "./head.js";
 import { Picture } from "./picture.js";
 import { QUESTIONS, stageFor } from "./questions.js";
 
@@ -49,25 +50,22 @@ export function DraftView({ id }) {
       },
     );
 
-  if (!its) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("make.opening")} />`;
+  if (!its) return html`<${Head} name=${t("make.title")} />${trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("make.opening")} />`}`;
   return html`
-    <${Steps} here=${its.state === "looking" || its.state === "refused" ? "video" : its.open ? "things" : MAKE} />
+    <${Head} name=${say(its.title)} here=${its.questions.length === 0 ? "video" : its.open ? "things" : MAKE} />
     ${its.questions.length === 0 ? html`<${Arriving} its=${its} tell=${tell} />` : html`<${Asking} its=${its} tell=${tell} wrong=${wrong} />`}
   `;
 }
 
-/** Where one is, in three words. @param {{here: "video" | "things" | "make"}} props */
-export function Steps({ here }) {
-  const steps = /** @type {const} */ ([["video", t("make.the_video")], ["things", t("make.the_things")], [MAKE, t("make.make_it")]]);
-  return html`<ol class="make-steps">${steps.map(([step, word]) => html`<li key=${step} aria-current=${step === here ? "step" : undefined}>${word}</li>`)}</ol>`;
-}
+/** The shape of the stage, as soon as the film has one. @param {Draft} its */
+const shape = ({ film }) => (film.size ? `--film: ${film.size[0]} / ${film.size[1]}` : "");
 
 /** The film is looked at, or cannot be used. @param {{its: Draft, tell: Tell}} props */
 function Arriving({ its, tell }) {
   const { film, refused } = its;
   return html`
     <div class="make-draft">
-      <div class="stage make-stage">
+      <div class="stage make-stage" style=${shape(its)}>
         ${film.first && film.size ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />` : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "make.looking")} />`}
       </div>
       <aside class="make-beside">
@@ -118,7 +116,7 @@ function Asking({ its, tell, wrong }) {
   const Open = question && kindOf(question).View;
   return html`
     <div class="make-draft">
-      <div class="stage make-stage">${stageFor(its, question ?? null, mode, setMode)}</div>
+      <div class="stage make-stage" style=${shape(its)}>${stageFor(its, question ?? null, mode, setMode)}</div>
       <aside class="make-beside" ref=${list}>
         <${FilmChecks} its=${its} tell=${tell} />
         <ol class="make-questions">
@@ -140,9 +138,10 @@ function Asking({ its, tell, wrong }) {
   `;
 }
 
-/** The question that somebody was sent back to: `?ask=size`. @param {Draft} its */
+/** The question that somebody was sent back to: `?ask=size`, or the end: `?ask=make`. @param {Draft} its */
 function asked(its) {
   const wanted = query.peek().get("ask");
+  if (wanted === MAKE) return MAKE;
   return its.questions.find((one) => one.id === wanted || one.id.startsWith(`${wanted}.`))?.id ?? null;
 }
 

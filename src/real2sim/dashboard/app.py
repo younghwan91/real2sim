@@ -241,6 +241,14 @@ async def start_job(request: Request) -> Response:
     return answer(await asyncio.to_thread(jobs.start, runs(), body), 201)
 
 
+def read_job(request: Request) -> Response:
+    """What a run is about; how it goes comes from its events."""
+    job = request.path_params["id"]
+    about = jobs.read(runs(), job)
+    its = {key: about[key] for key in ("draft", "at_most_usd", "started")}
+    return answer(its | {"title": scenes.title(runs() / job, about["recipe"])})
+
+
 def stop_job(request: Request) -> Response:
     return answer(jobs.stop(runs(), request.path_params["id"], "person"))
 
@@ -304,6 +312,7 @@ API = [
     Route("/drafts/{id}", read_draft),
     Route("/drafts/{id}/{name}", draft_file),
     Route("/jobs", start_job, methods=["POST"]),
+    Route("/jobs/{id}", read_job),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
     Route("/jobs/{id}/stop", stop_job, methods=["POST"]),

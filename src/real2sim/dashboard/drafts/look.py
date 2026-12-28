@@ -32,6 +32,7 @@ from ...register.wall import foot_line
 from ...synth.cache import cached
 from ...synth.truth import Truth
 from . import film, recipes, things
+from .takes import LEAST
 
 CORES = 4  # so that the computer stays usable meanwhile
 LONG_S = 12.0  # of a longer film only the part is used in which something happens
@@ -117,11 +118,14 @@ def _happens(event: Event | None, seen: Film) -> Found:
     """When what happens, in pictures of the used part. Without an event: the whole film, and somebody has to say it."""
     if event is None:
         return {"still": None, "rest": None, "event": None}
-    begin = min(thing.first for thing in event.things if thing.role != "driver")
+    pushed = [thing for thing in event.things if thing.role != "driver"]
+    begin, rest = min(thing.first for thing in pushed), event.rest
+    if rest is None and event.count - event.end >= LEAST and all(thing.fate != "moves" for thing in pushed):
+        rest = event.end, event.count  # shorter than the finder would like it, and long enough to be measured
     return {
         "count": event.count,
         "still": list(event.still),
-        "rest": event.rest and list(event.rest),
+        "rest": rest and list(rest),
         "event": [begin, event.end],
         "lasts_s": round((event.end - begin) / seen.fps, 2),
     }
@@ -196,6 +200,8 @@ def _ground(seen: Film, event: Event | None) -> Found:
     (low, high), least = WOOD
     wooden = low <= 2 * np.median(hue) <= high and np.median(saturation) / 255 >= least
     line = foot_line(Picture(first, seen.size), SimpleNamespace(size=seen.size), taken)
+    if line is not None and taken.any() and line[:, 1].mean() > np.flatnonzero(taken.any(1)).max():
+        line = None  # a grain of the table in front of the things
     return {"material": "wood" if wooden else "laminate", "wall": None if line is None else line.round(1).tolist()}
 
 

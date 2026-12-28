@@ -135,7 +135,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
         scene = json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text())
         return {
             "id": folder.name,
-            "title": _title(folder, record["recipe"]),
+            "title": title(folder, record["recipe"]),
             "kind": "soft" if scene.get("soft") else "rigid",
             "state": "ready",
             "made": record["started"],
@@ -156,7 +156,7 @@ def _job_card(folder: Path, state: str) -> Record:
     job = json.loads((folder / "job.json").read_text())
     return {
         "id": folder.name,
-        "title": _title(folder, job["recipe"]),
+        "title": title(folder, job["recipe"]),
         "kind": "rigid",
         "state": state,
         "made": job["started"],
@@ -190,7 +190,7 @@ def _went_wrong(folder: Path) -> bool:
     return not by_hand and (draft is None or drafts.title(folder.name) is not None)
 
 
-def _title(folder: Path, recipe: str) -> dict[str, str]:
+def title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
     return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
 

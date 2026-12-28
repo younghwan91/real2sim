@@ -687,8 +687,8 @@ next_ko = "프로그램이 남긴 말은 아래에 있습니다."
 # ---- what a chain can take ----
 
 [takes.starter]
-rule_en = "Something that moves on its own has to set the things going."
-rule_ko = "스스로 움직이는 것이 물건을 밀어야 합니다."
+rule_en = "Something that moves on its own sets the things going."
+rule_ko = "스스로 움직이는 것이 물건을 밉니다."
 en = "Nothing is marked that sets it all going."
 ko = "처음에 미는 물건이 표시되어 있지 않습니다."
 next_en = "Draw a box around what pushes first and say that it sets it going."
@@ -697,7 +697,7 @@ ask = "things"
 
 [takes.one_starter]
 rule_en = "Only one thing moves on its own."
-rule_ko = "스스로 움직이는 것은 하나뿐이어야 합니다."
+rule_ko = "스스로 움직이는 것은 하나뿐입니다."
 en = "Two things move by themselves, and only one can."
 ko = "스스로 움직이는 물건이 둘인데, 지금은 하나만 됩니다."
 next_en = "If they are two parts of one thing, join them. If one is a shadow, take it away."
@@ -706,7 +706,7 @@ ask = "things"
 
 [takes.turning_stick]
 rule_en = "A stick that turns evenly on a turntable sets them going."
-rule_ko = "회전판 위에서 고르게 도는 막대가 밀어야 합니다."
+rule_ko = "회전판 위에서 고르게 도는 막대가 물건을 밉니다."
 en = "So far only a stick that turns on a turntable can set things going."
 ko = "지금은 회전판 위에서 도는 막대가 미는 장면만 됩니다."
 next_en = "Tape a stick to something that turns evenly, and film again."
@@ -715,7 +715,7 @@ ask = "starter"
 
 [takes.pushed]
 rule_en = "At least one thing falls over or is pushed."
-rule_ko = "쓰러지거나 밀리는 물건이 하나는 있어야 합니다."
+rule_ko = "쓰러지거나 밀리는 물건이 하나는 있습니다."
 en = "No thing is marked that falls over or is pushed."
 ko = "쓰러지거나 밀리는 물건이 표시되어 있지 않습니다."
 next_en = "Draw a box around every thing that moves."
@@ -723,8 +723,8 @@ next_ko = "움직이는 물건마다 네모를 그려 주세요."
 ask = "things"
 
 [takes.boxes]
-rule_en = "All of them are boxes, such as blocks, dominoes or books."
-rule_ko = "모두 상자 모양이어야 합니다. 블록, 도미노 패, 책 같은 것입니다."
+rule_en = "The things are boxes: blocks, dominoes, books."
+rule_ko = "물건이 모두 상자 모양입니다. 블록, 도미노 패, 책 같은 것입니다."
 en = "Balls and cans cannot be made yet, only boxes."
 ko = "공이나 캔은 아직 안 되고, 상자 모양만 됩니다."
 next_en = "Film blocks, dominoes or books."
@@ -733,7 +733,7 @@ ask = "what"
 
 [takes.one_size]
 rule_en = "All of them have the same size."
-rule_ko = "모두 크기가 같아야 합니다."
+rule_ko = "물건의 크기가 모두 같습니다."
 en = "The things have different sizes, and so far all have to be alike."
 ko = "물건의 크기가 서로 다릅니다. 지금은 모두 같아야 합니다."
 next_en = "Give them one size, or film things that are alike."
@@ -742,7 +742,7 @@ ask = "size"
 
 [takes.there_at_first]
 rule_en = "All of them are in the first picture."
-rule_ko = "모두 첫 화면부터 보여야 합니다."
+rule_ko = "물건이 모두 첫 화면부터 보입니다."
 en = "One of the things only comes into the picture later."
 ko = "나중에야 화면에 들어오는 물건이 있습니다."
 next_en = "Film so that everything is seen from the start, or take that thing away."
@@ -750,8 +750,8 @@ next_ko = "처음부터 모두 보이게 찍거나, 그 물건을 빼 주세요.
 ask = "things"
 
 [takes.still_before]
-rule_en = "Nothing but the stick moves in the first second."
-rule_ko = "처음 1초 동안은 막대 말고는 아무것도 움직이지 않아야 합니다."
+rule_en = "In the first second nothing but the stick moves."
+rule_ko = "처음 1초 동안은 막대만 움직입니다."
 en = "The things begin to move at once, and there is no moment before that to measure them in."
 ko = "시작하자마자 물건이 움직여서, 가만히 있을 때의 모습을 잴 수 없습니다."
 next_en = "Film one second in which nothing but the stick moves, and then the event."
@@ -759,8 +759,8 @@ next_ko = "막대만 움직이는 1초를 먼저 찍고, 그다음에 닿게 해
 ask = "when"
 
 [takes.still_after]
-rule_en = "In the end everything lies still for a second."
-rule_ko = "마지막에는 모두 멈춘 채로 1초가 지나야 합니다."
+rule_en = "In the last second everything lies still."
+rule_ko = "마지막 1초 동안은 모두 멈춰 있습니다."
 en = "Things still move in the last picture."
 ko = "마지막 화면까지 움직이는 물건이 있습니다."
 next_en = "Say from when on all lies still, or film until it does."

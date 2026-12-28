@@ -6,6 +6,7 @@ import { send, upload } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { handed } from "../../ui/drop.js";
 import { Button, Dialog, Drop, Icon, Link, Lost } from "../../ui/parts.js";
+import { Head } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
@@ -39,6 +40,7 @@ export function Begin() {
   }, []);
 
   return html`
+    <${Head} name=${t("make.title")} />
     <div class="make-begin">
       <div class="make-give">
         ${sent === null
