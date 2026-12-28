@@ -163,9 +163,9 @@ def test_there_is_a_part_for_each_camera_that_is_there(given: dict[str, Path], p
 def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(given: dict[str, Path], tmp_path: Path, pages) -> None:
     alone = {k: given[k] for k in ("impact", "course", "right", "right_drawn")}
     drawn = Frames.load(given["right_drawn"])
-    drawn.about = ["Computed long before."]
+    drawn.about = ["Computed long before.", "Whoever reads this needs as long again."]
     told = pages(alone | {"right_drawn": drawn.save(tmp_path / "known")})
-    last = told[-round(shown.READING * shown.RATE) :]
+    last = told[-round(2 * shown.READING * shown.RATE) :]
     assert (last == last[-1]).all() and (last[-1, HEAD:END] > 150).any() and last[-1, :HEAD].max() < 40
 
 

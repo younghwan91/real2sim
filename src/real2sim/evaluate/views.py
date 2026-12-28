@@ -32,7 +32,7 @@ SLOW, BRISK, ON = (
 )  # times slower than it happened: a thousandth of a second then lasts three pages, two, and less than one
 FIRST, LAST = 0.5, 1.0  # s for which the first and the last picture of a part stay
 CROSSING = 3.0  # s in which the line crosses the picture
-READING = 5.0  # s for the last page, if there is something to say about the drawing
+READING = 2.0  # s for each sentence of the last page
 OLD = 0.005  # s that a small picture may be older than the large ones beside it, when fewer of its camera were drawn
 REAL, DRAWN = "Real crash test", "Drawn film, not a real one"  # left; and right:
 COMPUTED, MADE_UP = "Computed", "Made up by a formula, not computed"
@@ -102,7 +102,7 @@ class Film:
         if self.steel is not None:
             yield from self._opened(np.flatnonzero(self.steel.t <= first.t[first.slow[-1]] + 1e-6))
         if self.about:
-            yield from [page.said(self.about, PAGE)] * round(READING * RATE)
+            yield from [page.said(self.about, PAGE)] * round(READING * len(self.about) * RATE)
 
     def _pairs(
         self,
