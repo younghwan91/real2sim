@@ -143,8 +143,9 @@ def views(job: Job) -> None:
     notes = [f"show.mp4: the film of the test beside {course.engine}", *about]
     job.save("report", Report(metrics, compare=path, notes=notes))
     for name, one in seen.items():
-        if want["sheet"]:
-            media.write_image(job.outputs["report"] / f"{name}.png", video.sheet(one.clip, one.frames, want["sheet"]))
+        last = video.same_moments(one.clip, one.frames)[-1]
+        if there := [number for number in want["sheet"] if number <= last]:  # a course may end before the film
+            media.write_image(job.outputs["report"] / f"{name}.png", video.sheet(one.clip, one.frames, there))
 
 
 @module(

@@ -8,6 +8,7 @@ import pytest
 
 from real2sim.contract import Clip, Course, Frames, Impact, Obstacle, Quantity, Refused, call, media
 from real2sim.crash.modules import MADE_UP
+from real2sim.evaluate import video
 from real2sim.evaluate import views as shown
 from real2sim.evaluate.modules import views
 
@@ -62,8 +63,10 @@ def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         shot[:] = [picture[::4, ::4].copy() for picture in pictures]
         path.write_bytes(b"")
 
-    def film(given: dict[str, Path], crop: list[int] = CROP, clear: list[int] = CROP) -> np.ndarray:
-        want = {"crops": {"right": crop, "below": crop}, "clear": {"right": clear}, "event": [1, 9], "sheet": [2, 5],
+    def film(
+        given: dict[str, Path], crop: list[int] = CROP, clear: list[int] = CROP, sheet: tuple[int, ...] = (2, 5)
+    ) -> np.ndarray:
+        want = {"crops": {"right": crop, "below": crop}, "clear": {"right": clear}, "event": [1, 9], "sheet": list(sheet),
                 "credit": "Whose film"}  # fmt: skip
         with monkeypatch.context() as patch:
             patch.setattr(media, "write_video", write)
@@ -143,9 +146,10 @@ def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(given: dict[str,
 
 
 def test_a_sheet_for_each_camera(given: dict[str, Path], tmp_path: Path, pages) -> None:
-    pages(given)
+    """A course may end before the film does, and the pictures after its end are left out."""
+    pages(given, sheet=(2, 5, N + 200))
     for name in ("right", "below"):
-        assert media.read_image(tmp_path / "out" / "report" / f"{name}.png").ndim == 3
+        assert media.read_image(tmp_path / "out" / "report" / f"{name}.png").shape[1] == 2 * video.COLUMN
 
 
 def test_a_pair_needs_both_its_sides(given: dict[str, Path], pages) -> None:
