@@ -150,4 +150,7 @@ def _at_rest(worn: Worn) -> Part:
 def _moved(worn: Worn, t: float, shutter_s: float) -> dict[str, np.ndarray]:
     opens, places, closes = worn.surface(t + shutter_s * np.array([-0.5, 0.0, 0.5]))
     faces = np.where(worn.there(t)[:, None], worn.skin.faces, worn.skin.faces[:, :1])
-    return {"places": places, "way": closes - opens, "faces": faces.astype(np.int32).ravel(), "wear": worn.wear(t)}
+    # Paint that trembles while the shutter is open mirrors the mean of it
+    normals = worn.normals((opens + 2 * places + closes) / 4)
+    return {"places": places, "way": closes - opens, "faces": faces.astype(np.int32).ravel(), "wear": worn.wear(t),
+            "normals": normals}  # fmt: skip
