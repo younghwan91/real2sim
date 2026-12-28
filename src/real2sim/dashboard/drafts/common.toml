@@ -3,6 +3,7 @@
 #   known     its name in intake/known_sizes.toml, which has its size; without it somebody has to measure
 #   shape     box, sphere or cylinder
 #   material  a name of `sysid.priors.DENSITY`: friction and weight are guessed from it
+#   many      the English plural, when it is no plain one
 
 [[name]]
 en = "wooden block"
@@ -19,6 +20,7 @@ material = "wood"
 
 [[name]]
 en = "domino"
+many = "dominoes"
 ko = "도미노 패"
 shape = "box"
 material = "plastic"
@@ -65,6 +67,7 @@ material = "plastic"
 [[name]]
 known = "die, common"
 en = "die"
+many = "dice"
 ko = "주사위"
 shape = "box"
 material = "plastic"
@@ -72,6 +75,7 @@ material = "plastic"
 [[name]]
 known = "die, casino"
 en = "casino die"
+many = "casino dice"
 ko = "카지노 주사위"
 shape = "box"
 material = "plastic"
@@ -203,6 +207,7 @@ material = "metal"
 [[name]]
 known = "AA cell"
 en = "AA battery"
+many = "AA batteries"
 ko = "AA 건전지"
 shape = "cylinder"
 material = "metal"
@@ -210,6 +215,7 @@ material = "metal"
 [[name]]
 known = "AAA cell"
 en = "AAA battery"
+many = "AAA batteries"
 ko = "AAA 건전지"
 shape = "cylinder"
 material = "metal"
@@ -217,6 +223,7 @@ material = "metal"
 [[name]]
 known = "18650 cell"
 en = "18650 battery"
+many = "18650 batteries"
 ko = "18650 배터리"
 shape = "cylinder"
 material = "metal"
@@ -224,6 +231,7 @@ material = "metal"
 [[name]]
 known = "CR2032 coin cell"
 en = "CR2032 coin battery"
+many = "CR2032 coin batteries"
 ko = "CR2032 동전 전지"
 shape = "cylinder"
 material = "metal"
@@ -384,13 +392,13 @@ ko = "고무 매트"
 id = "stick"
 en = "A stick that turns on a turntable"
 ko = "회전판 위에서 도는 막대"
-label = "stick on a turntable"
+label = { en = "stick on a turntable", ko = "회전판 위의 막대" }
 
 [[starter]]
 id = "other"
 en = "Something else"
 ko = "다른 것"
-label = "pusher"
+label = { en = "pusher", ko = "미는 물건" }
 
 # ---- things that lie beside others and whose length everybody can look up, for the ruler ----
 
@@ -418,3 +426,18 @@ ko = "트럼프 카드 긴 변"
 known = "square sticky note"
 en = "Square sticky note"
 ko = "정사각 메모지 한 변"
+
+# ---- colours, by the words of `intake.names` ----
+
+[colour]
+red = "빨간색"
+orange = "주황색"
+yellow = "노란색"
+green = "초록색"
+blue = "파란색"
+purple = "보라색"
+pink = "분홍색"
+brown = "갈색"
+black = "검은색"
+white = "흰색"
+grey = "회색"
