@@ -1,0 +1,47 @@
+/* The places of a scene: they are the same in every tab. */
+
+/* The stage is as wide as there is room, and never so high that what stands under it leaves the window. It has the shape of the film. */
+.scene {
+  --high: calc(100dvh - var(--around));
+
+  display: grid;
+  grid-template: "stage beside" auto "under beside" 1fr / minmax(0, calc(max(var(--high), var(--around)) * var(--film))) minmax(var(--beside), 1fr);
+  gap: var(--s-4);
+  padding-bottom: var(--s-6);
+}
+
+.scene > .stage {
+  grid-area: stage;
+  aspect-ratio: var(--film);
+}
+
+.scene-under {
+  grid-area: under;
+}
+
+.scene-beside {
+  grid-area: beside;
+}
+
+.scene-foot {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+@media (width < 900px) {
+  .scene {
+    grid-template: "stage" auto "under" auto "beside" auto / minmax(0, 1fr);
+  }
+
+  /* here one scrolls anyway: a phone that is turned shows a film as high as itself */
+  .scene > .stage {
+    justify-self: center;
+    width: min(100%, calc((100dvh - var(--s-5)) * var(--film)));
+  }
+
+  /* a video and its simulation lie below each other on an upright phone, each as wide as the stage */
+  .scene > .stage:has(> :is(.compare-picture, .lab-picture).beside) {
+    height: calc((100vw - 2 * var(--edge)) * 2 / var(--film) + var(--s-3));
+    aspect-ratio: auto;
+  }
+}
