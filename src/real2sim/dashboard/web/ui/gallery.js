@@ -80,7 +80,7 @@ function Gallery() {
       <section>
         <h2>${both("Choices", "고르기")}</h2>
         <${Tabs} label=${both("Views", "보기")} places=${[
-          { to: "?a", say: both("Compare", "비교"), here: true }, { to: "?b", say: both("Move", "움직이기"), here: false }, { to: "?c", say: both("Try out", "실험"), here: false },
+          { to: "?a", say: both("Compare", "비교"), here: true }, { to: "?b", say: both("Move", "움직이기"), here: false }, { to: "?c", say: both("Try out", "실험"), here: false, off: true },
         ]} />
         <${Segmented} label=${both("Pictures", "화면")} value=${look} onChange=${setLook} options=${[
           { value: "wipe", say: both("Overlaid", "겹쳐서"), icon: "wipe" }, { value: "beside", say: both("Side by side", "나란히"), icon: "beside" }, { value: "difference", say: both("Difference", "차이"), icon: "difference" },
