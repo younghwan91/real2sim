@@ -122,6 +122,38 @@ def test_no_name_of_a_moment_lies_on_another(
     assert placed == lefts
 
 
+def test_many_things_stand_together_by_their_kind(page: Page) -> None:
+    page.goto("/ui")
+    many = page.locator(".things")
+    assert many.locator("h3").all_inner_texts() == ["wooden block 6", "rubber ball 4"]
+    assert many.locator("li").first.get_by_role("button").all_inner_texts() == [
+        "purple",
+        "blue",
+        "green",
+        "pink",
+        "red",
+        "yellow",
+    ]
+    assert many.locator("li").last.get_by_role("button").all_inner_texts() == ["stick on the turntable", "tin can"]
+    expect(many.get_by_role("button", name="green rubber ball")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("names", "common", "own"),
+    [
+        (["red block", "blue block"], "block", ["red", "blue"]),
+        (["left tall block", "block"], "", ["left tall block", "block"]),  # nothing would be left of the second one
+        (["cup", "can"], "", ["cup", "can"]),
+        (["red wooden block", "red plastic block"], "block", ["red wooden", "red plastic"]),
+    ],
+)
+def test_what_names_have_in_common_is_said_once(page: Page, names: list[str], common: str, own: list[str]) -> None:
+    page.goto("/ui")
+    things = [{"id": name, "name": name, "kind": "one"} for name in names]
+    [found] = page.evaluate("(all) => import('/web/ui/things.js').then((its) => its.sorted(all))", things)
+    assert found["common"] == common and [one["own"] for one in found["members"]] == own
+
+
 def test_a_menu_is_walked_through_with_the_keys(page: Page) -> None:
     page.goto("/ui")
     more = page.get_by_role("button", name="More")

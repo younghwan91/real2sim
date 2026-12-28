@@ -15,6 +15,7 @@ export { Slider } from "./slider.js";
 export { Spend, timeLeft } from "./spend.js";
 export { Lost, Note, Nothing, Waiting } from "./states.js";
 export { Tag } from "./tag.js";
+export { Things } from "./things.js";
 export { Timeline } from "./timeline.js";
 export { said, toast } from "./toast.js";
 export { Transport } from "./transport.js";
