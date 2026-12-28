@@ -26,8 +26,9 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `pillow`, `pillow-score` | the second clip; its scores | the account, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
 | `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in, and the folds of the pillow, which need one too, are left out | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
 | `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
-| `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car: flat pictures, six minutes of a processor | nothing |
-| `crash` | that car in a real test: its film and the model. Its camera, engine and pictures are still to come | |
+| `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car, each answer beside the truth: camera, speed and first touch are measured in its film, the pictures are flat | nothing |
+| `crash` | that car in a real test: its film, the model, and a motion that was computed before | the account, or with `--local` Blender on your computer |
+| `crash-plain`, `crash-engine`, `crash-score` | the same in plain colours; with the motion computed anew; its scores | as `crash`; the account; as `crash` |
 | `crash-lab` | the page on which anybody changes the crash, so far with crashes that the formula makes up: four minutes of a processor, then `python -m real2sim.crash.lab` and the folder that it names | nothing |
 | `crash-page` | the same page with the computed crash of `crash`, its camera and its film | what `crash` needs |
 | `crash-lab-rival` | what a neural solver makes of the same crashes beside the small model of that page, asked for crashes from which neither has learned | the account; or `--local` with PhysicsNeMo installed, hours of a processor |
