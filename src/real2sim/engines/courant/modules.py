@@ -71,7 +71,9 @@ def run(job: Job) -> None:
     free = planned.settled.release + EVERY if planned.settled else 0.0  # until then something else drives the car
     pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle, free, planned.gravity, planned.still_kg)
     reached, credit = float(rows["t"][-1]), structure.source.get("credit")
-    finished, energy_made = reached > impact.end_s - EVERY, course.made(taken)
+    finished = reached > impact.end_s - EVERY
+    energy_made, since, until = course.made(taken)
+    made_in = course.folded_most(rows, structure, since - planned.touch, until - planned.touch)
     settings = planned.settings | {
         "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * done.step, "ranks": done.state.ranks,
         "precision": "single",
@@ -91,10 +93,11 @@ def run(job: Job) -> None:
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
     job.note(
         terms=made.terms, finished=finished, reached_s=round(reached, 4), energy_made=round(energy_made, 5),
+        energy_made_in=made_in,
         **course.balance(made.signals), **settings, **_held(job, planned),
     )  # fmt: skip
     if energy_made > MADE:
-        raise Refused("energy_made", _from_nowhere(energy_made))
+        raise Refused("energy_made", f"{_from_nowhere(energy_made)}, most of it in {made_in}")
 
 
 @dataclass(frozen=True)
@@ -137,7 +140,7 @@ def _histories(folder: Path) -> list[Path]:
 
 
 def _unsound(folder: Path) -> str:
-    made = course.made(read_histories(*_histories(folder)))
+    made, *_ = course.made(read_histories(*_histories(folder)))
     return _from_nowhere(made) if made > MADE else ""
 
 

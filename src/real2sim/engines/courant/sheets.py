@@ -13,6 +13,11 @@ for something else, and it matters for how a sheet folds:
   then carries 0.215 and 0.167 of sigma t^2 in bending (exact: 0.25). Five of the engine's points give 0.229.
 - **Thickness.** It stays as it is: `*CONTROL_SHELL` leaves ISTUPD off.
 - **Glass** (`*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY`, NUMINT 1) goes when its first point breaks.
+
+**An open fault.** The engine's fully integrated element runs away when a coarse sheet is squeezed until it is no longer convex: one of 301 tubes,
+from the same state without any contact too, and with 0.7 of the step. The deck asks for this element (ELFORM 9 and 16) in 31,848 of the car's
+358,457 shells, 284 parts: most of them in dashboard, windscreen, doors and seats, and of the front rails the two plates at the joint and six
+stiffeners inside. `energy_made` ends such a run, and `energy_made_in` names the part.
 """
 
 from __future__ import annotations

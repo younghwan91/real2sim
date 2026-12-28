@@ -107,9 +107,18 @@ def test_energy_that_comes_from_nowhere_is_told_from_energy_that_is_booked_wrong
     taken = np.interp(t, [0, 0.05, 0.1], [0, 5e6, 4.6e6])  # mJ: a contact gives back a little of what its springs held
     whole = {name: np.zeros(101) for name in GLOBAL} | {"internal": 9e7 * t / 0.1}
     whole["kinetic"] = 1e8 - whole["internal"] - taken
-    assert course.made(Histories(t, whole, {})) == pytest.approx(0.004, abs=1e-4)
-    whole["internal"][t > 0.06] += 3e7
-    assert course.made(Histories(t, whole, {})) == pytest.approx(0.30, abs=0.01)
+    share, *_ = course.made(Histories(t, whole, {}))
+    assert share == pytest.approx(0.004, abs=1e-4)
+    whole["internal"] += np.interp(t, [0.06, 0.07], [0, 3e7])
+    assert course.made(Histories(t, whole, {})) == pytest.approx((0.30, 0.06, 0.07), abs=0.01)
+
+
+def test_the_part_in_which_energy_came_up_is_the_one_that_folded_meanwhile():
+    [one] = plate().parts
+    two = replace(plate(), shell_part=np.arange(2, dtype=np.int32), parts=[one, replace(one, id=2, name="rail")])
+    rows = {"t": np.array([0.0, 0.01, 0.02]), "strain": np.array([[0, 0], [200, 0], [200, 90]], np.uint8)}
+    assert course.folded_most(rows, two, 0.0, 0.009) == "plate"
+    assert course.folded_most(rows, two, 0.0101, 0.0102) == "rail"
 
 
 def test_histories_of_two_runs_are_one(tmp_path):

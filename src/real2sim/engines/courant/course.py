@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ...car.build import areas
 from ...contract import Course, Refused, Structure, geom
 from .files import Histories, Picture, read_picture
 from .solve import pictures
@@ -98,15 +99,32 @@ def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
     }  # fmt: skip
 
 
-def made(h: Histories) -> float:
-    """The share of its energy that a run has got from nowhere. What is gone from motion and sheets went into contact and friction, and those only
-    take, but for the little that their springs give back. Two of the engine's own books are too full, in proportion to the step: that of friction,
-    which is not asked (a plate that lies still under pressure costs 3.3 J a millisecond at 1 us), and that of hourglass shapes, which is, so that
-    the share is rather too large (a folded rail that floats keeps its motion, and the book fills by as much every millisecond at 1.4 us)."""
+def made(h: Histories) -> tuple[float, float, float]:
+    """The share of its energy that a run has got from nowhere, and between which two moments most of it, s after the engine's start. What is gone
+    from motion and sheets went into contact and friction, and those only take, but for the little that their springs give back. The spring of a
+    wall is in no book at all: what it held at the first touch comes back as up to 0.0106 on a tube that meets it with its whole front at once.
+
+    Two of the engine's own books are too full, in proportion to the step: that of friction, which is not asked (a plate that lies still under
+    pressure costs 3.3 J a millisecond at 1 us), and that of hourglass shapes, which is (a folded rail that floats keeps its motion, and the book
+    fills by as much every millisecond at 1.4 us). What sheets absorb while they fold hides the second: half the step changed nothing there."""
     level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
     level = level - h.whole["external"]
     taken = level[0] - level
-    return float((np.maximum.accumulate(taken) - taken).max() / level[0])
+    fallen = np.maximum.accumulate(taken) - taken
+    most = int(fallen.argmax())
+    since = int(np.flatnonzero(fallen[: most + 1] <= 0.1 * fallen[most])[-1])
+    until = since + int(np.argmax(fallen[since:] >= 0.9 * fallen[most]))
+    return float(fallen[most] / level[0]), float(h.time[since]), float(h.time[until])
+
+
+def folded_most(rows: dict, structure: Structure, since: float, until: float) -> str:
+    """The part whose sheets did most plastic work between two moments, s after the touch: where energy came up, it came up as that."""
+    first = max(int(np.searchsorted(rows["t"], since, side="right")) - 1, 0)
+    last = min(int(np.searchsorted(rows["t"], until)), len(rows["t"]) - 1)
+    strained = rows["strain"][last].astype(float) - rows["strain"][first]
+    hard = np.array([(its.thickness_m or 0.0) * (its.yield_pa or 0.0) for its in structure.parts])[structure.shell_part]
+    work = strained * hard * areas(structure.nodes[structure.shells])
+    return structure.parts[int(np.bincount(structure.shell_part, work).argmax())].name
 
 
 def _of(histories: Histories, number: int) -> np.ndarray:
