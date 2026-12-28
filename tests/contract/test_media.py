@@ -173,3 +173,13 @@ def test_another_way_to_decode_makes_another_file(video: Path, tmp_path: Path, m
     monkeypatch.setattr(media, "_scale", lambda info, size: old(info, size) + ":out_v_chr_pos=0")
     media.read_video(video)
     assert len(list((tmp_path / "cache" / "decoded").iterdir())) == 2
+
+
+def test_pictures_without_a_time_stamp_get_one_and_are_not_encoded_anew(video: Path, tmp_path: Path) -> None:
+    """As the AVI files of test laboratories: MPEG-4 with pictures that wait for a later one."""
+    ffmpeg("-i", video, "-c:v", "mpeg4", "-q:v", "2", "-bf", "2", "-g", "25", tmp_path / "old.avi")
+    with pytest.raises(ValueError, match="without a time stamp"):
+        media.probe(tmp_path / "old.avi")
+    made = media.timed(tmp_path / "old.avi", tmp_path / "timed.mp4")
+    assert media.probe(made)["n_frames"] == N and numbers(media.read_video(made)) == list(range(N))
+    assert media.timed(video, tmp_path / "other.mp4") == video and not (tmp_path / "other.mp4").exists()

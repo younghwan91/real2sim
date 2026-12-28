@@ -175,3 +175,13 @@ def test_an_exposure_is_a_positive_colour_for_every_frame() -> None:
     assert scene(gain_t=[[1.0, 1, 1], [1.1, 1.1, 1.1]]).check() == []
     assert scene(gain_t=[[1.0, 1, 0]]).check() == ["camera.gain_t must be positive"]
     assert "camera.gain_t has shape" in scene(gain_t=[[1.0, 1]]).check()[0]
+
+
+def test_a_sensor_that_is_full_takes_no_more_light():
+    """Red is full first, so a lamp turns cyan in the file, before the file's own colours are made of it."""
+    camera = CameraProfile(limit=[0.4, 0.9, 1.0])
+    np.testing.assert_allclose(camera.recorded(np.array([3.0, 3.0, 3.0], np.float32)), [0.4, 0.9, 1.0])
+    np.testing.assert_allclose(camera.recorded(np.array([0.2, 0.2, 0.2], np.float32)), [0.2, 0.2, 0.2])
+    assert Appearance(camera=CameraProfile(limit=[1.0, 0.0, 1.0])).check() == [
+        "camera.limit is one positive number for each colour, not [1.0, 0.0, 1.0]"
+    ]

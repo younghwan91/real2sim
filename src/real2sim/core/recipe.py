@@ -20,7 +20,7 @@ from ..contract import TYPES, Artifact, Clip, Module, Runtime
 from ..contract.artifacts import OBJECT_ID, Role
 from . import clips, stage
 from .discover import find, image_module
-from .store import artifact_type, code_key, digest, is_holdout
+from .store import artifact_type, code_key, digest, file_type, is_holdout
 
 TOP = {
     "extends": str,
@@ -298,10 +298,10 @@ def _source(entry: dict[str, Any]) -> tuple[Source, type[Artifact]]:
     place, holdout = _locate(entry.get("path", ""))
     source, files = Source(place, holdout or entry.get("holdout", False) or is_holdout(place)), clips.listed(place)
     if any(file.held_out for file in files) and not source.holdout:
-        raise LookupError("is a second take, which is held out for scoring: write `holdout = true` beside its path")
+        raise LookupError("is held out for scoring: write `holdout = true` beside its path")
     away = {file.path for file in files if not file.path.exists()}
     if place in away:
-        return source, Clip
+        return source, file_type(place)
     coming = [kind for name, kind in TYPES.items() if place / f"{name}.json" in away]
     return source, coming[0] if coming else artifact_type(place)
 
