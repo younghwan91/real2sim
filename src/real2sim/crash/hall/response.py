@@ -86,6 +86,22 @@ def response(
     return [float(x) for x in v[2:5]], matrix(v).tolist(), miss
 
 
+def reddened(
+    colors: Sequence[Sequence[float]], full: np.ndarray, light: np.ndarray, many: int = 1000
+) -> tuple[list[float], list[list[float]]]:
+    """`limit` and `colors` of a camera of the same make as one with these `colors`, whose own file shows `full` (3,) for whatever is far too
+    bright. A sensor that is full in red gives no more than white has, so where red things in the `light` (N, 3) of the file are redder than
+    that, green and blue were taken off red afterwards, and by how much follows. Without red things the matrix stays."""
+    matrix = np.array(colors, float)
+    red = light[light[:, 0] > 1.7 * light[:, 1:].max(1)]
+    if len(red) >= many:
+        top = np.median(red[red[:, 0] >= np.percentile(red[:, 0], 80)], 0)
+        less = (full[1] - top[1]) + (full[2] - top[2]) / matrix[2, 2]  # of green and blue in the sensor's own numbers
+        spill = max(float((top[0] - full[0]) / less), -matrix[0, 1])
+        matrix[0] = 1 + 2 * spill, -spill, -spill
+    return [float(x) for x in np.linalg.solve(matrix, full)], matrix.tolist()
+
+
 def shutter(film: np.ndarray, maps: np.ndarray, moving: Sequence[int], resting: Sequence[int], mask: np.ndarray,
             camera: CameraProfile) -> tuple[float, float]:  # fmt: skip
     """For how much of the time from one picture to the next the shutter is open, and by how much single readings differ. Marks on the car

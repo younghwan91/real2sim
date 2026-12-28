@@ -48,6 +48,21 @@ def test_a_file_that_drowns_the_dark():
     assert response.curve(0.0) == []
 
 
+def test_red_things_tell_how_much_red_a_camera_adds():
+    """The same make, but set to stronger colours: a red tank is brighter in red than white is."""
+    true = CameraProfile(limit=[0.5, 0.92, 0.86], colors=[[1.3, -0.15, -0.15], [0.0, 1.0, 0.0], [-0.3, 0.0, 1.3]])
+    chance = np.random.default_rng(2)
+    red = chance.uniform(0.2, 1.4, (4000, 1)) * [1.0, 0.12, 0.12]
+    grey = chance.uniform(0.05, 1.2, (4000, 1)) * [1.0, 1.0, 1.0]
+    file = lambda x: geom.srgb_to_linear(np.round(255 * true.to_display(np.asarray(x, np.float32))) / 255)
+    light, full = file(np.concatenate([red, grey])), file([[9.0] * 3])[0]
+    limit, colors = response.reddened(COLORS, full, light)
+    np.testing.assert_allclose(limit, true.limit, atol=0.02)
+    np.testing.assert_allclose(colors, true.colors, atol=0.03)
+    limit, colors = response.reddened(COLORS, full, light[4000:])
+    assert colors == COLORS and limit[1] == pytest.approx(0.92, abs=0.01)
+
+
 def test_noise_is_counted_from_black():
     """The same noise in the file, whether its levels are taken for light as they are or through the curve."""
     black, noise = 0.0145, [2e-4, 1e-7]

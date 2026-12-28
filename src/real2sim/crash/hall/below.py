@@ -13,7 +13,7 @@ import numpy as np
 from ...contract import Appearance, Camera, CameraProfile, Impact, Refused, Structure
 from ...plate.edges import measure
 from ...plate.lens import blur_of
-from . import before, cover, plate, room
+from . import before, cover, plate, response, room
 from .passing import Passing
 
 PASSES = 21  # pictures before the first touch that are laid over each other
@@ -49,8 +49,8 @@ def look(
     table = room.read(facts.hall)
     if "pit" not in table:
         raise Refused("no_pit", f"the table of {facts.hall} knows no lamps below the floor")
-    profile = _profile(film, above.camera, facts)
     touch = int(np.searchsorted(camera.t, impact.touch_s.value)) - 1  # the last picture before it
+    profile = _profile(film, above.camera, facts, np.linspace(0, touch, 7).astype(int)[1:-1])
     frames = np.unique(np.linspace(0, touch, min(touch + 1, PASSES)).round().astype(int)).tolist()
     passing = Passing(camera, structure, impact, cover.Hull.of(structure, facts.gone), frames)
     front = before.layer(film, passing, profile, facts.ropes, facts.letters, facts.apart)
@@ -71,14 +71,19 @@ def look(
     }
 
 
-def _profile(film: np.ndarray, like: CameraProfile, facts: Facts) -> CameraProfile:
-    """What a camera of the same make does to light, with this one's own exposure, softness and white."""
-    some = np.asarray(film[:: max(len(film) // 8, 1)])[:, ~before.inside(facts.letters, film.shape[1:3])]
+def _profile(film: np.ndarray, like: CameraProfile, facts: Facts, pictures: Sequence[int]) -> CameraProfile:
+    """What this camera does to light. Its curve, its noise and most of its colours are those of another one of the same make, its white is its
+    own, and the red things under the car say how much red it adds, in some `pictures`."""
+    letters = before.inside(facts.letters, film.shape[1:3])
+    file, some = replace(like, limit=[], colors=[]), np.asarray(film[:: max(len(film) // 8, 1)])[:, ~letters]
     bright = some[..., 1] >= 0.98 * np.percentile(some[..., 1], 99.9)
-    full = replace(like, limit=[]).to_linear(np.median(some[bright], 0) / 255)
+    full = file.to_linear(np.median(some[bright], 0) / 255)
+    haze = before.haze(before.darkest(film, file), letters)
+    clear = np.concatenate([np.maximum(file.to_linear(film[f] / 255) - haze, 0)[~letters] for f in pictures])
+    limit, colors = response.reddened(like.colors or np.eye(3).tolist(), full, clear)
     lines = [(film[int(f)].astype(np.float32), np.array(ends, float).reshape(2, 2)) for f, *ends in facts.edges]
     soft = blur_of([edge for edge in (measure(picture, *line) for picture, line in lines) if edge])
-    return replace(like, gain=[float(g) for g in facts.gain], limit=[float(x) for x in full], psf_px=soft or 0.0, gain_t=[])  # fmt: skip
+    return replace(like, gain=[float(g) for g in facts.gain], limit=limit, colors=colors, psf_px=soft or 0.0, gain_t=[])
 
 
 def _behind(film: np.ndarray, front: np.ndarray, camera: CameraProfile, facts: Facts) -> tuple[np.ndarray, np.ndarray]:

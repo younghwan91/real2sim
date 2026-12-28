@@ -18,7 +18,7 @@ from .passing import Passing, lamplight
 
 # In logarithms: a place `sure` so far from what lies behind it is dirty, and so are those around it that are `likely` so far. First only the
 # worst, because what hides a place of the car for half of the time is in the first picture of it, and makes clean glass beside it look bright
-DIRTY = (0.6, 0.4), (0.4, 0.25), (0.2, 0.12)
+DIRTY = (0.6, 0.4), (0.4, 0.25), (0.2, 0.12), (0.2, 0.12)
 RUST = (
     1.7  # times its weakest colour is the most that own light has of another: before a full sensor there is no telling
 )
@@ -43,19 +43,25 @@ def layer(
     other, near_a_rope = inside([*letters, *apart], film.shape[1:3]), np.zeros(film.shape[1:3], bool)
     for places in ropes:
         near_a_rope |= _away(np.array(places, float), other.shape) <= ROPE
-    darkest = np.min([cv2.GaussianBlur(light(f), (0, 0), 1.0) for f in range(0, len(film), EVERY)], 0)
+    least = darkest(film, camera)
     passes = {f: light(f) for f in passing.frames}
-    through, own, dirty = _dirt(passes, passing, camera, darkest, other | near_a_rope)
+    through, own, dirty = _dirt(passes, passing, camera, least, other | near_a_rope)
     for places in ropes:
         _add_rope(through, own, passes, np.array(places, float), dirty | other)
     shut = _shut([film[f] for f in passing.frames]) & _shut(film[::EVERY])
     through[shut], own[shut] = 0, np.mean(list(passes.values()), 0)[shut]
-    haze = _haze(darkest, dirty | near_a_rope | shut | other)
+    veil = haze(least, dirty | near_a_rope | shut | other)
     full = np.asarray(camera.limit or [1.0] * 3, np.float32)
-    clear = through * (1 - (haze / full).max(-1))  # so what is full stays full
-    front = np.concatenate([own + haze * through[..., None], 1 - clear[..., None]], -1).astype(np.float32)
+    clear = through * (1 - (veil / full).max(-1))  # so what is full stays full
+    front = np.concatenate([own + veil * through[..., None], 1 - clear[..., None]], -1).astype(np.float32)
     _bridge(front, inside(letters, shut.shape))  # and behind the letters
     return front
+
+
+def darkest(film: np.ndarray, camera: CameraProfile) -> np.ndarray:
+    """(H, W, 3) the least light that each pixel ever shows."""
+    light = lambda f: np.maximum(camera.to_linear(film[f] / 255), 0).astype(np.float32)
+    return np.min([cv2.GaussianBlur(light(f), (0, 0), 1.0) for f in range(0, len(film), EVERY)], 0)
 
 
 def inside(boxes: Sequence[Sequence[int]], shape: tuple[int, int]) -> np.ndarray:
@@ -67,7 +73,7 @@ def inside(boxes: Sequence[Sequence[int]], shape: tuple[int, int]) -> np.ndarray
 
 
 def _dirt(
-    light: Mapping[int, np.ndarray], passing: Passing, camera: CameraProfile, darkest: np.ndarray, other: np.ndarray
+    light: Mapping[int, np.ndarray], passing: Passing, camera: CameraProfile, least: np.ndarray, other: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(H, W) what the glass lets through, (H, W, 3) its own light, and (H, W) where it is not clean."""
     around, lamps = np.zeros_like(other), lamplight(light, passing, camera)
@@ -85,7 +91,7 @@ def _dirt(
     for f, seen in light.items():
         lit = behind[f] * np.exp(lamps)[..., None]
         fit.add(lit, seen, np.where((lit > limit).any(-1), FULL[1], 1.0))
-    through, own = fit.solved(darkest)
+    through, own = fit.solved(least)
     own = np.minimum(own, RUST * own.min(-1, keepdims=True))
     much = np.where(around, np.clip(2 * off / likely - 1, 0, 1), 0).astype(np.float32)
     return 1 - much * (1 - through), much[..., None] * own, around
@@ -176,8 +182,9 @@ def _shut(pictures: Sequence[np.ndarray]) -> np.ndarray:
     return cv2.morphologyEx(shut.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 9), np.uint8)) > 0
 
 
-def _haze(darkest: np.ndarray, taken: np.ndarray, part: int = 8) -> np.ndarray:
-    """(H, W, 3) the light that dust on the glass adds: what is left where the darkest things of the whole film pass."""
+def haze(darkest: np.ndarray, taken: np.ndarray, part: int = 8) -> np.ndarray:
+    """(H, W, 3) the light that dust on the glass adds: what is left where the darkest things of the whole film pass. `taken` (H, W): where
+    something else is on the glass."""
     height, width = taken.shape
     size = (width // part, height // part)
     clean = cv2.resize((~taken).astype(np.float32), size, interpolation=cv2.INTER_AREA) > 0.99
