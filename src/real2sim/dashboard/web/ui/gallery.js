@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { html, render } from "htm/preact";
 import { useState } from "preact/hooks";
 import { language, say, theme } from "../state.js";
-import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, NumberField, Panel, Segmented, Slider, Spend, Tabs, TextField, toast, Transport, Waiting } from "./parts.js";
+import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, NumberField, Panel, Segmented, Slider, Spend, Tabs, TextField, Things, toast, Transport, Waiting } from "./parts.js";
 
 /** @param {string} en @param {string} ko */
 const both = (en, ko) => say({ en, ko });
@@ -40,6 +40,14 @@ const MOMENTS = [
   { t: 1.6, say: { en: "first one falls", ko: "처음 쓰러짐" } },
   { t: 2.3, say: { en: "last one falls", ko: "마지막으로 쓰러짐" } },
   { t: 3.1, say: { en: "all at rest", ko: "모두 멈춤" } },
+];
+
+const COLOURS = [["purple", "보라색"], ["blue", "파란색"], ["green", "초록색"], ["pink", "분홍색"], ["red", "빨간색"], ["yellow", "노란색"]];
+const MANY = [
+  ...COLOURS.map(([en, ko]) => ({ id: `block ${en}`, kind: "block", name: { en: `${en} wooden block`, ko: `${ko} 나무 블록` } })),
+  { id: "stick", kind: "stick", name: { en: "stick on the turntable", ko: "회전판 위의 막대" } },
+  ...COLOURS.slice(0, 4).map(([en, ko]) => ({ id: `ball ${en}`, kind: "ball", name: { en: `${en} rubber ball`, ko: `${ko} 고무공` } })),
+  { id: "can", kind: "can", name: { en: "tin can", ko: "깡통" } },
 ];
 
 function Gallery() {
@@ -91,6 +99,10 @@ function Gallery() {
         <${Chips} many label=${both("Show", "보여 줄 것")} value=${parts} onChange=${setParts} options=${[
           { value: "real", say: both("The video", "영상") }, { value: "before", say: both("Before", "바꾸기 전") },
         ]} />
+      </section>
+      <section class="gallery-narrow">
+        <h2>${both("Many things", "많은 물건")}</h2>
+        <${Things} things=${MANY.map(({ id, kind, name }) => ({ id, kind, name: say(name) }))} onChoose=${(/** @type {string} */ id) => toast(id)} />
       </section>
       <section class="gallery-narrow">
         <h2>${both("Numbers and words", "숫자와 말")}</h2>
