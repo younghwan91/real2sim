@@ -40,7 +40,7 @@ Look = Literal[
 LOOKS: tuple[str, ...] = get_args(Look)
 STEP = 1e-4  # m, the unit of `Course.move`
 CHANGE = re.compile(r"(thickness|yield):(.+)")  # of every part of a group, as in "yield:front rails"
-# N on the obstacle; m/s^2 of a sensor, along its own axes, which turn with the car; J; share of the whole mass
+# N on the obstacle, along its axes; m/s^2 of a sensor, along its own, which turn with the car; J; share of the whole mass
 SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_ID}|added_mass")
 
 
@@ -202,7 +202,7 @@ class Obstacle:
 
 @dataclass
 class Load:
-    """What the thing carries beside its own parts: a dummy, instruments, ballast."""
+    """What the thing carries beside the masses that its own deck has: ballast, or what a dummy weighs more than the deck's."""
 
     name: str
     kg: float
@@ -375,6 +375,15 @@ class Course(Artifact):
         for k, row in enumerate(self.move, len(times)):  # one by one: all of them as floats would fill the memory
             move[k] = np.clip(row + shift, -32767, 32767)
         return replace(self, t=np.r_[times, self.t], x0=first, move=move)
+
+    def into(self, told: Impact, meant: Impact) -> Course:
+        """The same course in the world of another impact: the obstacle of the one that the engine was `told` stands where that of the
+        other does. So a camera that is measured once more moves a course and does not ask for a new one."""
+        T = np.asarray(meant.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
+        move = self.move
+        if not np.allclose(T[:3, :3], np.eye(3), atol=1e-6):
+            move = np.stack([np.clip(np.rint(row @ T[:3, :3].T), -32767, 32767).astype(np.int16) for row in self.move])
+        return replace(self, x0=geom.transform(T, self.x0).astype(np.float32), move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""

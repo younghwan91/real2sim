@@ -224,6 +224,17 @@ def test_an_engine_that_begins_shortly_before_the_touch_gets_a_run_up() -> None:
     assert whole.problems() == [] and whole.signals is began.signals
 
 
+def test_a_course_moves_into_the_world_of_another_camera() -> None:
+    course, told_ = crash(), told()
+    turned = geom.pose_to_mat([3.0, -1.0, 0.0], geom.rotvec_to_quat([0, 0, 0.3]))
+    meant = told(obstacle=wall(T_world=(turned @ told_.obstacle.T_world).tolist()))
+    for t in (-0.02, 0.013):
+        np.testing.assert_allclose(
+            course.into(told_, meant).nodes(t), geom.transform(turned, course.nodes(t)), atol=2e-4
+        )
+    assert course.into(told_, told_).move is course.move
+
+
 def test_what_flies_far_stays_at_the_end_of_the_scale() -> None:
     assert Course.way(np.array([[9.0, -9.0, 0.00012]]), np.zeros((1, 3))).tolist() == [[32767, -32767, 1]]
 

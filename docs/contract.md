@@ -225,6 +225,8 @@ Its types stand in `contract/crash.py`.
 - **Rows** of `Course.move` are those of `Structure.nodes`, of `strain` and `gone` those of `Structure.shells`; `Structure.node_ids` and `Part.id` are the numbers
   of the deck. `move` counts in steps of 0.1 mm and reaches 3.27 m.
 - **What a part looks like** is `Part.look`, by its makers' word for it; `Part.outside` is measured in depth pictures from 26 sides, windows open to the eye.
+- **What the car weighs** is what its deck gives it, dummies and payload of the deck included. `Impact.load` is what comes on top until it weighs as much as the
+  tested one. `Part.mass_kg` is that of the elements alone.
 - **An experiment** is another `Impact`: speed, obstacle, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
   every part whose card has the density and the stiffness of steel.
 - **Signals** are `wall_force_x` in N on the obstacle, `accel:<sensor>:x` in m/s^2 along the axes of the sensor, which turn with the car,
