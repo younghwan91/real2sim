@@ -83,7 +83,8 @@ def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, 
         _fact("plate", PLATE, 100 * frames.plate_share or None, "%", BY_THE_RENDERER),
     ]
     keys = ("id", "say", "value", "real", "unit", "measured_by")
-    return [{key: fact[key] for key in keys} for fact in made if fact and fact["value"] is not None][:MOST]
+    known = [{key: fact[key] for key in keys} for fact in made if fact and fact["value"] is not None][:MOST]
+    return known if far else [fact | {"measured_by": BY_THE_ENGINE} for fact in known]  # nobody followed the film
 
 
 def _fact(name: str, say: names.Say, value: float | None, unit: str, by: names.Say) -> Record:

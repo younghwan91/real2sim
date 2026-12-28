@@ -64,6 +64,14 @@ def film(runs: Path, scene_id: str, name: str) -> Path:
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
+def on_its_way(runs: Path, job: str) -> Record:
+    """What a run is about that the page has started; how it goes comes with its events."""
+    asked = jobs.read(runs, job)
+    return {key: asked[key] for key in ("draft", "at_most_usd", "started")} | {
+        "title": _title(runs / job, asked["recipe"])
+    }
+
+
 def prepare(runs: Path, made: set[str]) -> None:
     """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
     which that is done, or did not work."""
@@ -121,7 +129,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": title(folder, card["recipe"])}
+    return card and card | {"title": _title(folder, card["recipe"])}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -161,7 +169,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
             if soft
             else ["compare", "move", "lab"],  # the browser draws and moves nothing that bends yet
             "known": _known(folder, record["recipe"]),
-            "drawn": _drawn(record, refs["clip"]),
+            "drawn": _origin(record, refs["clip"]) in record["steps"],
             "job": None,
             "progress": None,
         }
@@ -174,7 +182,7 @@ def _job_card(folder: Path, state: str) -> Record:
     job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
     return {
         "id": folder.name,
-        "title": title(folder, job["recipe"]),
+        "title": _title(folder, job["recipe"]),
         "recipe": job["recipe"],
         "kind": "rigid",
         "state": state,
@@ -220,7 +228,7 @@ def _went_wrong(folder: Path) -> bool:
     return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
 
 
-def title(folder: Path, recipe: str) -> dict[str, str]:
+def _title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
     return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
 
@@ -229,15 +237,6 @@ def _known(folder: Path, recipe: str) -> bool:
     """Whether a person knows this scene: an example, or one that somebody made of a video. The others are trials of the project."""
     file = PROJECT / "recipes" / f"{recipe}.toml"
     return recipe in TITLES or (folder / "job.json").exists() or (file.exists() and is_draft(file))
-
-
-def _drawn(record: Record, clip: str) -> bool:
-    """Whether the film itself was made by a program: it comes from a step and not from outside."""
-    while (producer := clip.partition(".")[0]) in record["steps"]:
-        if not (before := record["steps"][producer]["inputs"].get("clip")):
-            return True
-        clip = before
-    return False
 
 
 # --- what belongs to a scene -----------------------------------------------------------------------
@@ -292,11 +291,33 @@ def _kept_back(folder: Path, record: Record, ref: str) -> bool:
     return source.get("holdout", False) or is_holdout(path) or not path.exists()
 
 
+def _origin(record: Record, clip: str) -> str:
+    """Where a film comes from: an input of the recipe, or the step that drew it."""
+    producer = clip.partition(".")[0]
+    while before := record["steps"].get(producer, {"inputs": {}})["inputs"].get("clip"):
+        producer = before.partition(".")[0]
+    return producer
+
+
 def _measured(record: Record, refs: dict[str, str]) -> set[str]:
-    """All poses that a step read together with this film or this simulation: so they are not those of another take."""
-    ours = {refs["clip"], refs["rollout"]}
-    steps = [step["inputs"] for step in record["steps"].values()]
-    return {inputs["poses"] for inputs in steps if "poses" in inputs and ours & set(inputs.values())}
+    """All poses of the scene's own take: those that a step read together with this film or this simulation. When none did, those that
+    hang on the same film."""
+    ours, inputs = {refs["clip"], refs["rollout"]}, [step["inputs"] for step in record["steps"].values()]
+    if together := {its["poses"] for its in inputs if "poses" in its and ours & set(its.values())}:
+        return together
+    hanging, more = set(), {_origin(record, refs["clip"])}
+    while more:
+        hanging |= more
+        needs = {
+            name: {ref.partition(".")[0] for ref in step["inputs"].values()} for name, step in record["steps"].items()
+        }
+        more = {name for name, its in needs.items() if its & hanging} - hanging
+    made = [
+        (name, output, its)
+        for name in hanging
+        for output, its in (record["steps"].get(name, {}).get("outputs") or {}).items()
+    ]
+    return {f"{name}.{output}" for name, output, its in made if its["type"] == Poses.TYPE}
 
 
 def _followed(folder: Path, record: Record, refs: dict[str, str]) -> Path | None:

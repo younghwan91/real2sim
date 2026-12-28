@@ -1,0 +1,159 @@
+"""Who computes a try, and how it stands: this computer, two at a time (`desk.py`), or one that is rented for it (`away.py`).
+
+The scene as it was exists twice. Its film was computed without the furniture that stands around, and so is the try without any change. Every
+other try has a room that holds things, and is compared with the unchanged scene in such a room: like with like.
+"""
+
+from __future__ import annotations
+
+import atexit
+import shutil
+import tempfile
+import threading
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from .. import kept
+from . import away
+from . import desk as line
+from .changes import changed
+from .lab import Lab, name_of, paced, read, shelve, write
+from .words import BROKE, BROKE_OFF, Say
+
+IN_ROOM = {
+    "room": True
+}  # the unchanged scene in a room that holds things; no person asks for it, `asked.plain` does not know it
+WITHOUT_ASKING_S = 60.0  # what takes longer is not computed before somebody asks for it
+
+_desk: line.Desk | None = None
+_opening = threading.Lock()
+_broken: set[str] = set()  # their process died; asked for again they run again
+
+
+def unchanged(its: Lab) -> dict[str, Any]:
+    """The scene as it was, as tries are compared with it."""
+    return IN_ROOM if its.case.room else {}
+
+
+def prepare(its: Lab, changes: dict[str, Any]) -> str:
+    """The name of the try with these changes. What cannot be is refused, and what its engine needs is on the shelf."""
+    name = name_of(its, changes)
+    if not (its.folder / name / "asked.json").exists():
+        its.folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=its.folder, prefix=".") as made:
+            here = Path(made) / name
+            shelve(its, here, changed(its.case, changes, here))
+            write(here / "asked.json", {"changes": changes})
+            shutil.rmtree(its.folder / name, ignore_errors=True)
+            here.rename(its.folder / name)
+    return name
+
+
+def compute(its: Lab, first: Sequence[str], later: Sequence[str] = (), at_most_usd: Any = None) -> None:
+    """Those of these tries that nobody has computed yet. `first`: somebody waits for just these. Renting a computer needs a sum."""
+    as_it_was(its)
+    ranks = dict.fromkeys(later, line.LATER) | dict.fromkeys(first, line.FIRST)
+    if its.here:
+        original = prepare(its, unchanged(its))
+        for name, rank in (ranks | {original: line.FIRST}).items():
+            _ask(its, "compute", name, original, rank)
+    elif left := [name for name in ranks if not _is_done(its, name) and state(its, name) in ("stopped", "failed")]:
+        away.rent(its, left, at_most_usd)
+
+
+def as_it_was(its: Lab) -> str:
+    """The unchanged scene without its room, as its film had it: computed at once when that is quick. When the engine is elsewhere the run
+    that is shown is that very one, and only has to be measured."""
+    name = prepare(its, {})
+    if not its.here:
+        _ask(its, "measure", name, name, rollout=str(its.parts["rollout"]))
+    elif (paced(its) or its.seconds) <= WITHOUT_ASKING_S:
+        _ask(its, "compute", name, name)
+    else:
+        return name
+    if its.ruler.real is not None and not (file := luck_file(its)).exists():
+        task = {"do": "luck", "runs": str(its.runs), "scene": its.id, "original": name, "file": file.name}
+        _open().ask(file.name, task, line.LAST, after=name)
+    return name
+
+
+def luck_file(its: Lab) -> Path:
+    return its.folder / f"luck-{name_of(its, {})}.json"
+
+
+def state(its: Lab, name: str) -> str:
+    """done, failed, waiting, running, or stopped: nobody is at it."""
+    if done := read(its.folder / name / "done.json"):
+        return done["state"]
+    if now := _open().state(name):
+        return now
+    if name in _broken:
+        return "failed"
+    there = None if its.here else away.state(its, name)
+    if there != "done":
+        return there or "stopped"
+    _ask(its, "measure", name, as_it_was(its), rollout=str(away.rollout(its, name)))
+    return "running"
+
+
+def why(its: Lab, name: str) -> Say | None:
+    """Why a try failed."""
+    if done := read(its.folder / name / "done.json"):
+        return done["why"]
+    if state(its, name) != "failed":
+        return None
+    return BROKE_OFF if name in _broken else BROKE
+
+
+def stop(its: Lab, names: Sequence[str]) -> None:
+    for name in names:
+        _open().stop(name)
+    if not its.here:
+        away.stop(its, names)
+
+
+def left_s(its: Lab, names: Sequence[str]) -> float:
+    """About how long it takes until all of these are done."""
+    left = [name for name in names if state(its, name) in ("waiting", "running")]
+    if not its.here:
+        return away.left_s(its, left)
+    return -(-len(left) // line.HANDS) * (paced(its) or 0)
+
+
+def close() -> None:
+    """End all that is being computed on this computer."""
+    global _desk
+    with _opening:
+        if _desk:
+            _desk.close()
+        _desk = None
+
+
+atexit.register(close)
+
+
+def _ask(its: Lab, do: str, name: str, original: str, rank: int = line.FIRST, **more: str) -> None:
+    """Put it in line, behind the scene as it was, unless it is done."""
+    if not _is_done(its, name):
+        _broken.discard(name)
+        task = {"do": do, "runs": str(its.runs), "scene": its.id, "name": name, "original": original} | more
+        _open().ask(name, task, rank, after=None if name == original else original)
+
+
+def _is_done(its: Lab, name: str) -> bool:
+    return (its.folder / name / "done.json").exists()
+
+
+def _open() -> line.Desk:
+    global _desk
+    with _opening:
+        if _desk is None:
+            log = kept("tries", "worker.log")
+            _desk = line.Desk(lambda: line.Hand(log), _ended)
+        return _desk
+
+
+def _ended(name: str, _: Mapping[str, Any], whole: bool) -> None:
+    if not whole:
+        _broken.add(name)

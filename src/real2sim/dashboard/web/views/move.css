@@ -67,9 +67,24 @@
   right: var(--s-3);
 }
 
-.move-hint {
+.move-held {
+  top: auto;
+  bottom: var(--s-3);
+}
+
+.move-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--control);
   margin-top: var(--s-2);
   color: var(--ink-quiet);
+}
+
+.move-note {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
 }
 
 .move-things {

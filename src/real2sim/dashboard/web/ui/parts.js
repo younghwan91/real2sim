@@ -6,6 +6,7 @@ export { Chips, Segmented, Tabs } from "./choice.js";
 export { Dialog } from "./dialog.js";
 export { Drop } from "./drop.js";
 export { NumberField, TextField } from "./field.js";
+export { Halves } from "./halves.js";
 export { Icon } from "./icon.js";
 export { Link } from "./link.js";
 export { Menu } from "./menu.js";

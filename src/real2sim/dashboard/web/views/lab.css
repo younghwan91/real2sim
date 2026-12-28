@@ -161,7 +161,32 @@
   font-weight: var(--fw-strong);
 }
 
+/* alone.js */
+
+.lab-changes {
+  display: grid;
+  gap: var(--s-1);
+  font-weight: var(--fw-strong);
+}
+
 /* found.js */
+
+.lab-making {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  color: var(--ink-quiet);
+}
+
+.lab-making > progress {
+  grid-column: 1;
+}
+
+.lab-making > .button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
 
 .lab-verdict {
   display: grid;
@@ -217,7 +242,8 @@
   text-align: left;
 }
 
-.lab-facts thead th {
+.lab-facts thead th,
+.lab-facts td {
   white-space: nowrap;
 }
 
@@ -348,6 +374,20 @@
 .lab-picture {
   width: 100%;
   height: 100%;
+}
+
+/* over the side of the run while there is no picture of it */
+.lab-missing {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  width: 50%;
+  justify-items: center;
+  padding: var(--s-4);
+  color: var(--stage-ink-quiet);
+  text-align: center;
+  translate: 0 -50%;
 }
 
 .lab-side {
