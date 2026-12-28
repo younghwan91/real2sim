@@ -17,18 +17,18 @@ from real2sim.intake.film import Film
 W, H, COUNT, FPS, HIT = 640, 360, 90, 30.0, 40
 
 
-def film(ball: np.ndarray, arm: np.ndarray | None = None) -> Film:
+def film(ball: np.ndarray, arm: np.ndarray | None = None, hit: int = HIT, y: int = 230) -> Film:
     """A ball at these places, and a block that slides on when it is hit, on a table with some grain. `arm`: how far one reaches in from the left."""
     rng = np.random.default_rng(0)
     table = np.full((H, W, 3), (170, 130, 90)) + rng.normal(0, 5, (H, W, 1)).repeat(3, 2)
     pictures = []
     for number, x in enumerate(ball):
         picture = np.clip(table, 0, 255).astype(np.uint8).copy()
-        slides = round(40 * min(max(number - HIT, 0) / 12, 1))
+        slides = round(40 * min(max(number - hit, 0) / 12, 1))
         cv2.rectangle(picture, (330 + slides, 170), (380 + slides, 250), (30, 90, 150), cv2.FILLED)
         if arm is not None:
             cv2.line(picture, (-40, 240), (round(arm[number]), 225), (214, 164, 138), 34)
-        cv2.circle(picture, (round(x), 230), 24, (220, 60, 40), cv2.FILLED)
+        cv2.circle(picture, (round(x), y), 24, (220, 60, 40), cv2.FILLED)
         pictures.append(np.clip(picture + rng.normal(0, 1.5, picture.shape), 0, 255).astype(np.uint8))
     frames = np.stack(pictures)
     return Film(Path("ball.mp4"), (W, H), FPS, 0, frames, frames, {}, [])
@@ -57,6 +57,12 @@ def test_a_ball_that_comes_to_rest_was_moved_by_no_motor(ball: np.ndarray, comes
 def test_what_goes_on_until_the_end_is_moved_by_something() -> None:
     turns = 200 + 100 * np.sin(2 * np.pi * (np.arange(COUNT) - HIT + 11.25) / 45)
     assert seen(film(turns))[0] == ("driver", False)
+
+
+def test_what_rolls_in_is_no_turntable_that_was_switched_on_late() -> None:
+    """It touches the block on its way, slowly, and leaves the picture on the other side."""
+    its = film(np.concatenate([np.full(20, -100), np.arange(-30, 720, 5)]), hit=20 + 68, y=262)
+    assert look._begun_late(its, look.find_event(its.small, its.fps)) is None
 
 
 COMES, LETS_GO = 14, 32  # the pictures in which a hand brings the ball in, and lets go of it

@@ -163,7 +163,10 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
     wants what pushes to move from the first picture on. So the film is used from when it turns: that picture, and what happens from there on."""
     if any(thing.role == "driver" for thing in event.things) or len(event.things) < 2:
         return None
-    starts, hit = sorted(thing.first for thing in event.things)[:2]
+    turns, pushed = sorted(event.things, key=lambda thing: thing.first)[:2]
+    if turns.hidden:
+        return None  # it has rolled in
+    starts, hit = turns.first, pushed.first
     for wait in EVEN_S:  # not from every picture does the finder see it turn
         begin = starts + round(wait * seen.fps)
         if hit - begin < BEFORE_HIT_S * seen.fps:
