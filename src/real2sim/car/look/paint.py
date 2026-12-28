@@ -153,9 +153,9 @@ INSIDE = ("seat", "dash", "trim_light", "headliner", "paint_inner", "steel", "en
           "lamp_body", "lamp_rear", "brake", "support", "obstacle")  # fmt: skip
 
 
-def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
-    """What a camera beside the car tells: materials, their pictures in `folder`, and what is to be noted. `when`: the pictures that are
-    compared with trial drawings."""
+def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object], float]:
+    """What a camera beside the car tells: materials, their pictures in `folder`, what is to be noted, and by how much the lamps are brighter
+    than the look has them. `when`: the pictures that are compared with trial drawings."""
     groups, look = studio.worn.skin.groups, studio.look
     drawn = [studio.trials(t) | {"name": studio.names(t), "square": studio.square(t), "film": studio.pictures[n]}
              for n, t in zip(when, studio.times[when].tolist())]  # fmt: skip
@@ -192,11 +192,13 @@ def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str,
         found |= {
             f"car/{g}": replace(look.materials[f"car/{g}"], base_color_texture="wheels.png") for g in ("rim", "tyre")
         }
-    return found, notes
+    return found, notes, 1.0
 
 
-def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
-    """What a camera below the car tells: a picture for every material that one sees from there. All sheets are read as one map, as the camera
+def underneath(
+    studio: Studio, folder: Path, when: Iterable[int]
+) -> tuple[dict[str, Material], dict[str, object], float]:
+    """What a camera below the car tells, as `beside`: a picture for every material that one sees from there. All sheets are read as one map, as the camera
     sees them, and the map is divided among the materials; where one hides another, the hidden one goes on as it is beside that place."""
     skin, camera, p, look = studio.worn.skin, studio.camera, studio.look.camera, studio.look
     height, width = (round(m / SPRAY) for m in (BELOW[3] - BELOW[2], BELOW[1] - BELOW[0]))
@@ -240,6 +242,8 @@ def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[
         np.maximum(_filled(white, known), FAINT * usual),
         _held(look),
     )
+    brighter = _brighter(share[known & lit])
+    share /= brighter
     owner = np.full((height, width), -1)
     owner[on] = skin.group[shown.triangle[on]]
     found = {}
@@ -247,12 +251,12 @@ def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[
         its = known & lit & (owner == skin.groups.index(group))
         if its.sum() * SPRAY**2 > SMALL:
             _save(folder / f"below_{group}.png", _possible(_filled(share, its)))
+            # What it mirrors is in the picture already
             found[f"car/{group}"] = replace(look.materials[f"car/{group}"], base_color_texture=f"below_{group}.png",
-                                            base_color=share[its].mean(0).tolist())  # fmt: skip
-    return found, {
-        "seen_from_below_m2": round(float(known.sum() * SPRAY**2), 2),
-        "painted": sorted(k.removeprefix("car/") for k in found),
-    }
+                                            base_color=share[its].mean(0).tolist(), ior=1.0, metallic=0.0, coat=0.0)  # fmt: skip
+    notes = {"seen_from_below_m2": round(float(known.sum() * SPRAY**2), 2), "brighter": round(brighter, 2),
+             "painted": sorted(k.removeprefix("car/") for k in found)}  # fmt: skip
+    return found, notes, brighter
 
 
 def _filled(picture: np.ndarray, known: np.ndarray) -> np.ndarray:
@@ -354,12 +358,18 @@ def wheels(studio: Studio, chalk: np.ndarray) -> np.ndarray:
 
 def _paper(light: np.ndarray, white: np.ndarray, held: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
     """The share of the light that comes back. A channel that was full may have been more: the nearer it is to the most that it can hold, the
-    more it goes with the best of the three."""
+    more it goes with the colour beside it in the spectrum, green for red and blue. When all three were full it was white."""
     share = light / white
     full = np.clip((held(light) - FULL) / (1 - FULL), 0, 1)
-    best = share.max(-1, keepdims=True)
-    best = np.where(full.min(-1, keepdims=True) > 0.5, np.maximum(best, PAPER), best)
-    return share + full * (best - share)
+    red, green, blue = np.moveaxis(share, -1, 0)
+    beside = np.stack([green, (red + blue) / 2, green], -1)
+    beside = np.where(full.min(-1, keepdims=True) > 0.5, np.maximum(beside, PAPER), beside)
+    return share + full * np.maximum(beside - share, 0)
+
+
+def _brighter(share: np.ndarray) -> float:
+    """By how much the lamps have to be brighter than computed, so that nothing of what is seen (P, 3) sends back more than white paper."""
+    return max(1.0, float(np.percentile(share.max(-1), 98)) / PAPER)
 
 
 def _possible(share: np.ndarray) -> np.ndarray:

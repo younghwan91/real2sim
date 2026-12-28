@@ -79,6 +79,7 @@ def paint(job: Job) -> None:
     studio = Studio(worn, impact, camera, look, before, clip.read(0, before[-1] + 1)[before], job.params["samples"])
     picks = np.unique(np.linspace(0, len(before) - 1, job.params["compared"]).round().astype(int))
     told = underneath if studio.below else beside
-    found, notes = told(studio, textures, picks.tolist())
-    job.save("appearance", replace(look, materials=look.materials | found))
+    found, notes, brighter = told(studio, textures, picks.tolist())
+    lights = [replace(light, radiance=[brighter * r for r in light.radiance]) for light in look.lights]
+    job.save("appearance", replace(look, materials=look.materials | found, lights=lights))
     job.note(pictures=len(before), **notes)

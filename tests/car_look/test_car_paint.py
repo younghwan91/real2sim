@@ -21,9 +21,12 @@ def test_the_paint_is_found_beside_lamps_that_are_mirrored_in_the_wrong_place():
 
 def test_a_channel_that_was_full_goes_with_the_others():
     look = Appearance(camera=CameraProfile(limit=[0.47, 0.93, 0.87]))
-    held, white = paint._held(look), np.full((1, 4, 3), 1.09)
-    light = np.array([[[0.47, 0.90, 0.85], [0.47, 0.93, 0.87], [0.2, 0.03, 0.05], [0.47, 0.93, 0.55]]])
-    paper, blown, red, yellow = paint._possible(paint._paper(light, white, held))[0]
+    held = paint._held(look)
+    light = np.array(
+        [[[0.47, 0.90, 0.85], [0.47, 0.93, 0.87], [0.2, 0.03, 0.05], [0.47, 0.93, 0.55], [0.46, 0.5, 0.65]]]
+    )
+    paper, blown, red, yellow, sky = paint._possible(paint._paper(light, np.full((1, 5, 3), 1.09), held))[0]
+    assert np.allclose(sky, np.array([0.5, 0.5, 0.65]) / 1.09, atol=0.01)  # a bluish white does not turn pink
     assert np.ptp(paper) < 0.09 and paper.min() > 0.75
     assert np.abs(blown - paint.PAPER).max() < 0.01
     assert np.allclose(red, light[0, 2] / 1.09)
@@ -37,6 +40,12 @@ def test_white_under_more_light_than_computed_stays_white():
         and np.allclose(red, [0.6, 0.1, 0.05])
         and black.min() > 0
     )
+
+
+def test_white_paper_tells_how_bright_the_lamps_are():
+    share = np.full((1000, 3), 0.2)
+    share[:100] = [1.1, 1.2, 1.19]
+    assert abs(paint._brighter(share) * paint.PAPER - 1.2) < 1e-6 and paint._brighter(share[100:]) == 1
 
 
 def test_what_nobody_saw_goes_on_as_it_is_beside_it():
