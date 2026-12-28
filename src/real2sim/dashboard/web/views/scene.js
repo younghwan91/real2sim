@@ -6,7 +6,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { say, t, useAnswer } from "../state.js";
-import { Link, Lost } from "../ui/parts.js";
+import { Lost, Tabs } from "../ui/parts.js";
 
 const TABS = /** @type {const} */ ([
   { tab: "compare", word: "scene.compare", load: () => import("./compare.js") },
@@ -27,9 +27,7 @@ export function Scene({ id, tab }) {
   return html`
     <div class="scene-head">
       <h1>${say(scene.title)}</h1>
-      <nav class="tabs">
-        ${TABS.map((one) => html`<${Link} to=${`/scene/${id}/${one.tab}`} aria-current=${one.tab === tab ? "page" : null}>${t(one.word)}<//>`)}
-      </nav>
+      <${Tabs} label=${say(scene.title)} places=${TABS.map((one) => ({ to: `/scene/${id}/${one.tab}`, say: t(one.word), here: one.tab === tab }))} />
     </div>
     <div class="scene" style=${{ "--film": `${width} / ${height}` }}>
       <div class="stage"><${Stage} key=${id} scene=${scene} /></div>
