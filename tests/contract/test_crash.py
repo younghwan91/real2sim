@@ -240,14 +240,38 @@ def test_an_engine_that_begins_shortly_before_the_touch_gets_a_run_up() -> None:
 
 
 def test_a_course_moves_into_the_world_of_another_camera() -> None:
+    """There the car drives another way over the floor, 3 cm beside, with its nose up, towards a wall that leans: the course is turned and
+    shifted, and stays upright and on the floor."""
     course, told_ = crash(), told()
-    turned = geom.pose_to_mat([3.0, -1.0, 0.0], geom.rotvec_to_quat([0, 0, 0.3]))
-    meant = told(obstacle=wall(T_world=(turned @ told_.obstacle.T_world).tolist()))
-    for t in (-0.02, 0.013):
-        np.testing.assert_allclose(
-            course.into(told_, meant).nodes(t), geom.transform(turned, course.nodes(t)), atol=2e-4
-        )
-    assert course.into(told_, told_).move is course.move
+    way = geom.quat_to_mat(geom.rotvec_to_quat([0, 0, 0.3]))
+    leans = geom.pose_to_mat(
+        way @ [2.0, 5.97, 0.0], geom.mat_to_quat(way @ geom.quat_to_mat(geom.rotvec_to_quat([0, 0.0084, 0])))
+    )
+    car = geom.pose_to_mat(
+        way @ [1.99, 6.0, 0.0], geom.mat_to_quat(way @ geom.quat_to_mat(geom.rotvec_to_quat([0, -0.01, 0])))
+    )
+    meant = told(T_world_car=car, obstacle=wall(T_world=leans.tolist()))
+    moved = course.into(told_, meant)
+    assert np.abs(meant.obstacle.depth(moved.nodes(0.0)).max()) < 1e-4, "it reaches the wall at the first touch"
+    turned = [way @ x for x in (course.nodes(0.0) - course.nodes(0.0)[0])]
+    np.testing.assert_allclose(moved.nodes(0.0) - moved.nodes(0.0)[0], turned, atol=2e-4)
+    np.testing.assert_allclose(
+        moved.nodes(0.013) - moved.nodes(0.0), (course.nodes(0.013) - course.nodes(0.0)) @ way.T, atol=2e-4
+    )
+    np.testing.assert_allclose(moved.nodes(0.0)[:, 2], course.nodes(0.0)[:, 2], atol=1e-4)
+    np.testing.assert_allclose(
+        moved.nodes(0.0) @ way[:, 1], course.nodes(0.0)[:, 1], atol=2e-4
+    )  # where the filmed car drives
+    same = course.into(told_, told_)
+    np.testing.assert_allclose(same.nodes(0.013), course.nodes(0.013), atol=2e-4)
+
+
+def test_how_deep_a_point_is_in_an_obstacle() -> None:
+    at = geom.pose_to_mat([2.0, 1.0, 0.0], geom.rotvec_to_quat([0, 0, np.pi / 2])).tolist()
+    points = np.array([[2.0, 0.9, 0.5], [2.0, 1.2, 0.5], [2.2, 1.2, 0.5], [0.4, 1.2, 0.5]])
+    np.testing.assert_allclose(wall(T_world=at).depth(points), [-0.1, 0.2, 0.2, -np.inf])
+    pole = Obstacle("pole", at, [0.5, 2.0], 0.6)
+    np.testing.assert_allclose(pole.depth(points), [-0.1, 0.2, 0.2 - (0.25 - np.sqrt(0.25**2 - 0.2**2)), -np.inf])
 
 
 def test_what_flies_far_stays_at_the_end_of_the_scale() -> None:

@@ -192,6 +192,14 @@ class Obstacle:
     size_m: list[float]  # wall and block: depth, width, height; pole: diameter, height
     friction: float
 
+    def depth(self, points: np.ndarray) -> np.ndarray:
+        """(N,) m, how far behind its front points (N, 3) of the world are, along its +x: below 0 before it, -inf where they pass beside. Of
+        a thing on its way to it the largest is 0 at the first touch."""
+        x, y, _ = np.moveaxis(geom.transform(geom.invert(self.T_world), points), -1, 0)
+        half = (self.size_m[0] if self.kind == "pole" else self.size_m[1]) / 2
+        front = half - np.sqrt(np.maximum(half**2 - y**2, 0.0)) if self.kind == "pole" else 0.0
+        return np.where(np.abs(y) < half, x - front, -np.inf)
+
     def overlap(self, structure: Structure, T_world_car: np.ndarray) -> float:
         """Share of the car's width that has it straight ahead, 0 to 1."""
         across = geom.transform(geom.invert(self.T_world), geom.transform(T_world_car, structure.nodes))[:, 1]
@@ -404,13 +412,22 @@ class Course(Artifact):
         return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
     def into(self, told: Impact, meant: Impact) -> Course:
-        """The same course in the world of another impact: the obstacle of the one that the engine was `told` stands where that of the
-        other does. So a camera that is measured once more moves a course and does not ask for a new one."""
-        T = np.asarray(meant.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
-        move = self.move
-        if not np.allclose(T[:3, :3], np.eye(3), atol=1e-6):
-            move = np.stack([np.clip(np.rint(row @ T[:3, :3].T), -32767, 32767).astype(np.int16) for row in self.move])
-        return replace(self, x0=geom.transform(T, self.x0).astype(np.float32), move=move)
+        """The same course in the world of another impact than the one that its engine was `told`, for a camera that is measured once more.
+
+        It stays upright and on the floor: it is turned about the vertical into the way of the other and shifted beside its car, and along the
+        way it is where it reaches the obstacle at the first touch. How its car stands on its springs stays as the engine has it."""
+        was, way = told.ahead(), meant.ahead()
+        c, s = was[:2] @ way[:2], was[0] * way[1] - was[1] * way[0]
+        turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        here = [np.asarray(its.T_world_car)[:3, 3] * [1.0, 1.0, 0.0] for its in (told, meant)]
+        shift, touch = here[1] - turn @ here[0], self.nodes(0.0) @ turn.T
+        for _ in range(3):  # a round obstacle is reached elsewhere when the car has moved
+            shift = (
+                shift
+                - meant.obstacle.depth(touch + shift).max() / (way @ np.asarray(meant.obstacle.T_world)[:3, 0]) * way
+            )
+        move = np.stack([np.clip(np.rint(row @ turn.T), -32767, 32767).astype(np.int16) for row in self.move])
+        return replace(self, x0=(self.x0 @ turn.T + shift).astype(np.float32), move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""

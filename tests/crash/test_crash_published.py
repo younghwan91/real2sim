@@ -62,7 +62,7 @@ def test_it_lies_over_the_car_of_the_film(car: Structure, told: Impact, made: Co
         ({"askew": 0.05}, "other_way"),
         ({"change": {"yield:steel": 1.1}}, "other_experiment"),
         ({"load": [Load("a load of bricks", 100.0, [-3, 0, 0.5])]}, "other_load"),
-        ({"obstacle": lambda o: replace(o, T_world=(np.array(o.T_world) + np.outer([1, 0, 0, 0], [0, 0, 0, 0.1])).tolist())}, "other_place"),
+        ({"obstacle": lambda o: replace(o, T_world=(np.array(o.T_world) + np.outer([0, 1, 0, 0], [0, 0, 0, 0.1])).tolist())}, "other_place"),
     ],
 )  # fmt: skip
 def test_another_crash_is_refused(car: Structure, told: Impact, made: Course, change: dict, code: str) -> None:
