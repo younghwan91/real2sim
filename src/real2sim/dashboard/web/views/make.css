@@ -1,0 +1,557 @@
+/* Only names that begin with `make-`; values from css/tokens.css. */
+
+/* --- the first step --- */
+
+.make-begin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--beside);
+  gap: var(--s-5);
+  margin-block: var(--s-5) var(--s-6);
+}
+
+.make-give {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s-4);
+}
+
+.make-give > .drop,
+.make-sending {
+  aspect-ratio: 16 / 9;
+  max-height: max(100dvh - var(--around), var(--around));
+  width: 100%;
+}
+
+.make-sending {
+  align-content: center;
+  gap: var(--s-4);
+}
+
+.make-rules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s-4);
+}
+
+.make-sketch {
+  width: 100%;
+  color: var(--ink-quiet);
+}
+
+.make-sketch .thing {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
+.make-rules li {
+  display: flex;
+  gap: var(--s-3);
+  padding-block: var(--s-2);
+}
+
+.make-rules li > .icon {
+  color: var(--accent);
+}
+
+.make-begun {
+  display: grid;
+  gap: var(--s-3);
+  max-width: var(--card-least);
+}
+
+.make-begun li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding-block: var(--s-2);
+}
+
+.make-begun li + li {
+  border-top: var(--hair) solid var(--line);
+}
+
+.make-begun a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  text-decoration: none;
+}
+
+.make-begun .stage {
+  flex: none;
+  width: calc(var(--control) * 2.4);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-1);
+}
+
+.make-begun img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.make-begun a > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.make-begun + .make-begun {
+  margin-top: var(--s-6);
+}
+
+/* --- the film and the questions beside it: `.scene` with its stage --- */
+
+.make-stage > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* has the shape of the film, whatever shape the stage has */
+.make-picture {
+  position: relative;
+  height: 100%;
+  aspect-ratio: var(--film);
+}
+
+.make-picture > * {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.make-picture > svg:focus-visible {
+  outline-offset: calc(-1 * var(--bold));
+}
+
+.make-picture.drawing > svg {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.make-veil {
+  fill: var(--dim);
+}
+
+.make-thing {
+  fill: transparent;
+  stroke: var(--stage-ink);
+  stroke-width: var(--bold);
+  vector-effect: non-scaling-stroke;
+}
+
+.make-thing.chosen {
+  stroke: var(--stage-accent);
+  stroke-width: calc(2 * var(--bold));
+}
+
+.make-thing.aside,
+.make-wall {
+  stroke-dasharray: 6 5;
+}
+
+.make-wall,
+.make-drawn {
+  fill: none;
+  stroke: var(--stage-accent);
+  stroke-width: calc(1.5 * var(--bold));
+  vector-effect: non-scaling-stroke;
+}
+
+.make-end {
+  fill: var(--stage-accent);
+}
+
+.make-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s-2);
+}
+
+/* a question in one line */
+.make-settled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: var(--control);
+  padding: var(--s-1) var(--s-4);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  text-align: left;
+}
+
+.make-settled > strong,
+.make-settled > span {
+  flex: 1;
+}
+
+.make-settled > strong {
+  font-weight: var(--fw-strong);
+}
+
+.make-settled > img {
+  width: var(--control);
+  height: calc(var(--control) - 2 * var(--s-2));
+  object-fit: contain;
+}
+
+.make-settled > .icon,
+.make-settled.to-come {
+  color: var(--ink-quiet);
+}
+
+/* the open one */
+.make-questions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+}
+
+.make-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-2);
+  background: var(--card);
+}
+
+.make-open:focus {
+  outline: none;
+}
+
+.make-open > .segmented {
+  justify-self: start;
+}
+
+.make-open h3 {
+  margin-top: var(--s-2);
+  font-size: var(--fs-text);
+}
+
+.make-checks li {
+  display: flex;
+  gap: var(--s-3);
+  padding-block: var(--s-1);
+}
+
+.make-checks li > i,
+.make-run i {
+  flex: none;
+  width: var(--sign);
+  height: var(--sign);
+  background: radial-gradient(var(--rim) 0 12%, transparent 0) center;
+}
+
+.make-checks li.waiting {
+  color: var(--ink-quiet);
+}
+
+.make-checks li.good > .icon {
+  color: var(--accent);
+}
+
+.make-checks li.doubt > .icon {
+  color: var(--warn);
+}
+
+.make-checks li.bad > .icon {
+  color: var(--bad);
+}
+
+.make-checks li small {
+  display: block;
+}
+
+.make-things {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--control) * 1.9), 1fr));
+  gap: var(--s-2);
+}
+
+.make-things > button {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: calc(var(--control) * 2.6);
+  padding: var(--s-2);
+  border: var(--hair) solid transparent;
+  border-radius: var(--r-1);
+  background: var(--sunken);
+  font-size: var(--fs-small);
+  text-wrap: balance;
+}
+
+.make-things > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.make-things img {
+  max-height: calc(var(--control) * 1.6);
+  object-fit: contain;
+}
+
+.make-things.many {
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--control) * 1.4), 1fr));
+}
+
+.make-things.many > button {
+  min-height: calc(var(--control) * 2);
+}
+
+.make-things.many img {
+  max-height: var(--control);
+}
+
+.make-things > .make-add {
+  border-color: var(--rim);
+  background: none;
+}
+
+.make-things.small > button {
+  min-height: var(--control);
+}
+
+.make-things.small img {
+  max-height: calc(var(--control) * 0.8);
+  opacity: 0.7;
+}
+
+.make-chosen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.make-aside > p {
+  margin-bottom: var(--s-2);
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.make-cuts {
+  display: flex;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--sunken);
+}
+
+.make-cuts > img {
+  min-width: 0;
+  max-height: calc(var(--control) * 2.4);
+  object-fit: contain;
+}
+
+.make-alike {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-quiet);
+}
+
+.make-edges {
+  justify-self: center;
+  width: calc(var(--control) * 3.4);
+  color: var(--ink-quiet);
+}
+
+.make-edges > .lit {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+
+.make-few {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-1);
+}
+
+.make-few > .button {
+  margin-left: calc(-1 * var(--s-3));
+}
+
+.make-edge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.make-edge > span:first-child {
+  flex: 1;
+}
+
+.make-exact > summary {
+  min-height: var(--control);
+  align-content: center;
+  color: var(--ink-quiet);
+  cursor: pointer;
+}
+
+.make-exact > p {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.make-how {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  padding-left: var(--s-4);
+  list-style: decimal;
+}
+
+.make-how code {
+  display: block;
+  margin-top: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--card);
+}
+
+/* the whole of a long film, what is not used is dark */
+.make-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.make-strip {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-1);
+}
+
+.make-strip > img {
+  width: 100%;
+  min-height: var(--control);
+  object-fit: cover;
+}
+
+.make-strip::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    var(--veil) calc(var(--from) * 100%),
+    transparent 0 calc(var(--to) * 100%),
+    var(--veil) 0
+  );
+  content: "";
+}
+
+/* --- while it is made --- */
+
+.make-run {
+  display: grid;
+  margin-top: var(--s-2);
+}
+
+.make-run button,
+.make-run div {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  text-align: left;
+}
+
+.make-run span:not(.spin) {
+  flex: 1;
+}
+
+.make-run small {
+  white-space: nowrap;
+}
+
+.make-run button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.make-run .icon {
+  color: var(--ink-quiet);
+}
+
+.make-run .waiting,
+.make-run .skipped,
+.make-run .stopped {
+  color: var(--ink-quiet);
+}
+
+.make-run .running {
+  font-weight: var(--fw-strong);
+}
+
+.make-run .refused .icon,
+.make-run .failed .icon {
+  color: var(--bad);
+}
+
+@media (hover: hover) {
+  .make-settled:hover,
+  .make-run button:hover {
+    background: var(--hover);
+  }
+
+  .make-things > button:hover {
+    border-color: var(--field);
+  }
+
+  .make-begun a:hover strong {
+    color: var(--accent);
+  }
+
+  .make-thing:hover {
+    fill: var(--hover);
+  }
+}
+
+@media (width < 900px) {
+  .make-begin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the picture is the question: it stays in the window while one answers, an upright one with half the height at most, and the open question comes
+     right under it */
+  .make-stage.stage {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    width: 100%;
+    height: min((100vw - 2 * var(--edge)) / var(--film), 45dvh);
+    aspect-ratio: auto;
+  }
+
+  .make-open {
+    scroll-margin-top: calc(min((100vw - 2 * var(--edge)) / var(--film), 45dvh) + var(--s-3));
+  }
+
+  .make-open > .segmented {
+    justify-self: stretch;
+  }
+
+  /* nothing stands between the two */
+  .make-beside {
+    grid-row: under / beside;
+  }
+}
