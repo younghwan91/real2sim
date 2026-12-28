@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 import look
 import pytest
 from playwright.sync_api import expect
-from states import card
+from states import BEGUN, card
+
+from real2sim.dashboard.drafts import takes
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Route
@@ -114,6 +116,54 @@ def test_on_a_phone_the_film_in_the_middle_of_the_window_plays(phone: Page, scen
     phone.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
     look.until(phone, f"{PLAYS}.indexOf(true) >= 2")
     assert phone.evaluate(f"{PLAYS}.filter(Boolean).length") == 1
+
+
+def _begun(page: Page, drafts: list[dict[str, Any]]) -> None:
+    its = {"drafts": drafts, "refused": [], "takes": [], "works": takes.works()}
+    page.route("**/api/drafts", lambda route: route.fulfill(json=its))
+
+
+def test_somebody_without_a_video_sees_what_works_and_begins_with_the_example(page: Page) -> None:
+    _begun(page, [])
+    page.route("**/api/drafts/example", lambda route: route.fulfill(json={"id": "one"}, status=201))
+    page.route("**/api/drafts/one", lambda route: None)  # what comes of it is not asked here
+    page.goto("/")
+    expect(page.locator(".home-works")).to_contain_text(takes.works()["en"])
+    page.get_by_role("button", name="Try it with an example").click()
+    page.wait_for_url("**/new/one")
+    page.go_back()
+    page.get_by_role("link", name="What works today").click()
+    page.wait_for_url("**/new")
+
+
+def test_what_was_begun_leads_back_and_can_be_forgotten(page: Page) -> None:
+    drafts = [
+        BEGUN[0] | {"id": "stopped", "state": "ready", "job": "run-1", "ended": "stopped", "title": {"en": "Stopped"}},
+        BEGUN[0] | {"id": "failed", "job": "run-2", "ended": "failed", "title": {"en": "Failed"}},
+    ]
+    _answer(page, [card("Without a film", state="failed", job="run-3")])
+    _begun(page, drafts)
+    gone: list[str] = []
+
+    def forget(route: Route) -> None:
+        gone.append(route.request.method)
+        drafts.pop(0)
+        route.fulfill(json={})
+
+    page.route("**/api/drafts/stopped", forget)
+    page.goto("/")
+    begun = page.locator(".home-draft")
+    expect(begun).to_have_count(3)
+    ways = {
+        one.locator("strong").inner_text(): one.locator("a").get_attribute("href").removeprefix("/key")
+        for one in begun.all()
+    }
+    assert ways == {"Stopped": "/new/stopped", "Failed": "/job/run-2", "Without a film": "/job/run-3"}
+    page.get_by_role("button", name="Forget Stopped").click()
+    page.get_by_role("dialog", name="Forget Stopped?").get_by_role("button", name="Forget it").click()
+    expect(begun).to_have_count(2)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert gone == ["DELETE"]
 
 
 def test_a_page_that_lost_a_script_on_the_way_loads_again(browser: Browser, address: str) -> None:

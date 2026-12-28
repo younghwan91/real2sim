@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { send, upload } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { handed } from "../../ui/drop.js";
-import { Button, Dialog, Drop, Icon, Link, Lost } from "../../ui/parts.js";
+import { Button, Drop, Icon, Link, Lost } from "../../ui/parts.js";
+import { Forget } from "./forget.js";
 import { useSteps } from "./head.js";
 import { Sketch } from "./sketch.js";
 
@@ -76,11 +77,6 @@ export function Begin() {
 /** Videos that are here already, each with the way to it and the way to be rid of its copy. @param {{title: string, films: Begun[], ask: () => void}} props */
 function Films({ title, films, ask }) {
   const [asked, setAsked] = useState(/** @type {Begun | null} */ (null));
-  const forget = async () => {
-    await send(`drafts/${asked?.id}`, {}, "DELETE");
-    setAsked(null);
-    ask();
-  };
   return html`
     <section class="make-begun">
       <h2>${title}</h2>
@@ -95,12 +91,7 @@ function Films({ title, films, ask }) {
           </li>
         `)}
       </ul>
-      ${asked && html`
-        <${Dialog} title=${t("make.forget_title", { name: say(asked.title) })} onClose=${() => setAsked(null)}
-          actions=${html`<${Button} onPress=${() => setAsked(null)}>${t("common.cancel")}<//><${Button} kind="main" onPress=${forget}>${t("make.forget_yes")}<//>`}>
-          <p>${t("make.forget_what")}</p>
-        <//>
-      `}
+      ${asked && html`<${Forget} film=${asked} onClose=${() => setAsked(null)} onGone=${ask} />`}
     </section>
   `;
 }

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from made_up_run import SLOW
 
+from real2sim.dashboard.drafts import takes
+
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
@@ -155,18 +157,21 @@ BEGUN = [
     {"id": f"fall-{state}", "title": says, "state": state, "made": f"2026-12-28T0{hour}:02:03.456Z", "picture": picture}
     for hour, (state, picture, says) in enumerate(
         [
-            ("ready", "/web/icon.svg", {"en": "fall", "ko": "떨어지는 공"}),
-            ("open", "/web/icon.svg", {"en": "IMG_2041", "ko": "IMG_2041"}),
+            ("ready", "web/icon.svg", {"en": "fall", "ko": "떨어지는 공"}),
+            ("open", "web/icon.svg", {"en": "IMG_2041", "ko": "IMG_2041"}),
             ("looking", None, {"en": "A video with a long name from a phone", "ko": "휴대폰에서 온 이름이 긴 영상"}),
             ("open", None, {"en": "The oldest", "ko": "가장 오래된 것"}),
         ][::-1]
     )
 ]
+BEGUN[2] |= {"job": "one", "ended": "failed"}
 
 STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
-    State("home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN}}),
+    State(
+        "home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN, "works": takes.works()}}
+    ),
     State(
         "home-libraries",
         "/",

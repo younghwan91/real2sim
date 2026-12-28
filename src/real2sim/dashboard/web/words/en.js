@@ -65,7 +65,6 @@ export default {
   },
   home: {
     title: "Turn a video into a simulation",
-    which: "Which videos work?",
     go_on: "Go on with",
     open: "A few questions are left",
     ready: "Ready to be made",
