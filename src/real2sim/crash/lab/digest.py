@@ -24,6 +24,7 @@ RAILS = "thickness:front rails"  # the one change of the car itself that the pag
 
 LEAST_S = 0.02  # after the standstill: before that the front has not sprung back
 OFF_M = 0.05  # that a course may stand beside its own impact at the first touch
+OFF_SPEED = 0.15  # of the speed: by so much may the sensors in the cabin tell another change of it than its nodes
 
 
 def level(impact: Impact) -> np.ndarray:
@@ -81,6 +82,10 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
     faces, _ = car.faces()
     rows = np.unique(faces).astype(np.int32)
     strain = per_node(car, rows)
+    curves = measure.curves(seen, clock, way, speed)
+    felt, lost = float(curves["decel"].sum()) / HZ, float(speed[0] - speed[-1])
+    if abs(felt - lost) > OFF_SPEED * speed[0]:
+        raise Refused("sensors_disagree", f"the cabin lost {lost:.1f} m/s, and its sensors felt {felt:.1f}")
     torn = np.flatnonzero(np.isfinite(course.gone))
     return Digest(
         rows=rows,
@@ -89,7 +94,7 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
         cabin=np.stack([seen.cabin(at) for at in t]),
         move=np.stack([Course.way(seen.nodes(at, rows), car.nodes[rows]) for at in t]),
         strain=np.stack([np.rint(255 * strain(course.strained(at))).astype(np.uint8) for at in t]),
-        curves=measure.curves(seen, clock, way, speed),
+        curves=curves,
         gone={"face": torn, "way": np.interp(course.gone[torn], clock, np.maximum.accumulate(way))},
         stop=len(steps),
         setting=setting(car, impact, course),

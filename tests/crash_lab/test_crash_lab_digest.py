@@ -69,6 +69,15 @@ def test_shaking_too_fast_for_the_filter_is_not_taken_for_braking(car, crash, di
     assert off[20:-20].max() < 2  # not in the 10 ms at both ends
 
 
+def test_sensors_that_tell_another_crash_are_refused(car, crash):
+    impact, course = crash(15.0)
+    turned_round = {
+        name: its * [[1], [-1]] if name.startswith("accel") else its for name, its in course.signals.items()
+    }
+    with pytest.raises(Refused, match="sensors_disagree"):
+        digest(car, replace(course, signals=turned_round), impact)
+
+
 def test_a_course_that_ends_too_early_is_refused(car, crash, digested):
     its = digested(15.0)
     for end in (0.03, its.t[its.stop] + 0.01):  # it still goes ahead; it has not sprung back
