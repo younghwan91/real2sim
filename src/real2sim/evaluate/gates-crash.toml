@@ -318,6 +318,49 @@ metrics = ["run/contact_share", "run/gone_share", "run/fastest"]
 how = "largest contact energy over the kinetic energy at the start (makers 0.06, published 0.12), the share of the elements that have torn off, and the fastest node that still belongs to the car, over the speed at the touch"
 source = "signs of a run that holds together by luck"
 
+# --- a second course, with steel that was fitted ------------------------------------------------------------------------------------------------
+# Course A is the car as its makers published it. It is scored first, on every line, and its score is always shown.
+#
+# Course B is A with the numbers below changed until the cabin goes its way in the film. They are named here before A exists, so that nobody can
+# choose them by what A gets wrong. The fit reads the lines in `reads` and nothing else: no channel, no other line, no other film. Settings of the engine, the
+# weights, the touch, place and speed stay those of A. Every course that the fit has tried is listed with its number and what it scored on `reads`.
+#
+# WHAT B PROVES, AND WHAT NOT. The report writes one of four words behind every line of B:
+#   fitted     the fit saw it, or it is another number of the same curve
+#   follows    another instrument saw the same motion. The accelerometers of the rear cross-member say what the film says, within 6 mm: when the
+#              cabin's way is fitted the speeds come right by themselves, whatever is wrong with the front. They are no check of B
+#   half       it follows in part: force on the wall is what stops the mass whose way was fitted, and what is crushed for good is what was crushed
+#              less a few centimetres of spring
+#   checked    the fit could not know it
+#
+# THREE THINGS THAT WOULD FOOL US, and what is asked for against each. Where one is not met there is no B, and A counts:
+#   - Softer steel can hide an engine that makes energy or elements that are too stiff. So A has to keep every line of [[run]], and its cabin has
+#     to go as in the makers' own LS-DYNA run within `makers_most`, the line on the cabin. An engine that does not is repaired first, on that run
+#   - One curve tells one number. Two of them can always be traded for each other, so there is one, and not the two that would be allowed
+#   - A number at a bound is no result
+#
+# The sealed test is computed with A and with B before its film is opened. B counts if there is a B; both are shown.
+
+[fit]
+reads = ["film/cabin_rms_share"]
+fitted = ["film/cabin_rms_share", "film/crush_off_share", "film/stop_off_ms"]
+follows = ["lab/speed_left", "lab/speed_right"]
+half = ["film/back_off_share", "crash/six_rms_mm", "crash/most_off_mm", "lab/force", "lab/force_end_off_ms"]
+checked = ["film/rise_off_share", "film/fender_rms_mm", "film/bonnet_rms_mm", "lab/engine_top", "lab/force_peak_off_share", "run/energy_off_share", "run/hourglass_share", "run/added_mass_share"]
+makers_most = 0.05
+courses_most = 6
+
+[[fit.number]]
+name = "strength of the steel at the speed of the crash"
+how = "one factor on the flow stress of every steel part, on top of the deck's; not on foam, plastic, rubber or glass"
+published = 1.0
+low = 0.75
+high = 1.05
+source = """The deck lets all its steels, from 180 to 1000 MPa, grow stronger with the speed at which they are bent by one rule, 1 + (rate / 8000)^(1/8):
+1.58 times as strong at 100 per second. The tensile tests behind the deck were slow ones, so this is its least known number. The constants that are usual for
+crushed tubes of mild steel, 6844 and 3.91, give 1.34, which is 0.85 of the deck's. Dual phase and TRIP steels grow by less than 1.2 (Huh et al., 2008), 0.76
+of it. 1.66 would be the most that is told of a flow stress."""
+
 # --- the sealed test, 6059, the same car at 40 km/h ------------------------------------------------------------------------------------------
 # Scored once, by the lead, with the car model, the engine's settings and the camera's method of 5677 unchanged. It counts as predicted when at least five of
 # these six hold. Five are lines from above in shares or milliseconds, so they mean the same at another speed; all of them come from the film alone, so

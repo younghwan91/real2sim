@@ -47,3 +47,16 @@ def test_what_is_only_told_has_no_limit() -> None:
     told = [name for line in SETS["told"] for name in line["metrics"]]
     assert not set(told) & set(NAMES) and len(told) == len(set(told))
     assert not any("limit" in line for line in SETS["told"])
+
+
+def test_every_line_has_one_word_for_what_a_fitted_course_proves() -> None:
+    fit = SETS["fit"]
+    words = [name for word in ("fitted", "follows", "half", "checked") for name in fit[word]]
+    assert sorted(words) == sorted(NAMES)
+    assert set(fit["reads"]) <= set(fit["fitted"]) and all(name.startswith("film/") for name in fit["fitted"])
+
+
+def test_a_fitted_number_has_bounds_that_were_written_before() -> None:
+    assert len(SETS["fit"]["number"]) == 1
+    for number in SETS["fit"]["number"]:
+        assert number["low"] < number["published"] < number["high"] and number["how"] and number["source"]
