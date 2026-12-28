@@ -58,11 +58,14 @@ def test_every_refusal_has_words_or_is_named_as_one_from_inside() -> None:
     assert not INSIDE & set(says.REFUSED)
 
 
-@pytest.mark.parametrize(
-    "recipe", [*sorted((RECIPES / "chains").glob("*.toml")), RECIPES / "offline.toml"], ids=lambda path: path.stem
-)
-def test_every_step_has_a_name(recipe: Path) -> None:
-    used = {step["use"] for step in tomllib.loads(recipe.read_text())["steps"].values() if step.get("use")}
+@pytest.mark.parametrize("recipe", ["chains/rigid", "chains/soft", "offline"])
+def test_every_step_has_a_name(recipe: str) -> None:
+    """Of what somebody can make here; no crash is among it."""
+    used = {
+        step["use"]
+        for step in tomllib.loads((RECIPES / f"{recipe}.toml").read_text())["steps"].values()
+        if step.get("use")
+    }
     assert used <= set(says.STEPS)
 
 
