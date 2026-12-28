@@ -311,8 +311,8 @@ class Impact(Artifact):
 class Course(Artifact):
     """How every node went and what gave way, as an engine computed it in one run.
 
-    `x0` and `move` have the rows of `Structure.nodes`, `strain` and `gone` those of `Structure.shells`. The rows before the first touch
-    are those of `Impact.before`.
+    `x0` and `move` have the rows of `Structure.nodes`, `strain` and `gone` those of `Structure.shells`. It begins as early as the film
+    that it is laid beside, see `with_run_up`.
     """
 
     TYPE: ClassVar[str] = "course"

@@ -219,7 +219,8 @@ Its types stand in `contract/crash.py`.
 - **Two clocks.** `Clip.t`, `Camera.t` and `Frames.t` are 0 in the first picture. `Course.t` is 0 at the first touch: the moment at which the foremost point,
   going on at its speed, reaches the face of the obstacle. Geometry finds it, never curves laid over each other. `Impact.touch_s` is that moment on the clock of
   the clip, and a picture taken at `t` shows `course.nodes(impact.since(t))`.
-- **Before the touch** everybody has the same car: `Impact.before(structure, t)` rolls it towards the obstacle. An engine's rows up to 0 are these.
+- **Before the touch** the car rolls towards the obstacle, `Impact.before(structure, t)`. An engine begins a moment before the touch and a film earlier:
+  `Course.with_run_up` puts rows before an engine's first one, with the car as the engine has it there and its wheels turning.
 - **Nothing after the touch comes from the film.** `crash.camera` reads pictures from before it. The engine gets `archive`, `structure` and `impact`, once.
 - **Rows** of `Course.move` are those of `Structure.nodes`, of `strain` and `gone` those of `Structure.shells`; `Structure.node_ids` and `Part.id` are the numbers
   of the deck. `move` counts in steps of 0.1 mm and reaches 3.27 m.
