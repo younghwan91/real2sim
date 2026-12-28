@@ -16,7 +16,7 @@ from itertools import chain
 import cv2
 import numpy as np
 
-from ..contract import Assets, Camera, Poses
+from ..contract import Assets, Camera, Poses, geom
 from ..contract.mesh import read_obj
 from .fill import away_from, carry_over, continued, smooth
 
@@ -83,15 +83,8 @@ def top_of(camera: Camera, assets: Assets) -> np.ndarray:
     width, height = camera.size
     y, x = np.mgrid[:height, :width] + 0.5
     rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
-    seen = rays[..., 2] < 0
-    if assets.support:
-        eye, corners = camera.T()[:3, 3], np.array(assets.support)
-        places = eye[:2] - rays[..., :2] * (eye[2] / np.where(seen, rays[..., 2], -1))[..., None]
-        for corner, along in zip(
-            corners, np.roll(corners, -1, 0) - corners
-        ):  # counter-clockwise: the table lies to the left
-            seen &= along[0] * (places[..., 1] - corner[1]) > along[1] * (places[..., 0] - corner[0])
-    return seen
+    eye, down = camera.T()[:3, 3], np.where(rays[..., 2] < 0, rays[..., 2], np.nan)
+    return np.isfinite(down) & geom.over(assets.support, eye[:2] - rays[..., :2] * (eye[2] / down)[..., None])
 
 
 def table_of(camera: Camera, assets: Assets, poses: Poses | None) -> np.ndarray:

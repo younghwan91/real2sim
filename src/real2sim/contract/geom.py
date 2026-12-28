@@ -15,6 +15,7 @@ Conventions (spec `r2s/1`), used in every artifact:
 from __future__ import annotations
 
 import itertools
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -146,6 +147,15 @@ def invert(T: np.ndarray) -> np.ndarray:
 def transform(T: np.ndarray, points: np.ndarray) -> np.ndarray:
     """Apply one 4x4 transform to (..., 3) points."""
     return np.asarray(points) @ T[:3, :3].T + T[:3, 3]
+
+
+def over(outline: Sequence[Sequence[float]], points: np.ndarray) -> np.ndarray:
+    """(...,) which of these points (..., 2 or 3) lie over a table top with this convex outline, (x, y) counter-clockwise seen from above. An empty
+    one has no end."""
+    corners = np.asarray(outline, float).reshape(-1, 2)
+    ways = [(corner, after - corner) for corner, after in zip(corners, np.roll(corners, -1, 0))]
+    left = [way[0] * (points[..., 1] - y) >= way[1] * (points[..., 0] - x) for (x, y), way in ways]
+    return np.all(left, axis=0) if left else np.ones(points.shape[:-1], bool)
 
 
 def look_at(eye: np.ndarray, target: np.ndarray, up: tuple[float, float, float] = (0.0, 0.0, 1.0)) -> np.ndarray:

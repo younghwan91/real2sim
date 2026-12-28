@@ -7,7 +7,7 @@ import pytest
 
 from real2sim.contract import geom, mesh
 from real2sim.plate.background import background
-from real2sim.plate.table import table_of
+from real2sim.plate.table import table_of, top_of
 from real2sim.things.table import far_end, top
 
 GAP = 0.15  # m
@@ -48,6 +48,14 @@ def test_the_table_ends_where_one_sees_it_end(rolled):
     assert [np.polyval(line, x) for x in (0, 640)] == pytest.approx(_end(rolled)[:, 1], abs=0.5)
     after = np.roll(corners, -1, 0) - corners
     assert (np.cross(np.c_[after, np.zeros(4)], np.c_[np.roll(after, -1, 0), np.zeros(4)])[:, 2] > 0).all()
+
+
+def test_all_that_is_seen_of_the_table_lies_on_it_and_all_of_it_in_front_of_the_camera(rolled):
+    """The drawing lays the photograph on the table from the camera. A corner behind that turns the photograph inside out, and no lamp fits it."""
+    camera, assets, _ = _without_the_wall(rolled, (71, 72))
+    assert camera.project(np.c_[np.array(assets.support), np.zeros(4)])[1].min() > 0.05
+    y, x = np.mgrid[:360, :640] + 0.5
+    assert top_of(camera, assets)[y - np.interp(x, *_end(rolled).T) > 1].all()
 
 
 def test_from_plank_to_plank_no_table_ends(rolled):
