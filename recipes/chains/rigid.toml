@@ -74,7 +74,7 @@ use = "light.fit"
 inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "track", appearance = "plate" }
 params = { still = ["$still", "$rest"] }
 
-[steps.frames] # on Modal: about 0.0012 USD per frame. Some alone: --set frames.frames=[80,128], four stills: --set frames.pick=[0,60,150,239]
+[steps.frames] # on Modal about 0.0012 USD per frame. A part of them: --set frames.frames=[80,128], or those of the sheet: --set 'frames.pick=$sheet'
 use = "render.frames"
 inputs = { assets = "light", camera = "register", appearance = "light", rollout = "roll" }
 
