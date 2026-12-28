@@ -20,6 +20,7 @@ from real2sim.contract import (
     ObjectInfo,
     Params,
     Poses,
+    Pull,
     Quantity,
     Report,
     Robot,
@@ -128,6 +129,7 @@ def values(tmp_path: Path) -> dict:
             plate=np.ones((SIZE[1], SIZE[0], 3), np.float32),
             plate_count=np.ones((SIZE[1], SIZE[0]), int),
         ),
+        "pull": Pull("strap", "cube", (0, 1), (1.3, 0.1), (0.6, 0.1), np.array([[2, 4]]), *np.full((3, 1), 0.1)),
         "frames": Frames(tmp_path / "images", SIZE, t, "plate", 0.8, 0.2, renderer="test@1", seconds_per_frame=0.1),
         "report": Report(
             {"psnr_db": 30.0, "lpips": None},

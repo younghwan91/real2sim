@@ -289,18 +289,24 @@ def _squeeze(scene: Scene, x: Array) -> Array:
     return volume(x, scene.soft.cells) / volume(scene.soft.x, scene.soft.cells)
 
 
+def _from_above(soft: Soft, x: Array) -> Array:
+    """(S, 2, 2) the mean stretch and turn of the body, seen from above: row vectors at rest times this are those of now."""
+    middled = lambda at: at[..., :2] - at[..., :2].mean(-2, keepdims=True)
+    return np.linalg.pinv(middled(soft.x)) @ middled(x)
+
+
 def _cube(scene: Scene, run: Run, marks: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.55, 0.6)) -> dict:
     s, side = scene.soft, scene.note["side"]
     low, top = s.x[:, 2] < 1e-9, s.x[:, 2] > side - 1e-9
     squeezed = 1 - (run.x[:, top, 2].mean(1) - run.x[:, low, 2].mean(1)) / side
-    rows = []
+    flat, rows = _from_above(s, run.x), []
     for mark in marks:
         near = np.abs(squeezed - mark) < 0.012
         if near.sum() < 3:
             continue
         # contact forces flicker from step to step: a straight line through the neighbourhood, read at the mark
         force = np.polyval(np.polyfit(squeezed[near] - mark, run.force[near, 1], 1), 0.0)
-        wide = np.median(np.ptp(run.x[near][:, :, 0], axis=1)) / side
+        wide = np.sqrt(np.median(np.linalg.det(flat[near])))  # the plates do not hold the cube: it may turn
         stress, lateral = truth.squeezed(s.young, s.poisson, s.law, 1 - mark)
         rows.append(
             {
@@ -313,7 +319,9 @@ def _cube(scene: Scene, run: Run, marks: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4
             }
         )
     smallest = [float(_squeeze(scene, x).min()) for x in run.x[:: max(1, len(run.x) // 60)]]
-    return {"rows": rows, "smallest_cell": min(smallest), "reached": float(squeezed.max())}
+    last = flat[-1]
+    turned = np.degrees(np.arctan2(last[0, 1] - last[1, 0], np.trace(last)))
+    return {"rows": rows, "smallest_cell": min(smallest), "reached": float(squeezed.max()), "turned_deg": float(turned)}
 
 
 def _beam(scene: Scene, run: Run) -> dict:

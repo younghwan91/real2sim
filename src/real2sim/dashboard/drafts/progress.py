@@ -166,9 +166,10 @@ def _public(text: str) -> str:
 
 
 def _read(file: Path) -> dict[str, Any] | None:
+    """None: it is not there, or nobody can read it."""
     try:
         return json.loads(file.read_text())
-    except FileNotFoundError:
+    except (OSError, ValueError):
         return None
 
 

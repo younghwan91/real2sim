@@ -4,7 +4,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
-import { hands } from "../../stage/hands.js";
+import { useHands } from "../../stage/hands.js";
 import { laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
@@ -143,9 +143,10 @@ export function Picture({ scene }) {
 
   const slide = (/** @type {number} */ x) => (line.value = Math.min(1, Math.max(0, x / canvas.current.clientWidth)));
   const wipes = look.value === "over";
+  const held = useHands({ slide: wipes ? slide : undefined });
   return html`
     <video ref=${video} hidden></video>
-    <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${wipes ? hands({ slide }) : {}}></canvas>
+    <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${held}></canvas>
     <${Sides} drawn=${scene.drawn} />
     ${missing.value !== null && html`<p class="lab-missing" role="status">${missing.value || html`<span class="spin"></span>`}</p>`}
     ${wipes && html`<${Line} />`}

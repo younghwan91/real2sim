@@ -63,7 +63,7 @@ def hang(
     # 1/s^2 for a band 1 m wide: `Rope.twist` under the whole weight over the thing's inertia about the upward axis
     back = geom.GRAVITY / (12 * length * (up @ axes) ** 2 @ asset.inertia)
     used = t >= t0 - 1e-9
-    above, thick = _held(mesh.read_obj(assets.visual_path(asset.id)), up)
+    above, thick, _ = held(mesh.read_obj(assets.visual_path(asset.id)), up)
     # A loop around a bar hangs in two strands as far apart as the bar is thick, see `Rope.width`
     told = float(np.sqrt(3) * thick) if width == "bar" else width
     seen = t[used] - t0, np.unwrap(off[used, 2]), even[used], back
@@ -74,7 +74,7 @@ def hang(
         )
     turned = geom.quat_mul(geom.rotvec_to_quat([0, 0, yaw]), turned)
     up = geom.quat_to_mat(turned)[2]
-    above = _held(mesh.read_obj(assets.visual_path(asset.id)), up)[0]
+    above = held(mesh.read_obj(assets.visual_path(asset.id)), up)[0]
     rows = np.append(t0, t[t > t0 + 1e-6])
     hand = Rope(rope, asset.id, (up * above).tolist(), [], 0.0, float(rows[-1]), width=width, turn=flat,
                 **({"stretch": stretch, "length": length} if stretch > 1 else {}))  # fmt: skip
@@ -176,23 +176,25 @@ def _local(t: np.ndarray, pos: np.ndarray, now: float, swings: np.ndarray) -> tu
     return *found[:3], errors @ errors.swapaxes(1, 2), (left**2).sum(0) / max(len(near) - 4, 1)
 
 
-def _held(shape: mesh.Mesh, up: np.ndarray) -> tuple[float, float]:
+def held(shape: mesh.Mesh, up: np.ndarray) -> tuple[float, float, np.ndarray]:
     """How far above the centre of mass the strap holds: at the underside of the highest bar on the vertical through it, or
-    on top of a thing without one. There the thing hangs still in the tilt that was measured. And how thick that bar is from one
-    side to the other, m; 0 without one."""
+    on top of a thing without one. There the thing hangs still in the tilt that was measured. How thick that bar is from one
+    side to the other, m; 0 without one. And the level direction (3,) in which the bar goes on."""
     levels = _crossings(shape, np.zeros(3), up)
     levels = levels[levels[:, 0] > 0]
     under, over = levels[levels[:, 1] < 0, 0], levels[levels[:, 1] > 0, 0]
     if not len(over):
         raise Refused("not_held", "the drawn mesh does not enclose its centre of mass")
+    one = np.cross(up, np.eye(3)[np.abs(up).argmin()])
+    one /= np.linalg.norm(one)
     if not len(under):
-        return float(over.max()), 0.0
-    middle, one = (under.max() + over.max()) / 2 * up, np.cross(up, np.eye(3)[np.abs(up).argmin()])
-    one, thick = one / np.linalg.norm(one), []
-    for turn in np.radians(np.arange(0, 180, 3)):
-        sides = _crossings(shape, middle, np.cos(turn) * one + np.sin(turn) * np.cross(up, one))[:, 0]
+        return float(over.max()), 0.0, one
+    middle, other, thick = (under.max() + over.max()) / 2 * up, np.cross(up, one), []
+    ways = [np.cos(turn) * one + np.sin(turn) * other for turn in np.radians(np.arange(0, 180, 3))]
+    for way in ways:
+        sides = _crossings(shape, middle, way)[:, 0]
         thick.append(sides[sides > 0].min(initial=np.inf) - sides[sides < 0].max(initial=-np.inf))
-    return float(under.max()), float(min(thick))
+    return float(under.max()), float(min(thick)), np.cross(up, ways[int(np.argmin(thick))])
 
 
 def _crossings(shape: mesh.Mesh, start: np.ndarray, way: np.ndarray) -> np.ndarray:

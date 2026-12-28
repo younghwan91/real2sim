@@ -39,18 +39,44 @@ def test_a_side_is_cut_to_the_pictures_that_both_have(pair: tuple[Clip, Frames],
     assert all(close(level, grey) for *_, level in pictures)
 
 
+def halves(both: np.ndarray, high: int = coded.H) -> tuple[np.ndarray, np.ndarray]:
+    return both[:high], both[-high:]
+
+
 def test_one_film_holds_both_sides_real_above_simulated(pair: tuple[Clip, Frames]) -> None:
     pictures = media.read_video(films.file(*pair, "both.mp4"))
-    assert pictures.shape[1:] == (2 * coded.H, coded.W, 3) and len(pictures) == LAST - FIRST + 1
+    assert pictures.shape[1:] == (2 * coded.H + films.SEAM, coded.W, 3) and len(pictures) == LAST - FIRST + 1
     for number, both in enumerate(pictures, FIRST):
-        above, below = coded.read(both[: coded.H]), coded.read(both[coded.H :])
+        above, below = (coded.read(half) for half in halves(both))
         assert above[:2] == below[:2] == (number, number)
         assert close(above[2], coded.FILM) and close(below[2], coded.DRAWING)
 
 
 def test_its_first_picture_is_there_before_the_film(pair: tuple[Clip, Frames]) -> None:
     both = media.read_image(films.file(*pair, "both.jpg"))
-    assert [coded.read(half)[:2] for half in np.split(both, 2)] == [(FIRST, FIRST)] * 2
+    assert [coded.read(half)[:2] for half in halves(both)] == [(FIRST, FIRST)] * 2
+
+
+def test_the_two_sides_do_not_run_into_each_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Colour is kept more coarsely than brightness, and whoever scales a picture looks at the rows beside it."""
+    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    orange, blue = (np.full((128, 256, 3), colour, np.uint8) for colour in ((220, 120, 30), (30, 60, 200)))
+    clip, frames = plain(tmp_path, orange, blue)
+    for name in ("both.mp4", "both.jpg"):
+        path = films.file(clip, frames, name)
+        both = media.read_image(path) if path.suffix == ".jpg" else media.read_video(path)[1]
+        for half, colour in zip(halves(both, 128), (orange, blue), strict=True):
+            assert np.abs(half.astype(int) - colour).max() <= 3, name
+
+
+def plain(folder: Path, real: np.ndarray, drawn: np.ndarray) -> tuple[Clip, Frames]:
+    """A film of three equal pictures, and three equal drawings."""
+    media.write_video(folder / "real.mp4", np.stack([real] * 3), 30, crf=1)
+    (folder / "images").mkdir()
+    for k in range(3):
+        media.write_image(folder / "images" / f"{k:06d}.png", drawn)
+    size, t = real.shape[1::-1], np.arange(3) / 30
+    return Clip(folder / "real.mp4", size, t), Frames(folder / "images", size, t)
 
 
 @pytest.mark.parametrize("name", ["both.mp4", "real.mp4", "simulated.mp4", "preview.mp4"])
@@ -74,7 +100,7 @@ def test_a_drawing_of_every_second_picture_keeps_the_time(tmp_path: Path, pair: 
     every_second = coded.drawing(tmp_path / "half", range(0, 40, 2))
     film = films.file(clip, every_second, "both.mp4")
     assert films.rate(every_second) == 15 and media.probe(film)["fps"] == 15
-    assert [coded.read(both[: coded.H])[0] for both in media.read_video(film)] == list(range(0, 40, 2))
+    assert [coded.read(halves(both)[0])[0] for both in media.read_video(film)] == list(range(0, 40, 2))
 
 
 def test_the_preview_shows_the_event_with_both_sides_beside_each_other(pair: tuple[Clip, Frames]) -> None:
@@ -116,15 +142,9 @@ def test_colours_come_back_as_they_were(tmp_path: Path, monkeypatch: pytest.Monk
         (90, 60, 40),
     ]
     picture = np.repeat(np.repeat(np.uint8(colours).reshape(2, 4, 3), 64, 0), 64, 1)
-    media.write_video(tmp_path / "real.mp4", np.stack([picture] * 3), 30, crf=1)
-    (tmp_path / "images").mkdir()
-    for k in range(3):
-        media.write_image(tmp_path / "images" / f"{k:06d}.png", picture)
-    t = np.arange(3) / 30
-    clip, frames = Clip(tmp_path / "real.mp4", (256, 128), t), Frames(tmp_path / "images", (256, 128), t)
-    both = media.read_video(films.file(clip, frames, "both.mp4"))[1].astype(int)
-    middles = both[32::64, 32::64].reshape(2, 8, 3)
-    assert np.abs(middles - colours).max() <= 3
+    both = media.read_video(films.file(*plain(tmp_path, picture, picture), "both.mp4"))[1].astype(int)
+    for half in halves(both, 128):
+        assert np.abs(half[32::64, 32::64].reshape(8, 3) - colours).max() <= 3
 
 
 def test_a_film_is_made_once_however_many_ask(pair: tuple[Clip, Frames], monkeypatch: pytest.MonkeyPatch) -> None:

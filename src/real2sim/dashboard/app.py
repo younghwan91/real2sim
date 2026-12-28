@@ -208,13 +208,6 @@ def draft_file(request: Request) -> Response:
     return guard.file(drafts.file(request.path_params["id"], request.path_params["name"]))
 
 
-def job(job_id: str) -> dict[str, Any]:
-    """What a run is about; how it goes comes from its events."""
-    about = jobs.read(runs(), job_id)
-    its = {key: about[key] for key in ("draft", "at_most_usd", "started")}
-    return its | {"title": scenes.title(runs() / job_id, about["recipe"])}
-
-
 def job_events(request: Request) -> Response:
     job = request.path_params["id"]
     jobs.read(runs(), job)
@@ -266,7 +259,7 @@ API = [
     ask("/drafts/{id}", drafts.read),
     Route("/drafts/{id}/{name}", draft_file),
     tell("/jobs", of_runs(jobs.start), status=201),
-    ask("/jobs/{id}", job),
+    ask("/jobs/{id}", of_runs(scenes.on_its_way)),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
     ask("/jobs/{id}/stop", of_runs(jobs.stop, "person"), "POST"),
