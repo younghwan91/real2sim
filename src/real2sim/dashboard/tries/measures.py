@@ -221,3 +221,25 @@ HAPPENS: list[tuple[str, Callable[[see.Motion], Any], Say]] = [
     ("last_falls", lambda m: _time(m, _falls(m).max(initial=-np.inf)), {"en": "The last one falls", "ko": "마지막으로 쓰러짐"}),
     ("rests", lambda m: _time(m, see.all_rest(m)), {"en": "All are at rest", "ko": "모두 멈춤"}),
 ]  # fmt: skip
+
+
+# --- which of many is nearest ----------------------------------------------------------------------
+
+
+def nearest(
+    points: Sequence[tuple[float, float | None]], luck: float | None, least: float = -np.inf, most: float = np.inf
+) -> dict[str, Any] | None:
+    """Which value is nearest to the film, of (value, how far it is), and whether one can say so.
+
+    `kind`: `nearest`, one value is; `alike`, several are, because they differ by less than `luck`; `flat`, all of them are, so that the
+    film cannot tell. `edge`: the best lies at this end of what was tried, and what is beyond it was not, unless nothing can be beyond
+    `least` and `most`. A run that broke is None."""
+    known = sorted((value, far) for value, far in points if far is not None)
+    if len(known) < 2:
+        return None
+    best = min(far for _, far in known)
+    near = [value for value, far in known if far <= best + (luck or 0.0)]
+    kind = "flat" if len(near) == len(known) else "alike" if len(near) > 1 else "nearest"
+    ends = {"low": (known[0][0], known[0][0] > least), "high": (known[-1][0], known[-1][0] < most)}
+    edge = next((name for name, (end, more) in ends.items() if end in near and more), None)
+    return {"kind": kind, "values": near, "far": best, "edge": edge if kind != "flat" else None}
