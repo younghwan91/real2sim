@@ -172,7 +172,8 @@ def test_a_round_that_the_server_has_forgotten(browser: Browser, address: str, s
         page.keyboard.press("ArrowLeft")
         page.get_by_text(over["en"]).wait_for()
         page.unroute("**/api/quiz/*/0")
-        page.get_by_role("button", name="Try again").click()
+        with page.expect_response("**/api/quiz"):  # until then the pair of the old round is still there
+            page.get_by_role("button", name="Try again").click()
         step(page, 1)
         page.keyboard.press("ArrowLeft")
         step(page, 2)
