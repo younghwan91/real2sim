@@ -19,10 +19,9 @@ export function Button({ kind = "plain", icon, label, pressed, busy = false, off
   };
   /** @param {MouseEvent} event */
   const press = (event) => (busy || off ? event.preventDefault() : onPress?.(event));
-  const inside = html`
-    ${busy ? html`<span class="spin"></span>` : icon && html`<${Icon} name=${icon} />`}
-    ${children && html`<span>${children}</span>`}
-  `;
+  const sign = busy ? html`<span class="spin"></span>` : icon && html`<${Icon} name=${icon} />`;
+  const words = children && html`<span>${children}</span>`;
+  const inside = icon === "right" ? [words, sign] : [sign, words]; // what leads on stands behind the words
   if (to && !busy && !off) return html`<${Link} to=${to} ...${its}>${inside}<//>`;
   if (href) return html`<a href=${href} onClick=${press} ...${its}>${inside}</a>`;
   return html`<button type="button" onClick=${press} ...${its}>${inside}</button>`;

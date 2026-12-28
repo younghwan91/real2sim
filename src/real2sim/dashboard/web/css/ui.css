@@ -1108,9 +1108,10 @@ progress::-moz-progress-bar {
 
 .drop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--s-4);
+  gap: var(--s-2) var(--s-4);
   padding: var(--s-6) var(--s-4);
   border: var(--bold) dashed var(--rim);
   border-radius: var(--r-2);
