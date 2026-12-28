@@ -6,10 +6,11 @@ from itertools import pairwise
 from typing import Any
 
 import numpy as np
+from scipy import sparse
 
 from ...contract import Refused, Structure
 from . import pieces
-from .draft import Draft, disc
+from .draft import Draft, Field, disc
 from .outside import lie
 
 REACH = 0.06  # m around the foot of a piece
@@ -79,15 +80,30 @@ def _mirror(draft: Draft, middle, size, arm) -> Made:
     """A door mirror: painted in front, black below and at the back, where its glass sits; `arm` is where it is fixed to the door."""
     middle, size, arm = (np.asarray(x, float) for x in (middle, size, arm))
     shell = pieces.swollen(middle, size, square=4.5)
-    at = (shell.middles() - middle) / size
-    back = at[:, 0] < -0.36
-    low = (at[:, 2] < -0.36) & ~back
-    glass = shell.only(back)
+    glass, front = _halves(shell, lambda x: x[:, 0] - middle[0] + 0.36 * size[0])
+    low, high = _halves(front, lambda x: x[:, 2] - middle[2] + 0.36 * size[2])
     glass.vertices[:, 0] = glass.vertices[:, 0].min() + 0.004
     inner = middle + [0.02, np.sign(arm[1] - middle[1]) * size[1] * 0.42, -0.25 * size[2]]
     bar = pieces.smooth_path([inner, (inner + arm) / 2, arm], 0.01)
     bar = pieces.tube(bar, np.full((len(bar), 2), [0.055, 0.04]), sides=14)
-    return [(arm, [("paint", shell.only(~back & ~low)), ("black", shell.only(low)), ("mirror", glass), ("black", bar)])]
+    return [(arm, [("paint", high), ("black", low), ("mirror", glass), ("black", bar)])]
+
+
+def _halves(shape: pieces.Shape, outline: Field) -> tuple[pieces.Shape, pieces.Shape]:
+    """A shape cut where `outline` is 0: what lies below, and what lies above."""
+    many = len(shape.faces)
+    whole = Draft(
+        shape.vertices,
+        sparse.identity(len(shape.vertices), format="csr"),
+        shape.faces,
+        [""],
+        np.zeros(many),
+        np.full(many, -1),
+    )
+    inside = whole.cut(np.arange(many), outline)
+    below = np.isin(np.arange(len(whole.faces)), inside)
+    cut = pieces.Shape(whole.rest, whole.faces)
+    return cut.only(below & whole.there), cut.only(~below & whole.there)
 
 
 def _handle(draft: Draft, side, start, end, high=0.03, deep=0.03, lock=False) -> Made:

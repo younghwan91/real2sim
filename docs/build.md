@@ -331,6 +331,7 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 |---|---|---|
 | `render.layers(assets, camera, look, motion, t, *, samples, hide, per_light, paint)` | render | light, evaluate |
 | `render.crash_layers(worn, impact, camera, look, t, *, samples, quick, size, per_light, things_only, paint, riders)` | render | car.look, crash.hall |
+| `car.look.Worn(skin, course)`: `surface(t)`, `normals(places)`, `wear(t)`, `there(t)`: a skin on its way through a course | car.look | render, evaluate |
 | `contract.look.finish(layers, look, seed)` | contract | render, light |
 | `contract.load_engine(name, scene, params).run(candidates)` | engines | sysid, evaluate |
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |

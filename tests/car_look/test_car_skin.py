@@ -81,6 +81,16 @@ def test_pieces_stand_on_the_door_and_go_with_it(car, tmp_path):
     assert (car.nodes[np.unique(out.on[out.stiff == 1])][:, 1] > 0).all() and mirror[:, 1].max() > 1.14
 
 
+def test_the_paint_of_a_mirror_ends_in_straight_lines(car, tmp_path):
+    middle, size = np.array([0.1, 1.05, 0.75]), np.array([0.12, 0.2, 0.12])
+    out = made(car, tmp_path, pieces=[{"kind": "mirror", "middle": middle, "size": size, "arm": [0.15, 0.9, 0.7]}])
+    its = out.faces[(out.group == out.groups.index("paint")) & (out.element < 0)]
+    edges = np.sort(np.concatenate([its[:, [0, 1]], its[:, [1, 2]], its[:, [2, 0]]]), 1)
+    edges, times = np.unique(edges, axis=0, return_counts=True)
+    rim = (out.rest[np.unique(edges[times == 1])] - middle) / size
+    assert len(rim) > 40 and np.minimum(np.abs(rim[:, 0] + 0.36), np.abs(rim[:, 2] + 0.36)).max() < 1e-4
+
+
 def test_what_nobody_knows_is_refused(car, tmp_path):
     from real2sim.contract import Refused
 
