@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+from scipy.ndimage import convolve1d
 from scipy.spatial import cKDTree
 
 from ...contract import Refused
@@ -150,7 +151,9 @@ def seek(
     one, half = round(1 / STEP), round((0.6 * wide + 0.55) / STEP)
     change = np.zeros(profile.shape[:2])
     change[:, one:-one] = np.linalg.norm(profile[:, 2 * one :] - profile[:, : -2 * one], axis=2)
-    light = cv2.blur(profile.sum(2), (round(0.4 * wide / STEP) | 1, 1))
+    broad = round(0.4 * wide / STEP) | 1
+    # Not a blur of OpenCV: its running sums carry a single missing value on into all lines that follow
+    light = convolve1d(profile.sum(2), np.full(broad, 1 / broad), axis=1)
     dip = np.zeros_like(change)
     dip[:, half:-half] = np.minimum(light[:, 2 * half :], light[:, : -2 * half]) - light[:, half:-half]
     gap = (lines.other > 0) & (lines.other <= panels)
@@ -173,7 +176,9 @@ def _along(lines: Lines, profile: np.ndarray) -> np.ndarray:
     """Each profile as the mean of those beside it on the same line."""
     where = np.column_stack([lines.pixel, 1e4 * (lines.mine * 256 + lines.other)])
     away, near = cKDTree(where).query(where, min(9, len(where)), distance_upper_bound=12.0)
-    near = np.where(np.isfinite(away), near, 0)
+    near = np.where(
+        np.isfinite(away), near, np.arange(len(where))[:, None]
+    )  # where there is none it is the line itself, with no weight
     alike = (lines.normal[near] * lines.normal[:, None]).sum(-1) > 0.95
     weight = np.exp(-0.5 * (away / 6.0) ** 2) * alike
     return np.einsum("nk,nkoc->noc", weight / weight.sum(1, keepdims=True), profile[near])

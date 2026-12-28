@@ -109,6 +109,15 @@ def test_a_line_is_found_to_a_tenth_of_a_pixel() -> None:
     assert np.isnan(seek(np.full((100, 200, 3), 90, np.float32), np.zeros(2), drawn, 1, 5.0)).all()
 
 
+def test_a_line_at_the_edge_of_the_picture_spoils_no_other() -> None:
+    x = np.arange(200)[None, :, None] + 0.5
+    shown = np.broadcast_to(180 - 90 * np.exp(-0.5 * (x - 101.3) ** 2), (100, 200, 3)).astype(np.float32)
+    places = np.array([[1.0, 10.0], [199.0, 30.0], [100.0, 50.0], [100.0, 90.0]])
+    four = np.ones(4, int)
+    drawn = Lines(np.zeros((4, 3)), places, np.tile([1.0, 0.0], (4, 1)), four, four, np.full(4, 300.0))
+    np.testing.assert_allclose(seek(shown, np.zeros(2), drawn, 1, 5.0), [np.nan, np.nan, 1.3, 1.3], atol=0.1)
+
+
 def test_writing_and_the_edge_of_the_picture_are_no_hall() -> None:
     film = Film(np.zeros((1, 100, 200, 3), np.uint8), np.zeros(1), ((0, 80, 120, 95),))
     places = np.array([[60, 40], [60, 88], [150, 88], [60, 78], [1, 40], [198.5, 40]], float)
