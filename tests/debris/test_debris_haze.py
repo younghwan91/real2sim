@@ -1,5 +1,7 @@
 """Smoke before a camera against what paper says."""
 
+import math
+
 import numpy as np
 import pytest
 
@@ -81,6 +83,25 @@ def test_an_outline_covers_the_share_of_a_place_that_it_takes(eye):
     assert cut.sum() > 15 and np.abs(given - shown)[cut].mean() < 0.15
     wrong = 2 * (given - shown).sum(1)  # pixels by which the edge lies wrong in each row
     assert np.abs(wrong).max() < 1.01 and wrong.std() < 0.5
+
+
+def test_an_outline_is_as_soft_as_the_lens_makes_it(eye):
+    """An upright edge between two pixels. The lens spreads it by 2 of them: beside it by 4, 97.7 % are there, and as much is missing on the other side."""
+    smoke, light = np.full(GRID.cells, 0.5, np.float32), np.ones((3, *GRID.cells), np.float32)
+    line = np.arange(-0.3, 0.3, 0.002)
+    x, z = (its.ravel() for its in np.meshgrid(line, line))
+    sheet = np.stack([x, np.full(len(x), -0.8), 0.5 + z], 1)[x < -1e-4]
+    free, behind = (
+        haze.seen(eye, GRID, *HERE, smoke, light, 2.0, depth, 2.0)[46:50, :, 3].mean(0)
+        for depth in (eye.depth(sheet[:0]), eye.depth(sheet))
+    )
+    share = behind[60:68] / free[60:68]  # the edge lies between 63 and 64, and each of these is two pixels wide
+    ramp = np.array([norm_cdf(x / 2.0) for x in (np.arange(-4, 4) + 0.5) * 2])
+    assert share == pytest.approx(ramp, abs=0.05)
+
+
+def norm_cdf(x: float) -> float:
+    return (1 + math.erf(x / math.sqrt(2))) / 2
 
 
 def test_a_small_lamp_far_away_lights_as_its_formula_says():

@@ -59,7 +59,7 @@ def smoke(job: Job) -> None:
     clear = {name for name in skin.groups if look.materials[f"car/{name}"].clear}
     times = np.array([impact.since(float(t)) for t in camera.t])
     haze, notes = smoky(
-        car, course, Worn(skin, course, loose), riders, ride, camera, times, look.lights, look.textures, clear, job.params["left_out"], Smoke(),
+        car, course, Worn(skin, course, loose), riders, ride, camera, times, look.lights, look.textures, clear, look.camera.psf_px, job.params["left_out"], Smoke(),
     )  # fmt: skip
     job.save("haze", haze)
     job.note(terms=course.terms, **notes)

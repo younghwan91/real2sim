@@ -114,7 +114,7 @@ def scene() -> tuple:
 def _smoky(scene, times, opened, n=None, worn=None):
     car, course, drawn, riders, ride, camera, lamps = scene
     own = course, worn or drawn, riders, ride, camera, np.array(times), lamps, None
-    return smoke.smoky(car, *own, {"window"}, opened, n or Smoke())
+    return smoke.smoky(car, *own, {"window"}, 0.0, opened, n or Smoke())
 
 
 def test_the_bags_smoke_comes_out_of_the_open_window(scene):

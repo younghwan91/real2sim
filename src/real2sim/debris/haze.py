@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from ..contract import Camera, Light, Structure, geom
+from ..contract import Camera, Light, Structure, geom, look
 from .air import Grid
 
 FINE, ROUGH = 2, 4  # pixels of the camera to one of the haze, and to one line of sight
@@ -98,9 +98,10 @@ def seen(
     light: np.ndarray,
     m2_g: float,
     depth: np.ndarray,
+    soft: float = 0.0,
 ) -> np.ndarray:
     """(h, w, 4) float32: light and cover. The grid stands at `R`, `shift` in the world; `smoke`: (X, Y, Z) g/m3; `light`: (3, X, Y, Z) as from `lit`;
-    `depth`: (H, W) m along the camera's axis, as from `Eye.depth`, behind which nothing is seen."""
+    `depth`: (H, W) m along the camera's axis, as from `Eye.depth`, behind which nothing is seen; `soft`: px, how wide the lens spreads an outline."""
     full = np.nonzero(smoke > NONE)
     if not len(full[0]):
         return np.zeros((*eye.fine, 4), np.float32)
@@ -121,11 +122,12 @@ def seen(
     v, u = np.indices(depth.shape)
     stop = np.clip((np.minimum(depth, far) - near) / DEEP, 0, len(planes))
     where = np.stack([stop, (v + 0.5) / ROUGH - 0.5, (u + 0.5) / ROUGH - 0.5])
-    made = [
+    at_all = [
         ndimage.map_coordinates(its, where, order=1, mode="nearest", prefilter=False) for its in (*turned, 1 - clear)
     ]
-    return (
-        np.stack(made, -1).reshape(eye.fine[0], FINE, eye.fine[1], FINE, 4).mean((1, 3), dtype=np.float32)
+    made = look.blur(np.stack(at_all, -1), soft)
+    return made.reshape(eye.fine[0], FINE, eye.fine[1], FINE, 4).mean(
+        (1, 3), dtype=np.float32
     )  # an outline goes through
 
 

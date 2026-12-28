@@ -38,11 +38,11 @@ ABOUT = "Smoke: how much gas leaves the bags and how the air carries it was comp
 
 def smoky(
     car: Structure, course: Course, worn: Worn, riders: Skin, ride: Course, camera: Camera, times: np.ndarray, lamps: list[Light], textures: Path | None,
-    clear: set[str], opened: list[str], n: Smoke,
+    clear: set[str], soft: float, opened: list[str], n: Smoke,
 ) -> tuple[Haze, dict]:  # fmt: skip
     """`worn`: the car as the film draws it, and of that, `clear`: the groups that one sees through. `times`: of the camera's pictures, s after the touch.
-    There is one of the smoke for each: drawn between two of them, what moves would have a rim. `opened`: parts of the car, by regular expressions, that are
-    not there, such as windows that were let down."""
+    There is one of the smoke for each: drawn between two of them, what moves would have a rim. `soft`: px, how wide the camera's lens spreads an outline.
+    `opened`: parts of the car, by regular expressions, that are not there, such as windows that were let down."""
     vents = ride.settings.get("vents")
     if not vents:
         raise Refused("no_vents", "the ride does not say what leaves its bags")
@@ -61,7 +61,7 @@ def smoky(
     speed[:, _within(car, grid)] = frame.speed(begins)[:, None]
     air = Air(grid, speed, _solid(grid, [its.at(begins) for its in stops], R, shift))
     eye = Eye(camera, _box(camera, grid, frame, times))
-    painter = _Painter(eye, grid, [_drawn(worn, clear), _riders(riders, ride, SEEN)], lamps, textures, n)
+    painter = _Painter(eye, grid, [_drawn(worn, clear), _riders(riders, ride, SEEN)], lamps, textures, soft, n)
     grams = {"driver": n.driver_g, "passenger": n.passenger_g}
     bent, now, out, asked = begins, begins, 0.0, []
     with ProcessPoolExecutor(
@@ -109,6 +109,7 @@ class _Painter:
     hides: list[_Sheet]
     lamps: list[Light]
     textures: Path | None
+    soft: float
     n: Smoke
 
     def picture(self, t: float, R: np.ndarray, shift: np.ndarray, smoke: np.ndarray) -> np.ndarray:
@@ -119,7 +120,7 @@ class _Painter:
             self.grid, R, shift, dark, smoke, self.lamps, self.textures, eye.T[:3, 3], self.n.ahead, self.n.thrown_back
         )
         depth = np.min([eye.depth(x) for x in places], axis=0)
-        return seen(eye, self.grid, R, shift, smoke, light, self.n.m2_g, depth).astype(np.float16)
+        return seen(eye, self.grid, R, shift, smoke, light, self.n.m2_g, depth, self.soft).astype(np.float16)
 
 
 _painter: _Painter | None = None
