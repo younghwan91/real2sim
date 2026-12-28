@@ -7,6 +7,7 @@ other try has a room that holds things, and is compared with the unchanged scene
 from __future__ import annotations
 
 import atexit
+import os
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -17,7 +18,7 @@ from .. import kept
 from . import away
 from . import desk as line
 from .changes import changed
-from .lab import Lab, name_of, paced, read, shelve, write
+from .lab import Lab, forget, name_of, paced, read, shelve, write
 from .words import BROKE, BROKE_OFF, Say
 
 IN_ROOM = {
@@ -38,7 +39,9 @@ def unchanged(its: Lab) -> dict[str, Any]:
 def prepare(its: Lab, changes: dict[str, Any]) -> str:
     """The name of the try with these changes. What cannot be is refused, and what its engine needs is on the shelf."""
     name = name_of(its, changes)
-    if not (its.folder / name / "asked.json").exists():
+    if (its.folder / name / "asked.json").exists():
+        os.utime(its.folder / name)  # somebody wants it still, see `forget`
+    else:
         its.folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=its.folder, prefix=".") as made:
             here = Path(made) / name
@@ -163,6 +166,7 @@ def _open() -> line.Desk:
     global _desk
     with _opening:
         if _desk is None:
+            forget()
             log = kept("tries", "worker.log")
             _desk = line.Desk(lambda: line.Hand(log), _ended)
         return _desk

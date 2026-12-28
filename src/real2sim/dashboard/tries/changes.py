@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,14 +28,14 @@ from .words import Say, impossible, named, with_particle
 Pose = tuple[np.ndarray, np.ndarray]
 OFFSETS = {"dx", "dy", "dyaw", "delay"}  # of one take; `placed` turns them into places and times
 DEEP = 1e-3  # m; an engine pushes a smaller overlap apart without a jump
+ROLLS = {"ball", "cylinder"}  # what is round
 STAND = 1 / 240  # s after which a driver stands still where its recorded way ends
 TILTED = 1.0  # deg
 SHORTEST = 0.5  # s, of a run
-# What a compiled scene says about its bodies, whoever wrote the file
-DESCRIBES = ["geom_type", "geom_size", "geom_pos", "body_pos", "body_mass", "body_inertia", "mesh_vert"]
+DESCRIBES = ["geom_type", "geom_size", "geom_pos", "body_pos", "body_mass", "body_inertia"]  # of a compiled scene
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Case:
     """What an engine computes, the shapes that are measured and drawn with it, and what a person calls its things."""
 
@@ -45,6 +45,9 @@ class Case:
     names: Mapping[str, Say]
     # What only stands around in the film, by its id: the corners (N, 3) of its hull, m, world
     room: Mapping[str, np.ndarray] = field(default_factory=dict)
+    met: Collection[frozenset[str]] | None = (
+        None  # the surfaces that touch in the run of the scene as it was; None: nobody looked
+    )
 
 
 def names_in(parameter: str) -> set[str]:
@@ -257,6 +260,8 @@ class _Draft:
         if i in scene.driver_t:
             clock = scene.driver_t | {i: self.begin + (scene.driver_t[i] - self.begin) / factor}
             self.scene = dataclasses.replace(scene, driver_t=clock)
+        elif i in scene.linvel0:
+            self.throw(i, {name: getattr(scene, f"{name}0")[i] * factor for name in ("linvel", "angvel")})
         else:
             rope = next(r for r in scene.ropes if r.id == i)
             faster = dataclasses.replace(rope, speed=rope.speed * factor, drift=[x * factor for x in rope.drift])
@@ -279,6 +284,8 @@ class _Draft:
         moments, axes = mesh.principal(inertia)
         mesh.write_obj(self._new_mesh(f"{i}.obj"), body)
         surface = self.scene.surfaces[new["like"]]
+        if kind in ROLLS:
+            surface = self._own_surface(i, surface)
         asset = Asset(
             i, "dynamic", [shape], f"{i}.obj", volume, moments.tolist(), axes.tolist(), symmetry, surface,
             method="added by hand",
@@ -293,6 +300,18 @@ class _Draft:
             pair = f"/pairs/{'__'.join(sorted((surface, other)))}:friction"
             self.values.setdefault(pair, priors.guess("unknown", "unknown")[0])
         self.throw(i, new)
+
+    def _own_surface(self, i: str, like: str) -> str:
+        """One that touches as `like` does, and on which what rolls comes to rest: a block has no number for that."""
+        others = {other: other for other in (*self.scene.surfaces.values(), "support")} | {i: like}
+        for other, as_other in others.items():
+            for what in ("friction", "restitution", "rolling"):
+                known = self.values.get(f"/pairs/{'__'.join(sorted((like, as_other)))}:{what}")
+                value = max(known.value if known else 0.0, priors.ROLLING[0] if what == "rolling" else 0.0)
+                if known or what == "rolling":
+                    name = f"/pairs/{'__'.join(sorted((i, other)))}:{what}"
+                    self.values = _with_numbers(Params(self.values), {name: value}).values
+        return i
 
     def stand(self, i: str, corners: Sequence[Sequence[float]]) -> None:
         """Something fixed that touches like the table."""
@@ -401,17 +420,23 @@ def _check_rebuilt(case: Case, folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as here:
         files = mjcf.write(Path(here), case.assets, places(case)), case.scene.xml
-        one, two = (mujoco.MjModel.from_xml_path(str(file)) for file in files)
-    pairs = [(getattr(one, name), getattr(two, name)) for name in DESCRIBES]
-    pairs.append(
-        (one.geom_user.sum(1), two.geom_user.sum(1))
-    )  # how round the edges are; without boxes there is no such column
-    if not all(a.shape == b.shape and np.allclose(a, b, rtol=1e-5, atol=1e-7) for a, b in pairs):
+        one, two = (_described(mujoco.MjModel.from_xml_path(str(file))) for file in files)
+    if not all(a.shape == b.shape and np.allclose(a, b, rtol=1e-5, atol=1e-7) for a, b in zip(one, two, strict=True)):
         raise impossible(
             "old_scene",
             "An older version put this scene together: its numbers can be changed, its things cannot. Make the scene again to move them.",
             "예전 버전으로 만든 장면이라 숫자는 바꿀 수 있지만 물건은 바꿀 수 없습니다. 장면을 다시 만들면 옮길 수 있습니다.",
         )
+
+
+def _described(model: mujoco.MjModel) -> list[np.ndarray]:
+    """What a compiled scene says about its bodies and their shapes, whoever wrote the file and in whichever order it names its meshes."""
+    meshes = [
+        slice(model.mesh_vertadr[k], model.mesh_vertadr[k] + model.mesh_vertnum[k]) for k in model.geom_dataid if k >= 0
+    ]
+    corners = np.concatenate([np.empty((0, 3)), *(model.mesh_vert[rows] for rows in meshes)])
+    round_edges = model.geom_user.sum(1)  # without boxes there is no such column
+    return [corners, round_edges, *(getattr(model, name) for name in DESCRIBES)]
 
 
 def _check_apart(case: Case) -> None:

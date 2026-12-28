@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import shutil
 from pathlib import Path
 
 import mujoco
@@ -152,10 +153,40 @@ def test_what_is_turned_lies_on_the_table(case: Case, tmp_path: Path) -> None:
 def test_an_added_ball_is_there_and_touches_like_the_blocks(case: Case, tmp_path: Path) -> None:
     ball = {"id": "ball_1", "kind": "ball", "size_m": [0.02], "pos": [0.0, 0.5, 0.2], "mass_kg": 0.03}
     made = make(case, {"added": [ball]}, tmp_path)
-    assert made.scene.roles["ball_1"] == "dynamic" and made.scene.surfaces["ball_1"] == "block"
+    assert made.scene.roles["ball_1"] == "dynamic"
+    assert made.scene.surfaces["ball_1"] == "ball_1"
+    numbers = {name: q.value for name, q in made.params.values.items()}
+    for own, like in (("ball_1__support", "block__support"), ("ball_1__ball_1", "block__block")):
+        assert numbers[f"/pairs/{own}:friction"] == numbers[f"/pairs/{like}:friction"]
     assert made.params.get("/objects/ball_1:density") * made.assets.get("ball_1").volume == pytest.approx(0.03)
     run = roll(made)
     assert run.pos["ball_1"][-1][2] == pytest.approx(0.02, abs=2e-3)
+
+
+def test_an_added_ball_comes_to_rest_and_the_blocks_stay_as_they_are(case: Case, tmp_path: Path) -> None:
+    fast = {"kind": "ball", "size_m": [0.02], "linvel": [0.0, 0.5, 0.0]}
+    added = [{**fast, "id": "a", "pos": [0.0, 0.5, 0.02]}, {**fast, "id": "b", "pos": [-0.1, 0.5, 0.02]}]
+    box = {"id": "c", "kind": "box", "size_m": [0.02, 0.02, 0.02], "pos": [-0.2, 0.5, 0.2]}
+    made = make(case, {"added": [*added, box], "seconds": 8}, tmp_path)
+    rolling = {name: q.value for name, q in made.params.values.items() if name.endswith(":rolling")}
+    assert set(rolling.values()) == {0.0005} and not [name for name in rolling if name.startswith("/pairs/block__")]
+    assert "/pairs/a__b:rolling" in rolling and made.scene.surfaces["c"] == "block"
+    way = roll(made).pos["a"]
+    assert np.linalg.norm(way[-1] - way[-20]) < 1e-4 and way[-1][1] > 0.6
+
+
+def test_in_which_order_a_scene_names_its_meshes_says_nothing(truth_stack_push: Truth, tmp_path: Path) -> None:
+    """A cup has dozens of pieces, and who writes a scene may sort them as they like."""
+    scene, params, assets = (truth_stack_push.load(name) for name in ("scene", "params", "assets"))
+    shutil.copytree(scene.mjcf, tmp_path / "mjcf")
+    lines = (file := tmp_path / "mjcf" / "scene.xml").read_text().splitlines(keepends=True)
+    rows = [k for k, line in enumerate(lines) if "<mesh " in line]
+    for k, line in zip(rows, [lines[k] for k in reversed(rows)], strict=True):
+        lines[k] = line
+    file.write_text("".join(lines))
+    case = Case(dataclasses.replace(scene, mjcf=tmp_path / "mjcf"), params, assets, {})
+    made = make(case, {"things": {"can": {"pos": [0.0, 0.3, 0.3]}}}, tmp_path / "made")
+    assert len(rows) > 2 and made.scene.pos0["can"][2] == 0.3
 
 
 def test_on_the_moon_things_fall_slower(case: Case, tmp_path: Path) -> None:
