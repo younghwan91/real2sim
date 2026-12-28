@@ -157,7 +157,7 @@ def test_back_ends_the_round_and_stays_in_the_scene(page: Page, scene: str) -> N
     assert f"/scene/{scene}/compare" in page.url and page.locator(FILM_IS_THERE).count() == 1
 
 
-def test_a_round_that_the_server_has_forgotten(chromium: Browser, address: str, scene: str) -> None:
+def test_a_round_that_the_server_has_forgotten(browser: Browser, address: str, scene: str) -> None:
     over = {"en": "This round is over. Start a new one.", "ko": "끝난 회차입니다. 새로 시작하세요."}
 
     def forgotten(route: Route) -> None:
@@ -166,7 +166,7 @@ def test_a_round_that_the_server_has_forgotten(chromium: Browser, address: str, 
         else:
             route.fallback()
 
-    with look.opened(chromium, address, "en", 1440) as (page, _):  # the browser itself reports a 404 as an error
+    with look.opened(browser, address, "en", 1440) as (page, _):  # the browser itself reports a 404 as an error
         begun(page, scene)
         page.route("**/api/quiz/*/0", forgotten)
         page.keyboard.press("ArrowLeft")

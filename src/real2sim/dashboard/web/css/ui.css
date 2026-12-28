@@ -603,7 +603,7 @@ main {
 }
 
 .number > input {
-  min-width: 4ch;
+  min-width: max(4ch, var(--control-small));
   min-height: var(--control-small);
   field-sizing: content;
   padding: 0 var(--s-3);

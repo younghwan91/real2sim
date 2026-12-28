@@ -111,7 +111,7 @@ def test_on_a_phone_the_film_in_the_middle_of_the_window_plays(phone: Page, scen
     assert phone.evaluate(f"{PLAYS}.filter(Boolean).length") == 1
 
 
-def test_a_page_that_lost_a_script_on_the_way_loads_again(chromium: Browser, address: str) -> None:
+def test_a_page_that_lost_a_script_on_the_way_loads_again(browser: Browser, address: str) -> None:
     lost = []
 
     def lose_once(route: Route) -> None:
@@ -121,7 +121,7 @@ def test_a_page_that_lost_a_script_on_the_way_loads_again(chromium: Browser, add
             lost.append(route.request.url)
             route.abort("internetdisconnected")
 
-    with look.opened(chromium, address, "en", 1440) as (page, _):
+    with look.opened(browser, address, "en", 1440) as (page, _):
         page.route("**/web/views/home.js", lose_once)
         page.goto("/")
         page.locator(".drop").wait_for(timeout=5000)

@@ -19,7 +19,7 @@ from real2sim.contract import Clip, Frames, media
 from real2sim.dashboard import media as films
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Browser, Page, Route
 
 COUNT = 60  # pictures, as many as the made-up scene has
 COLOURS = [
@@ -79,9 +79,9 @@ def _show(page: Page, scene: str, film: Path) -> None:
     page.locator(".stage:has(canvas):not(:has(.compare-wait))").wait_for(timeout=10_000)
 
 
-@pytest.fixture(params=["chromium", "firefox"])
-def stage(request: pytest.FixtureRequest, address: str, scene: str, film: Path) -> Iterator[Page]:
-    with look.opened(request.getfixturevalue(request.param), address, "en", 1440) as (page, errors):
+@pytest.fixture
+def stage(browser: Browser, address: str, scene: str, film: Path) -> Iterator[Page]:
+    with look.opened(browser, address, "en", 1440) as (page, errors):
         yield _readable(page, scene, film)
     assert not errors, "\n".join(errors)
 
@@ -170,8 +170,11 @@ def test_colours_are_those_of_the_file(page: Page, scene: str, tmp_path: Path) -
     )
     screen = _seen(page)
     seen = [screen[int(y * screen.shape[0]), int(x * screen.shape[1])] for x, y in places]
-    assert np.abs(np.array(drawn) - COLOURS).max() <= 3, drawn
-    assert np.abs(np.array(seen) - COLOURS).max() <= 3, seen
+    off = (
+        3 if page.context.browser.browser_type.name == "chromium" else 10
+    )  # Firefox is less exact in blue, on both sides alike
+    assert np.abs(np.array(drawn) - COLOURS).max() <= off, drawn
+    assert np.abs(np.array(seen) - COLOURS).max() <= off, seen
 
 
 def test_two_equal_sides_have_no_difference_not_even_at_the_edge(page: Page, scene: str, tmp_path: Path) -> None:
