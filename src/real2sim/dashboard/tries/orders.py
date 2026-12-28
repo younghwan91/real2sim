@@ -7,7 +7,6 @@ other try has a room that holds things, and is compared with the unchanged scene
 from __future__ import annotations
 
 import atexit
-import shutil
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -45,8 +44,11 @@ def prepare(its: Lab, changes: dict[str, Any]) -> str:
             here = Path(made) / name
             shelve(its, here, changed(its.case, changes, here))
             write(here / "asked.json", {"changes": changes})
-            shutil.rmtree(its.folder / name, ignore_errors=True)
-            here.rename(its.folder / name)
+            try:
+                here.rename(its.folder / name)
+            except OSError:  # somebody who asked for the same at the same moment was first
+                if not (its.folder / name / "asked.json").exists():
+                    raise
     return name
 
 

@@ -205,6 +205,7 @@ export default {
     flat: "This video cannot tell",
     flat_scene: "It changes nothing",
     alike: "{low} to {high} are equally near",
+    alike_apart: "Equally near: {values}",
     nearest: "Nearest to the video: {value}",
     nearest_scene: "Nearest to the scene as it was: {value}",
     flat_more: "From {low} to {high} every try is about {far} away.",

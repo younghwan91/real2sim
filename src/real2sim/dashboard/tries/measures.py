@@ -100,8 +100,12 @@ class Ruler:
                 read = replace(self.real, pos=self.real.pos + rng.normal(size=unsure.shape) * unsure)
                 far = self._far(sim, read)
                 found.append([far["way"], far["rest"]])
-        spread = 2 * np.nanstd(np.array(found, float), axis=0, ddof=1)
-        return dict(zip(("way", "rest"), map(float, spread)))
+        table = np.array(found, float)
+        known = np.isfinite(table).sum(0) > 1  # nobody sees where things end that leave the picture
+        return {
+            measure: float(2 * np.nanstd(table[:, k], ddof=1)) if known[k] else None
+            for k, measure in enumerate(MEASURES)
+        }
 
     def _unsure(self) -> np.ndarray:
         """(N, 3) m, by how much the places of each thing in the film may be off, the same in all pictures."""
@@ -251,14 +255,21 @@ def nearest(
     """Which value is nearest to the film, of (value, how far it is), and whether one can say so.
 
     `kind`: `nearest`, one value is; `alike`, several are, because they differ by less than `luck`; `flat`, all of them are, so that the
-    film cannot tell. `edge`: the best lies at this end of what was tried, and what is beyond it was not, unless nothing can be beyond
-    `least` and `most`. A run that broke is None."""
+    film cannot tell. `in_a_row`: so is every value between them. `edge`: the best lies at this end of what was tried, and what is beyond it
+    was not, unless nothing can be beyond `least` and `most`. A run that broke is None."""
     known = sorted((value, far) for value, far in points if far is not None)
     if len(known) < 2:
         return None
     best = min(far for _, far in known)
-    near = [value for value, far in known if far <= best + (luck or 0.0)]
+    rows = [k for k, (_, far) in enumerate(known) if far <= best + (luck or 0.0)]
+    near, in_a_row = [known[k][0] for k in rows], rows[-1] - rows[0] < len(rows)
     kind = "flat" if len(near) == len(known) else "alike" if len(near) > 1 else "nearest"
     ends = {"low": (known[0][0], known[0][0] > least), "high": (known[-1][0], known[-1][0] < most)}
     edge = next((name for name, (end, more) in ends.items() if end in near and more), None)
-    return {"kind": kind, "values": near, "far": best, "edge": edge if kind != "flat" else None}
+    return {
+        "kind": kind,
+        "values": near,
+        "in_a_row": in_a_row,
+        "far": best,
+        "edge": edge if kind != "flat" else None,
+    }
