@@ -27,7 +27,7 @@ from real2sim.contract import (
 )
 from real2sim.contract.artifacts import ObjectInfo
 from real2sim.contract.look import blur, finish, lens
-from real2sim.light import rays
+from real2sim.light import paint, rays
 from real2sim.render import layers
 
 SIZE, FRAMES, STANDING, LYING = (640, 360), 24, (0, 10), (14, 24)
@@ -37,7 +37,7 @@ LAMPS = {(200, 20, 11, 6): 18.0, (322, 32, 7, 5): 30.0}  # degrees: azimuth, hei
 SKY, WALL, WOOD = 0.05, (0.40, 0.38, 0.43), (0.40, 0.20, 0.07)
 PAINTS = {"red": (0.60, 0.10, 0.04), "green": (0.05, 0.25, 0.08), "blue": (0.03, 0.12, 0.40)}
 PARTS = {"wood": (0.55, 0.38, 0.20), "tape": (0.03, 0.03, 0.035)}
-IN_THE_PHOTOGRAPH = (0.80, 0.72, 0.65)  # light on the rod when it was photographed
+IN_THE_PHOTOGRAPH = (0.80, 0.72, 0.65)  # light on the rod when it was photographed, over the light in the film
 
 
 def film(folder: Path) -> dict[str, Path]:
@@ -47,6 +47,7 @@ def film(folder: Path) -> dict[str, Path]:
     assets, textures = _assets(folder / "shapes", folder / "textures")
     poses = _poses(camera.t)
     look = _look(assets, camera, poses, textures)
+    _photograph(assets, camera, poses, look)
     pictures, ids = [], [a.id for a in assets.items]
     masks = {i: [] for i in (*PAINTS, "rod")}
     for frame, t in enumerate(camera.t):
@@ -78,22 +79,20 @@ def _pattern(point: np.ndarray, seed: int) -> np.ndarray:
     return 1 + 0.06 * np.sin(point @ waves.T + np.arange(6)).sum(-1, keepdims=True)
 
 
-def _assets(folder: Path, textures: Path) -> tuple[Assets, dict[str, Material]]:
-    """With the paint of every thing as a texture; the rod's also as its photograph, in other light."""
-    from real2sim.light import paint
+def _write(file: Path, color: np.ndarray) -> None:
+    media.write_image(file, np.round(np.clip(geom.linear_to_srgb(color), 0, 1) * 255).astype(np.uint8))
 
+
+def _assets(folder: Path, textures: Path) -> tuple[Assets, dict[str, Material]]:
+    """With the paint of every thing as a texture."""
     for made in (folder, textures):
         made.mkdir(parents=True)
     materials, items = {}, []
-
-    def write(file: Path, color: np.ndarray) -> None:
-        media.write_image(file, np.round(np.clip(geom.linear_to_srgb(color), 0, 1) * 255).astype(np.uint8))
-
     for n, (name, color) in enumerate(PAINTS.items()):
         shape = mesh.box(BLOCK, 0.001)
         mesh.write_obj(folder / f"{name}.obj", shape)
         skin = paint.skin(shape, 512)
-        write(textures / f"{name}.png", _pattern(skin.point, n) * color)
+        _write(textures / f"{name}.png", _pattern(skin.point, n) * color)
         materials[name] = Material(list(color), f"{name}.png", roughness=0.4, ior=1.4)
         items.append(Asset(name, "dynamic", [Shape("box", list(BLOCK))], f"{name}.obj", 1e-6, [1e-6] * 3))
     shape = mesh.box(ROD, 0.0005)
@@ -102,8 +101,8 @@ def _assets(folder: Path, textures: Path) -> tuple[Assets, dict[str, Material]]:
     _split(folder / "rod.obj", left)
     skin = paint.skin(shape, 512)
     color = np.where(skin.point[..., :1] < 0, PARTS["tape"], PARTS["wood"]) * _pattern(skin.point, 9)
-    write(textures / "rod.png", color)
-    write(folder / "rod.png", color * IN_THE_PHOTOGRAPH)
+    for place in (textures, folder):  # the second one makes room for the photograph
+        _write(place / "rod.png", color)
     for part, mean in PARTS.items():
         materials[f"rod/{part}"] = Material(list(mean), "rod.png", roughness=0.4, ior=1.4)
     items.append(Asset("rod", "driver", [Shape("box", list(ROD))], "rod.obj", 1e-5, [1e-6] * 3, texture="rod.png"))
@@ -113,6 +112,31 @@ def _assets(folder: Path, textures: Path) -> tuple[Assets, dict[str, Material]]:
     mesh.write_obj(folder / "wall.obj", mesh.Mesh(corners, faces, uv[faces]))
     items.append(Asset("wall", "background", [], "wall.obj", 0.0, [0.0] * 3))
     return Assets(items, folder), materials
+
+
+def _photograph(assets: Assets, camera: Camera, poses: Poses, look: Appearance) -> None:
+    """The rod as a camera sees it, in other light: its paint and what its varnish mirrors, which on black tape is as much."""
+    paints = geom.srgb_to_linear(media.read_image(look.textures / "rod.png") / 255)
+    left = paint.skin(mesh.box(ROD, 0.0005), len(paints)).point[..., :1] < 0
+    seen = np.where(
+        left, paints + _shine(assets, camera, poses, look, "tape"), paints + _shine(assets, camera, poses, look, "wood")
+    )
+    _write(assets.meshes / "rod.png", seen * IN_THE_PHOTOGRAPH)
+
+
+def _shine(assets: Assets, camera: Camera, poses: Poses, look: Appearance, part: str) -> np.ndarray:
+    """(3,) what the varnish of a part of the rod mirrors, over the light that falls on its paint."""
+    name, hide = f"rod/{part}", (*PAINTS, *(f"rod/{other}" for other in PARTS if other != part))
+
+    def drawn(base: float) -> np.ndarray:
+        plain = replace(look.materials[name], base_color=[base] * 3, base_color_texture=None)
+        now = layers(
+            assets, camera, replace(look, materials=look.materials | {name: plain}), poses, 0.0, samples=256, hide=hide
+        )
+        return np.median(now.color[now.alpha > 0.99], axis=0)
+
+    black, grey = drawn(0.0), drawn(0.5)
+    return black / ((grey - black) / 0.5)
 
 
 def _split(file: Path, first: np.ndarray) -> None:

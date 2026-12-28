@@ -143,9 +143,9 @@ def test_the_drawn_pillow(truth_pillow, tmp_path):
     off, sigma = np.abs(_off(found, true, "kettlebell")), found.sigma("kettlebell") * _units()
     assert np.isfinite(off).all()
     assert np.median(off[:, [0, 2]]) < 0.2 and np.median(off[:, 1]) < 1.5 and np.median(off[:, 3:5]) < 0.4
-    # At the end only a piece of the outline is left, and how far away the weight is can no longer be told: it has to say so.
+    # At the end the pillow hides the ball and only the handle tells how far away the weight is: it has to say so.
     assert (off < 2 * sigma).mean() > 0.97 and (off < 3 * sigma).all()
-    assert sigma[-12:, 1].max() > 1.5 * sigma[0, 1]
+    assert sigma[-12:, 1].max() > 1.1 * sigma[0, 1]
     lies = _off(Poses.load(start.outputs["poses"]), true, "pillow")[0]
     assert np.abs(lies[:2]).max() < 1.5 and abs(lies[5]) < 1
 

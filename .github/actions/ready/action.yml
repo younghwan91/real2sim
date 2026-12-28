@@ -1,0 +1,78 @@
+name: ready
+description: The project on a runner, with ffmpeg, EGL and the small files that tests need; if asked, with Blender and SuperDex as well
+inputs:
+  blender:
+    description: Blender, the file and the place of src/real2sim/render/image.py
+    default: "false"
+  superdex:
+    description: SuperDex with our two laws. Its library is kept between runs, as engine.yml keeps it
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+    - shell: bash
+      run: |
+        (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
+        uv sync --all-extras
+        uv run r2s fetch mock-soft mock-pillow
+    - if: inputs.blender == 'true'
+      id: image
+      shell: bash
+      run: |
+        read -r release sum place libraries < <(uv run python -c "
+        from real2sim.render import image as i
+        print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
+        sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
+        sudo install -d -o "$USER" "$place"
+        printf 'release=%s\nsum=%s\nplace=%s\n' "$release" "$sum" "$place" >> "$GITHUB_OUTPUT"
+    - if: inputs.blender == 'true'
+      id: blender
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.image.outputs.place }}
+        key: blender-${{ steps.image.outputs.sum }}
+    - if: inputs.blender == 'true' && steps.blender.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        RELEASE: ${{ steps.image.outputs.release }}
+      run: |
+        mirror=${RELEASE/download.blender.org/mirrors.ocf.berkeley.edu/blender} # for when blender.org turns a runner away
+        curl -fsSL -o /tmp/blender.tar.xz "$RELEASE" || curl -fsSL -o /tmp/blender.tar.xz "$mirror"
+        echo "${{ steps.image.outputs.sum }}  /tmp/blender.tar.xz" | sha256sum -c -
+        tar -xJf /tmp/blender.tar.xz -C "${{ steps.image.outputs.place }}" --strip-components=1
+        rm /tmp/blender.tar.xz
+    - if: inputs.blender == 'true' && steps.blender.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.image.outputs.place }}
+        key: blender-${{ steps.image.outputs.sum }}
+    - if: inputs.blender == 'true'
+      shell: bash
+      run: ${{ steps.image.outputs.place }}/blender --version
+    - if: inputs.superdex == 'true'
+      id: kept
+      uses: actions/cache/restore@v4
+      with:
+        path: keep
+        key: superdex-${{ hashFiles('src/real2sim/engines/superdex/*.patch', 'src/real2sim/engines/superdex/*.cpp', 'src/real2sim/engines/superdex/library.sh', 'scripts/dev/superdex_here.sh') }}
+    - if: inputs.superdex == 'true' && steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        base=$(uv run python -c "from real2sim.engines.superdex import image as i; print(i.BASE)")
+        mkdir -p keep
+        docker run --rm -v "$PWD:/repo" -w /repo -v "$PWD/keep:/keep" -v "$(command -v uv):/usr/local/bin/uv:ro" "$base" \
+          bash scripts/dev/superdex_here.sh /keep true
+    - if: inputs.superdex == 'true' && steps.kept.outputs.cache-hit != 'true' # at once: a job that fails later keeps nothing by itself
+      uses: actions/cache/save@v4
+      with:
+        path: keep
+        key: ${{ steps.kept.outputs.cache-primary-key }}
+    - if: inputs.superdex == 'true'
+      shell: bash
+      run: |
+        uv pip install "superdex-physics==$(uv run python -c "from real2sim.engines.superdex import image as i; print(i.VERSION)")"
+        cp keep/libmochi_physics.so "$(uv run python -c "import superdex.physics as s; print(s.__path__[0])")/_native/"
+        uv run python -c "import superdex.physics"

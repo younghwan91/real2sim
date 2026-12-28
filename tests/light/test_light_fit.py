@@ -138,7 +138,7 @@ def test_the_photograph_loses_its_light(made):
     print("light in the photograph", truth.IN_THE_PHOTOGRAPH, "found", light)
     for part in truth.PARTS:
         assert (made.found.textures / made.found.materials[f"rod/{part}"].base_color_texture).exists()
-    np.testing.assert_allclose(light["rod/wood"], truth.IN_THE_PHOTOGRAPH, rtol=0.12)
+        np.testing.assert_allclose(light[f"rod/{part}"], truth.IN_THE_PHOTOGRAPH, rtol=0.12)
 
 
 def test_the_look_names_the_meshes_it_was_painted_on(made):
