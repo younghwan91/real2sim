@@ -1,0 +1,145 @@
+# How long a step took on the computer it asks for, in seconds: `start` whatever the clip, `picture` more for each picture of 1280 x 720. With
+# `by_area` a smaller picture takes so much less. `items` are the seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28
+# December 2026 with 60 to 240 pictures and off their bills; what only an estimate stands for says so. A step that runs here costs nothing.
+
+["ingest.clip"]
+start = 1
+picture = 0.01
+by_area = true
+
+["segment.track"] # 60 pictures 54 to 82, 240 pictures 150
+start = 35
+picture = 0.48
+
+["register.solve"] # 16 to 34, and 55 for 240 pictures
+start = 20
+picture = 0.15
+
+["track.poses"] # 154 to 225, nearly the same for 60 and 240 pictures
+start = 200
+picture = 0.08
+
+["scene.build"]
+start = 1
+
+["sysid.priors"]
+start = 1
+
+["sysid.fit"] # 56 to 71
+start = 65
+
+["engines.mujoco.rollout"]
+start = 1
+
+["shapes.dress"]
+start = 156
+
+["plate.build"] # 20 to 27 with the default search, 113 and 119 on the pillow
+start = 20
+picture = 0.4
+
+["light.fit"] # one run of an earlier version
+start = 370
+
+["render.frames"] # 1420 of four graphics cards for 240 pictures, 350 until the last one was there
+start = 10
+picture = 1.42
+items = { start = 0, picture = 5.92 }
+by_area = true
+
+["evaluate.compare"] # 31 to 49, 9 for 60 pictures of 960 x 540
+start = 3
+picture = 0.15
+by_area = true
+
+# ---- a weight on something soft ----
+
+["strong.sam31.track"]
+start = 27
+picture = 0.17
+
+["geometry.start"]
+start = 36
+
+["softshape.build"] # 105 to 379
+start = 200
+
+["track.place"]
+start = 14
+
+["track.hanging"]
+start = 17
+
+["track.band"] # estimate
+start = 20
+
+["points.track"] # 37 to 76
+start = 60
+
+["track.tie"] # estimate
+start = 5
+
+["sysid.soft"] # estimate
+start = 1500
+
+["engines.superdex.rollout"] # 565 and 845
+start = 850
+
+["engines.zozo.folds"] # estimate
+start = 300
+
+["render.skin"] # estimate
+start = 120
+
+# ---- the drawn film, whose stand-ins hand on what is true ----
+
+["synth.film"] # 60 pictures: 5 at 384 x 216, 15 at 960 x 540, 28 at 1280 x 720
+start = 4
+picture = 0.4
+by_area = true
+
+["synth.draw"]
+start = 4
+picture = 0.4
+by_area = true
+
+["synth.segment"]
+start = 1
+
+["synth.register"]
+start = 1
+
+["synth.track"]
+start = 1
+
+["synth.fit"]
+start = 1
+
+["synth.light"]
+start = 1
+
+["synth.place"]
+start = 1
+
+["synth.against"]
+start = 3
+
+# ---- scores ----
+
+["evaluate.physics"]
+start = 4
+
+["evaluate.look"]
+start = 8
+
+["evaluate.speed"]
+start = 4
+
+["evaluate.audit"]
+start = 4
+
+["evaluate.preflight"]
+start = 2
+
+["evaluate.summary"]
+start = 1

@@ -1,0 +1,62 @@
+# What the page is made of that others wrote. None of it is in git: the first start fetches every file, checks its sha256 and keeps it in
+# the cache; the server hands it out from there under /lib/<name>-<version>/<file>, with the licence it comes with.
+# `as` is the name under which the page's modules import the file.
+
+[preact]
+version = "11.3.0"
+licence = "MIT"
+from = "https://cdn.jsdelivr.net/npm/preact@11.3.0/"
+files = [
+  { name = "dist/preact.mjs", as = "preact", sha256 = "948b322c19f2fe6f0e9a8ba7f893fe5336666f2c731809f108dcefe4f8b84911" },
+  { name = "hooks/dist/hooks.mjs", as = "preact/hooks", sha256 = "b1db41409d81e5217de2ad204c9cbedb9f2c9d25e98938b08cfa43c75966a354" },
+  { name = "LICENSE", sha256 = "1fe6958409c8c257a70c587a18b6f7f412b179b456630790d30b2ec9a8e4b7d4" },
+]
+
+[signals-core]
+version = "1.15.0"
+licence = "MIT"
+from = "https://cdn.jsdelivr.net/npm/@preact/signals-core@1.15.0/"
+files = [
+  { name = "dist/signals-core.mjs", as = "@preact/signals-core", sha256 = "3aa112f61e73e4374105f40333b7f6206c7d40d1040d4df1b6e5b71ae1469475" },
+  { name = "LICENSE", sha256 = "a11fc89e4c6b118854c7a667734a0b2e6bf2af5e45c6686de31adbccc8f3ae8d" },
+]
+
+[signals]
+version = "2.12.0"
+licence = "MIT"
+from = "https://cdn.jsdelivr.net/npm/@preact/signals@2.12.0/"
+files = [
+  { name = "dist/signals.mjs", as = "@preact/signals", sha256 = "597f06effb43be24e8a8a5400c9b903414e68791e01a02de9a7dfce720d22e41" },
+  { name = "LICENSE", sha256 = "a11fc89e4c6b118854c7a667734a0b2e6bf2af5e45c6686de31adbccc8f3ae8d" },
+]
+
+[htm]
+version = "3.1.1"
+licence = "Apache-2.0"
+from = "https://cdn.jsdelivr.net/npm/htm@3.1.1/"
+files = [
+  { name = "dist/htm.module.js", as = "htm", sha256 = "ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4" },
+  { name = "preact/index.module.js", as = "htm/preact", sha256 = "b3f51db71c12eabba61819feb74ace7cadc2744af41866c3fcad2ab960415746" },
+  { name = "LICENSE", sha256 = "740725f7252e750af735d0028cc534970772f513331e9f68150fede8fb3ce00f" },
+]
+
+[three]
+version = "0.188.0"
+licence = "MIT"
+from = "https://cdn.jsdelivr.net/npm/three@0.188.0/"
+files = [
+  { name = "build/three.module.js", as = "three", sha256 = "39285d39d35cc2200d6f702a4ecdd72289ee905fdc47efee823b3b254221e25d" },
+  { name = "build/three.core.js", sha256 = "d1b39908842386771ba74ea324af1e0e9778f9c3667a95fb2e4bef07038519a7" },
+  { name = "examples/jsm/controls/OrbitControls.js", as = "three/addons/controls/OrbitControls.js", sha256 = "8801a6fbfe0775849c8f2abb0708c102517168520a777ee91c7770d8fa03de01" },
+  { name = "LICENSE", sha256 = "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc" },
+]
+
+[mujoco]
+version = "4.2.0"
+licence = "Apache-2.0"
+from = "https://cdn.jsdelivr.net/npm/@mujoco/mujoco@4.2.0/"
+files = [
+  { name = "mujoco.js", as = "@mujoco/mujoco", sha256 = "1568ac2412e411a05a0f769dccefd7dead4bfaf50346bd04d654965a9d4daa14" },
+  { name = "mujoco.wasm", sha256 = "669b7978dacb5b958e9dcacf5fd4b89993538122179dec818dbee8afd436f44a" },
+  { name = "LICENSE", from = "https://raw.githubusercontent.com/google-deepmind/mujoco/4.2.0/LICENSE", sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" },
+]
