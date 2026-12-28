@@ -35,11 +35,11 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-const MOMENTS = [
-  { t: 1.05, say: { en: "stick touches", ko: "막대 닿음" } },
-  { t: 1.6, say: { en: "first one falls", ko: "처음 쓰러짐" } },
-  { t: 2.3, say: { en: "last one falls", ko: "마지막으로 쓰러짐" } },
-  { t: 3.1, say: { en: "all at rest", ko: "모두 멈춤" } },
+const MOMENTS = [ // as close to each other as those of the dominoes
+  { t: 1.47, say: { en: "The stick touches", ko: "막대가 처음 닿음" } },
+  { t: 1.67, say: { en: "The first one falls", ko: "처음 쓰러짐" } },
+  { t: 1.77, say: { en: "The last one falls", ko: "마지막으로 쓰러짐" } },
+  { t: 2.07, say: { en: "All are at rest", ko: "모두 멈춤" } },
 ];
 
 const COLOURS = [["purple", "보라색"], ["blue", "파란색"], ["green", "초록색"], ["pink", "분홍색"], ["red", "빨간색"], ["yellow", "노란색"]];

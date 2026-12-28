@@ -4,7 +4,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { listen, send } from "../../api.js";
-import { go, say, t, useAnswer } from "../../state.js";
+import { capital, go, say, t, useAnswer } from "../../state.js";
 import { Button, Dialog, Halves, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
 import { useSteps } from "./head.js";
@@ -117,7 +117,7 @@ function Going({ id, its, now, silent }) {
     return html`<section class="make-open"><h2>${t("make.stopping")}</h2><p>${t("make.stopping_how")}</p></section>`;
   return html`
     <section class="make-open">
-      <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("home.starting")}</h2>
+      <h2>${left ? capital(t("make.still", { time: timeLeft(left) })) : t("home.starting")}</h2>
       <progress aria-label=${t("home.progress")} max="1" value=${its.seconds / Math.max(its.seconds + left, 1)}></progress>
       ${now && html`<p>${say(now.now)}</p>`}
       ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}

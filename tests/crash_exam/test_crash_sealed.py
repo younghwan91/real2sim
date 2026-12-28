@@ -7,6 +7,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import drawn_crash as drawn
 import numpy as np
 import pytest
 
@@ -25,7 +26,10 @@ RECORD = {
         "CLSSPD": 39.8,
         "TSTCOM": "crushed by 777 mm",
     },
-    "VEHICLE": [{"MAKED": "TOYOTA", "VEHTWT": 1212.0, "CRHDST": 777.0, "DPD1": 777.0, "AX1": 777.0}],
+    "VEHICLE": [
+        {"MAKED": "TOYOTA", "VEHTWT": 1212.0, "CRHDST": 777.0, "DPD1": 777.0}
+        | {"BX5": 3054.0, "AX5": 2277.0, "BX7": 3006.0, "AX7": 3011.0}
+    ],
     "BARRIER": [{"BARRIGD": "RIGID", "BARSHPD": "LOAD CELL BARRIER"}],
     "OCCUPANT": [
         {"OCCLOC": f"0{seat}", "OCCTYPD": "HYBRID III DUMMY", "DUMSIZD": size, "HIC": 777.0, "OCCCOM": "777"}
@@ -48,6 +52,7 @@ def test_the_record_tells_the_set_up_and_no_result(tmp_path: Path) -> None:
     (channel,) = sealed.channels(tmp_path / "record.json")
     assert channel.startswith("1 | ACCELEROMETER | ENGINE") and "777" not in channel
     assert sealed.largest_crush(tmp_path / "record.json") == 0.777
+    assert sealed.door(tmp_path / "record.json") == [0.777, -0.005]
 
 
 @pytest.fixture(scope="module")
@@ -61,11 +66,15 @@ def film(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_the_first_picture_is_shown_and_no_other(film: Path, tmp_path: Path) -> None:
-    job = call(first, {"clip": film}, tmp_path)
+    job = call(first, {"clip": film}, tmp_path / "wall")
     folder = job.outputs["report"]
     assert abs(media.read_image(folder / "picture-1.png").mean() - 20) < 2
     assert [p.name for p in folder.glob("*.png")] == ["picture-1.png"] and not list(folder.glob("*.mp4"))
-    assert sealed.DAY in Report.load(folder).notes[0]
+    assert sealed.DAYS["6059"] in Report.load(folder).notes[0]
+    pole = call(first, {"clip": film}, tmp_path / "pole", {"test": "7145"}).outputs["report"]
+    assert "19 October 2010" in Report.load(pole).notes[0]
+    sealed.main("first", str(Clip.load(film).video), str(tmp_path / "one.png"))  # the same without a step around it
+    assert np.array_equal(media.read_image(tmp_path / "one.png"), media.read_image(folder / "picture-1.png"))
 
 
 def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Path) -> None:
@@ -163,6 +172,9 @@ def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None
         replace(course, **other).save(tmp_path / name)
         with pytest.raises(Refused, match="other_settings"):
             call(unseal, inputs | {"course": tmp_path / name}, tmp_path / "c", params)
+    drawn.making(course, 0.03).save(tmp_path / "making")
+    with pytest.raises(Refused, match="no_course"):
+        call(unseal, inputs | {"course": tmp_path / "making"}, tmp_path / "m", params)
     with pytest.raises(Refused, match="saw_too_much"):
         call(unseal, inputs | {"camera": crash.inputs["camera"]}, tmp_path / "d", params)
     with pytest.raises(Refused, match="no_crush"):

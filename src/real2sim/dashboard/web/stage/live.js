@@ -27,6 +27,7 @@ export class Live {
     this.touched = signal(false); // it is no longer the scene of the film
     this.changes = signal(NOTHING);
     this.undoable = signal(0);
+    this.rested = signal(0); // how often everything has come to rest
     this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
     this.moves = false; // whether there is anything to compute
     this.over = false; // the clock has run and everything has come to rest
@@ -53,6 +54,7 @@ export class Live {
   hear(now) {
     this.now = now;
     this.at.value = Math.min(this.seconds, now.seconds);
+    if (this.moves && !now.moves) this.rested.value++;
     this.moves = now.moves;
     this.over = now.over;
     this.playing.value = now.plays;

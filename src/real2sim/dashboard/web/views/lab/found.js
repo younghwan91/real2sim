@@ -63,16 +63,20 @@ function Progress({ its }) {
 function answer(its, { kind, values, in_a_row }, film) {
   const [low, ...more] = [...new Set(values.map((value) => written(its.vary, value)))];
   if (kind === "flat") return t(film ? "lab.flat" : "lab.flat_scene");
-  if (!more.length) return t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
+  if (kind === "differs") return t("lab.differs", { value: low });
+  if (!more.length) return t("lab.nearest", { value: low });
   return in_a_row ? t("lab.alike", { low, high: more[more.length - 1] }) : t("lab.alike_apart", { values: [low, ...more].join(", ") });
 }
 
-/** How near the nearest is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */
-function meaning(its, { kind, values, far, edge }, film) {
+const FAR = { film: { way: "lab.far_way", rest: "lab.far_rest", flat: "lab.flat_more" }, scene: { way: "lab.far_way_scene", rest: "lab.far_rest_scene", flat: "lab.flat_more_scene" } };
+
+/** How far the run of the answer is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */
+function meaning(its, { kind, values, far, edge, most }, film) {
   const [low, high] = [values[0], values[values.length - 1]].map((value) => written(its.vary, value));
   const own = values.includes(its.own.value);
   return [
-    kind === "flat" ? t("lab.flat_more", { low, high, far: apart(far) }) : t(measure.value === "way" ? "lab.far_way" : "lab.far_rest", { far: apart(far) }),
+    t(FAR[film ? "film" : "scene"][kind === "flat" ? kind : measure.value], { low, high, far: apart(far) }),
+    most && t("lab.most", { thing: say(most.of), far: apart(most.far) }),
     own && kind === "nearest" && t("lab.is_own"),
     own && kind === "alike" && t("lab.own_among", { value: written(its.vary, its.own.value) }),
     edge && t(edge === "low" ? "lab.edge_low" : "lab.edge_high", { value: edge === "low" ? low : high }),
@@ -112,7 +116,7 @@ function closer(its, near) {
   const [low, high] = [values[0], values[values.length - 1]];
   /** @param {string} word @param {number} from @param {number} to */
   const said = (word, from, to) => ({ say: t(word, { low: written(its.vary, from), high: written(its.vary, to) }), low: from, high: to });
-  if (near.kind === "flat") return null;
+  if (near.kind === "flat" || near.kind === "differs") return null;
   if (near.edge) {
     const [from, to] = near.edge === "low" ? [factors ? low / (high / low) : low - (high - low), near.values[near.values.length - 1]] : [near.values[0], factors ? high * (high / low) : high + (high - low)];
     return said("lab.further", Math.max(least, Number(from.toPrecision(2))), Math.min(most, Number(to.toPrecision(2))));

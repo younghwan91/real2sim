@@ -59,7 +59,7 @@ def test_edges_can_be_named_in_any_order() -> None:
 
 
 def test_a_chain_that_takes_a_scene_gets_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    wide = takes.Chain("chains/things.toml", ("starter", "pushed"))
+    wide = takes.Chain("chains/things.toml", "row", ("starter", "pushed"))
     monkeypatch.setattr(takes, "CHAINS", (wide, *takes.CHAINS))
     mixed = dataclasses.replace(GOOD, things=[STICK, *BLOCKS, BALL])
     assert takes.choose(mixed) == (wide, [])
@@ -71,3 +71,4 @@ def test_every_condition_has_its_sentences_and_every_chain_is_there() -> None:
         assert set(chain.shown) <= set(chain.conditions) <= set(takes.CONDITIONS)
         assert tomllib.loads((PROJECT / "recipes" / chain.recipe).read_text())["steps"]
     assert all(set(rule) == {"en", "ko"} for rule in takes.rules())
+    assert set(takes.works()) == {"en", "ko"} and len(takes.works()["en"]) < 90

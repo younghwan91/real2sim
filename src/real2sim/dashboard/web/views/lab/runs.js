@@ -11,10 +11,14 @@ import { named, written } from "./values.js";
 /** @typedef {"way" | "rest"} Measure */
 /** @typedef {{way: number | null, rest: number | null}} Far metres; null: this run cannot say */
 /** @typedef {{name: string, kind: string, say: Say, of: Say | null, ends: [Say, Say], unit: string, value: number, low: number, high: number,
- *   least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null}} Knob */
+ *   least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null,
+ *   under: {id: string, say: Say, one: Say | null}[], met: boolean}} Knob `under`: the kinds of things that one would look for it under, and which
+ *   number of theirs it is; `met` false: it is about two that never touch in this scene */
 /** @typedef {{id: string, value: number, state: "waiting" | "running" | "done" | "failed" | "stopped", far: Far | null, why: Say | null}} Run */
-/** @typedef {{kind: "nearest" | "alike" | "flat", values: number[], in_a_row: boolean, far: number, edge: "low" | "high" | null}} Nearest
- *   `in_a_row`: every value between the first and the last of them is as near, too */
+/** @typedef {{kind: "nearest" | "alike" | "flat" | "differs", values: number[], in_a_row: boolean, far: number, edge: "low" | "high" | null,
+ *   most: {of: Say, far: number} | null}} Nearest `in_a_row`: every value between the first and the last of them is as near, too. `most`: the
+ *   thing that is farthest off in that run, when one stands out. `differs`: nobody followed the film, and with this value the scene as it was
+ *   changes most */
 /** @typedef {{id: string, name: string | null, vary: Knob, say: Say[], tries: Run[], own: Run, luck: Far | null,
  *   luck_to_come: boolean, nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
 /** @typedef {{id: string, kind: "try" | "sweep", name: string, say: Say[]}} Kept */
@@ -24,9 +28,8 @@ import { named, written } from "./values.js";
  *   against: {real: Far | null, original: Far | null} | null}} Try */
 /** @typedef {{usd: number, at_most_usd: number, minutes: number}} Price of one try on a rented computer */
 /** @typedef {{scene: string, engine: {name: string, version: string}, price: Price | null, at_once: number, pace: number | null, original: Run,
- *   drift: number | null, engine_changed: boolean, luck: Far | null, luck_to_come: boolean, measured_from: "video" | "original", knobs: Knob[],
- *   kept: Kept[]}} About `price` null: this computer does it, in `pace` s. `drift`: m between the end of the scene as it is computed today and
- *   the run that the film in Compare was drawn from */
+ *   engine_changed: boolean, luck: Far | null, luck_to_come: boolean, measured_from: "video" | "original", knobs: Knob[], kept: Kept[]}} About
+ *   `price` null: this computer does it, in `pace` s. `engine_changed`: the scene as it was is by an older engine than what one pays for now */
 
 const OFTEN_MS = 250; // while something is being computed here
 const SELDOM_MS = 3000; // while it is on a rented computer
@@ -43,7 +46,7 @@ export const runs = computed(() => {
   const { tries, own } = range.value;
   return [...tries.filter(({ id }) => id !== own.id), own].sort((a, b) => a.value - b.value);
 });
-/** The run on the stage: the one that was chosen, else the nearest when all are there, else the scene as it was. */
+/** The run on the stage: the one that was chosen, else the one of the answer when all are there, else the scene as it was. */
 export const shown = computed(() => {
   const asked = query.value.get("run");
   return asked ?? (range.value ? nearestRun(range.value)?.id : null) ?? about.value?.original.id ?? null;
@@ -51,8 +54,8 @@ export const shown = computed(() => {
 /** What stands beside it: another run, or null for the film. */
 export const other = computed(() => query.value.get("with"));
 
-/** Whether it is the scene as it was, in its film or in the room that the tries have. @param {string | null} id */
-export const isBefore = (id) => id === about.value?.original.id || id === range.value?.own.id;
+/** Whether it is the scene as it was. @param {string | null} id */
+export const isBefore = (id) => id === about.value?.original.id;
 
 /** @param {string} id */
 export const choose = (id) => keep({ run: id });
