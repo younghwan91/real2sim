@@ -13,6 +13,7 @@ seconds = "how long the part of the film is that is used, from its first picture
 still_in = "boxes [x0, y0, x1, y1] in the picture on things that cannot move, for a film that a car fills"
 free = "[first, last] pictures in which the car certainly touches nothing yet"
 source = "what is said about the model of the car wherever it is shown: { version, address, credit }"
+springs = "N that a spring of the suspension bears as the model draws it, by the number of its curve, so that the car stands as it was filmed"
 left_out = "parts of the model that the filmed car does not show, by name, such as windows that were let down"
 sprayed = "parts that were painted for the test, and with what"
 wheels = "wheels that look otherwise than in the model, such as steel ones with holes"
@@ -25,6 +26,7 @@ credit = "whose film and whose car it is, for the footer of the film"
 
 [facts]
 still_in = []
+springs = {}
 left_out = []
 sprayed = []
 wheels = []
@@ -55,6 +57,7 @@ params = { free = "$free" }
 [steps.engine] # one run from the first touch to the end; hours on four cores
 use = "engines.courant.run"
 inputs = { deck = "model", structure = "car", impact = "camera" }
+params = { springs = "$springs" }
 
 # ---- how it looks ----
 

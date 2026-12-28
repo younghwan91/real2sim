@@ -52,6 +52,18 @@ none yet.
   `uv run r2s fetch mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
   release is never replaced: another one gets the next number, so that older commits still find theirs.
 
+## The page of the dashboard
+
+`uv run r2s dashboard` serves it from `src/real2sim/dashboard/web`; there is no build step, a reload shows a change. `/ui` shows every part that the
+views share. Colours, sizes and times stand in `css/tokens.css` alone, words in `words/{en,ko}.js`, one line each; two quick tests hold both.
+
+    uv sync --all-extras --group browser && uv run playwright install chromium
+    uv run pytest -q -p no:xdist tests/dashboard/browser -k compare    # one view; without -k all of them, about three minutes
+    ENGINE=firefox uv run pytest -q -p no:xdist tests/dashboard/browser    # or webkit, the engine of Safari
+
+It looks at each view as a person would and says what is wrong: errors, words that cannot be read on what is behind them, controls without a name or
+too small for a finger, a page that scrolls sideways. Its pictures lie in `.cache/browser`. A new state of a view is one line in `states.py`.
+
 ## A script in a container: offload.py
 
     uv run python scripts/dev/offload.py --cpu 16 --data data/clips/physiq-block-domino \

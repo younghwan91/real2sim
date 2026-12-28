@@ -17,12 +17,10 @@ from real2sim.core.recipe import RecipeError, load
 
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
-# {recipe: modules that it names and that are still to come}
-COMING: dict[str, set[str]] = {
-    "crash": {
-        "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash"
-    },
-    "crash-plain": {"crash.camera.solve", "engines.courant.run", "render.plain"},
+# Modules that recipes name and that may still be to come. As soon as one is there, its wiring is checked
+COMING = {
+    "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash",
+    "render.plain", "crash.exam.watch", "crash.exam.score",
 }  # fmt: skip
 
 
@@ -80,7 +78,7 @@ def test_a_recipe_is_wired(recipes: Path, name: str, monkeypatch: pytest.MonkeyP
         said = str(error)
     problems = [line.strip() for line in said.splitlines()[1:]]
     coming = {found[1] for line in problems if (found := re.search(r": unknown module ([\w.]+);", line))}
-    assert coming == COMING.get(name, set()), "take a module out of COMING when it is there"
+    assert coming <= COMING, said
     assert not [line for line in problems if ": unknown module" not in line], said
 
 

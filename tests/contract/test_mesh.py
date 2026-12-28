@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from real2sim.contract import geom
+from real2sim.contract import geom, mesh
 from real2sim.contract.mesh import box, cylinder, hull, join, normals, principal, read_obj, solid, sphere, write_obj
 
 SOLIDS = {
@@ -91,3 +91,15 @@ def test_reads_polygons_and_numbers_counted_from_the_end(tmp_path):
     (tmp_path / "a.obj").write_text("v 0 0 0 1 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf -4 -3 -2 -1\n")
     mesh = read_obj(tmp_path / "a.obj")
     assert mesh.faces.tolist() == [[0, 1, 2], [0, 2, 3]] and mesh.uv is None
+
+
+def test_across_a_sheet_of_squares_and_triangles():
+    """A roof: two sloping squares and a triangle at the end; its ridge looks straight up."""
+    nodes = np.array([[0, -1, 0], [2, -1, 0], [2, 0, 1], [0, 0, 1], [2, 1, 0], [0, 1, 0], [9, 9, 9]], float)
+    faces = np.array([[0, 1, 2, 3], [3, 2, 4, 5], [2, 1, 4, 4]])
+    found = mesh.across(nodes, faces[:2])
+    half = np.sqrt(0.5)
+    np.testing.assert_allclose(
+        found, [[0, -half, half]] * 2 + [[0, 0, 1]] * 2 + [[0, half, half]] * 2 + [[0, 0, 0]], atol=1e-12
+    )
+    np.testing.assert_allclose(np.abs(mesh.across(nodes, faces[2:])[[1, 2, 4]]), [[1, 0, 0]] * 3, atol=1e-12)
