@@ -72,10 +72,10 @@ use = "crash.exam.admit"
 inputs = { impact = "camera" }
 params = { sha256 = "07a5de03037200e7d1e33b0d816350f76e8a7fe1a18d57845fd504bdf926a592" }
 
-[steps.engine]
+[steps.engine] # in four processes on a free runner, as the course that was scored on test 5677: the score refuses one with other settings
 use = "engines.courant.run"
 inputs = { deck = "model", structure = "car", impact = "admitted" }
-params = { springs = "$springs", parameters = "$parameters" }
+params = { springs = "$springs", parameters = "$parameters", ranks = 4 }
 
 [steps.frames] # the camera knows no picture after the touch
 use = false
