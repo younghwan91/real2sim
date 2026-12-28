@@ -57,6 +57,7 @@ def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan
     """The course as far as it goes, and what it takes to go on."""
     folder, credit = job.scratch, structure.source.get("credit")
     taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
+    pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle)
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
     reached = float(rows["t"][-1])
     finished = reached > impact.end_s - EVERY
@@ -65,7 +66,7 @@ def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan
     }  # fmt: skip
     made = Course(
         **rows,
-        signals=course.signals(taken, planned.touch, obstacle.NUMBER, planned.sensors),
+        signals=course.signals(taken, planned.touch, pushed, planned.sensors),
         engine=f"opencourant@{RELEASE}",
         settings=settings,
         terms=f"to be named wherever it is shown. {credit}" if credit else "",

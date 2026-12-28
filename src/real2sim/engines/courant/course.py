@@ -61,12 +61,12 @@ def _rows(there: np.ndarray, wanted: np.ndarray, what: str) -> np.ndarray:
     return rows
 
 
-def signals(h: Histories, touch: float, wall: int, sensors: dict[int, str]) -> dict[str, np.ndarray]:
-    """Histories at `KEPT_HZ`. The engine writes what the wall and the sensors have taken up since the start: the slope between two samples is the
-    mean force and acceleration in between."""
+def signals(h: Histories, touch: float, taken_up: np.ndarray, sensors: dict[int, str]) -> dict[str, np.ndarray]:
+    """Histories at `KEPT_HZ`. `taken_up`: (M, 3) N s by the obstacle. The engine writes what it and the sensors have taken up since the start:
+    the slope between two samples is the mean force and acceleration in between."""
     thin = max(1, round(1 / KEPT_HZ / float(np.median(np.diff(h.time)))))
     clock, made = (h.time - touch)[::thin], {}
-    push = _slope(h, _of(h, wall)[:, :3] + _of(h, wall)[:, 3:6])
+    push = _slope(h, taken_up)
     made |= {f"wall_force_{axis}": push[[0, k]] for k, axis in enumerate(AXES, 1)}
     for number, name in sensors.items():
         felt = _slope(h, MM * _of(h, number))

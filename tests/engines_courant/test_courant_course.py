@@ -1,11 +1,13 @@
 """From the engine's files to a course, on files that are written here."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from courant_toys import CORNERS, NODE_IDS, PLACES, SHELL_IDS, histories, picture
 
-from real2sim.contract import Part, Refused, Structure
-from real2sim.engines.courant import course
+from real2sim.contract import Obstacle, Part, Refused, Structure
+from real2sim.engines.courant import course, obstacle
 from real2sim.engines.courant.files import GLOBAL, read_histories, read_picture
 
 
@@ -73,14 +75,17 @@ def written(folder, name: str, times: np.ndarray, push: float) -> None:
 
 def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
     written(tmp_path, "runT01", np.arange(0, 0.02, 2e-5), push=4e5)
-    signals = course.signals(read_histories(tmp_path / "runT01"), 0.005, wall=1, sensors={})
+    h = read_histories(tmp_path / "runT01")
+    askew = Obstacle("wall", [[0.0, -1, 0, 5], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], [0.5, 3.0, 1.0], 0.2)
+    np.testing.assert_allclose(obstacle.taken_up(h, np.eye(4), askew)[-1], [0, -4e5 * h.time[-1], 0], atol=1e-2)
+    signals = course.signals(h, 0.005, obstacle.taken_up(h, np.eye(4), replace(askew, T_world=np.eye(4).tolist())), {})
     t, force = signals["wall_force_x"]
     np.testing.assert_allclose(force, 4e5, rtol=2e-3)
     np.testing.assert_allclose(np.diff(t), 1e-4, rtol=1e-2)
     assert -0.005 <= t[0] < -0.0048
     np.testing.assert_allclose(signals["energy:kinetic"][1], 4e3)  # J, with what turns
     np.testing.assert_allclose(signals["added_mass"][1], 0.02 / 1.98, rtol=1e-5)
-    np.testing.assert_allclose(course.mass(read_histories(tmp_path / "runT01")), 1980.0, rtol=1e-6)
+    np.testing.assert_allclose(course.mass(h), 1980.0, rtol=1e-6)
 
 
 def test_histories_of_two_runs_are_one(tmp_path):
@@ -88,7 +93,7 @@ def test_histories_of_two_runs_are_one(tmp_path):
     written(tmp_path, "runT02", np.arange(0.01, 0.02, 2e-5), push=4e5)
     joined = read_histories(*sorted(tmp_path.glob("runT*")))
     assert (np.diff(joined.time) > 0).all() and joined.time[0] == 0 and joined.time[-1] > 0.0199
-    np.testing.assert_allclose(joined.things["the wall", 1][:, 0], 2e5 * joined.time, rtol=1e-5)
+    np.testing.assert_allclose(joined.things["the wall", obstacle.NUMBER][:, 0], 2e5 * joined.time, rtol=1e-5)
 
 
 def test_the_filter_of_a_laboratory_keeps_what_is_slow_and_when_it_was():

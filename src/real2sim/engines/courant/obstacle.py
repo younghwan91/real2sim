@@ -1,8 +1,12 @@
-"""What the car runs into, in the engine's cards.
+"""What the car runs into, in the engine's cards, and how hard.
 
 A wall that is wider than the car is one of the engine's plane walls with a penalty, `/RWALL/PARAL`. A pole and a block that only a part of the car
-meets are a mesh of steel that cannot move, in a contact of its own like the one of the car with itself. The engine has a round wall too, but takes
-the root of r^2 - d^2 for how deep a node is in it, at d from the axis, and not r - d: 0.015 mm in a pole of 254 mm would push as hard as 2 mm.
+meets are a mesh of steel, held by one node, in a contact of its own like the one of the car with itself. Two things of the engine are not used:
+
+- its round wall takes the root of r^2 - d^2 for how deep a node is in it, at d from the axis, and not r - d: 0.015 mm in a pole of 254 mm would
+  push as hard as 2 mm;
+- the history of a contact between two surfaces adds friction without looking on which side the pushing face is: 4 to 6 % of the force were missing
+  on a tube. The node that holds the mesh gets all of it.
 """
 
 from __future__ import annotations
@@ -15,8 +19,10 @@ from ...car.build import areas
 from ...contract import Impact, Obstacle, Refused, geom
 from . import native
 from .deck import OWN, Car
+from .files import Histories
 
-NUMBER = OWN + 80_000  # of the wall, or of the contact with the mesh: whose history is the force on the obstacle
+NUMBER = OWN + 80_000  # of the wall, or of the mesh and all that goes with it
+WALL, MESH = "the wall", "the obstacle"  # titles of their histories
 NODES, ELEMENTS = OWN + 200_000, OWN + 300_000
 EDGE = 0.02  # m of an element; around a pole half of it
 SHEET, STEEL = 0.002, 7890.0  # m and kg/m^3 of the mesh
@@ -58,20 +64,29 @@ def _wall(its: Obstacle, there: np.ndarray, x: np.ndarray, x_world: np.ndarray, 
     _, width, height = its.size_m
     corners = np.array([[0, width / 2, 0], [0, -width / 2, 0], [0, width / 2, height]])
     corners = 1e3 * geom.transform(there, corners)
-    text = native.flat_wall(NUMBER, "the wall", *corners, its.friction, 1e3 * np.ptp(x[:, 0]))
-    return text + native.history("RWALL", NUMBER, "the obstacle", "DEF", [NUMBER])
+    text = native.flat_wall(NUMBER, WALL, *corners, its.friction, 1e3 * np.ptp(x[:, 0]))
+    return text + native.history("RWALL", NUMBER, WALL, "DEF", [NUMBER])
 
 
 def _mesh(places: np.ndarray, corners: np.ndarray, its: Obstacle, car: Car) -> str:
     title, nodes = f"the {its.kind}", NODES + np.arange(len(places))
-    text = native.nodes(nodes, places)
+    text = native.nodes([NUMBER, *nodes], [places.mean(0), *places])
     text += native.part(NUMBER, title, NUMBER, NUMBER) + native.elastic(NUMBER, title, 1e-12 * STEEL, 2.1e5, 0.3)
     text += native.sheet(NUMBER, title, 1e3 * SHEET, 0, 1, 0.0, 1.0)
     text += native.shells(NUMBER, np.c_[ELEMENTS + np.arange(len(corners)), nodes[corners]].tolist())
-    text += native.node_group(NUMBER, title, nodes) + native.fixed(NUMBER, title, NUMBER)
+    text += native.node_group(NUMBER, title, nodes) + native.rigid_body(NUMBER, title, NUMBER, NUMBER)
+    text += native.node_group(NUMBER + 1, "what holds it", [NUMBER]) + native.fixed(NUMBER, title, NUMBER + 1)
     text += native.surface(NUMBER, title, [NUMBER]) + native.surface(NUMBER + 1, "the car", car.touching)
     text += native.contact(NUMBER, title, NUMBER + 1, NUMBER, its.friction)
-    return text + native.history("INTER", NUMBER, "the obstacle", "DEF", [NUMBER])
+    return text + native.history("RBODY", NUMBER, MESH, "DEF", [NUMBER])
+
+
+def taken_up(h: Histories, at: np.ndarray, its: Obstacle) -> np.ndarray:
+    """(M, 3) N s since the start, along the axes of the obstacle. Of a wall the engine writes pushes and friction apart, of a body the sum, and
+    then its moment."""
+    of_wall = h.things.get((WALL, NUMBER))
+    impulse = h.things[MESH, NUMBER][:, :3] if of_wall is None else of_wall[:, :3] + of_wall[:, 3:6]
+    return impulse @ np.asarray(at)[:3, :3].T @ np.asarray(its.T_world)[:3, :3]
 
 
 def pole(diameter: float, height: float) -> tuple[np.ndarray, np.ndarray]:
