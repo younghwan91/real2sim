@@ -9,7 +9,7 @@ from real2sim.contract import Camera, Poses, Refused, geom, mesh
 from real2sim.shapes import bake, draw, tape, wood
 from real2sim.shapes.film import Film
 from real2sim.shapes.patch import Patch, Surface, write_obj
-from real2sim.shapes.turn import Lid, Turn, from_poses, lid
+from real2sim.shapes.turn import Lid, Turn, carried, from_poses, lid
 
 MM = 1e-3
 
@@ -52,6 +52,23 @@ def test_a_thing_that_stands_still_has_no_axis() -> None:
     t = np.arange(20) / 10
     with pytest.raises(Refused, match="does_not_turn"):
         from_poses(turning(0 * t, t), "it", Lid(0.1, 0.2, 0.05, 0.07, (0.0, 0.0)))
+
+
+def test_frames_without_a_pose_do_not_count() -> None:
+    """A tracker leaves out a frame in which it saw too little of the stick."""
+    t = np.arange(20) / 10
+    poses = turning(0.3 - 0.8 * t, t)
+    turn = from_poses(poses, "it", Lid(0.1, 0.2, 0.05, 0.07, (0.0, 0.0)))
+    for row in (0, 7, 8):
+        poses.pos["it"][row], poses.quat["it"][row] = np.nan, np.nan
+    camera = Camera((640, 360), np.array([[800.0, 0, 320], [0, 800, 180], [0, 0, 1]]),
+                    geom.look_at([0.1, -0.3, 0.3], [0.1, 0.2, 0.05]), t)  # fmt: skip
+    nothing = np.zeros((20, 2, 2), bool)
+    film = Film(camera, np.arange(20), t, np.zeros((20, 2, 2, 3), np.uint8), (0, 0), 1, nothing)
+    points = np.random.default_rng(0).normal(0, 0.03, (30, 3)) * [1, 1, 0.1]
+    angle, shift, off = carried(film, turn, poses, "it", points)
+    assert list(off) == [f for f in range(20) if f not in (0, 7, 8)] and max(off.values()) < 1e-3
+    np.testing.assert_allclose([angle, *shift], [0, -0.04, 0, 0], atol=1e-6)
 
 
 def test_inside_undoes_world() -> None:
