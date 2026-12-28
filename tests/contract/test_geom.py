@@ -86,3 +86,9 @@ def test_the_shortest_turn_from_up_to_a_direction() -> None:
     )
     assert np.abs(quat[:, 3]).max() == 0, "no turn about the vertical"
     np.testing.assert_allclose(geom.up_to([0, 0, 2.0]), [1, 0, 0, 0])
+
+
+def test_a_lens_is_undone_up_to_the_corners_of_the_picture():
+    xy = np.stack(np.meshgrid(np.linspace(-0.96, 0.96, 9), np.linspace(-0.64, 0.64, 7)), -1)  # a lens of 19 mm
+    for dist in ([-0.085, 0, 0, 0, 0], [-0.1, 0.02, 1e-3, -1e-3, 0]):
+        np.testing.assert_allclose(geom.undistort(geom.distort(xy, dist), dist), xy, atol=1e-9)

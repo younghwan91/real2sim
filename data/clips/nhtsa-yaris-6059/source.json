@@ -1,0 +1,38 @@
+{
+  "clip": "nhtsa-yaris-6059",
+  "title": "NHTSA test 6059: the same kind of car runs into the same kind of wall at 40 km/h. Sealed: the exam",
+  "date_fetched": null,
+  "sources": [
+    {
+      "id": "nhtsa",
+      "name": "Vehicle Crash Test Database of the US National Highway Traffic Safety Administration (NHTSA)",
+      "page": "https://www.nhtsa.gov/research-data/research-testing-databases#/vehicle/6059",
+      "url_prefix": "https://nrd-static.nhtsa.dot.gov/",
+      "licence": {
+        "name": "public domain (a record of the US government)",
+        "statement": "Information presented on this web site is considered public information and may be distributed or copied.",
+        "statement_url": "https://www.nhtsa.gov/about-nhtsa/terms-use",
+        "statement_read": "2026-12-28, as a search engine quotes the page, which answers no program",
+        "attribution": "NHTSA test 6059, public domain"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "films/v06059C012.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v06000/v06059C012.avi",
+      "shows": "right, the whole car",
+      "size": 2275328,
+      "sha256": null,
+      "sealed": true,
+      "seen_utc": "2026-12-28T06:15:32Z"
+    }
+  ],
+  "file_count": 1,
+  "total_bytes": 2275328,
+  "notes": [
+    "Nobody has opened the film: its size is what the server says, and its sha256 is written here when the score opens it.",
+    "The result for 40 km/h is computed and stored before that. What this test measured is not repeated here either."
+  ]
+}

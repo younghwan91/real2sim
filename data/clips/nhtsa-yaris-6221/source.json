@@ -1,0 +1,37 @@
+{
+  "clip": "nhtsa-yaris-6221",
+  "title": "NHTSA test 6221: a second car of the same kind at 56 km/h, its measured channels. Sealed: it tells the score how much two real cars differ",
+  "date_fetched": null,
+  "sources": [
+    {
+      "id": "nhtsa",
+      "name": "Vehicle Crash Test Database of the US National Highway Traffic Safety Administration (NHTSA)",
+      "page": "https://www.nhtsa.gov/research-data/research-testing-databases#/vehicle/6221",
+      "url_prefix": "https://nrd-static.nhtsa.dot.gov/",
+      "licence": {
+        "name": "public domain (a record of the US government)",
+        "statement": "Information presented on this web site is considered public information and may be distributed or copied.",
+        "statement_url": "https://www.nhtsa.gov/about-nhtsa/terms-use",
+        "statement_read": "2026-12-28, as a search engine quotes the page, which answers no program",
+        "attribution": "NHTSA test 6221, public domain"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "v06221ISO.zip",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/compress/iso/vehdb/v00000/v06200/v06221ISO.zip",
+      "shows": "the measured channels as text",
+      "size": 2003586,
+      "sha256": null,
+      "sealed": true,
+      "seen_utc": "2026-12-28T06:15:32Z"
+    }
+  ],
+  "file_count": 1,
+  "total_bytes": 2003586,
+  "notes": [
+    "Nobody has opened it: its size is what the server says, and its sha256 is written here when the score opens it."
+  ]
+}

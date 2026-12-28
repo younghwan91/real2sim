@@ -38,4 +38,4 @@ extend-exclude = ["spikes", ".cache", "runs", "data", "docs"]
 
 [tool.ruff.lint.per-file-ignores]
 # The field helpers return dataclasses.field(...), which the rule does not see through.
-"src/real2sim/contract/artifacts.py" = ["RUF009"]
+"src/real2sim/contract/{artifacts,crash}.py" = ["RUF009"]

@@ -1,0 +1,242 @@
+{
+  "clip": "nhtsa-yaris-5677",
+  "title": "NHTSA test 5677: a 2007 Toyota Yaris runs into a rigid wall at 56.3 km/h, with a finite element model of the car",
+  "date_fetched": "2026-12-28",
+  "fetched_with": "curl 8.18.0: curl --fail",
+  "sources": [
+    {
+      "id": "nhtsa",
+      "name": "Vehicle Crash Test Database of the US National Highway Traffic Safety Administration (NHTSA)",
+      "page": "https://www.nhtsa.gov/research-data/research-testing-databases#/vehicle/5677",
+      "url_prefix": "https://nrd-static.nhtsa.dot.gov/",
+      "revision_note": "the server's films are of 28 December 2021 and smaller than the sizes that the database names for them (film 13: 8,217,600 of 49,973,500 bytes)",
+      "licence": {
+        "name": "public domain (a record of the US government)",
+        "statement": "Information presented on this web site is considered public information and may be distributed or copied.",
+        "statement_url": "https://www.nhtsa.gov/about-nhtsa/terms-use",
+        "statement_read": "2026-12-28, as a search engine quotes the page, which answers no program",
+        "attribution": "NHTSA test 5677, public domain"
+      }
+    },
+    {
+      "id": "ccsa",
+      "name": "2010 Toyota Yaris coarse finite element model, version 1l of December 2016, Center for Collision Safety and Analysis (CCSA), George Mason University",
+      "page": "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/",
+      "url_prefix": "https://media.ccsa.gmu.edu/model/",
+      "revision_note": "sha384 of the zip as on the makers' page: 4f2b837ba0c85c2ef123a75201ac341c5de6763fb2768b818d41ec4c027af921aabea83f0069bfa8b457a56c44c34ed0",
+      "licence": {
+        "name": "free to use, name the makers (no licence text; their files stay with them)",
+        "statement": "We ask that the CCSA at GMU and the FHWA be acknowledged for any use of this FE model resulting in papers and publications.",
+        "statement_url": "README.md in the zip",
+        "statement_read": "2026-12-28",
+        "attribution": "Car model: CCSA, George Mason University, for FHWA",
+        "notes": "Neither CCSA nor FHWA assume any responsibility for the validity, accuracy, or applicability of results obtained from this model."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "films/v05677C001.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C001.avi",
+      "shows": "driver, from the front",
+      "size": 8037888,
+      "sha256": "a8127a81c22a0e3c9e05fe4ed08ec4284c2042fa1545b95d6262eb60fa663242",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C002.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C002.avi",
+      "shows": "left, at an angle",
+      "size": 2200064,
+      "sha256": "f01d31ebed089fdbb61962ba6e1fded50215d01413eb2816f14cc4760452d6a4",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C003.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C003.avi",
+      "shows": "left, close",
+      "size": 3529728,
+      "sha256": "8fb2a67cfb34e053adaf7f6bcde2fe149f12aff7df8f85132f0fb1fec0ab078a",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C004.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C004.avi",
+      "shows": "left front half",
+      "size": 10566656,
+      "sha256": "babf2eaa00d855b03a44aa53e6311c3bbc7ece778d07eecfb4d9caf9834d0301",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C005.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C005.avi",
+      "shows": "steering column, lower part",
+      "size": 4154368,
+      "sha256": "5cd8a32105b444cb96c6bf683b648df8015c7b00d473fc9c5530d77558f17c3d",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C006.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C006.avi",
+      "shows": "steering column, upper part",
+      "size": 4657152,
+      "sha256": "fd07c03728ee4fb9a9eb142a4abd8d86816a761399ed6bf40752e9c500200664",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C007.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C007.avi",
+      "shows": "passenger, from the front",
+      "size": 9094144,
+      "sha256": "9334bb063a275ed6581c76d729a7d4b29c161f43e36559f0bdf4ba1c8bf82745",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C008.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C008.avi",
+      "shows": "from below, front",
+      "size": 4567040,
+      "sha256": "545c74278cc70c9ca0e662224a118bb1d589d36307ab2cdf2d0e8245336b59c6",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C009.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C009.avi",
+      "shows": "from below, rear",
+      "size": 6411264,
+      "sha256": "987b04e645790314e0aa8c65926ad90200c2582f0715754c1d5a03acb8d8b1a3",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C010.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C010.avi",
+      "shows": "right, at an angle",
+      "size": 2143232,
+      "sha256": "2dc3f4316e52956b3cfc73ad980b01cc62df350d17b8ba380281b4f95456f272",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C011.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C011.avi",
+      "shows": "right, close",
+      "size": 3612672,
+      "sha256": "54c6eb125951dec9c7af795e182daa64bd687f72581054ee88ca317518f34799",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C012.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C012.avi",
+      "shows": "right front half",
+      "size": 8737280,
+      "sha256": "21e2aa94e5c0a16b26d91bb8d50055d0b78b69e3a9e2017bdfec7f0f2ebe4316",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C013.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C013.avi",
+      "shows": "right, the whole car: camera 9 of the report",
+      "size": 8217600,
+      "sha256": "61ab1836fc7f25884362fdd58e03faac39d36b40f7db5ec45583d78440a1b2f5",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C014.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C014.avi",
+      "shows": "windshield from above",
+      "size": 2110976,
+      "sha256": "a4cda5212f60f55f2c26ea35c2ea48e26d61d43034f0b583bc00f1b3b6852a54",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C015.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C015.avi",
+      "shows": "left, in real time",
+      "size": 27295744,
+      "sha256": "464a69c8a33fdbfa6b2cbb014bc5d8d4f63bbe3f35387ab07b474919d7864d29",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C022.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C022.avi",
+      "shows": "the car after the test",
+      "size": 44941312,
+      "sha256": "95be034fb4f46f869f2d269009ee42572e1c3dba00621cb0c7860972407ad865",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "films/v05677C024.avi",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/videos/vehdb/v00000/v05600/v05677C024.avi",
+      "shows": "the car before the test",
+      "size": 72908800,
+      "sha256": "6f75661daaa3e88204eb042f203f0aaefa0af75c65b6cf16a38b5c02818e4919",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "v05677R001.pdf",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/reports/vehdb/v00000/v05600/v05677R001.pdf",
+      "shows": "the laboratory's report",
+      "size": 7684086,
+      "sha256": "ed55b529929694c4d97e5d758c4c4224d81649b1c3d4bd6e9bf47f4241383c0a",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "v05677ISO.zip",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/compress/iso/vehdb/v00000/v05600/v05677ISO.zip",
+      "shows": "the measured channels as text",
+      "size": 1570645,
+      "sha256": "f93a8aedf40169878bfc1d418fd346c18c76265b95c157c95e9e3a104677a06b",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "2010-toyota-yaris-coarse-v1l.zip",
+      "source": "ccsa",
+      "url": "https://media.ccsa.gmu.edu/model/2010-toyota-yaris-coarse-v1l.zip",
+      "shows": "the car as LS-DYNA text, 378,376 elements",
+      "size": 11228299,
+      "sha256": "aff8194c456726a678d6cc11f644316ca70f3d9b37c4db622726b7b2985b0451",
+      "fetched_utc": "2026-12-28T06:15:32Z"
+    }
+  ],
+  "file_count": 20,
+  "total_bytes": 243668950,
+  "not_fetched": [
+    {
+      "what": "transcoded/v05677C013.mp4 and the other films in that folder",
+      "why": "copies of these films, encoded once more: 43 to 48 dB from them, and the first picture stands there three times"
+    },
+    {
+      "what": "photographs, door and gas cap closing, roll-over test, pictures of the dummies",
+      "why": "nobody needs them"
+    },
+    {
+      "what": "the detailed model of the car, version 2j, 1.5 million elements",
+      "why": "four times the elements; later, if at all"
+    }
+  ],
+  "notes": [
+    "films/v05677C013.avi is the input: 1536 x 1024, 1000 pictures a second, stored as 10. It has 344 pictures; 343 of them are 1 ms apart, the last one comes 2 ms late.",
+    "The number burnt into the picture counts from 1. At 21, `T0`, the laboratory's trigger fired. That is not a measurement of the first touch, which may come a little earlier or later.",
+    "The films pack two pictures into one packet and have no time stamps. `r2s run` copies such a film into an MP4 without encoding it anew.",
+    "The makers of the model compared it with this test, with 6221 at the same speed, and with 6059, 6060 and 6069 at 40 km/h. Those four are sealed for this project, not for them.",
+    "The laboratory's record: 1270.6 kg, 1695 mm wide, 4265 mm long, largest crush 546 mm."
+  ]
+}
