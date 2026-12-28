@@ -35,10 +35,11 @@ SAMPLES, SKIN_SAMPLES = 8, 32  # rays per pixel, in plain colours and in the car
 SHEET = [10, 30, 40, 50, 60, 80, 100, 140]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 ABOUT = [
-    "The computed crash is one run of OpenCourant from the first touch on. Nothing in its motion comes from the film.",
-    "It is a first run, to see whether the engine is sound: the car as its makers published it, without dummies and not yet settled on its springs, "
-    + "and nothing fitted.",
+    "One run of OpenCourant from the first touch on; nothing in its motion comes from the film.",
+    "A first run, to see whether the engine is sound: the car as its makers published it, not yet settled on its springs, without dummies, "
+    + "nothing fitted.",
 ]
+IN_ITS_SKIN = "Hall and lamps are taken from the film, the car is drawn."
 
 
 def fetched(*names: str) -> list[Path]:
@@ -131,6 +132,7 @@ def film(inputs: Path, drawn: Path, out: Path) -> None:
     for view in VIEWS:
         what[view] = joined([Frames.load(part) for part in sorted(drawn.glob(f"*/{view}/frames"))], out / view)
     said = [] if Course.load(inputs / "course").made_up else ABOUT
+    said = said + [IN_ITS_SKIN] * (inputs / "appearance").exists()
     there = computed(inputs)
     want = {
         "crops": CROPS,
