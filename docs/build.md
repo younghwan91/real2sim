@@ -176,6 +176,11 @@ track, and a look put together by a script. It was not drawn again.
   made with scripts from the same run they are 1.0 level apart in the median at frame 88 and 1.7 at frame 200 (95 %: 7.0 and 11.3). The clip itself is 13 to 14
   levels away from both at the end.
 
+- **`engines.courant.run` rests on an engine that does not say when it is lost.** When a value is no number any more it writes 0.5 in its place, goes on for hours and calls
+  its end normal. Such a run is stopped, and its course ends where it still had numbers. Two things can still take them away: soft foam that is pressed to less than a quarter
+  of its height (two of twelve blocks; the car's radiator came to 0.29 where it was pressed most), and the fully integrated shells that the car's deck asks for in 284 parts,
+  one of 301 tubes.
+
 ## Facts about the clip, all measured
 
 - Input: `data/clips/physiq-block-domino`, centre view, take 1 (file 0035). Held out: take 2 (0233), centre view. Side views
