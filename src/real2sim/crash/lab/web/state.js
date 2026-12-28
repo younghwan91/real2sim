@@ -79,7 +79,7 @@ export const like_film = () => alike(setting.value, home.value);
 /** How we know what is shown. @returns {"computed" | "between" | "unknown" | "made_up"} */
 export function known() {
   const now = crash.value;
-  if (!now || now.beyond || now.blind || now.far > about.value.unknown) return "unknown";
+  if (!now?.sure(about.value.unknown)) return "unknown";
   if (about.value.made_up) return "made_up";
   return now.computed ? "computed" : "between";
 }

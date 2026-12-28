@@ -80,6 +80,8 @@ export class Small {
   constructor(runs, reach) {
     this.runs = runs;
     this.reach = reach;
+    /** @type {Map<string, {middle: number[], at: number[][], back: Float64Array[]}>} */
+    this.solved = new Map();
   }
 
   /** The runs against the same kind of obstacle. @param {Setting} setting */
@@ -87,18 +89,34 @@ export class Small {
     return this.runs.map((run, i) => ({ run, i })).filter(({ run }) => FAMILY[run.setting.obstacle] === FAMILY[setting.obstacle]);
   }
 
+  /** @param {Setting} its @param {number[]} middle */
+  place(its, middle) {
+    return AXES.map((name, axis) => (its[name] - middle[axis]) / this.reach[name]);
+  }
+
+  /** What the weights of these runs rest on whatever is asked: their places, and the inverse of what they have in common. @param {{run: Run, i: number}[]} among */
+  solve(among) {
+    const key = among.map(({ i }) => i).join();
+    const known = this.solved.get(key);
+    if (known) return known;
+    const n = among.length;
+    const middle = AXES.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / n);
+    const at = among.map(({ run }) => this.place(run.setting, middle));
+    const back = inverted(Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i < n && j < n ? alike(at[i], at[j]) + (i === j ? 1e-6 : 0) : Number(i !== j)))));
+    const its = { middle, at, back };
+    this.solved.set(key, its);
+    return its;
+  }
+
   /** How much each of these runs counts at a setting. They add up to 1, and a run at its own setting counts alone. `far` is 0 at a run and more than 1
    * where they say little. @param {{run: Run, i: number}[]} among @param {Setting} setting */
   weights(among, setting) {
-    const middle = AXES.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / among.length);
-    const place = (/** @type {Setting} */ its) => AXES.map((name, axis) => (its[name] - middle[axis]) / this.reach[name]);
-    const [at, here, n] = [among.map(({ run }) => place(run.setting)), place(setting), among.length];
-    const right = [...at.map((one) => alike(one, here)), 1];
-    const found = solve(
-      right.map((value, i) => Float64Array.from({ length: n + 2 }, (_, j) => (j > n ? value : i < n && j < n ? alike(at[i], at[j]) + (i === j ? 1e-6 : 0) : Number(i !== j)))),
-    );
+    const { middle, at, back } = this.solve(among);
+    const here = this.place(setting, middle);
+    const right = Float64Array.from([...at.map((one) => alike(one, here)), 1]);
+    const found = back.map((row) => row.reduce((sum, value, k) => sum + value * right[k], 0));
     const far = alike(here, here) - right.reduce((sum, value, k) => sum + value * found[k], 0);
-    return { weights: Array.from(found.subarray(0, n)), far: Math.sqrt(Math.max(0, far)) };
+    return { weights: found.slice(0, among.length), far: Math.sqrt(Math.max(0, far)) };
   }
 
   /** @param {Setting} setting */
@@ -113,25 +131,22 @@ function alike(a, b) {
   return (1 + far + (far * far) / 3) * Math.exp(-far) + EVEN * a.reduce((sum, value, axis) => sum + value * b[axis], 0);
 }
 
-/** Gauss with pivots; the last column is the right side. @param {Float64Array[]} rows */
-function solve(rows) {
+/** Gauss and Jordan with pivots. @param {number[][]} rows */
+function inverted(rows) {
   const n = rows.length;
+  const all = rows.map((row, i) => Float64Array.from({ length: 2 * n }, (_, j) => (j < n ? row[j] : Number(i === j - n))));
   for (let k = 0; k < n; k++) {
     let best = k;
-    for (let i = k + 1; i < n; i++) if (Math.abs(rows[i][k]) > Math.abs(rows[best][k])) best = i;
-    [rows[k], rows[best]] = [rows[best], rows[k]];
-    for (let i = k + 1; i < n; i++) {
-      const factor = rows[i][k] / rows[k][k];
-      if (factor) for (let j = k; j <= n; j++) rows[i][j] -= factor * rows[k][j];
+    for (let i = k + 1; i < n; i++) if (Math.abs(all[i][k]) > Math.abs(all[best][k])) best = i;
+    [all[k], all[best]] = [all[best], all[k]];
+    const pivot = all[k][k];
+    for (let j = k; j < 2 * n; j++) all[k][j] /= pivot;
+    for (let i = 0; i < n; i++) {
+      const factor = i === k ? 0 : all[i][k];
+      if (factor) for (let j = k; j < 2 * n; j++) all[i][j] -= factor * all[k][j];
     }
   }
-  const found = new Float64Array(n);
-  for (let i = n - 1; i >= 0; i--) {
-    let sum = rows[i][n];
-    for (let j = i + 1; j < n; j++) sum -= rows[i][j] * found[j];
-    found[i] = sum / rows[i][i];
-  }
-  return found;
+  return all.map((row) => row.slice(n));
 }
 
 /** A crash at any setting: when it is where, and of which rows of which runs it is made. */
@@ -180,6 +195,11 @@ export class Crash {
     this.beyond = most > tops[tops.length - 1] + BEYOND_M; // faster than anything that was computed
     this.far = this.stretches.reduce((sum, { begin, end, far }) => sum + (Math.max(0, Math.min(end, most) - begin) / most) * far, 0); // the mean over its way
     this.most = /** @type {{t: number, decel: number} | null} */ (null);
+  }
+
+  /** How well it is known, from 1 at a computed crash down to 0, where the page says that it does not know. @param {number} unknown `far` there */
+  sure(unknown) {
+    return this.blind || this.beyond ? 0 : Math.max(0, 1 - this.far / unknown);
   }
 
   /** What `read` gives of the runs at their own times, weighted. Their clocks begin alike and meet at the standstill, and a run that has ended goes on as the

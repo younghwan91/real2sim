@@ -1,6 +1,7 @@
 // What one can change: the crash itself, and how much of the car one sees.
 
 import { html } from "htm/preact";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, Segmented, Slider } from "./parts.js";
 import { SAME } from "./model.js";
 import { about, bent, crash, cut, go, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
@@ -71,16 +72,20 @@ export function Changes() {
 }
 
 const PARTS = 32;
-/** What is known along a slider: a mark for every computed crash, less colour the farther away the next one is, and a flag where a real car was crashed.
+const REST_MS = 80; // a strip is a crash for each of its parts, too much for every step of another slider
+
+/** What is known along a slider: a mark for every computed crash, less colour the less sure the page is, and a flag where a real car was crashed.
  * @param {{along: "speed_mps" | "overlap" | "thickness", low: number, high: number}} props */
 function Known({ along, low, high }) {
   const [its, now] = [/** @type {import("./model.js").Small} */ (small.value), setting.value];
   const family = its.family(now);
-  const colors = Array.from({ length: PARTS + 1 }, (_, i) => {
-    const { far } = its.weights(family, { ...now, [along]: low + ((high - low) * i) / PARTS });
-    const sure = family.length > 1 ? Math.round(100 * Math.max(0, 1 - far / about.value.unknown)) : 0;
-    return `color-mix(in oklab, var(--accent) ${sure}%, var(--rim)) ${(100 * i) / PARTS}%`;
-  });
+  const strip = () => Array.from({ length: PARTS + 1 }, (_, i) => its.at({ ...now, [along]: low + ((high - low) * i) / PARTS }).sure(about.value.unknown));
+  const [sure, found] = useState(strip);
+  useEffect(() => {
+    const waiting = setTimeout(() => found(strip()), REST_MS);
+    return () => clearTimeout(waiting);
+  }, [JSON.stringify({ ...now, [along]: 0 }), low, high]);
+  const colors = sure.map((share, i) => `color-mix(in oklab, var(--accent) ${Math.ceil(100 * share)}%, var(--rim)) ${(100 * i) / PARTS}%`);
   const at = (/** @type {number} */ value) => `--at: ${(value - low) / (high - low)}`;
   const flags = along === "speed_mps" ? tests().filter((test) => test.obstacle === now.obstacle && test.speed_mps >= low && test.speed_mps <= high) : [];
   return html`

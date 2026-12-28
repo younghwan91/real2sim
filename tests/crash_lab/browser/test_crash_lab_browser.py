@@ -176,6 +176,24 @@ def test_far_from_all_runs_it_does_not_know(opened):
     assert page.locator(".lab-numbers dd b").all_inner_texts() == ["?"] * 4
 
 
+STRIP = """async (slider) => {
+  const { known, set } = await import('./state.js');
+  const drawn = slider.parentElement.querySelector('.known').getAttribute('style');
+  const colours = [...drawn.matchAll(/accent\\) (\\d+)%/g)].map((found) => Number(found[1]));
+  return colours.map((sure, i) => {
+    set({ speed_mps: (Number(slider.min) + ((slider.max - slider.min) * i) / (colours.length - 1)) / 3.6 });
+    return [sure > 0, known() !== 'unknown'];
+  });
+}"""
+
+
+@pytest.mark.parametrize("overlap", [100, 70, 55])
+def test_the_strip_under_a_slider_has_no_colour_where_the_page_does_not_know(opened, overlap):
+    slider = opened(asked=f"?speed=60&overlap={overlap}").get_by_role("slider", name="Speed")
+    coloured, known = np.array(slider.evaluate(STRIP)).T
+    assert len(known) > 8 and coloured.tolist() == known.tolist()
+
+
 CORNERS = """import('./state.js').then(({ open }) => {
   const [piece] = open.value.pieces;
   const start = piece.starts[piece.moves[0].gone[0]];
