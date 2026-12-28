@@ -31,13 +31,27 @@ export class Stepper {
     this.data = data;
     this.near = near;
     this.solid = (1 - give) ** 2; // what MuJoCo divides a stiffness by
-    this.pairs = Float64Array.from(pairs.flat());
     this.sparse = Boolean(mujoco.mj_isSparse(model));
     this.room = 0; // contacts that the tables below have place for
     /** @type {Record<string, Float64Array>} */
     this.its = {};
     this.meets = new Uint8Array(0);
     this.torque = new Float64Array(3 * model.nbody); // N m, world, with which contacts hold back what rolls
+    this.list = pairs;
+    this.pairs = new Float64Array(5 * pairs.length); // the same in one row
+    this.brake = /** @type {Brake | null} */ (null);
+    this.number(pairs);
+  }
+
+  /** What the pairs are to each other from now on; also after a body has become heavier. @param {Pair[]} pairs */
+  number(pairs) {
+    const { model } = this;
+    this.list = pairs;
+    this.pairs.set(pairs.flat());
+    for (let k = 0; k < model.npair; k++) {
+      const [friction] = pairs[-model.pair_solref[2 * k] - 1];
+      model.pair_friction.set([friction, friction], 5 * k);
+    }
     this.brake = pairs.some(([, , rolling]) => rolling > NONE) ? new Brake(this) : null;
   }
 

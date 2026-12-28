@@ -7,7 +7,7 @@
 
 import { Stepper } from "./contact.js";
 import { schedule } from "./drivers.js";
-import { bodies, lowest, mjcf, moves, NOTHING } from "./model.js";
+import { bodies, lowest, mjcf, moves, NOTHING, renumbered, sameShapes } from "./model.js";
 import { after, back, toVector, turned } from "./turns.js";
 
 const CALM = { m_s: 1e-3, rad_s: 2e-2, for_s: 0.25 }; // slower than this for so long counts as at rest
@@ -77,7 +77,7 @@ export class Engine {
   /** Other numbers, sizes or things from now on. What was there before keeps its speed and stands on what it stood on. @param {Changes} changes */
   change(changes) {
     const before = Object.fromEntries(this.things.map((thing) => [thing.id, thing]));
-    this.build(changes, true);
+    this.adopt(changes, true);
     for (const thing of this.things) {
       const was = before[thing.id];
       if (!was || was.shapes === thing.shapes) continue;
@@ -86,6 +86,23 @@ export class Engine {
       this.data.qpos[7 * k + 2] += lowest(was, quat) - lowest(thing, quat);
     }
     this.act();
+  }
+
+  /** From now on the scene is this one. @param {Changes} changes @param {boolean} touched as in `stand` */
+  adopt(changes, touched) {
+    if (!sameShapes(changes, this.changes)) return this.build(changes, touched);
+    if (this.rock) this.harden(false);
+    const all = bodies(this.world, changes);
+    this.changes = changes;
+    this.things = all.filter(moves);
+    this.things.forEach(({ role, mass, inertia }, k) => {
+      if (role !== "dynamic") return;
+      this.weights.mass[k + 1] = mass;
+      this.weights.inertia.set(inertia, 3 * k + 3);
+    });
+    this.weigh();
+    this.stepper.number(renumbered(this.world, changes, all, this.stepper.list));
+    this.stand(touched);
   }
 
   /** Makes the model anew; every thing that was there before is where it was. @param {Changes} changes @param {boolean} touched as in `stand` */
@@ -155,7 +172,7 @@ export class Engine {
   /** @param {Moment} moment */
   restore({ changes, places, touched, ...rest }) {
     if (this.rock) this.harden(false);
-    if (changes !== this.changes) this.build(changes, touched);
+    if (changes !== this.changes) this.adopt(changes, touched);
     else if (touched !== this.touched) this.stand(touched);
     for (const [id, place] of Object.entries(places)) this.put(id, ...split(place));
     Object.assign(this, rest, { left: 0, calm: 0, hand: null, falling: null });
@@ -296,27 +313,32 @@ export class Engine {
 
   /** @param {boolean} hard */
   harden(hard) {
-    const { body_mass, body_inertia } = this.model;
     const { qpos, qvel } = this.data;
-    body_mass.set(this.weights.mass);
-    body_inertia.set(this.weights.inertia);
     if (hard) {
       this.rock = this.hand?.id ?? this.falling ?? "nothing";
-      this.things.forEach(({ id }, k) => {
-        if (id === this.rock) return;
-        body_mass[k + 1] *= ROCK;
-        for (let axis = 0; axis < 3; axis++) body_inertia[3 * k + 3 + axis] *= ROCK;
-      });
       this.still = { qpos: qpos.slice(), qvel: qvel.slice() };
     } else {
       this.things.forEach(({ id }, k) => id !== this.rock && qvel.set(this.still.qvel.subarray(6 * k, 6 * k + 6), 6 * k));
       this.rock = "";
     }
-    const now = { qpos: qpos.slice(), qvel: qvel.slice() };
-    this.mujoco.mj_setConst(this.model, this.data); // puts everything where the model has it
-    qpos.set(now.qpos);
-    qvel.set(now.qvel);
+    this.weigh();
     if (hard) this.holdStill();
+  }
+
+  /** Tells MuJoCo how heavy everything is now. */
+  weigh() {
+    const { model, data, weights, rock } = this;
+    model.body_mass.set(weights.mass);
+    model.body_inertia.set(weights.inertia);
+    this.things.forEach(({ id }, k) => {
+      if (!rock || id === rock) return;
+      model.body_mass[k + 1] *= ROCK;
+      for (let axis = 0; axis < 3; axis++) model.body_inertia[3 * k + 3 + axis] *= ROCK;
+    });
+    const now = { qpos: data.qpos.slice(), qvel: data.qvel.slice() };
+    this.mujoco.mj_setConst(model, data); // puts everything where the model has it
+    data.qpos.set(now.qpos);
+    data.qvel.set(now.qvel);
   }
 
   holdStill() {

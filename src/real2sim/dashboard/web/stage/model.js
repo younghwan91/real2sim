@@ -128,10 +128,11 @@ function outline({ shapes }, quat) {
 /** How far the lowest point of a thing is above its origin when it is turned like this. @param {Body} thing @param {ArrayLike<number>} quat */
 export const lowest = (thing, quat) => Math.min(...outline(thing, quat).flatMap(({ points, beyond }) => points.map(([, , z]) => z - beyond)));
 
-/** Where a thing is, seen from above: places around its origin. @param {Body} thing @param {ArrayLike<number>} quat */
+/** Where a thing is, seen from above: places around its origin, not two of them within `CLOSE`. @param {Body} thing @param {ArrayLike<number>} quat */
 export function foot(thing, quat) {
   const rim = outline(thing, quat).flatMap(({ points, beyond }) => points.flatMap(([x, y]) => (beyond ? RING.map(([dx, dy]) => [x + beyond * dx, y + beyond * dy]) : [[x, y]])));
-  return rim.flatMap(([x, y]) => [[x, y], [x / 2, y / 2]]);
+  const places = rim.flatMap(([x, y]) => [[x, y], [x / 2, y / 2]]);
+  return [...new Map(places.map((place) => [place.map((x) => Math.round(x / CLOSE)).join(), place])).values()];
 }
 
 /** Friction, restitution and rolling between two things. Something round that was put in comes to rest, also where the things of the scene would
@@ -143,6 +144,22 @@ function rub({ pairs, guess, rolling: least }, { numbers }, a, b) {
   return [friction, restitution, a?.round || b.round ? Math.max(rolling, least) : rolling];
 }
 
+/** Whether two changes leave every shape as it is: then only numbers differ. @param {Changes} one @param {Changes} other */
+export const sameShapes = (one, other) => form(one) === form(other);
+
+/** @param {Changes} changes */
+function form({ added, things }) {
+  const other = Object.entries(things).filter(([, { scale = 1, gone = false }]) => scale !== 1 || gone);
+  return JSON.stringify([added, other.map(([id, { scale = 1, gone = false }]) => [id, scale, gone]).sort()]);
+}
+
+/** The same pairs with the numbers of other changes. @param {any} world @param {Changes} changes @param {Body[]} things as in `mjcf`
+ * @param {import("./contact.js").Pair[]} pairs @returns {import("./contact.js").Pair[]} */
+export function renumbered(world, changes, things, pairs) {
+  const all = [...things, ...room(world)];
+  return pairs.map(([, , , a, b]) => [...rub(world.engine, changes, a ? all[a - 1] : null, all[b - 1]), a, b]);
+}
+
 /** What stands around and is solid. It holds things as the table does. @param {any} world @returns {Body[]} */
 function room(world) {
   const here = { pos: [0, 0, 0], quat: [1, 0, 0, 0] };
@@ -152,6 +169,7 @@ function room(world) {
     .map((/** @type {any} */ { id, solid }) => ({ id, ...still, shapes: [{ kind: "mesh", vertices: solid, size: [], ...here }] }));
 }
 
+const CLOSE = 2e-3; // m; a map of the table knows no more
 const FEET = 6;
 const MANY = 60; // shapes that move: with more of them hollow things stand on `feet`
 

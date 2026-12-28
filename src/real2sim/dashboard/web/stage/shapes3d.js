@@ -69,7 +69,7 @@ function within({ normal, middle }, others) {
 /** @param {import("./model.js").Shape} shape @returns {THREE.BufferGeometry} */
 function piece({ kind, size, vertices, faces }) {
   if (kind === "box") return new THREE.BoxGeometry(2 * size[0], 2 * size[1], 2 * size[2]);
-  if (kind === "sphere") return new THREE.SphereGeometry(size[0], 32, 24);
+  if (kind === "sphere") return new THREE.SphereGeometry(size[0], 24, 16);
   if (kind === "cylinder") return new THREE.CylinderGeometry(size[0], size[0], 2 * size[1], 32).rotateX(Math.PI / 2);
   if (kind === "capsule") return new THREE.CapsuleGeometry(size[0], 2 * size[1], 8, 24).rotateX(Math.PI / 2);
   const made = new THREE.BufferGeometry();

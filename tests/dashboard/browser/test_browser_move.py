@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import look
+import made_up_run
 import pytest
+
+from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -140,3 +146,32 @@ def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, sc
     page.route("**/api/tries?scene=*", lambda route: route.fulfill(json=said))
     page.goto(f"/scene/{scene}/move")
     page.get_by_text("ends 8.1 mm from the pictures in Compare").wait_for()
+
+
+@pytest.fixture
+def balls(address: str, truth_slide_bounce: Truth, tmp_path: Path) -> Iterator[str]:
+    """One more scene beside the first, only for this test: a box that slides and a ball that bounces."""
+    if "DASHBOARD" in os.environ:
+        pytest.skip("only in the folder of a server of our own")
+    made = made_up_run.make(tmp_path, truth_slide_bounce, "ball-20261228T010204.456Z")
+    there = Path(os.environ["R2S_RUNS"]) / made.name
+    there.symlink_to(made)
+    yield made.name
+    there.unlink()
+
+
+def test_a_ball_is_moved_a_can_is_put_in_and_the_exact_run_agrees(page: Page, balls: str) -> None:
+    page.goto(f"/scene/{balls}/move")
+    page.locator(".move-stage.ready").wait_for()
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Can").click()
+    page.get_by_role("heading", name="Can").wait_for()
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name=re.compile("ball", re.IGNORECASE)).click()
+    page.locator(".move-stage").focus()
+    for key in ("ArrowLeft", "ArrowLeft", "ArrowUp"):
+        page.keyboard.press(key)
+    page.get_by_role("button", name="Pause").wait_for()  # let go by itself, it falls and time goes on
+    page.get_by_role("button", name="Compute exactly").click()
+    page.get_by_role("heading", name="Live and exact").wait_for(timeout=60_000)
+    page.get_by_text("both end at the same place").wait_for()

@@ -232,6 +232,26 @@ test("to take a thing asks for no new model, and what is warmed up is as before"
   assert.ok(engine.touched);
 });
 
+test("other numbers need no new model, and everything moves as in a new one", { skip: missing }, () => {
+  const changes = { ...NOTHING, numbers: { "/pairs/block__support:friction": 0.6, "/pairs/ball__support:rolling": 2e-3 }, things: { a: { mass_kg: 0.05 }, ball: { mass_kg: 0.2 } } };
+  const things = [...ROW, { ...ball("ball", 0.2, 0.1, 0.02), linvel: [0.3, 0, 0], angvel: [0, 15, 0] }, STICK];
+  const [same, made] = [engineOf(things, {}, WAY), engineOf(things, {}, WAY)];
+  const { model } = same;
+  same.change(changes);
+  made.begin(changes);
+  assert.equal(same.model, model);
+  assert.deepEqual(same.model.body_mass, made.model.body_mass);
+  for (const engine of [same, made]) {
+    engine.play();
+    engine.advance(2);
+  }
+  for (const id of ["a", "c", "ball"]) {
+    const [one, other] = [placeOf(same, id), placeOf(made, id)];
+    assert.ok(one.every((x, k) => Math.abs(x - other[k]) < 1e-6), `${id}: ${one} ${other}`);
+  }
+  assert.ok(placeOf(same, "ball")[0] - 0.2 < 0.7 * 0.3 ** 2 * 0.02 / (9.81 * 2e-3) + 1e-3);
+});
+
 test("something round that somebody puts in comes to rest, also where nothing rolls", { skip: missing }, () => {
   const engine = engineOf([block("a", 0, 0)]);
   engine.change({ ...NOTHING, added: [{ id: "ball_1", kind: "ball", size_m: [0.01], pos: [0.1, 0, 0.01], quat: [1, 0, 0, 0], like: "a" }] });
