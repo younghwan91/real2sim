@@ -29,6 +29,7 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car, each answer beside the truth: camera, speed and first touch are measured in its film, the pictures are flat | nothing |
 | `crash` | that car in a real test: its film, the model, and a motion that was computed before | the account, or with `--local` Blender on your computer |
 | `crash-plain`, `crash-engine`, `crash-score` | the same in plain colours; with the motion computed anew; its scores | as `crash`; the account; as `crash` |
+| `crash-sealed`, `crash-unseal` | another test of the same kind of car that nobody here has seen, foretold from its first pictures, and its one score. Written before anything of it was opened. Only whoever leads the project runs them | |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
 

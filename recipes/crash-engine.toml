@@ -9,4 +9,4 @@ extends = "crash.toml"
 [steps.engine]
 use = "engines.courant.run"
 inputs = { deck = "model", structure = "car", impact = "camera" }
-params = { springs = "$springs" }
+params = { springs = "$springs", parameters = "$parameters" }
