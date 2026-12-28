@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     except remote.AccountClosed as error:
         print(error, file=sys.stderr)
         return 1
-    except Refused as error:  # of a new video; those of a step are its result
+    except Refused as error:  # by `intake`, a new video. What a step refuses is its result
         from .intake import refusal
 
         print(refusal(error), file=sys.stderr)
@@ -52,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
         made.set_defaults(do=do)
         return made
 
-    run = command("run", _run, "run a recipe")
+    run = command("run", _run, "run a recipe; its last line is the path of the film")
     check = command("check", _check, "check a recipe and show how its steps connect; runs nothing")
     for one in (run, check):
         one.add_argument(
@@ -143,14 +143,14 @@ def _run(args: argparse.Namespace) -> int:
         if problems := clips.fetch(away):
             print("\n".join(problems), file=sys.stderr)
             return 1
-        recipe = _load(args)  # what is held out is told by the files themselves
+        recipe = _load(args)  # only now can the videos be compared: a copy of a held-out one is refused
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
     store = Store(folder / "store" if args.from_scratch else None)
     with _stoppable() as stopped:
         record = runner.run(recipe, store, folder, args.local, _say, stopped)
     _say(f"{folder}: {_sum(record)}")
-    for film in sorted(folder.glob("show*.mp4")):  # for people: whoever waits for it finds it at the end
+    for film in sorted(folder.glob("show*.mp4")):
         _say(str(film))
     return 0 if record["status"] == "done" else 1
 
