@@ -53,13 +53,13 @@ export async function begin(stage, grips, address, film, over) {
     away.value = !orbit.atHome;
   });
   const grab = new Grab(stage, picture, live, orbit);
-  const draw = () => {
-    if (!picture.draw()) return;
+  const beside = () => {
     const chosen = grab.chosen.peek();
     if (!chosen || !picture.its[chosen]) return;
     lies.value = !grab.carried && grab.leans(chosen) > LEANS;
     place(grips, picture.frame(chosen));
   };
+  const draw = () => picture.draw() && beside();
   const pace = new Pace((share) => picture.resize(stage.clientWidth, stage.clientHeight, share * Math.min(devicePixelRatio, 2)));
   pace.fit();
   const watch = new ResizeObserver(() => {
@@ -70,6 +70,7 @@ export async function begin(stage, grips, address, film, over) {
   ends.push(() => watch.disconnect());
   ends.push(effect(() => picture.follow(live.changes.value)));
   ends.push(effect(() => picture.point(grab.chosen.value, grab.pointed.value)));
+  ends.push(grab.chosen.subscribe(beside)); // before one sees them: the next picture may take a while
   open.value = { live, picture, orbit, grab };
 
   const frame = (/** @type {number} */ at) => {

@@ -76,6 +76,17 @@ def test_what_one_can_do_stands_in_sight_until_somebody_has_done_it(
     assert not page.get_by_text("Take a thing with the mouse").locator("visible=true").count()
 
 
+def test_the_handles_are_beside_a_thing_from_the_first_moment(page: Page, live: Callable[[Page], Locator]) -> None:
+    page.clock.install()
+    stage = live(page).bounding_box()
+    look.stop_the_clock(page)  # so nothing is drawn any more, as if a slow computer still drew the last picture
+    page.get_by_role("button", name="Red wooden block").press("Enter")
+    for name in ("Lift", "Turn"):
+        handle = page.get_by_role("button", name=name, exact=True)
+        handle.wait_for()
+        assert 0.2 * stage["width"] < handle.bounding_box()["x"] - stage["x"] < 0.8 * stage["width"], name
+
+
 def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Page], Locator]) -> None:
     live(page)
     page.get_by_role("button", name="Red wooden block").press("Enter")

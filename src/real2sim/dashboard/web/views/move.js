@@ -42,7 +42,7 @@ export function Stage({ scene }) {
   };
   return html`
     <div ref=${stage} class="move-stage ${look}" tabindex="0" role="group" aria-label=${t("move.stage")} onKeyDown=${key}><canvas></canvas></div>
-    <div ref=${grips} class="move-grips" hidden=${!chosen || !grab?.free(chosen) || held === "table"} onKeyDown=${key}>
+    <div ref=${grips} class=${!chosen || !grab?.free(chosen) || held === "table" ? "move-grips idle" : "move-grips"} onKeyDown=${key}>
       <button type="button" class="move-grip" aria-label=${t("move.lift")} title=${t("move.lift")} aria-keyshortcuts="PageUp PageDown" ...${grab?.handle("upright")}><${Icon} name="lift" /></button>
       <button type="button" class="move-grip" aria-label=${t("move.turn")} title=${t("move.turn")} aria-keyshortcuts="Q E" ...${grab?.handle("turn")}><${Icon} name="turn" /></button>
     </div>

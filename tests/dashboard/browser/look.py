@@ -151,6 +151,11 @@ def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
     session.detach()
 
 
+def stop_the_clock(page: Page) -> None:
+    """For the page no time passes from now on, and no picture is drawn. Its clock has to be Playwright's from the start: `page.clock.install()`."""
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
+
+
 def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None:
     """Wait until an expression, or a function of `arg`, is true in the page. Playwright's own `wait_for_function` needs an `eval` that the
     page's content policy forbids."""

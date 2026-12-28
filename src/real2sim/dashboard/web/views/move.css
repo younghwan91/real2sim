@@ -35,8 +35,9 @@
   pointer-events: none;
 }
 
-.move-grips[hidden] {
-  display: none;
+/* Not taken out: they get their place before they are seen, and for that they need a size */
+.move-grips.idle {
+  visibility: hidden;
 }
 
 .move-grip {
