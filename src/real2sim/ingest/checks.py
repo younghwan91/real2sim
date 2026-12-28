@@ -10,7 +10,7 @@ import numpy as np
 
 CHANGED = 8  # grey levels; more than the noise of a decoded video that stands still
 WIDTH, TILES = 640, 20  # the camera is checked on a picture about this wide, in this many tiles from left to right
-CALM = 0.3  # px on that picture: a shift that is less needs no witnesses
+STILL = 0.5  # px by which the background of a camera on a stand may seem to move
 BEND = 1e-3  # s; what a file format that counts milliseconds does to an even clock
 
 
@@ -76,9 +76,9 @@ def camera_motion(frames: np.ndarray, picks: Sequence[int]) -> np.ndarray:
         same = strong & (unexplained < 0.2 * contrast)
         if same.sum() >= 12:
             x, y = (right + jump[0])[same], (down + jump[1])[same]
-            far = np.median(np.hypot(x, y))
-            if far < CALM or _goes_along(first, now, np.median(x), np.median(y), side):
-                motion[n] = scale * far
+            far = scale * np.median(np.hypot(x, y))
+            if far < STILL or _goes_along(first, now, np.median(x), np.median(y), side):
+                motion[n] = far
     return motion
 
 

@@ -8,7 +8,6 @@ import numpy as np
 
 from ..contract import Clip, Job, Refused, module
 
-STILL = 0.5  # px by which the background of a camera on a stand may seem to move
 TOLD = 3.0  # px up to which somebody may say why it seems to move though the camera stands: a hand cannot be explained away
 
 
@@ -69,9 +68,9 @@ def clip(job: Job) -> None:
     if boxes and np.isnan(motion).any():
         raise Refused("nothing_to_hold", "a box of `still_in` shows no edges in two directions; take a corner")
     moves, why = float(np.nanmax(motion, initial=0)), want["still_because"]
-    if moves > (TOLD if why else STILL):
+    if moves > (TOLD if why else checks.STILL):
         raise Refused("moving_camera", f"the background moves by {moves:.1f} px; put the camera on a stand")
-    if moves > STILL:
+    if moves > checks.STILL:
         job.note(camera_stands_because=why)
     cut.static_camera = None if np.isnan(motion).any() else True
     job.save("clip", cut)
