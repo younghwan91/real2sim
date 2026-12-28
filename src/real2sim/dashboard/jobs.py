@@ -40,21 +40,26 @@ _asking = threading.Lock()  # whoever looks for the lock of the job holds it for
 
 def start(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
     """`{"draft": id}` or `{"scene": name of a recipe}`, and `at_most_usd` when a computer is rented for it."""
-    path = _recipe(body)
+    path, draft = _recipe(body), body.get("draft")
     recipe = _loaded(path)
-    most = _price(body.get("at_most_usd")) if _rents(recipe) else None
-    now, draft = datetime.datetime.now(datetime.UTC), body.get("draft")
-    job = f"{recipe.name}-{now.strftime('%Y%m%dT%H%M%S.%f')[:-3]}Z"
-    about = {"recipe": recipe.name, "draft": draft, "at_most_usd": most, "started": now.isoformat(timespec="seconds")}
+    job = begin(runs, path, agreed(body.get("at_most_usd")) if _rents(recipe) else None, draft=draft)
+    if draft:
+        drafts.began(draft, job)
+    return {"id": job}
+
+
+def begin(runs: Path, recipe: Path, most: float | None, draft: str | None = None) -> str:
+    """The run of any recipe, one at a time in each folder of runs. `most` is what was `agreed`."""
+    now = datetime.datetime.now(datetime.UTC)
+    job = f"{recipe.stem}-{now.strftime('%Y%m%dT%H%M%S.%f')[:-3]}Z"
+    about = {"recipe": recipe.stem, "draft": draft, "at_most_usd": most, "started": now.isoformat(timespec="seconds")}
     with _asking, _lock(runs) as lock:
-        process = _begin(runs, job, path, most, lock.fileno())
+        process = _begin(runs, job, recipe, most, lock.fileno())
         _write(runs / job / "job.json", about | {"pid": process.pid})
         lock.truncate(0)
         lock.write(job)
     threading.Thread(target=process.wait, daemon=True).start()  # so that it does not stay behind as a zombie
-    if draft:
-        drafts.began(draft, job)
-    return {"id": job}
+    return job
 
 
 @contextlib.contextmanager
@@ -175,7 +180,8 @@ def _rents(recipe: Recipe) -> bool:
     return any(place.where != "local" for place in places)
 
 
-def _price(most: Any) -> float:
+def agreed(most: Any) -> float:
+    """The most that something may cost, which a person has said."""
     if type(most) not in (int, float) or not math.isfinite(most) or most <= 0:
         raise Trouble(
             400, "needs_price", "Say first how much it may cost at most.", "최대 얼마까지 쓸지 먼저 정하세요."

@@ -10,6 +10,11 @@ from .. import Trouble
 Say = dict[str, str]
 CLOSED = {"l", "m", "n", "r", "0", "1", "3", "6", "7", "8"}  # what is read with a consonant at its end
 GRAMS, METRES = re.compile(r"[\d\s]k?g$"), re.compile(r"\d\s*[cm]?m$")  # 그램, 미터
+BROKE: Say = {
+    "en": "The simulation became unstable and was given up.",
+    "ko": "시뮬레이션이 불안정해져 중간에 그만두었습니다.",
+}
+BROKE_OFF: Say = {"en": "The computation broke off.", "ko": "계산이 도중에 끊겼습니다."}
 
 
 def particle(word: str, after_consonant: str, after_vowel: str) -> str:
