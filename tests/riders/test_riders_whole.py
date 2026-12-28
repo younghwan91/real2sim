@@ -116,6 +116,10 @@ def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
             f"{name} in the bag",
         } <= set(titles)
         assert len(made.handles.bodies[name]) == 17
+    laws = re.findall(r"^/INTER/(TYPE\d+)/\d+\n(.*)\n.*\n.*\n.*\n(.*)\n", made.text, re.MULTILINE)
+    assert all(
+        kind == "TYPE23" or float(card[40:60]) >= 0.04 for kind, _, card in laws
+    )  # nothing thin that could be pressed through
 
 
 def test_nobody_guesses_how_they_sat(all_of_it):

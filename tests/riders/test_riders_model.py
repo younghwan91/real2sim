@@ -69,10 +69,37 @@ def test_histories_ask_for_bodies_volumes_and_springs_that_exist(made):
     )
 
 
-def test_a_bag_meets_nothing_by_a_law_that_rises_without_end(made):
-    contacts = re.findall(r"^/INTER/(TYPE\d+)/\d+\n(.*)\n", made.text, re.MULTILINE)
-    of_bags = {kind for kind, title in contacts if "bag" in title}
-    assert of_bags == {"TYPE23"} and len([1 for _, title in contacts if "bag" in title]) == 4
+def _contacts(text: str) -> list[tuple[str, str, list[str]]]:
+    """Kind, title and cards of every contact."""
+    found = re.findall(r"^/INTER/(TYPE\d+)/\d+\n(.*)\n((?:[^/].*\n)+)", text, re.MULTILINE)
+    return [(kind, title, cards.split("\n")) for kind, title, cards in found]
+
+
+def test_only_what_is_soft_and_deep_has_a_law_that_rises_without_end(made):
+    """When the gap of such a law closes the engine makes the corner as heavy as it takes."""
+    for kind, title, cards in _contacts(made.text):
+        gap = float(cards[3][40:60])
+        assert kind == "TYPE23" or gap >= 0.04, title
+    assert len([1 for kind, title, _ in _contacts(made.text) if kind == "TYPE23" and "bag" in title]) == 4
+
+
+def test_a_corner_of_the_bag_may_touch_dozens_of_layers_without_becoming_heavier(made):
+    """The step allows a corner so many N/m, and the engine counts damping over step as stiffness."""
+    n, step = Numbers(), 3e-6
+    corner = n.cloth_kg_m3 * n.cloth_thick * 0.012**2 * np.sqrt(3) / 2
+    allowed = 2 * corner / (step / 0.9) ** 2
+    for kind, title, cards in _contacts(made.text):
+        if kind == "TYPE23" and "bag" in title:
+            stiff, damped = float(cards[3][:20]), float(cards[4][40:60])
+            assert 30 * (stiff + damped * np.sqrt(2 * stiff * corner) / step) < allowed, title
+
+
+def test_the_cabin_weighs_little_beside_the_riders(made):
+    bodies = dict(re.findall(r"^/RBODY/(\d+)\n.*\n(.*)\n", made.text, re.MULTILINE))
+    kg = {int(number): float(card[40:60]) for number, card in bodies.items()}
+    cabin = sum(kg[made.handles.numbers[main]] for main in made.handles.pieces.values())
+    riders = sum(kg[made.handles.numbers[main]] for main in made.handles.bodies["driver"].values())
+    assert riders == pytest.approx(75.9, abs=0.5) and cabin < 0.1 * riders
 
 
 def test_a_tape_hangs_between_roof_and_belt_and_can_tear(made):

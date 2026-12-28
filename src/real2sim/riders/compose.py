@@ -102,13 +102,11 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
         return np.concatenate([its for body, its in nodes.items() if body.partition("_")[0] in kinds])
 
     sat = of("pelvis", "thigh", "chest", "abdomen", "head")
-    model.against(f"{rider.name} on the seat", sat, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m, 0.3, loaded=True)
-    model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m, 0.3)
-    model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3, 0.3)
-    model.against(
-        f"{rider.name} arms", of("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 0.3, 2e4, 0.3
-    )
-    model.against(f"{rider.name} head", of("head"), ["wheel", "dashboard", "windscreen"], 0.015, 0.3, 3e4, 0.3)
+    model.against(f"{rider.name} on the seat", sat, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m, loaded=True)
+    model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m)
+    model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3)
+    model.beside(f"{rider.name} arms", rider, ("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 2e4)
+    model.beside(f"{rider.name} head", rider, ("head",), ["wheel", "dashboard", "windscreen"], 0.015, 3e4)
 
 
 def _bagged(model: Model, member: Member, rider: Rider, folded: np.ndarray, turned: np.ndarray) -> None:

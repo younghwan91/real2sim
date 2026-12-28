@@ -85,7 +85,7 @@ class Model:
         d, fine = self.deck, np.arange(0.0, self.end + 2e-4, 2e-4)
         for name, piece in self.pieces.items():
             nodes = np.unique(np.concatenate(self.kept[name]))
-            main = d.rigid(name, nodes, piece.centre, 1000.0, np.eye(3) * 100.0)
+            main = d.rigid(name, nodes, piece.centre, 1.0, np.eye(3) * 0.1)  # its way is given, whatever it weighs
             self.handles.pieces[name] = main
             group = d.node_group(name, [main])
             self.moving.append(np.r_[nodes, main])
@@ -208,10 +208,10 @@ class Model:
             reals(0, 0, 0, 0.05, 0.05),
             whole(1) + BLANK + reals(belt.THICK, 0) + BLANK + whole(0, 0, 0),
         )
-        nodes = []
+        nodes, cloth = [], []
         for title, its in (("shoulder", shoulder), ("lap", lap)):
             ids = d.nodes(its.x)
-            d.part(f"{who.name} {title} belt", flat, web, ids[its.faces])
+            cloth.append(d.part(f"{who.name} {title} belt", flat, web, ids[its.faces]))
             self.handles.cloth[f"belt {who.name} {title}"] = ids
             nodes.append(ids)
         self.moving += nodes
@@ -233,9 +233,9 @@ class Model:
         self._reel(who, far, shoulder.line, pillar)
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
         ribs = d.surface("ribs", [parts["ribs"]])
-        self._touch(f"{who.name} belt on the ribs", group, ribs, n.ribs + LIES, n.belt_rub, n.ribs_n_m, 0.3)
+        self._deep(f"{who.name} belt on the ribs", group, ribs, n.ribs + LIES, n.belt_rub, n.ribs_n_m, 0.3)
         limbs = d.surface("under the belt", [parts[b] for b in ("neck", "thigh_r", "thigh_l")])
-        self._touch(f"{who.name} belt on the limbs", group, limbs, 0.8 * LIES, n.belt_rub, 1.0e5)
+        self._thin(f"{who.name} belt on the limbs", d.surface("belts", cloth), limbs, 0.8 * LIES, n.belt_rub, 1e5)
 
     def _clip(self, title: str, nodes: np.ndarray, at: np.ndarray, kg: float) -> int:
         main = self.deck.rigid(title, nodes, at, kg, np.eye(3) * kg * 4e-4)
@@ -301,7 +301,7 @@ class Model:
             whole(1, 0), whole(0, 1) + reals(vent, 0), reals(0, 1e30, 0, 0) + BLANK + whole(0), none, none,
         )  # fmt: skip
         self.handles.cloth[f"bag {who}"] = ids
-        self._cloth(f"bag {who} on itself", closed, closed, 0.0008, 0.15, 1e5)
+        self._thin(f"bag {who} on itself", closed, closed, 0.0008, 0.15, 4e4)
         self.bags = getattr(self, "bags", {}) | {who: closed}
 
     def straps(self, who: str, between: np.ndarray, length: float) -> None:
@@ -331,56 +331,51 @@ class Model:
         """A bag and the dummy behind it."""
         parts, _ = self.skins[who.name]
         whole_one = self.deck.surface(f"{who.name} all", [part for name, part in parts.items() if name != "ribs"])
-        self._cloth(f"{who.name} in the bag", self.bags[bag], whole_one, 0.003, self.n.bag_rub, 3e4)
+        self._thin(f"{who.name} in the bag", self.bags[bag], whole_one, 0.003, self.n.bag_rub, 3e4)
 
     def round_the_bag(self, bag: str, pieces: list[str]) -> None:
         for surface in self._surfaces(pieces):
-            self._cloth(f"bag {bag} in the cabin", self.bags[bag], surface, 0.002, self.n.bag_rub, 2e4)
+            self._thin(f"bag {bag} in the cabin", self.bags[bag], surface, 0.002, self.n.bag_rub, 2e4)
 
     def against(
-        self,
-        title: str,
-        nodes: np.ndarray,
-        pieces: list[str],
-        gap: float,
-        rub: float,
-        n_m: float,
-        loss: float = 0.05,
-        loaded: bool = False,
-    ) -> None:
-        """Nodes against pieces of the cabin. `loaded`: what is closer than the gap at the start already pushes; otherwise it counts from there."""
+        self, title: str, nodes: np.ndarray, pieces: list[str], deep: float, rub: float, n_m: float, loaded: bool = False
+    ) -> None:  # fmt: skip
+        """Nodes against pieces of the cabin that give way. `loaded`: what lies deeper than their surface at the start already pushes; otherwise it
+        counts from there."""
         for surface in self._surfaces(pieces):
-            self._touch(title, self.deck.node_group(title, nodes), surface, gap, rub, n_m, loss, loaded)
+            self._deep(title, self.deck.node_group(title, nodes), surface, deep, rub, n_m, 0.3, loaded)
+
+    def beside(
+        self, title: str, who: Rider, bodies: tuple[str, ...], pieces: list[str], gap: float, n_m: float
+    ) -> None:
+        """Bodies of a rider against pieces of the cabin that are hard."""
+        parts = [part for name, part in self.skins[who.name][0].items() if name.partition("_")[0] in bodies]
+        for surface in self._surfaces(pieces):
+            self._thin(title, self.deck.surface(title, parts), surface, gap, 0.3, n_m)
 
     def _surfaces(self, pieces: list[str]) -> list[int]:
         return [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
 
-    def _cloth(self, title: str, cloth: int, other: int, gap: float, rub: float, n_m: float) -> None:
-        """Cloth against a surface or itself: a spring of `n_m` newtons per metre and corner that stays as it is. Layers of a full bag are pressed
-        flat on each other; a law that rises without end as the gap closes throws them apart."""
-        self.deck.add(
-            "/INTER/TYPE23", title, whole(cloth, other, 1) + BLANK + whole(0) + BLANK + whole(0, 0),
-            reals(1, 0, 1), reals(0, 1e30), reals(n_m, rub, gap, 0, 1e30), " " * 30 + whole(6) + reals(1.0) + SPARE + reals(0),
-            whole(0, 0) + reals(0), BLANK, BLANK, BLANK,
-        )  # fmt: skip
-
-    def _touch(
-        self,
-        title: str,
-        group: int,
-        surface: int,
-        gap: float,
-        rub: float,
-        n_m: float,
-        loss: float = 0.05,
-        loaded: bool = False,
-    ) -> None:
-        """A penalty: `n_m` newtons per metre and node, rising as the gap closes."""
+    def _deep(
+        self, title: str, group: int, surface: int, deep: float, rub: float, n_m: float, loss: float, loaded: bool = False
+    ) -> None:  # fmt: skip
+        """Foam: `n_m` newtons per metre and node at first, and without end when it is pressed through. When that happens the engine makes the node
+        as heavy as its step asks for, so this is for layers of centimetres that nothing presses through."""
         self.deck.add(
             "/INTER/TYPE7", title, whole(group, surface, 1, 0, 0) + BLANK + whole(0, 0, 0, 0),
-            reals(1, 1.2 * gap, 0) + SPARE + whole(0, 0), reals(1e2, 0, 0.4, 0) + whole(0, 0),
-            reals(n_m, rub, gap, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
+            reals(1, 1.2 * deep, 0) + SPARE + whole(0, 0), reals(1e2, 0, 0.4, 0) + whole(0, 0),
+            reals(n_m, rub, deep, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
             whole(0, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
+        )  # fmt: skip
+
+    def _thin(self, title: str, one: int, other: int, gap: float, rub: float, n_m: float) -> None:
+        """A surface against another or itself: a spring of `n_m` newtons per metre and corner that stays as it is, with a twentieth of the damping
+        that would stop a corner at once. In a folded bag a corner touches dozens of layers, and the engine counts all their springs and
+        damping against its step: what goes beyond that becomes weight."""
+        self.deck.add(
+            "/INTER/TYPE23", title, whole(one, other, 1) + BLANK + whole(0) + BLANK + whole(0, 0),
+            reals(1, 0, 1), reals(0, 1e30), reals(n_m, rub, gap, 0, 1e30), " " * 30 + whole(6) + reals(0.05) + SPARE + reals(0),
+            whole(0, 0) + reals(0), BLANK, BLANK, BLANK,
         )  # fmt: skip
 
     def finish(self) -> str:
