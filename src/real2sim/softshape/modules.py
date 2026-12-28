@@ -375,8 +375,11 @@ def _add_pillows(
             "least_area": round(float(ears.shares(covers[i]).min()), 2),  # of a triangle over its cut
         }
         usual = {"surface": o.get("surface", "")}
+        if o["role"] == "dynamic" and _soft(o).cover == "loose":
+            made.follow[i], made.shares[i], hanging = drawn[i].ties(cord.vertices)
+            cord = dataclasses.replace(cord, vertices=hanging)
         if o["role"] == "dynamic":
-            middle, notes["body"] = _soft_body(made, i, o, bent, covers[i], drawn[i], cloth, cord, spot, want)
+            middle, notes["body"] = _soft_body(made, i, o, bent, covers[i], cloth, cord, spot, want)
             volume = float(mesh.sizes(made.nodes[i], made.cells[i]).sum())
             soft = _soft(o)
             made.items.append(
@@ -419,7 +422,6 @@ def _soft_body(
     o: dict,
     bent: Any,
     cloth: Any,
-    drawn: Any,
     skin: mesh.Mesh,
     cord: mesh.Mesh,
     spot: Any,
@@ -446,7 +448,6 @@ def _soft_body(
     made.nodes[i], made.cells[i] = nodes - middle, cells
     if loose:
         made.covers[i] = cloth.vertices - middle, cloth.faces, cloth.cut
-        made.follow[i], made.shares[i] = drawn.ties(cord.vertices)
     else:
         made.follow[i], made.shares[i] = mesh.hang(np.concatenate([skin.vertices, cord.vertices]), nodes)
     return middle, notes
