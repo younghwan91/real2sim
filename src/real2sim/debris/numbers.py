@@ -56,6 +56,7 @@ class Smoke:
     # 2.2 for small sulphate. It takes no light away, it only turns it: on average by this cosine, as specks of half a micrometre do
     m2_g: float = 2.0
     ahead: float = 0.6
+    thrown_back: float = 0.1  # of a lamp's light gets into its shadow by way of the walls of hall and cabin: a guess, added after a toy in a closed cabin
 
     # Where the driver's bag blows, which no picture of before the crash shows: two round holes in its back, as such bags have them, so far from the
     # middle as a share of its radius, and so many degrees from the top. The passenger's bag has its two holes in the sides, as photographed

@@ -133,9 +133,10 @@ def lit(
     textures: Path | None,
     eye: np.ndarray,
     ahead: float,
+    thrown_back: float,
 ) -> np.ndarray:
     """(3, X, Y, Z) the light that smoke in each cell turns towards `eye`, a place in the world, for as much as it covers. `ahead`: the mean cosine of the
-    turn. Every second cell is asked, where there is smoke."""
+    turn; `thrown_back`: the share of a lamp's light that gets into its shadow. Every second cell is asked, where there is smoke."""
     some = tuple(slice(None, None, 2) for _ in range(3))
     asked = ndimage.maximum_filter(smoke, 3)[some] > 1e-6
     x = (np.moveaxis(grid.middles()[(slice(None), *some)], 0, -1)[asked]) @ R.T + shift
@@ -152,7 +153,9 @@ def lit(
                 to_eye = eye - x
                 cosine = (way * to_eye).sum(1) / np.linalg.norm(to_eye, axis=1)
                 turns = (1 - ahead**2) / (4 * np.pi * (1 + ahead**2 - 2 * ahead * cosine) ** 1.5)
-                gives += (down * area / far**2 * turns * _free(grid, R, shift, solid, x, place))[:, None] * radiance
+                gives += (
+                    down * area / far**2 * turns * np.maximum(_free(grid, R, shift, solid, x, place), thrown_back)
+                )[:, None] * radiance
     made = np.zeros((3, *asked.shape), np.float32)
     made[:, asked] = gives.T
     back = np.indices(grid.cells) / 2

@@ -68,8 +68,12 @@ def test_a_small_lamp_far_away_lights_as_its_formula_says():
     smoke[12, 12, 12] = 1.0
     middle = GRID.middles()[:, 12, 12, 12]
     place, eye = middle + [0, 0, 3.0], middle + [0, -4.0, 0]
-    given = haze.lit(GRID, *HERE, solid, smoke, [_lamp(place, middle)], None, eye, 0.6)[:, 12, 12, 12]
+    given = haze.lit(GRID, *HERE, solid, smoke, [_lamp(place, middle)], None, eye, 0.6, 0.0)[:, 12, 12, 12]
     square = (1 - 0.36) / (4 * np.pi * 1.36**1.5)
     assert given == pytest.approx(np.array([100.0, 50.0, 10.0]) * 0.02**2 / 9.0 * square, rel=0.02)
     solid[8:17, 8:17, 18] = True
-    assert haze.lit(GRID, *HERE, solid, smoke, [_lamp(place, middle)], None, eye, 0.6)[:, 12, 12, 12].max() == 0
+    dark, dim = (
+        haze.lit(GRID, *HERE, solid, smoke, [_lamp(place, middle)], None, eye, 0.6, back)[:, 12, 12, 12]
+        for back in (0.0, 0.1)
+    )
+    assert dark.max() == 0 and dim == pytest.approx(0.1 * given, rel=0.01)

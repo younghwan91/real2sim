@@ -66,3 +66,11 @@ def test_hot_gas_in_a_braked_car_goes_back():
         speed -= 300 * STEP
         air.step(STEP, np.array([speed, 0, 0]), [])
     assert begins - where() == pytest.approx(0.5 * 150 * 0.020**2, rel=0.5)
+
+
+def test_gas_that_has_no_way_out_is_not_let_in():
+    """A hole that points into a closed box blows beside it instead."""
+    air = _closed((24, 22, 20), 0.0)
+    for _ in range(4):
+        air.step(STEP, np.zeros(3), [Blow(np.zeros(3), np.array([1.0, 0, 0]), 0.02, 100.0, 700.0, **HOLE)])
+    assert air.smoke[4:-4, 4:-4, 4:-4].max() == 0 and air.smoke.sum() > 0

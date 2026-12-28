@@ -14,10 +14,13 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import fft, ndimage
 
+from ..contract import Refused
+
 AIR = 1.2  # kg/m3
 STEP = 5e-4  # s
 THINNEST = 0.75  # by which share a cell may be thinner than air: gas of 1200 K
 ENOUGH, TRIES = 1e-3, 60  # of what a step asks of the pressure, how much may be left; and how often it is tried
+FASTEST = 1500.0  # m/s along the three axes together: no bag blows faster
 FILLED = 0.5  # how much of a cell may flow out of it in a part of a step
 WHOLE = slice(None)
 LOWER, UPPER, INNER = (
@@ -70,6 +73,7 @@ class Air:
     def __post_init__(self) -> None:
         empty = lambda: np.zeros(self.grid.cells, np.float32)
         self.thin, self.smoke, self.pressure = empty(), empty(), empty()
+        self.shut(self.solid)
         across = [np.arange(1, n + 1) * np.pi / (n + 1) for n in self.grid.cells]
         a, b, c = np.meshgrid(*(2 - 2 * np.cos(k) for k in across), indexing="ij")
         self.smooth = (1 / (a + b + c)).astype(
@@ -114,16 +118,23 @@ class Air:
                 self.speed[k][where] += dt * push * its.way[k]
         return makes
 
+    def shut(self, solid: np.ndarray) -> None:
+        """What is solid from now on, and which air can still get out from between it."""
+        self.solid = solid
+        rim = np.ones_like(solid)
+        rim[1:-1, 1:-1, 1:-1] = False
+        self.open = ndimage.binary_propagation(rim & ~solid, mask=~solid)
+
     def _mouth(self, blow: Blow) -> tuple[np.ndarray, ...]:
-        """The free cells before a hole."""
+        """The free cells before a hole, of those whose air can get out: elsewhere there is no room for the gas."""
         x, cell = self.grid.middles(), self.grid.cell
         for ahead in np.arange(1.0, 12.0):
             far = np.linalg.norm(x - (blow.place + ahead * cell * blow.way)[:, None, None, None], axis=0)
-            where = np.nonzero((far < 1.25 * cell) & ~self.solid)
+            where = np.nonzero((far < 1.25 * cell) & self.open)
             if len(where[0]):
                 return where
         return tuple(
-            np.array([k]) for k in np.unravel_index(np.where(self.solid, np.inf, far).argmin(), self.grid.cells)
+            np.array([k]) for k in np.unravel_index(np.where(self.open, far, np.inf).argmin(), self.grid.cells)
         )
 
     def _press(self, dt: float, car: np.ndarray, makes: np.ndarray) -> list[np.ndarray]:
@@ -157,6 +168,8 @@ class Air:
     def _flow(self, dt: float, faces: list[np.ndarray]) -> None:
         """Thin gas and smoke go through the faces, and nothing of them gets lost."""
         fastest = sum(np.maximum(np.abs(f[LOWER[k]]), np.abs(f[UPPER[k]])) for k, f in enumerate(faces)).max()
+        if not fastest < FASTEST:
+            raise Refused("blew_up", f"somewhere the air goes at {fastest:.0f} m/s")
         parts = max(1, int(np.ceil(fastest * dt / self.grid.cell / FILLED)))
         for name in ("thin", "smoke"):
             its = getattr(self, name)
