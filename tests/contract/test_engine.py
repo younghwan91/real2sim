@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from real2sim.contract import ArtifactError, Params, Quantity, Scene, geom, placed
+from real2sim.contract import ArtifactError, Params, Quantity, Refused, Scene, geom, only_simulated, placed
 
 
 def value(x: float) -> Quantity:
@@ -31,16 +31,25 @@ def test_start_offsets_and_delay() -> None:
 def test_what_is_shared_between_takes(tmp_path) -> None:
     names = (
         "/pairs/block__block:friction",
+        "/pairs/block__block:rolling",
         "/objects/red:density",
         "/objects/red:dx",
         "/drivers/stick:delay",
         "/drivers/stick:leads",
     )
     params = Params({n: value(0.3) for n in names})
-    assert set(params.shared().values) == set(names[:2])
+    assert set(params.shared().values) == set(names[:3])
     Params.load(params.save(tmp_path / "p"))
     with pytest.raises(ArtifactError, match="bad parameter name"):
         Params({"/objects/red:dz": value(0.3)}).save(tmp_path / "q")
+
+
+def test_an_engine_that_lets_everything_roll_on_says_so() -> None:
+    name = "/pairs/ball__support:rolling"
+    only_simulated(Scene(), {name: 0.0}, {"friction"})
+    only_simulated(Scene(), {name: 5e-4}, {"friction", "rolling"})
+    with pytest.raises(Refused, match="not_simulated.*ball__support:rolling"):
+        only_simulated(Scene(), {name: 5e-4}, {"friction"})
 
 
 @pytest.mark.parametrize(("size", "count"), [([15, 25, 75], 4), ([20, 20, 60], 8), ([30, 30, 30.2], 24)])

@@ -140,7 +140,9 @@ def values(tmp_path: Path) -> dict:
 
 
 def test_every_type_survives_a_round_trip(values: dict, tmp_path: Path) -> None:
-    assert set(values) == set(TYPES)
+    assert set(values) == {
+        name for name, kind in TYPES.items() if kind.__module__ == Clip.__module__
+    }  # others: test_crash.py
     for name, value in values.items():
         back = TYPES[name].load(value.save(tmp_path / "out" / name))
         again = TYPES[name].load(back.save(tmp_path / "again" / name))

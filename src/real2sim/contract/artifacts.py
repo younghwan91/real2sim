@@ -1089,6 +1089,8 @@ class Quantity:
 PARAMETERS = {
     "/pairs/<a>__<b>:friction": "1; the coefficient the contact between surfaces a and b really has (a <= b)",
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
+    "/pairs/<a>__<b>:rolling": "m; the lever with which the normal force of the contact holds back a thing that rolls, about 0.0005 for "
+    "hard things; over the radius it is the usual coefficient of rolling resistance; absent = 0",
     "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
     "/objects/<id>:fluffed_share": "1; stiffness of the loose top of a solid, see `fluffed`, over that of the rest; absent = 1",
     # Of what soft things are made of, `Soft.material`. The first two must be given:
@@ -1122,7 +1124,7 @@ PARAMETERS = {
     "/ropes/<id>:stretch": "1; length over unstretched length under the body's whole weight; absent = `Rope.stretch`",
 }
 PARAM_NAME = re.compile(
-    rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution)"
+    rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution|rolling)"
     rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
     rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:(?:delay|leads)|ropes/{_ID}:(?:let_go|stretch)))"
 )
@@ -1569,6 +1571,11 @@ class Material:
     metallic: float = 0.0
     coat: float = 0.0
     through: float = _later(default=0.0)  # share of the scattered light that leaves on the far side of a thin sheet
+    coat_roughness: float = _later(default=0.03)  # of the clear layer that `coat` puts on top
+    # RGB, share of the light that goes straight through a thin sheet, such as a window; it mirrors by `ior`. []: nothing does
+    clear: list[float] = _later(default_factory=list)
+    glow: list[float] = _later(default_factory=list)  # RGB, linear, light of its own, as `Light.radiance`. []: none
+    worn: str = _later(default="")  # the name of the material that shows where this one is broken off a bent sheet
 
 
 @dataclass
@@ -1583,6 +1590,9 @@ class Light:
     pos: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     quat: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 0.0])  # emits along its -z axis
     size: list[float] = field(default_factory=lambda: [1.0, 1.0])  # m; sun: (its full diameter in rad,)
+    # `.npy` file in `textures/`, (H, W, 3) float32, a factor on `radiance` from place to place. `area`: rows go along -y of the
+    # rectangle and columns along +x. `world`: the picture all around, up in the first row, +Y in the middle column, +X right of it
+    picture: str = _later(default="")
 
 
 @dataclass
@@ -1652,6 +1662,10 @@ class Appearance(Artifact):
     # that changes in time: the scene without the moving objects, their shadows and their reflections
     plate_count: np.ndarray | None = _array(default=None)  # (H, W) int: frames that showed the pixel; 0 = filled in
     textures: Path | None = _file(default=None)  # directory named `textures`
+    # (H, W) factor on the light that `support` and whatever else the plate shows mirrors, where they are not alike all over; None: 1
+    shine: np.ndarray | None = _array(default=None)
+    # (H, W, 4) linear, as the camera saw it: light times cover, and cover, of what stands still before everything that moves
+    front: np.ndarray | None = _array(default=None)
     # object id -> `Assets.mesh_sha256` of the mesh its textures were painted on: on another mesh every piece of them would lie
     # in the wrong place, so a renderer refuses that
     painted_on: dict[str, str] = field(default_factory=dict)
@@ -1669,6 +1683,9 @@ class Appearance(Artifact):
         if self.plate is not None:
             _shape(p, "plate", self.plate, None, None, 3)
             _shape(p, "plate_count", self.plate_count, *self.plate.shape[:2])
+            for name, table, more in (("shine", self.shine, ()), ("front", self.front, (4,))):
+                if table is not None:
+                    _finite(p, name, table, *self.plate.shape[:2], *more)
         p += [f"bad material name {k!r}" for k in self.materials if not MATERIAL_NAME.fullmatch(k)]
         curve = self.camera.curve
         if curve and (len(curve) != 256 or np.any(np.diff(curve) <= 0)):

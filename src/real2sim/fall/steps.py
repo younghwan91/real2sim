@@ -82,7 +82,7 @@ def at_rest(
     `settle`: at most so many steps of 0.1 s to come to rest at the end, if not as many as it takes by itself."""
     from ..engines.superdex.world import World
 
-    return World.start(scene, values, settings, *([] if settle is None else [settle]))
+    return World.start(scene, values, settings, settle)
 
 
 def lifts(scene: Scene, found: Mapping[str, Any]) -> dict[str, float]:

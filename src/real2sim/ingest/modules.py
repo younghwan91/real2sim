@@ -17,6 +17,7 @@ TOLD = 3.0  # px up to which somebody may say why it seems to move though the ca
     inputs={"clip": Clip},
     outputs={"clip": Clip},
     params={
+        "rate_hz": None,  # pictures a second as they were taken, when the file is slower or faster than that; None: as it says
         "start_s": 0.0,
         "duration_s": None,  # None: to the end. 2.7 s at 30 frames per second are 81 frames
         "height": 720,  # the shorter side of the working grid; a smaller video keeps its size
@@ -37,6 +38,8 @@ def clip(job: Job) -> None:
 
     given, want = job.load("clip"), job.params
     times, even = checks.steady_times(given.t)  # of the whole clip, so that a part of it runs on the same clock
+    if want["rate_hz"]:
+        times = times * given.fps / want["rate_hz"]
     part = checks.segment(times, want["start_s"], want["duration_s"])
     if part is None:
         raise Refused("clip_too_short", f"{want['duration_s']} s from {want['start_s']} s on; it has {times[-1]:.2f} s")

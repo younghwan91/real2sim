@@ -33,6 +33,8 @@ import math
 import mujoco
 import numpy as np
 
+from .rolling import Brake
+
 NEAR = 3e-3  # m; closer surfaces count as a contact, so that even a fast one is stopped where they touch, not behind it
 CALM = 5e-3  # m/s; what comes closer more slowly does not bounce
 BACK, CREEP = 0.05, 0.05  # an overlap shrinks by this share per step, but not faster than this many m/s
@@ -41,19 +43,22 @@ PASSES = 20  # solves per step at most; below a friction of 1 hardly any step ne
 NOTHING = np.empty(0)
 
 
-def surface(friction: float, restitution: float) -> list[float]:
-    """The five friction numbers of a contact pair: with condim 3 MuJoCo reads the first two, the third is free."""
-    return [friction, friction, restitution, 0, 0]
+def surface(friction: float, restitution: float, rolling: float) -> list[float]:
+    """The five friction numbers of a contact pair: with condim 3 MuJoCo reads the first two, the others are free."""
+    return [friction, friction, restitution, rolling, 0]
 
 
-def step(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarray, np.ndarray, bool]:
+def step(model: mujoco.MjModel, data: mujoco.MjData, brake: Brake | None = None) -> tuple[np.ndarray, np.ndarray, bool]:
     """Moves `data` on by one time step. The model has contact pairs of condim 3 with the friction of `surface` and with
-    `NEAR` in their margin, and no other constraints. Returns each contact's gap before the step, the force in it, and
-    whether the goals were met: if not, the step was made with the last ones that were tried."""
+    `NEAR` in their margin, and no other constraints; `brake` holds back what rolls. Returns each contact's gap before the
+    step, the force in it, and whether the goals were met: if not, the step was made with the last ones that were tried."""
     mujoco.mj_step1(model, data)
     if not data.nefc:
+        data.xfrc_applied[:] = 0
         mujoco.mj_step2(model, data)
         return NOTHING, NOTHING, True
+    if brake:
+        brake.look(data)
     h, contact = model.opt.timestep, data.contact
     friction, restitution = contact.friction[:, 0], contact.friction[:, 2]
     gap = contact.dist - contact.includemargin + NEAR
@@ -86,7 +91,7 @@ def step(model: mujoco.MjModel, data: mujoco.MjData) -> tuple[np.ndarray, np.nda
             lift, blow = found, None
             continue
         off = found - lift
-        settled = math.sqrt(off @ off) * h < CLOSE
+        settled = math.sqrt(off @ off) * h < CLOSE and not (brake and brake.adjusts(data))
         if settled:
             break
         lift = found
