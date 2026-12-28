@@ -69,7 +69,18 @@ def smoky(
         R, shift = frame.at(t)
         if t >= asked + LAMPS:
             light, asked = (
-                lit(grid, R, shift, air.solid, air.smoke, lamps, textures, eye.T[:3, 3], n.ahead, n.thrown_back),
+                lit(
+                    grid,
+                    R,
+                    shift,
+                    _solid(grid, hides, t, R, shift),
+                    air.smoke,
+                    lamps,
+                    textures,
+                    eye.T[:3, 3],
+                    n.ahead,
+                    n.thrown_back,
+                ),
                 t,
             )
         depth = np.min([eye.depth(spread.at(way, t)) for spread, way in hides], axis=0)

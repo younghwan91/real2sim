@@ -18,7 +18,7 @@ from .air import Grid
 
 FINE, ROUGH = 2, 4  # pixels of the camera to one of the haze, and to one line of sight
 DEEP = 0.03  # m between two places on a line of sight
-SHADOW = 0.05  # m between two on the way to a lamp
+SHADOW = 0.02  # m between two on the way to a lamp: half a cell, or light slips through what is thin
 LAMP = (3, 2)  # places on a lamp
 
 
@@ -74,14 +74,16 @@ class Eye:
         )  # one metre along the camera's axis
 
     def depth(self, places: np.ndarray) -> np.ndarray:
-        """(h, w) m along the camera's axis to the nearest of these places, on the fine raster; inf where there is none."""
+        """(H, W) m along the camera's axis to the nearest of these places, for every pixel; inf where there is none. Gaps of up to two pixels between
+        them are closed."""
         px, z = self.camera.project(places)
-        its = np.floor((px - self.box[:2]) / FINE)
-        seen = np.isfinite(px).all(1) & (z > 0.1) & (its >= 0).all(1) & (its < self.fine[::-1]).all(1)
-        made = np.full(self.fine, np.inf, np.float32)
+        x0, y0, x1, y1 = self.box
+        its = np.floor(px - (x0, y0))
+        seen = np.isfinite(px).all(1) & (z > 0.1) & (its >= 0).all(1) & (its < (x1 - x0, y1 - y0)).all(1)
+        made = np.full((y1 - y0, x1 - x0), np.inf, np.float32)
         at = its[seen].astype(int)
         np.minimum.at(made, (at[:, 1], at[:, 0]), z[seen].astype(np.float32))
-        return made
+        return ndimage.grey_opening(made, 3)
 
 
 def seen(
@@ -95,7 +97,7 @@ def seen(
     depth: np.ndarray,
 ) -> np.ndarray:
     """(h, w, 4) float32: light and cover. The grid stands at `R`, `shift` in the world; `smoke`: (X, Y, Z) g/m3; `light`: (3, X, Y, Z) as from `lit`;
-    `depth`: (h, w) m along the camera's axis, behind which nothing is seen."""
+    `depth`: (H, W) m along the camera's axis, as from `Eye.depth`, behind which nothing is seen."""
     full = np.nonzero(smoke > 1e-6)
     if not len(full[0]):
         return np.zeros((*eye.fine, 4), np.float32)
@@ -113,13 +115,15 @@ def seen(
     thick = fetch(smoke) * np.float32(m2_g * DEEP) * np.linalg.norm(eye.ways, axis=-1)
     clear = np.exp(-np.concatenate([0 * thick[:1], np.cumsum(thick, 0)]))
     turned = [np.concatenate([0 * thick[:1], np.cumsum((clear[:-1] - clear[1:]) * fetch(its), 0)]) for its in light]
-    v, u = np.indices(eye.fine)
+    v, u = np.indices(depth.shape)
     stop = np.clip((np.minimum(depth, far) - near) / DEEP, 0, len(planes))
-    where = np.stack([stop, (v + 0.5) * FINE / ROUGH - 0.5, (u + 0.5) * FINE / ROUGH - 0.5])
-    return np.stack(
-        [ndimage.map_coordinates(its, where, order=1, mode="nearest", prefilter=False) for its in (*turned, 1 - clear)],
-        -1,
-    ).astype(np.float32)
+    where = np.stack([stop, (v + 0.5) / ROUGH - 0.5, (u + 0.5) / ROUGH - 0.5])
+    made = [
+        ndimage.map_coordinates(its, where, order=1, mode="nearest", prefilter=False) for its in (*turned, 1 - clear)
+    ]
+    return (
+        np.stack(made, -1).reshape(eye.fine[0], FINE, eye.fine[1], FINE, 4).mean((1, 3), dtype=np.float32)
+    )  # an outline goes through
 
 
 def lit(
@@ -135,9 +139,10 @@ def lit(
     thrown_back: float,
 ) -> np.ndarray:
     """(3, X, Y, Z) the light that smoke in each cell turns towards `eye`, a place in the world, for as much as it covers. `ahead`: the mean cosine of the
-    turn; `thrown_back`: the share of a lamp's light that gets into its shadow. Every second cell is asked, where there is smoke."""
+    turn; `thrown_back`: the share of a lamp's light that gets into its shadow. Every second cell is asked, where there is smoke, and what is `solid` neither
+    lets light through nor has any to give."""
     some = tuple(slice(None, None, 2) for _ in range(3))
-    asked = ndimage.maximum_filter(smoke, 3)[some] > 1e-6
+    asked = (ndimage.maximum_filter(smoke, 3)[some] > 1e-6) & ~solid[some]
     x = (np.moveaxis(grid.middles()[(slice(None), *some)], 0, -1)[asked]) @ R.T + shift
     gives = np.zeros((len(x), 3))
     for lamp in lamps:
@@ -158,9 +163,8 @@ def lit(
     made = np.zeros((3, *asked.shape), np.float32)
     made[:, asked] = gives.T
     back = np.indices(grid.cells) / 2
-    return np.stack(
-        [ndimage.map_coordinates(its, back, order=1, mode="nearest", prefilter=False) for its in made]
-    ).astype(np.float32)
+    between = lambda its: ndimage.map_coordinates(its, back, order=1, mode="nearest", prefilter=False)
+    return np.stack([between(its) for its in made]) / np.maximum(between(asked.astype(np.float32)), 1e-3)
 
 
 def _parts(lamp: Light, textures: Path | None) -> list[tuple[np.ndarray, np.ndarray, float]]:
@@ -195,7 +199,7 @@ def _free(
     rims = np.where(way > 0, grid.low + size - here, here - grid.low)
     leaves = (rims / np.maximum(np.abs(way), 1e-9)).min(1)
     free = np.ones(len(x), bool)
-    for far in np.arange(1.5 * grid.cell, max(leaves.max(initial=0), 0), SHADOW):
+    for far in np.arange(SHADOW, max(leaves.max(initial=0), 0), SHADOW):
         its = np.flatnonzero(free & (far < leaves))
         if not len(its):
             break

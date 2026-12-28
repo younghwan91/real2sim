@@ -1,5 +1,7 @@
 """Two bags that blow in a cabin of plates with one open window, before a camera."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -113,6 +115,18 @@ def test_the_bags_smoke_comes_out_of_the_open_window(scene, monkeypatch):
         _mean(haze, camera, cover[-1], a, b) for a, b in (((-1.9, 1.35), (-1.1, 0.95)), ((-2.65, 0.8), (-2.4, 0.45)))
     )
     assert window > 0.02 and far_door < window / 5
+
+
+def test_glass_lets_the_light_through_and_not_the_air(scene, monkeypatch):
+    monkeypatch.setattr(smoke, "SOON", 0.0)
+    monkeypatch.setattr(smoke, "LATER", 1.0)
+    car, course, riders, ride, camera, lamps = scene
+    ride.t = np.array([-0.01, 0.0, 0.02, 0.012])
+    shut = replace(car, parts=[replace(its, look="glass" if "window" in its.name else its.look) for its in car.parts])
+    haze, _ = smoke.smoky(shut, course, riders, ride, camera, lamps, None, [], replace(Smoke(), thrown_back=0.0))
+    cover, light = haze.light[-1, ..., 3].astype(float), haze.light[-1, ..., 0].astype(float)
+    assert cover.max() > 0.05 and (light[cover > 0.05] > 0).mean() > 0.2
+    assert _mean(haze, camera, cover, (-1.9, 1.75), (-1.1, 1.5)) == 0
 
 
 def _mean(haze, camera, cover: np.ndarray, above: tuple[float, float], below: tuple[float, float]) -> float:

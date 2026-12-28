@@ -45,7 +45,7 @@ def test_a_slab_covers_as_much_as_it_is_thick(eye):
         np.full(GRID.cells, 0.5, np.float32),
         np.ones((3, *GRID.cells), np.float32) * np.array([3, 2, 1], np.float32)[:, None, None, None],
     )
-    out = haze.seen(eye, GRID, *HERE, smoke, light, 2.0, np.full(eye.fine, np.inf, np.float32))
+    out = haze.seen(eye, GRID, *HERE, smoke, light, 2.0, np.full((192, 256), np.inf, np.float32))
     middle = out[46:50, 62:66].mean((0, 1))
     assert middle[3] == pytest.approx(1 - np.exp(-1), abs=0.02)
     assert middle[:3] == pytest.approx(np.array([3, 2, 1]) * middle[3], rel=0.03)
@@ -60,6 +60,27 @@ def test_what_stands_before_it_hides_it(eye):
         haze.seen(eye, GRID, *HERE, smoke, light, 2.0, eye.depth(wall(y)))[46:50, 62:66, 3].mean() for y in (-0.8, 0.0)
     )
     assert before == 0 and within == pytest.approx(1 - np.exp(-0.5), abs=0.02)
+
+
+def test_an_outline_covers_the_share_of_a_place_that_it_takes(eye):
+    """A sheet before the smoke whose edge crosses the picture aslant: where it cuts a place of the haze, some of the smoke is seen beside it."""
+    smoke, light = np.full(GRID.cells, 0.5, np.float32), np.ones((3, *GRID.cells), np.float32)
+    line = np.arange(-0.3, 0.3, 0.002)
+    x, z = (its.ravel() for its in np.meshgrid(line, line))
+    left = x < 0.2 * z
+    sheet = np.stack([x, np.full(len(x), -0.8), 0.5 + z], 1)[left]
+    free, behind = (
+        haze.seen(eye, GRID, *HERE, smoke, light, 2.0, depth)[..., 3]
+        for depth in (eye.depth(sheet[:0]), eye.depth(sheet))
+    )
+    rows, columns = slice(30, 66), slice(50, 78)
+    v, u = np.indices((192, 256)) + 0.5
+    shown = (u - 128 > -0.2 * (v - 96)).astype(float).reshape(96, 2, 128, 2).mean((1, 3))[rows, columns]
+    given = (behind / np.maximum(free, 1e-6))[rows, columns]
+    cut = (shown > 0) & (shown < 1)
+    assert cut.sum() > 15 and np.abs(given - shown)[cut].mean() < 0.15
+    wrong = 2 * (given - shown).sum(1)  # pixels by which the edge lies wrong in each row
+    assert np.abs(wrong).max() < 1.01 and wrong.std() < 0.5
 
 
 def test_a_small_lamp_far_away_lights_as_its_formula_says():
@@ -79,6 +100,14 @@ def test_a_small_lamp_far_away_lights_as_its_formula_says():
     assert dark.max() == 0 and dim == pytest.approx(0.1 * given, rel=0.01)
 
 
+def test_no_light_slips_through_a_thin_wall():
+    smoke, solid = np.zeros(GRID.cells, np.float32), np.zeros(GRID.cells, bool)
+    smoke[:, :, :12], solid[:, :, 18] = 1.0, True
+    lamp = _lamp(np.array([0.1, -0.2, 3.0]), np.zeros(3), 0.5)
+    given = haze.lit(GRID, *HERE, solid, smoke, [lamp], None, np.array([0, -4.0, 0.5]), 0.6, 0.0)
+    assert given[:, :, :, :12].max() == 0
+
+
 def test_what_unfolds_has_no_holes_when_it_is_open(eye):
     """A sheet that is folded to a hundredth at rest. Its samples have to be dense when it is open, too."""
     line = np.linspace(-0.4, 0.4, 5)
@@ -89,5 +118,5 @@ def test_what_unfolds_has_no_holes_when_it_is_open(eye):
     folded = Structure(nodes=open_ * [0.01, 1, 0.01], shells=faces)
     spread = haze.Spread.over(folded, 0.005, np.ones(16, bool), [open_])
     places = sum(spread.shares[:, k : k + 1] * open_[spread.nodes[:, k]] for k in range(4))
-    middle = eye.depth(places)[30:66, 40:88]
+    middle = eye.depth(places)[60:132, 80:176]
     assert np.isfinite(middle).all() and middle == pytest.approx(4.0, abs=1e-3)
