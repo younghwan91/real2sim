@@ -17,9 +17,7 @@ export function FilmChecks({ its, tell, open = false }) {
   const length = its.checks[0];
   if (!shown && !open)
     return html`
-      <button type="button" class="make-settled" onClick=${() => show(true)}>
-        <span>${t("make.the_video")}</span><strong>${length.more && say(length.more)}</strong><${Icon} name="down" />
-      </button>
+      <button type="button" class="make-settled" title=${t("make.the_video")} onClick=${() => show(true)}><strong>${length.more && say(length.more)}</strong><${Icon} name="down" /></button>
     `;
   return html`
     <section class="make-checks">

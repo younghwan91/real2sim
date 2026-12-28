@@ -150,12 +150,10 @@ const kindOf = (question) => QUESTIONS[question.id.split(".")[0]];
 
 /** A question in one line: what was said, or that it is still to come. @param {{question: Question, onOpen: () => void}} props */
 function Settled({ question, onOpen }) {
-  return html`
-    <button type="button" class=${question.answered ? "make-settled" : "make-settled to-come"} onClick=${onOpen}>
-      <span>${kindOf(question).title(question)}</span>
-      ${question.answered && html`<strong>${say(question.said)}</strong><${Icon} name="pencil" />`}
-    </button>
-  `;
+  const title = kindOf(question).title(question);
+  if (!question.answered) return html`<button type="button" class="make-settled to-come" onClick=${onOpen}><span>${title}</span></button>`;
+  const said = say(question.said);
+  return html`<button type="button" class="make-settled" aria-label=${`${title} ${said}`} title=${title} onClick=${onOpen}><strong>${said}</strong><${Icon} name="pencil" /></button>`;
 }
 
 /** What a chain cannot take, said at the answer that can change it. @param {{its: Draft, question: Question}} props */

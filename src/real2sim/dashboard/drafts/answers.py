@@ -148,7 +148,8 @@ class Answers:
             made.append(_question("starter", "starter" in self.said, line, answer=its))
         ground = self.ground
         behind = [{"en": "with a wall behind", "ko": "뒤에 벽 있음"}] if ground["wall"] else []
-        line = _line_of(common.in_words(common.GROUNDS, ground["material"]), *behind)
+        under = common.in_words(common.GROUNDS, ground["material"])
+        line = _line_of({"en": f"on {under['en']}", "ko": f"{under['ko']} 위"}, *behind)
         made.append(_question("ground", "ground" in self.said, line, answer=ground))
         if self.found["rest"] is None or self.found["still"] is None:
             times = [frame / self.found["fps"] for frame in self.when.values() if frame is not None]

@@ -12,6 +12,7 @@ import { Picture } from "./picture.js";
 /** @typedef {import("./draft.js").Question} Question */
 /** @typedef {import("./draft.js").Thing} Thing */
 /** @typedef {import("./picture.js").Drawing} Drawing */
+/** @typedef {{id: string, role?: string, pieces?: string[], box?: number[]}} Entry one of the list of things, as the server takes it */
 /** @typedef {{its: Draft, question: Question, tell: import("./draft.js").Tell, onward: (now: Draft) => void, mode: any, setMode: (mode: any) => void}} Props */
 
 const CM = 100;
@@ -51,10 +52,10 @@ function Things({ its, tell, onward, mode, setMode }) {
   const chosen = mode?.chosen ?? [];
   const drawing = /** @type {Drawing | undefined} */ (mode?.drawing);
   const picked = thingsOf(its, chosen);
-  const list = its.things.map(({ id, pieces, box, role }) => (pieces.length ? { id, pieces, role } : { id, box, role }));
+  const list = its.things.map(({ id, pieces, box, role }) => /** @type {Entry} */ (pieces.length ? { id, pieces, role } : { id, box, role }));
   /** @param {string[]} [now] */
   const choose = (now = []) => setMode({ chosen: now });
-  /** @param {any[]} next @param {string} [done] what a strip at the foot says, with the way back */
+  /** @param {Entry[]} next @param {string} [done] what a strip at the foot says, with the way back */
   const change = async (next, done) => {
     if (await tell({ things: { list: next } })) {
       choose();

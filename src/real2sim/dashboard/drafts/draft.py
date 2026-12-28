@@ -77,6 +77,7 @@ def named(about: Found) -> says.Say:
 
 def _film(folder: Path, found: Found) -> Found:
     at = f"/api/drafts/{folder.name}"
+    first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),
@@ -84,7 +85,7 @@ def _film(folder: Path, found: Found) -> Found:
         "count": found.get("count"),
         "part": found.get("part"),
         "strip": f"{at}/strip.jpg" if found.get("strip") else None,
-        "first": f"{at}/frame-0.jpg" if (folder / "frame-0.jpg").exists() else None,
+        "first": first and f"{at}/{first}",
         "film": f"{at}/film.mp4" if found.get("preview") else None,
     }
 

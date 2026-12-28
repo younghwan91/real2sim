@@ -34,6 +34,7 @@ from ...synth.truth import Truth
 from . import film, recipes, things
 from .takes import LEAST
 
+SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ingest.clip`
 CORES = 4  # so that the computer stays usable meanwhile
 LONG_S = 12.0  # of a longer film only the part is used in which something happens
 LONGEST_S = 180.0
@@ -83,6 +84,9 @@ def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> 
     """The film as the pipeline sees it. Fills in what is known about it on the way."""
     its = film.about(video)
     found |= {"seconds": round(its.seconds, 2), "fps": round(its.fps, 2), "width": its.width, "height": its.height}
+    size = checks.working_size(its.width, its.height, SHORT_SIDE)
+    film.first_picture(video, size, folder / "first.jpg")
+    found["size"] = list(size)
     found["shutter"] = {"exposure_s": round(min(EXPOSURE_S, 0.5 / its.fps), 4), "readout_s": READOUT_S}
     write(folder / "found.json", found)
     if its.seconds > LONGEST_S:
