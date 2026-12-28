@@ -28,10 +28,6 @@ EDGE = {"window_front": 0.045, "window_rear": 0.05}  # m, the black print along 
 def dressed(car: Structure, gone: np.ndarray, p: dict[str, Any]) -> Draft:
     """`gone` (F,) s, when a shell breaks away, inf: never. `p`: the params of `car.look.skin`."""
     draft = bare(car, gone, p["sprayed"], p["left_out"])
-    for part in car.parts:
-        for line in windows(car, part.name) if part.look == "paint" else ():
-            side = "right" if line[..., 1].mean() < 0 else "left"
-            draft.dress(draft.cut(foremost(draft, side, ("paint",)), *band(line, FRAME, along=1)), "rubber")
     for name, width in EDGE.items():
         for line in rims(car, [row for row, its in enumerate(parts.materials(car)) if its == name]):
             draft.dress(draft.cut(draft.of_group(name), *band(line, width)), "frit")
@@ -39,6 +35,11 @@ def dressed(car: Structure, gone: np.ndarray, p: dict[str, Any]) -> Draft:
         turn_out(draft, car, wheel, number)
     for area in p["areas"]:
         cover(draft, area)
+    for part in car.parts:
+        for line in windows(car, part.name) if part.look == "paint" else ():
+            side = "right" if line[..., 1].mean() < 0 else "left"
+            around = foremost(draft, side, ("paint", "black_plastic"))
+            draft.dress(draft.cut(around, *band(line, FRAME, along=1)), "rubber")
     for sticker in p["stickers"]:
         stick(draft, sticker)
     for piece in p["pieces"]:
