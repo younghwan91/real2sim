@@ -61,9 +61,9 @@ by_area = true
 start = 10
 thing = 0.06
 
-["things.track"] # 33 to 41 for two things on four cores. It works on each in a process of its own: more cores only for more things than `things` each
+["things.track"] # 20 for two things on four cores. It works on each in a process of its own: more cores only for more things than `things` each
 start = 5
-thing = 0.25
+thing = 0.2
 cores = { things = 3, least = 4, most = 16, memory_gb = 6 }
 
 ["things.start"] # 2 to 11

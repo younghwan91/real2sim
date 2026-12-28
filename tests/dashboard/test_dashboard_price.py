@@ -52,14 +52,12 @@ def test_a_longer_film_costs_more_and_a_smaller_one_less() -> None:
     assert long > 1.5 * price.of(recipe, DOMINO).usd > 1.5 * small
 
 
-def test_a_crowd_of_things_gets_more_cores_and_memory_for_all_that_run_at_once() -> None:
-    """Each of them is followed by a process of its own that holds the whole clip."""
+def test_a_crowd_of_things_gets_more_cores_and_a_long_clip_more_memory() -> None:
+    """Each of them is followed by a process of its own, and all of them share the pictures."""
     few, many, crowd = (price.Clip(240, (1280, 720), things) for things in (2, 12, 60))
     assert price.room("things.track", few) == price.room("things.track", many) == {"cpu": 4, "memory_gb": 6}
-    assert price.room("things.track", crowd) == {"cpu": 16, "memory_gb": 17}
-    assert (
-        price.room("things.track", price.Clip(720, (1280, 720), 12))["memory_gb"] == 10
-    )  # 12 seconds with 60 pictures each
+    assert price.room("things.track", crowd) == {"cpu": 16, "memory_gb": 6}
+    assert price.room("things.track", price.Clip(1440, (1280, 720), 2))["memory_gb"] == 9
     assert price.took("things.track", few) < price.took("things.track", many) < price.took("things.track", crowd) < 300
     assert price.took("segment.track", few) < price.took("segment.track", many)
     assert price.room("track.poses", many) == {}
@@ -70,9 +68,9 @@ def test_a_recipe_says_what_the_price_counts_on() -> None:
     follows = dataclasses.replace(recipe.steps["track"].module, name="things.track")
     recipe.steps["track"] = dataclasses.replace(recipe.steps["track"], module=follows)
     said = price.of(recipe, price.Clip(240, (1280, 720), 40))
-    room = {"cpu": 14, "memory_gb": 15}
+    room = {"cpu": 14, "memory_gb": 6}
     assert said.runtimes["track"] == room | {"timeout_s": said.steps["track"].limit_s}
-    seconds = 5 + 0.25 * 240 * 40 / 14
+    seconds = 5 + 0.2 * 240 * 40 / 14
     assert said.steps["track"].usd == pytest.approx(seconds * remote.price({"gpu": ""} | room))
 
 

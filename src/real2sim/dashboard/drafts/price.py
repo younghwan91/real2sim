@@ -23,7 +23,10 @@ MEASURED: dict[str, dict[str, Any]] = tomllib.loads(Path(__file__).with_name("me
 UNKNOWN = {"start": 60}  # a step that nobody has measured
 WAKES_S = 15.0  # until a container is up
 PATIENCE, LEAST_S = 2.5, 300  # a step may take so many times as long as it did, and never less than this
-PROCESS_GB = 0.4  # of a process, without what it reads
+ALONE_GB, PROCESS_GB = (
+    1.0,
+    0.2,
+)  # of a step that follows things, and of each process in which it follows one; and it holds the clip twice at first
 
 
 @dataclass(frozen=True)
@@ -100,13 +103,13 @@ def took(module: str, clip: Clip) -> float:
 
 
 def room(module: str, clip: Clip) -> dict[str, int]:
-    """The cores and the memory for a step that works on each thing in a process of its own, which holds the whole clip; as many at once as it has
-    cores. Nothing for any other step."""
+    """The cores and the memory for a step that works on each thing in a process of its own, as many at once as it has cores. Nothing for any other
+    step."""
     its = MEASURED.get(module, UNKNOWN)
     if "cores" not in its:
         return {}
     whole_gb = 3 * clip.pictures * clip.size[0] * clip.size[1] / 2**30
-    needs_gb = PROCESS_GB + (PROCESS_GB + whole_gb) * _at_once(its, clip)
+    needs_gb = ALONE_GB + 2 * whole_gb + PROCESS_GB * _at_once(its, clip)
     return {"cpu": _cores(its, clip), "memory_gb": max(math.ceil(needs_gb), its["cores"]["memory_gb"])}
 
 
