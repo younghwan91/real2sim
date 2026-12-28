@@ -187,7 +187,7 @@ def wait(job: Job) -> None:
     began = time.monotonic()
     time.sleep(job.params["seconds"])
     print("waited to the end")
-    job.note(began=began, ended=time.monotonic())
+    job.note(began=began, ended=time.monotonic(), ends_at=os.environ.get("R2S_ENDS_AT"))
     job.save("report", Report({"id": job.params["id"]}))
 
 
