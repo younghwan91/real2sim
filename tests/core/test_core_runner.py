@@ -245,6 +245,13 @@ def test_a_step_that_goes_wrong_stops_only_what_needs_it(run: Callable[..., dict
     assert states(run(text, until="exit")) == {"exit": "failed"}
 
 
+def test_the_time_limit_of_a_container_does_not_hold_here(run: Callable[..., dict]) -> None:
+    """It caps what a container may cost. A computer without its graphics card takes an hour for the same work."""
+    text = '[steps.long]\nuse = "toy.wait"\nparams.seconds = 1.5\nruntime = { where = "%s", timeout_s = 1 }\n'
+    assert states(run(text % "local", local=True)) == {"long": "failed"}
+    assert states(run(text % "modal", local=True)) == {"long": "done"}
+
+
 def test_an_interruption_stops_the_steps(run: Callable[..., dict], tmp_path: Path) -> None:
     def interrupt(line: str) -> None:
         raise KeyboardInterrupt  # while the step is only just starting
