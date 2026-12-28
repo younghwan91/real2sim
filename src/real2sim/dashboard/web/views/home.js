@@ -34,7 +34,10 @@ export function Home() {
   const films = known.filter((card) => card.state !== "failed");
   const list = useLooking(films);
   return html`
-    <h1>${t("home.title")}</h1>
+    <header class="home-title">
+      <h1>${t("home.title")}</h1>
+      <p>${t("home.after")}</p>
+    </header>
     <div class="home-begin">
       <${Drop} onVideo=${begin} />
       <${Works} say=${begun.value?.works} />

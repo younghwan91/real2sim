@@ -65,6 +65,7 @@ export default {
   },
   home: {
     title: "Turn a video into a simulation",
+    after: "Then compare it with the video, move its things, and try out changes.",
     go_on: "Go on with",
     open: "A few questions are left",
     ready: "Ready to be made",
@@ -137,8 +138,8 @@ export default {
     plank: "Plank",
     undo: "Undo",
     as_filmed: "As in the video",
-    hint: "Take a thing with the mouse and put it somewhere else. Pull beside it to look around.",
-    hint_finger: "Touch a thing for a moment, then move it. Slide beside it to look around.",
+    hint: "Take a thing with the mouse and put it somewhere else. Drag an empty place to look around.",
+    hint_finger: "Touch a thing for a moment, then move it. Slide sideways on an empty place to look around.",
     holding: "Let go and it falls. The wheel or Shift lifts it.",
     holding_finger: "Let go and it falls.",
     chosen: "Pull it along the table, or use the two handles to lift and to turn it. The arrow keys work as well.",
