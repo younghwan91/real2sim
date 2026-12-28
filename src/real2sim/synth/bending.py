@@ -4,8 +4,8 @@ about it, followed places on the cloth included.
     truth = make("out/pillow")
     truth.load("tracks"), truth.load("rollout").nodes("pillow", 1.0)
 
-What moves is one run of an engine, kept as a few modes of the nodes in a file that `scripts/dev/fetch_clip.py mock-pillow`
-brings. So making the clip needs no engine for soft things, and a fit of one is compared with numbers that it did not make itself.
+What moves is one run of an engine, kept as a few modes of the nodes in a file that `r2s fetch mock-pillow` brings. So making
+the clip needs no engine for soft things, and a fit of one is compared with numbers that it did not make itself.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def run() -> dict[str, Any]:
     numbers it was made with."""
     if not RUN.is_file():
         # No refusal: that would be kept as the result of this step, also when the file is there
-        raise FileNotFoundError(f"{RUN.name} is not here: uv run python scripts/dev/fetch_clip.py {RUN.parent.name}")
+        raise FileNotFoundError(f"{RUN.name} is not here: uv run r2s fetch {RUN.parent.name}")
     if hashlib.sha256(held := RUN.read_bytes()).hexdigest() != RUN_SHA256:
         raise Refused("other_run", f"{RUN} is another run than the one that belongs to this code: move it away")
     kept = np.load(io.BytesIO(held))

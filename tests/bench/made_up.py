@@ -11,7 +11,7 @@ from real2sim.contract import Asset, Assets, Shape, geom, mesh
 # The folders are always there, because git holds the `source.json` of each; the metadata come with the recordings.
 recorded = pytest.mark.skipif(
     len(list(CLIPS.glob("gauge-*/metadata"))) < 6,
-    reason="the recordings are not here, see `real2sim.bench.fetch`",
+    reason="uv run r2s fetch gauge-slope-slider, and the other rigid tasks",
 )
 
 G = geom.GRAVITY

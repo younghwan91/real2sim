@@ -114,6 +114,13 @@ def watch(job: Job) -> None:
     job.save("report", Report({"frames": len(clip), "mean": float(clip.read().mean())}, compare=clip.video))
 
 
+@module("toy.show", inputs={}, outputs={"report": Report})
+def show(job: Job) -> None:
+    """A report with a film for people beside it, as `evaluate.compare` leaves it."""
+    job.save("report", Report({}))
+    (job.outputs["report"] / "show.mp4").write_bytes(b"a film")
+
+
 @module(
     "toy.film",
     inputs={"clip": Clip},

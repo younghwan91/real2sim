@@ -1,7 +1,6 @@
 # The film against what was said about it before anybody had seen it. For whoever may see the film, and for nobody who still works on it.
 #
-#     python scripts/dev/fetch_clip.py physiq-ball-and-block-fall
-#     r2s run recipes/pillow-drop-score.toml
+#     r2s run pillow-drop-score
 #
 # This recipe opens the original clip to its end. `sealed` is what `pillow-drop.toml` had said on 28 December 2026, and its prediction.json must be
 # the file whose sha256 was written down before anybody looked. It is free for noncommercial use only, see the note.json beside it.

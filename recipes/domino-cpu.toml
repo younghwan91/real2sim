@@ -1,0 +1,33 @@
+# The domino on a computer without a graphics card: take 1 from its masks on, which `segment.track` has drawn and a file keeps.
+#
+#     r2s run domino-cpu --local --set 'frames.pick=$sheet'
+#
+# It needs Blender on this computer. Eight pictures, because a processor would draw at all 240 for hours.
+
+extends = "domino-score.toml"
+
+[inputs]
+masks = "../data/clips/physiq-block-domino/masks-1"
+
+[steps.masks]
+use = false
+
+# ---- take 2 has no masks without a graphics card ----
+
+[steps.start2]
+use = false
+
+[steps.masks2]
+use = false
+
+[steps.place2]
+use = false
+
+[steps.scene2]
+use = false
+
+[steps.roll2]
+use = false
+
+[steps.preflight2]
+use = false

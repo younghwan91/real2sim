@@ -104,6 +104,9 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
         ("seed = true", ["seed must be a int"]),
         ('objects = [{ id = "Red", label = "", role = "dynamic" }]', ["an object needs an id"]),
         ('objects = [{ id = "red", label = "", role = "dinamic" }]', ["a role ('dynamic', "]),
+        ("[asks]\nx = 2.0\n" + MAKE, ["[asks] x must say in words what it is"]),
+        ('[asks]\n"a b" = "it"\n' + MAKE, ["[asks] a b must"]),
+        ("facts = 1\n" + MAKE, ["facts must be a dict"]),
         ("steps = {", ["r.toml: "]),
         (
             TWINS + "[results]\na = 'pair'\nb = 'x'",
@@ -205,6 +208,75 @@ def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path
     for wrong, said in problems.items():
         with pytest.raises(RecipeError, match=said):
             load(tmp_path / "base.toml", sets=[wrong])
+
+
+ASKS = """
+[asks]
+start = "the first frame that is drawn"
+far = "how far it goes, in metres"
+extra = "frames that are drawn as well; often none"
+[facts]
+extra = []
+"""
+DRAWN = """
+[steps.drawn]
+use = "toy.film"
+inputs = { clip = "clip" }
+params = { frames = ["$start", 9], pick = { also = "$extra", at = ["$far"] } }
+"""
+
+
+@pytest.fixture
+def clip(write: Callable[..., Path], tmp_path: Path, video: Path) -> Callable[..., Path]:
+    """Writes the recipe of a clip: its video and the lines given, on a chain that says what is done with it."""
+    (tmp_path / "chains").mkdir()
+    write(ASKS + MAKE + 'params = { x = "$far" }\n' + DRAWN, "chains/toy.toml")
+    return lambda text: write(f'extends = "chains/toy.toml"\n[inputs]\nclip = "{video.name}"\n{text}', "clip.toml")
+
+
+def test_a_chain_asks_and_a_clip_answers(clip: Callable[..., Path], write: Callable[..., Path], video: Path) -> None:
+    answered = clip("[facts]\nstart = 4\nfar = 2")
+    drawn = DRAWN.replace('"$start"', "4").replace('"$extra"', "[]").replace('"$far"', "2")
+    by_hand = load(write(f'[inputs]\nclip = "{video.name}"\n{MAKE}params = {{ x = 2 }}\n{drawn}'))
+    assert load(answered).steps == by_hand.steps  # and the keys of the store are made from the steps
+    assert load(answered, sets=["facts.start=5"]).steps["drawn"].params["frames"] == [5, 9]
+    assert load(answered, sets=["make.samples=$start"]).steps["make"].params["samples"] == 4
+    more = load(write('extends = "clip.toml"\n[facts]\nextra = [30]\nstart = 6'))
+    assert more.steps["drawn"].params == {"frames": [6, 9], "pick": {"also": [30], "at": [2]}}
+
+
+def test_what_is_not_answered_is_named_once_in_the_words_of_the_chain(clip: Callable[..., Path]) -> None:
+    wrong = clip("[facts]\nstrat = 4\n[steps.make]\nparams.y = 1")
+    with pytest.raises(RecipeError) as caught:
+        load(wrong)
+    assert str(caught.value).splitlines()[1:] == [
+        "  make: there is no param y; there are x, samples, objects",
+        "  [facts] start is not answered: the first frame that is drawn",
+        "  [facts] far is not answered: how far it goes, in metres",
+        "  [facts] strat: nobody asks for it; there are start, far, extra",
+    ]
+
+
+def test_only_what_the_steps_take_has_to_be_answered(clip: Callable[..., Path]) -> None:
+    half = clip("[facts]\nfar = 3")
+    assert load(half, until="make").steps["make"].params == {"x": 3.0}
+    with pytest.raises(RecipeError, match="start is not answered"):
+        load(half, until="drawn")
+    assert list(load(clip("[facts]\nfar = 3\n[steps.drawn]\nuse = false")).steps) == ["make"]
+
+
+def test_a_fact_is_a_value_of_the_type_that_its_param_takes(write: Callable[..., Path]) -> None:
+    text = '[asks]\nn = "samples"\n[facts]\nn = %s\n' + MAKE + 'params = { samples = "$n" }'
+    assert load(write(text % 5)).steps["make"].params == {"samples": 5}
+    with pytest.raises(RecipeError, match="make: param samples must be a int like 4, not '5'"):
+        load(write(text % '"5"'))
+    for other in ('"$n"', '[1, { a = "$x" }]'):
+        with pytest.raises(RecipeError, match=r"\[facts\] n is made of other facts, and it can only be a value"):
+            load(write(text % other))
+    with pytest.raises(RecipeError, match="make: param samples takes \\$m, and nobody asks for that; there are n"):
+        load(write((text % 5).replace('"$n"', '"$m"')))
+    priced = MAKE + '[steps.sold]\nuse = "toy.licensed"\nparams = { terms = "$5 or $n" }'
+    assert load(write(priced)).steps["sold"].params == {"terms": "$5 or $n"}  # a text in which a dollar stands
 
 
 def test_the_clip_of_the_command_line(write: Callable[..., Path], video: Path, monkeypatch: pytest.MonkeyPatch) -> None:

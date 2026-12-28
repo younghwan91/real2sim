@@ -35,24 +35,24 @@ jobs:
         working-directory: here
         run: |
           # without the file it says what to fetch, and does not keep that as its result
-          if uv run r2s run recipes/synthetic-soft.toml; then exit 1; fi
-          uv run python scripts/dev/fetch_clip.py mock-pillow
-          time uv run r2s run recipes/synthetic-soft.toml
+          if uv run r2s run synthetic-soft; then exit 1; fi
+          uv run r2s fetch mock-pillow
+          time uv run r2s run synthetic-soft
           uv run r2s show "$(ls runs | grep synthetic-soft | tail -1)"
-      - name: Recipes with nothing fetched, then with the clips
+      - name: Which recipes are wired in a clone with nothing else in it
         working-directory: here
         run: |
-          look() {
-            for recipe in recipes/*.toml; do
-              if said=$(uv run r2s check "$recipe" 2>&1); then echo "wired    $recipe"; continue; fi
-              case $said in *Traceback*) echo "$said"; return 1 ;; esac
-              echo "lacking  $recipe: $(tail -n +2 <<< "$said" | cut -c1-170 | head -2 | tr -s '\n ' ' ')"
-            done
-          }
-          look | tee /tmp/before.txt
-          uv run python scripts/dev/fetch_clip.py --held-out physiq-block-domino
-          uv run python scripts/dev/fetch_clip.py physiq-weight-on-pillow physiq-ball-and-block-fall
-          look | tee /tmp/after.txt
+          for recipe in recipes/*.toml; do
+            if said=$(uv run r2s check "$recipe" 2>&1); then echo "wired    $recipe"; continue; fi
+            case $said in *Traceback*) echo "$said"; exit 1 ;; esac
+            echo "lacking  $recipe: $(tail -n +2 <<< "$said" | cut -c1-170 | head -2 | tr -s '\n ' ' ')"
+          done | tee /tmp/look.txt
+          for name in offline synthetic mock-pillow domino domino-score pillow pillow-score pillow-drop-score; do
+            grep -q "^wired .*/$name.toml" /tmp/look.txt
+          done
+      - name: A clip that comes when a run needs it, and a whole one
+        working-directory: here
+        run: |
+          uv run r2s run domino --until film
+          uv run r2s fetch physiq-ball-and-block-fall
           sha256sum data/clips/physiq-ball-and-block-fall/prediction-1/prediction.json
-          grep -q "^wired .*/offline.toml" /tmp/before.txt
-          for name in domino pillow pillow-drop-score; do grep -q "^wired .*/$name.toml" /tmp/after.txt; done
