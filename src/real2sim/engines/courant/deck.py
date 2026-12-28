@@ -233,7 +233,7 @@ def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dic
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
-        _floor(car),
+        floor(car, going),
         _accelerometers(car),
         *more,
     )
@@ -280,12 +280,14 @@ def _welds(car: Car) -> str:
     return native.welds(WELDS, "spot welds", pairs, 1e5, 1e6, 1e-10) if pairs else ""
 
 
-def _floor(car: Car) -> str:
-    """One plane for each wheel, as the makers have it, so that the load on each is known."""
+def floor(car: Car, going: Going) -> str:
+    """One plane for each wheel, as the makers have it, so that the load on each is known. A car that does not roll stands on a platform that is
+    towed; what that does after the touch nobody knows, and the tyres slide on it freely."""
     text, wheels = "", car.of("*SET_NODE_GENERAL")
     if not wheels:
         return text
-    [friction] = {lsdyna.number(card.lines[1], 6) for card in car.around if card.keyword == "*RIGIDWALL_PLANAR"}
+    [rubs] = {lsdyna.number(card.lines[1], 6) for card in car.around if card.keyword == "*RIGIDWALL_PLANAR"}
+    friction = rubs if going.rolls else 0.0
     for k, card in enumerate(wheels, 1):
         parts = [part for line in card.lines[1:] if line[:10].strip() == "PART" for part in lsdyna.ints(line[10:])]
         text += native.node_group(FLOOR + k, f"tyre {k}", car.nodes_of(parts)) + native.floor(

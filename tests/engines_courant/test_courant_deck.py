@@ -4,7 +4,7 @@ import pytest
 
 from real2sim.contract import Refused
 from real2sim.engines.courant.cards import Card, number
-from real2sim.engines.courant.deck import Car, Going, set_parameters, started
+from real2sim.engines.courant.deck import Car, Going, floor, set_parameters, started
 
 
 def around(share: str, held: str) -> Car:
@@ -46,3 +46,13 @@ def test_the_makers_own_parameters_can_be_set_and_others_cannot():
     assert number(car.around[1].lines[0], 1) == 0.6395
     with pytest.raises(Refused, match="no_parameter"):
         set_parameters(car, {"DUM_3": 1.0})
+
+
+def test_a_car_that_is_carried_slides_on_its_platform():
+    tyre = Card("*SET_NODE_GENERAL", [f"{5000008:10d}", f"{'PART':<10}{7:10d}"])
+    shells = Card("*ELEMENT_SHELL", ["".join(f"{x:8d}" for x in (1, 7, 11, 12, 13, 14))])
+    ground = Card("*RIGIDWALL_PLANAR", ["   1000011", f"{0.0:10.1f}" * 5 + f"{1.0:10.1f}{0.9:10.1f}"])
+    car = Car([tyre, shells], [ground])
+    for rolls, rubs in ((True, 0.9), (False, 0.0)):
+        _, _, _, about, *_ = floor(car, Going(9000.0, 0.0, rolls)).split("/RWALL/PLANE")[1].splitlines()
+        assert number(about, 1, 20) == rubs
