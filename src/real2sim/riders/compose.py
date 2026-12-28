@@ -18,6 +18,7 @@ ARMS_CLEAR = (
     0.030  # m before the seat back: what of an arm begins nearer, or beside the cushion, would be caught in its foam
 )
 SITS = ("pelvis", "thigh", "chest", "abdomen", "head")  # what of a rider lies in the foam of his seat
+APART = 0.025  # m between two of his corners that feel it
 LOOSE = 0.015  # m that a corner of the cabin may be off the big run's own node before more pieces carry it
 NAMES = ["dashboard", "wheel", "windscreen", "door right", "door left", "pillars", "floor", "rails right", "rails left"]
 
@@ -122,7 +123,7 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
     def of(*kinds: str) -> np.ndarray:
         return np.concatenate([its for body, its in nodes.items() if body.partition("_")[0] in kinds])
 
-    sat = {body: its for body, its in nodes.items() if body.partition("_")[0] in SITS}
+    sat = {body: _thinned(its, model.places(its)) for body, its in nodes.items() if body.partition("_")[0] in SITS}
     seat = [f"seat {side}", f"back {side}"]
     rest = at_rest(
         rider.at,
@@ -167,6 +168,11 @@ def _bagged(model: Model, member: Member, rider: Rider, folded: np.ndarray, turn
         else ["dashboard", "windscreen", "door right", "pillars"]
     )
     model.round_the_bag(rider.name, around)
+
+
+def _thinned(nodes: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """One node in every cell of a grid. A layer of centimetres does not feel the difference, and the engine looks for the facets around each."""
+    return nodes[np.sort(np.unique(np.floor(x / APART).astype(int), axis=0, return_index=True)[1])]
 
 
 def _placed(member: Member, turned: np.ndarray) -> dict:
