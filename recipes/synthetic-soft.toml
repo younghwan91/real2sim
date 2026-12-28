@@ -3,7 +3,7 @@
 # Each step here is one that works on soft things today. The scene is built from what a perfect tracker would say about the frames before
 # the contact; the engine gets the true numbers, so what it does differently from the film is its own error.
 #
-# The true motion is a kept run of an engine: `uv run python scripts/dev/fetch_clip.py mock-pillow` brings it.
+# The true motion is a kept run of an engine: `r2s fetch mock-pillow` brings it.
 
 [steps.film]
 use = "synth.pillow"

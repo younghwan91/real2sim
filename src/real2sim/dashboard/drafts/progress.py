@@ -1,0 +1,166 @@
+"""What the page says about a run on its way: a function of the run's folder and of whether its process lives.
+
+run.json       written by `r2s run` after every change
+job.json, output.log, stopped.json     written by `jobs`: before the run, by the process, and when it was stopped
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ...contract import Clip, media
+from ...core import remote
+from .. import Trouble, kept
+from . import pictures, price, says
+
+STATES = {
+    "cached": "kept",
+    "refused": "refused",
+    "failed": "failed",
+}  # those that the page calls otherwise or looks for
+OVER = {"done", "kept"}
+LAST_WORDS = 1200  # characters of what a run printed
+PICTURES = 240  # of a clip that is not here yet
+CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
+
+EMPTY: dict[str, Any] = {
+    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "trouble": None, "steps": []
+}  # fmt: skip
+
+
+def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dict[str, Any]:
+    """Everything the page shows about the run in this folder."""
+    record = _read(folder / "run.json")
+    if record is None:
+        trouble = None if alive else says.ended("never_began", _last_words(folder))
+        return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble}
+    began = datetime.datetime.fromisoformat(record["started"])
+    passed = ((now or datetime.datetime.now(datetime.UTC)) - began).total_seconds()
+    pictures_of_clip, needs = _length(folder), _needs(record)
+    steps = [_step(name, row, alive) for name, row in record["steps"].items()]
+    since = price.ends(needs, {step["step"]: step["seconds"] for step in steps})
+    for step in steps:
+        its = record["steps"][step["step"]]["module"]
+        step["expected_s"] = round(price.took(its, pictures_of_clip), 1)
+        if step["state"] == "running":
+            step["seconds"] = round(
+                max(passed - max((since[need] for need in needs[step["step"]]), default=0.0), 0.0), 1
+            )
+    trouble = None if alive else _trouble(folder, record, steps)
+    state = "running" if alive else trouble["state"] if trouble else "done"
+    return {
+        "state": state,
+        "usd": record["cost_usd"] if "cost_usd" in record else sum(step["usd"] for step in steps),
+        "seconds": round(passed if alive else record.get("seconds", 0.0), 1),
+        "left_s": _left(needs, steps) if alive else None,
+        "scene": folder.name if state == "done" else None,
+        "trouble": trouble and {key: value for key, value in trouble.items() if key != "state"},
+        "steps": steps,
+    }
+
+
+def picture(folder: Path, step: str) -> Path:
+    """A JPEG of what the step has made, drawn at the first call."""
+    record = _read(folder / "run.json")
+    row = record and record["steps"].get(step)
+    if not row or not (kind := _pictured(row)):
+        raise Trouble(404, "no_such_picture", "There is no picture of this step.", "이 단계에는 그림이 없습니다.")
+    output = next(name for name, its in row["outputs"].items() if its["type"] == kind)
+    target = kept("pictures", f"{(folder / 'artifacts' / f'{step}.{output}').resolve().parent.name}-{step}.jpg")
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(f"{uuid.uuid4().hex}.jpg")
+        media.write_image(part, np.ascontiguousarray(pictures.draw(folder, record, step)))
+        os.replace(part, target)
+    return target
+
+
+# --- the steps --------------------------------------------------------------------------------------
+
+
+def _step(name: str, row: dict[str, Any], alive: bool) -> dict[str, Any]:
+    state = STATES.get(row["status"], row["status"])
+    if not alive and state in ("running", "waiting"):
+        state = "stopped"
+    return {
+        "step": name,
+        "state": state,
+        "say": says.step(row["module"]),
+        "now": says.now(row["module"]),
+        "seconds": 0 if state == "kept" else row["seconds"],
+        "usd": row.get("cost_usd", 0.0),
+        "picture": state in OVER and _pictured(row) is not None,
+    }
+
+
+def _pictured(row: dict[str, Any]) -> str | None:
+    return pictures.kind(row) if row["status"] in ("done", "cached") else None
+
+
+def _needs(record: dict[str, Any]) -> dict[str, set[str]]:
+    steps = record["steps"]
+    return {name: {ref.partition(".")[0] for ref in row["inputs"].values()} & set(steps) for name, row in steps.items()}
+
+
+def _left(needs: dict[str, set[str]], steps: list[dict[str, Any]]) -> int:
+    """Seconds, if what is left takes as long as it did in earlier runs. A step that takes longer than that is nearly done."""
+    rest = {step["step"]: max(step["expected_s"] - step["seconds"], step["expected_s"] / 10) for step in steps}
+    rest |= {step["step"]: 0.0 for step in steps if step["state"] not in ("running", "waiting")}
+    return round(max(price.ends(needs, rest).values(), default=0.0))
+
+
+# --- how it ended ----------------------------------------------------------------------------------
+
+
+def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Why the run is over without being through: what the first step in the way says, or who stopped it."""
+    for step in steps:
+        row = record["steps"][step["step"]]
+        if step["state"] == "refused":
+            refusal = says.refusal(row["refusal"]["code"], _public(row["refusal"]["detail"]))
+            return refusal | {"state": "refused", "step": step["step"]}
+        if step["state"] == "failed":
+            return says.ended(_whose(row["error"]), _public(row["error"])) | {"state": "failed", "step": step["step"]}
+    if all(step["state"] in OVER for step in steps):
+        return None
+    stopped = _read(folder / "stopped.json")
+    return says.ended(stopped["why"] if stopped else "gone") | {"state": "stopped", "step": None}
+
+
+def _whose(error: str) -> str:
+    """A name under `[ended]`."""
+    return "cap" if CAP.search(error) else "account" if remote.CLOSED.search(error) else "broke"
+
+
+def _last_words(folder: Path) -> str:
+    log = folder / "output.log"
+    return _public(log.read_text(errors="replace")[-LAST_WORDS:].strip()) if log.exists() else ""
+
+
+def _public(text: str) -> str:
+    """Without the name of the home folder."""
+    return text.replace(str(Path.home()), "~")
+
+
+# --- its files --------------------------------------------------------------------------------------
+
+
+def _read(file: Path) -> dict[str, Any] | None:
+    try:
+        return json.loads(file.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def _length(folder: Path) -> int:
+    """How many pictures the clip has."""
+    clips = sorted((folder / "artifacts").glob("*clip/clip.json"), key=lambda file: file.parent.name != "film.clip")
+    return len(Clip.load(clips[0].parent)) if clips else PICTURES

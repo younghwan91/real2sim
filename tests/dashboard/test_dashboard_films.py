@@ -76,14 +76,30 @@ def test_a_drawing_of_every_second_picture_keeps_the_time(tmp_path: Path, pair: 
     assert [coded.read(both[: coded.H])[0] for both in media.read_video(film)] == list(range(0, 40, 2))
 
 
-def test_the_preview_shows_the_event_real_left_and_simulated_right(pair: tuple[Clip, Frames]) -> None:
-    preview = media.read_video(films.file(*pair, "preview.mp4", event=(0.9, 1.0)))
-    width = preview.shape[2]
-    assert width <= films.PREVIEW_WIDTH and preview.shape[1] * coded.W == width * coded.H
-    left, right = preview[:, -1, : width // 2 - 4, 1].mean(), preview[:, -1, width // 2 + 4 :, 1].mean()
-    assert close(left, coded.FILM) and close(right, coded.DRAWING)
-    numbers = [coded.read(picture)[0] for picture in preview]
-    assert numbers[0] == round((0.9 - films.AROUND[0]) * coded.FPS) and numbers[-1] == LAST
+def test_the_preview_shows_the_event_with_both_sides_beside_each_other(pair: tuple[Clip, Frames]) -> None:
+    event = 0.9, 1.0
+    preview = media.read_video(films.file(*pair, "preview.mp4", event))
+    assert preview.shape[1:3] == (coded.H, 2 * coded.W) and coded.W <= films.PREVIEW_WIDTH
+    numbers = []
+    for real, drawn in (np.split(picture, 2, axis=1) for picture in preview):
+        (number, _, dark), (same, _, light) = coded.read(real), coded.read(drawn)
+        assert number == same and close(dark, coded.FILM) and close(light, coded.DRAWING)
+        numbers.append(number)
+    assert numbers == list(range(round((event[0] - films.AROUND[0]) * coded.FPS), LAST + 1))
+
+
+def test_its_still_shows_the_middle_of_the_event(pair: tuple[Clip, Frames]) -> None:
+    halves = np.split(media.read_image(films.file(*pair, "preview.jpg", (0.4, 0.8))), 2, axis=1)
+    assert [coded.read(half)[:2] for half in halves] == [(18, 18)] * 2
+
+
+def test_a_large_film_has_a_small_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(films, "PREVIEW_WIDTH", 192)
+    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    pair = coded.clip(tmp_path, 6), coded.drawing(tmp_path, range(6))
+    for name in ("preview.mp4", "preview.jpg"):
+        found = media.probe(films.file(*pair, name))
+        assert (found["width"], found["height"]) == (2 * 192, 108)
 
 
 def test_colours_come_back_as_they_were(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

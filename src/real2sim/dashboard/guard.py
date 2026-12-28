@@ -23,10 +23,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..contract import media
 from ..core import runs
 from ..core.store import default_root
-from . import Trouble
+from . import Trouble, kept
 
 NAMES = {"127.0.0.1", "localhost", "::1"}
 TOKEN = "x-real2sim-token"
@@ -95,7 +94,7 @@ def text(value: Any) -> str:
 def file(path: Path) -> Response:
     """Hand out a file, but none that lies elsewhere or that a link leads to elsewhere."""
     real = path.resolve()
-    ours = (runs(), default_root(), media.cache_dir() / "dashboard")
+    ours = (runs(), default_root(), kept())
     if not real.is_file() or not any(real.is_relative_to(folder.resolve()) for folder in ours):
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
     return FileResponse(real)

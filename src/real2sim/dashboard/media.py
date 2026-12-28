@@ -2,8 +2,8 @@
 that waits for a later one, and on both sides the same moment at the same number.
 
 `both.mp4` is the one to play. It has real above simulated in one picture, because two films that are started together are a
-picture apart now and then, and one film is not. `real.mp4` and `simulated.mp4` are the sides alone, `preview.mp4` is the event as one picture, real left
-of the middle and simulated right of it, and `both.jpg` is what to show until the film is there. Each is made when it is first asked for.
+picture apart now and then, and one film is not. `real.mp4` and `simulated.mp4` are the sides alone, and `both.jpg` is what to show until the film is there.
+`preview.mp4` is the event as a small loop, real and simulated beside each other, and `preview.jpg` its middle. Each is made when it is first asked for.
 
 `contract.media.write_video` sets no key frames, and a change of the contract would run every step of every recipe again.
 """
@@ -11,6 +11,7 @@ of the middle and simulated right of it, and `both.jpg` is what to show until th
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -27,11 +28,12 @@ from PIL import Image
 
 from ..contract import Clip, Frames, media
 from ..evaluate import video
+from . import kept
 
-CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 960
+CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 640  # px of one side
 KEYS_PER_S = 2
 AROUND = 0.6, 0.8  # seconds that the preview shows before the event and after it
-VERSION = 1  # of everything above: another one makes all films anew
+MADE_BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()  # other code makes other films
 
 Pair = Callable[[np.ndarray, np.ndarray], np.ndarray]
 Event = tuple[float, float]  # the clip's time of the first and of the last thing that happens
@@ -44,9 +46,8 @@ def _above(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:
     return np.concatenate([real, drawn])
 
 
-def _halves(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:
-    middle = real.shape[1] // 2
-    return np.concatenate([real[:, :middle], drawn[:, middle:]], axis=1)
+def _beside(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:
+    return np.concatenate([real, drawn], axis=1)
 
 
 SIDES: dict[str, Pair] = {
@@ -54,7 +55,7 @@ SIDES: dict[str, Pair] = {
     "real.mp4": lambda real, _: real,
     "simulated.mp4": lambda _, drawn: drawn,
 }
-FILES = (*SIDES, "preview.mp4", "both.jpg")
+FILES = (*SIDES, "both.jpg", "preview.mp4", "preview.jpg")
 
 
 def rate(frames: Frames) -> Fraction:
@@ -63,25 +64,25 @@ def rate(frames: Frames) -> Fraction:
 
 
 def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> Path:
-    """One of `FILES`. `event` is what the preview shows; without one it shows everything."""
+    """One of `FILES`. The previews show the event, and without one everything."""
+    if name in SIDES:
+        return _kept(clip, frames, name, lambda path: _film(clip, frames, None, SIDES[name], path, CRF))
     if name == "both.jpg":
-        return _kept(clip, frames, name, lambda path: _still(clip, frames, path))
-    if name == "preview.mp4":
-        shown = _around(frames, event)
-        size = _preview_size(frames.size)
-        name = f"{shown[0]}-{shown[-1]}-{name}"
-        return _kept(clip, frames, name, lambda path: _film(clip, frames, shown, _halves, path, PREVIEW_CRF, size))
-    return _kept(clip, frames, name, lambda path: _film(clip, frames, None, SIDES[name], path, CRF))
+        return _kept(clip, frames, name, lambda path: _still(clip, frames, 0, _above, path))
+    first, last = event or (frames.t[0], frames.t[-1])
+    size = _small(frames.size)
+    if name == "preview.jpg":
+        middle = int(np.abs(frames.t - (first + last) / 2).argmin())
+        return _kept(clip, frames, f"{middle}-{name}", lambda path: _still(clip, frames, middle, _beside, path, size))
+    shown = np.flatnonzero((frames.t > first - AROUND[0] - 1e-6) & (frames.t < last + AROUND[1] + 1e-6))
+    make = functools.partial(_film, clip, frames, shown, _beside, crf=PREVIEW_CRF, size=size)
+    return _kept(clip, frames, f"{shown[0]}-{shown[-1]}-{name}", make)
 
 
-def _around(frames: Frames, event: Event | None) -> np.ndarray:
-    first, last = event or (-np.inf, np.inf)
-    return np.flatnonzero((frames.t > first - AROUND[0] - 1e-6) & (frames.t < last + AROUND[1] + 1e-6))
-
-
-def _preview_size(size: tuple[int, int]) -> tuple[int, int]:
+def _small(size: tuple[int, int]) -> tuple[int, int]:
+    """Of the two sides beside each other."""
     width = min(PREVIEW_WIDTH, size[0])
-    return width, 2 * round(width * size[1] / size[0] / 2)
+    return 2 * width, 2 * round(width * size[1] / size[0] / 2)
 
 
 def _film(
@@ -97,14 +98,17 @@ def _film(
     _encode(pictures, rate(frames), path, crf, size)
 
 
-def _still(clip: Clip, frames: Frames, path: Path) -> None:
-    [(_, real, drawn)] = video.pairs(clip, frames, np.array([0]))
-    Image.fromarray(_above(real, drawn)).save(path, quality=92, subsampling=0)
+def _still(
+    clip: Clip, frames: Frames, number: int, pair: Pair, path: Path, size: tuple[int, int] | None = None
+) -> None:
+    [(_, real, drawn)] = video.pairs(clip, frames, np.array([number]))
+    picture = Image.fromarray(pair(real, drawn))
+    (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=92, subsampling=0)
 
 
 def _kept(clip: Clip, frames: Frames, name: str, make: Callable[[Path], None]) -> Path:
     """The file of that name in the cache. Nobody ever finds half of one."""
-    path = media.cache_dir() / "dashboard" / "films" / _stamp(clip, frames) / name
+    path = kept("films", _stamp(clip, frames), name)
     with _asked[path]:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +125,7 @@ def _stamp(clip: Clip, frames: Frames) -> str:
     """Another one as soon as a file behind the films is another. Reads none of them."""
     files = [Path(clip.video), *sorted(Path(frames.images).iterdir())]
     seen = [(str(one.resolve()), its.st_size, its.st_mtime_ns) for one in files for its in [one.stat()]]
-    says = [VERSION, seen, clip.first_frame, clip.t.tolist(), list(clip.size), frames.t.tolist()]
+    says = [MADE_BY, seen, clip.first_frame, clip.t.tolist(), list(clip.size), frames.t.tolist()]
     return hashlib.sha256(json.dumps(says).encode()).hexdigest()[:24]
 
 

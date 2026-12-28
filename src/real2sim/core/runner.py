@@ -271,10 +271,13 @@ class _Run:
     def _execute(self, step: Step) -> Entry | dict[str, Any]:
         """Run a step and put its result into the store. A failure is not stored; it comes back as a dict."""
         began, mod, log = time.monotonic(), step.module, self.folder / "logs" / f"{step.name}.log"
+        runtime = dataclasses.asdict(step.runtime)
+        if self.local and step.runtime.where == "modal":
+            runtime["timeout_s"] = None  # it caps what a container costs, and says nothing about this computer
         job = {
             "python": mod.fn.__module__,
             "module": mod.name,
-            "runtime": dataclasses.asdict(step.runtime),
+            "runtime": runtime,
             "items": dataclasses.asdict(mod.items or step.runtime),
             "inputs": {name: str(self.made[ref][0]) for name, ref in step.inputs.items()},
             "input_keys": self._input_keys(step),
