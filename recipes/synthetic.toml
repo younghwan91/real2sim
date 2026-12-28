@@ -10,6 +10,9 @@
 
 extends = "domino-score.toml"
 
+[asks]
+sun = "[azimuth, height] in degrees from where the drawn scene is lit; the camera looks from 270"
+
 [facts] # the stick arrives in frame 9, and all lies still from 54 on
 exposure_s = 0.015
 readout_s = 0.030
@@ -20,10 +23,11 @@ wall = false
 event = [8, 48]
 sheet = [8, 10, 12, 14, 17, 20, 30, 59]
 credit = "Not a real video: a drawn film whose truth is known"
+sun = [298, 18] # from low at the side, so that the camera sees the shadows: they tell `light.fit` its lamps
 
-[steps.truth] # lit from low at the side, so that the camera sees the shadows: they tell `light.fit` its lamps
+[steps.truth]
 use = "synth.film"
-params = { sun = [298, 18] }
+params = { sun = "$sun" }
 
 [steps.film]
 inputs = { clip = "truth" }
@@ -49,7 +53,7 @@ params = { readout_s = "$readout_s" }
 
 [steps.truth2]
 use = "synth.film"
-params = { take = 6, sun = [298, 18] }
+params = { take = 6, sun = "$sun" }
 
 [steps.start2]
 inputs = { clip = "truth2" }

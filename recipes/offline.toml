@@ -38,7 +38,7 @@ inputs = { assets = "truth", appearance = "truth" }
 [steps.frames]
 use = "synth.draw"
 inputs = { rollout = "roll", camera = "register" }
-params = { sun = [298, 18] }
+params = { sun = "$sun" }
 
 [steps.compare]
 runtime = { where = "local" }
