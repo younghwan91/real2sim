@@ -95,7 +95,7 @@ function Acts({ its, near }) {
       ${next && !paid && html`<${Button} kind="main" onPress=${() => go(null)}>${next.say}<//>`}
       <${Keep} name=${its.name} proposal=${named(its.vary)} />
       <${Take} more=${[
-        { say: t("lab.as_numbers"), onPress: () => fetchFile(`/api/tries/sweep/${its.id}/numbers.csv`) },
+        { say: t("lab.as_numbers"), onPress: () => fetchFile(`api/tries/sweep/${its.id}/numbers.csv`) },
         { say: t("lab.as_table"), onPress: () => setTable(true) },
       ]} />
       <${Button} kind="quiet" onPress=${leave}>${t("lab.other_thing")}<//>
@@ -135,7 +135,7 @@ export function Take({ more = [] }) {
   return html`
     <${Menu} icon="download" label=${t("lab.take")} items=${[
       { say: t("lab.as_film"), onPress: makeFilm },
-      { say: t("lab.as_scene"), onPress: () => fetchFile(`/api/tries/${shown.value}/scene.zip`) },
+      { say: t("lab.as_scene"), onPress: () => fetchFile(`api/tries/${shown.value}/scene.zip`) },
       ...more,
     ]} />
     ${making.value !== null && html`

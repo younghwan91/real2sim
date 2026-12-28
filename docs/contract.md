@@ -220,28 +220,33 @@ Its types stand in `contract/crash.py`.
 - **Two clocks.** `Clip.t`, `Camera.t` and `Frames.t` are 0 in the first picture. `Course.t` is 0 at the first touch: the moment at which the foremost point,
   going on at its speed, reaches the face of the obstacle. Geometry finds it, never curves laid over each other. `Impact.touch_s` is that moment on the clock of
   the clip, and a picture taken at `t` shows `course.nodes(impact.since(t))`.
-- **Before the touch** the car rolls towards the obstacle, `Impact.before(structure, t)`. An engine begins a moment before the touch and a film earlier:
-  `Course.with_run_up` puts rows before an engine's first one, with the car as the engine has it there and its wheels turning.
+- **Before the touch** the car rolls towards the obstacle, `Impact.before(structure, t)`, or it is carried there on a platform and no wheel turns: `Impact.comes`.
+  `Impact.rolled` is by how much its axles turn on their way. An engine begins a moment before the touch and a film earlier: `Course.with_run_up` puts rows before
+  an engine's first one, with the car as the engine has it there.
+- **A course may end before the film does**, because every hundredth of a second costs an engine minutes. After its last row nothing moves any more, so whoever
+  draws or scores stops at `Course.t[-1]`.
 - **Nothing after the touch comes from the film.** `crash.camera` reads pictures from before it. The engine gets `archive`, `structure` and `impact`, once.
 - **Rows** of `Course.move` are those of `Structure.nodes`, of `strain` and `gone` those of `Structure.shells`; `Structure.node_ids` and `Part.id` are the numbers
   of the deck. `move` counts in steps of 0.1 mm and reaches 3.27 m.
 - **A course says what it is of**: `Course.car` is the digest of the structure, `Course.told` what its engine was told, `Course.origin` in words who computed it and
   when. An engine needs hours and a camera is measured again and again, so a course that was computed before may be used: `crash.placed` moves it with
   `Course.into` into the world of the film, and refuses one of another car, obstacle, load, experiment or speed. The words go on with the pictures,
-  `Frames.about`, to the last page of the film.
+  `Frames.about`, to the last page of the film. Who rides in the car is a structure of its own with a course of its own, computed for the same impact, and
+  is placed together with the car: `within`.
 - **What a part looks like** is `Part.look`, by its makers' word for it; `Part.outside` is measured in depth pictures from 26 sides, windows open to the eye.
 - **What the car weighs** is what its deck gives it, dummies and payload of the deck included. `Impact.load` is what comes on top until it weighs as much as the
   tested one. `Part.mass_kg` is that of the elements alone.
-- **An experiment** is another `Impact`: speed, obstacle, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
+- **An experiment** is another `Impact`: speed, obstacle, `askew` for a car that does not go where its nose points, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
   every part whose card has the density and the stiffness of steel.
 - **Signals** are `wall_force_x` in N on the obstacle, `accel:<sensor>:x` in m/s^2 along the axes of the sensor, which turn with the car,
   `energy:<kind>` in J and `added_mass` as a share, each with a clock of its own.
 - **A course by a formula** says so: its engine is `mock@...` and `Course.made_up` is true. It is there for tests and for trying a picture out, and no score takes it
   for a result.
 - **The skin** belongs to one structure and one course: where elements break it holds the surface before and after (`since`, `until`).
-- **The riders** are a second `Structure` with a `Course` of its own, on the clock of their car's and in the same frames. `riders.source["paint"]` names the paint of
-  every part; `riders.skin` makes a group of each, and `riders.dress` adds their materials, `riders/<paint>`, to an appearance. Their weight is in the run of the car as mass that is fixed to it, so they do not push back on it
-  a second time. Nothing of their motion comes from a film; what was chosen, and from where, stands in `riders/numbers.py`.
+- **The riders** are a second `Structure` with a `Course` of its own, on the clock of their car's and in the same frames; `Course.told` is the same word for word.
+  `riders.source["paint"]` names the paint of every part; `riders.skin` makes a group of each, and `riders.dress` adds their materials, `riders/<paint>`, to an
+  appearance. Their weight is in the run of the car as mass that is fixed to it, so they do not push back on it a second time. Nothing of their motion comes from
+  a film; what was chosen, and from where, stands in `riders/numbers.py`.
 
 ## `scene.xml` and who applies parameters
 
@@ -286,7 +291,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
   never in the host environment. An image needs NumPy 2.2 or newer: before that `np.savez_compressed` takes `allow_pickle=False` for one more array, and
   nobody can load the artifact. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
-  `timeout_s` covers the whole map, their start included.
+  `timeout_s` covers the whole map, their start included. A step with a limit reads in `$R2S_ENDS_AT` when it will be stopped, in s since 1970, and one that
+  computes for hours hands out what it has before that.
 - Steps are cached by module code, the contract, the areas in `uses`, params, seed and input content.
 - A recipe step names its inputs when more than one earlier step makes that type; the runner refuses to guess.
 - Areas hand real results to each other through `runs/stage/<clip>/<type>/<NNN>/`; `LATEST` names the newest. A stage

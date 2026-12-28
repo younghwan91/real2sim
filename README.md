@@ -50,6 +50,23 @@ Ubuntu), [uv](https://docs.astral.sh/uv/) and ffmpeg. macOS and Windows do not w
 A real clip is one command too: `uv run r2s run domino` and `uv run r2s run pillow` fetch the video, take it through every step on [Modal](https://modal.com) and end with
 the path of the film. Neither has gone through in one piece yet, see [What you should know](#what-you-should-know).
 
+## In the browser
+
+```bash
+uv run r2s dashboard
+```
+
+This prints an address and opens it: a page on this computer, in English or Korean. Whoever has no scene yet finds the drawn one being made. In the page you lay the simulation over
+the video, take a block out of the row and let it go, vary one number and see which value comes nearest to the video, and begin with a video of your own. That
+takes rows of equal boxes so far that a turning stick tips over, and it has not been proven on a stranger's video. What costs money starts only after its price and a second press.
+
+<p align="center">
+  <img alt="Four views of the page: the video and its simulation with a line between them that can be dragged; the same scene live, with its things to take and move; one number varied through a range; the place where a new video is dropped" src="docs/media/dashboard.jpg" width="960">
+</p>
+
+<p align="center"><sub>Recording in the pictures: scene <code>block-domino</code> of the same benchmark, © 2024 DeepMind Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>;
+changed: shortened, scaled down. In Move and beside the video in Try out, table and wall are the recording's, the things are computed and drawn.</sub></p>
+
 ## How it works
 
 ```

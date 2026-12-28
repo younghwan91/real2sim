@@ -15,7 +15,15 @@ import { after, turned } from "./turns.js";
 export const NOTHING = /** @type {Changes} */ ({ numbers: {}, things: {}, added: [] });
 const GUESS = [0.3, 0]; // friction and restitution of two surfaces of which the scene knows nothing
 
-/** Everything that is there after the changes. @param {any} world world.json @param {Changes} changes @returns {Body[]} */
+/** What is drawn together with what an engine is told of it: the world of a scene that somebody can move things in.
+ * @param {any} world world.json @param {any} engine engine.json */
+export const withEngine = (world, engine) => ({
+  ...world,
+  ...engine,
+  things: world.things.map((/** @type {{id: string}} */ thing) => ({ ...thing, ...engine.things[thing.id] })),
+});
+
+/** Everything that is there after the changes. @param {any} world as `withEngine` makes it @param {Changes} changes @returns {Body[]} */
 export function bodies(world, changes) {
   const added = changes.added.map((thing) => made(thing, world.things.find((/** @type {Body} */ { id }) => id === thing.like)));
   return [...world.things, ...added].filter(({ id }) => !changes.things[id]?.gone).map((thing) => changed(thing, changes.things[thing.id] ?? {}));

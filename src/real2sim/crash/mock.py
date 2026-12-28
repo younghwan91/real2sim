@@ -121,10 +121,9 @@ class Crash:
     def _rolls(self, t: float) -> list[float]:
         """rad, how far each axle has turned: a wheel stops when the obstacle blocks it."""
         angles = []
-        for axle in self.car.axles:
-            radius = axle.place[2]
-            free = self.front - axle.place[0] - radius
-            angles.append((min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t) / radius)
+        for axle, per_m in zip(self.car.axles, self.impact.rolled(self.car, 1.0), strict=True):
+            free = self.front - axle.place[0] - axle.place[2]
+            angles.append(per_m * (min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t))
         return angles
 
     def _fold_hood(self, x: np.ndarray, crush: float) -> None:

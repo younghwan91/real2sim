@@ -3,7 +3,7 @@ such a course, whose truth is then known."""
 
 from __future__ import annotations
 
-from ..contract import Camera, Clip, Course, Frames, Impact, Job, Runtime, Structure, module
+from ..contract import Camera, Clip, Course, Frames, Impact, Job, Refused, Runtime, Structure, module
 
 MADE_UP = "made up by a formula, not computed by an engine: no result"
 
@@ -35,15 +35,17 @@ def mock(job: Job) -> None:
 
 @module(
     "crash.placed",
-    inputs={"course": Course, "structure": Structure, "impact": Impact},
+    inputs={"course": Course, "structure": Structure, "impact": Impact, "within": Course},
+    optional=("within",),
     outputs={"course": Course},
     runtime=Runtime(cpu=1.0, memory_gb=6.0),
 )
 def place(job: Job) -> None:
-    """A course that an engine has computed before, in the world of this film. That of another car, obstacle or speed is refused."""
+    """A course that an engine has computed before, in the world of this film. That of another car, obstacle or speed is refused. For the course
+    of those who ride in a car `within` is that of the car, as it was before it was placed."""
     from .published import placed
 
-    made, fit = placed(*(job.load(name) for name in ("course", "structure", "impact")))
+    made, fit = placed(*(job.load(name) for name in job.module.inputs))
     job.save("course", made)
     job.note(origin=made.origin, **{name: round(value, 3) for name, value in fit.items()})
     if made.terms:
@@ -81,7 +83,8 @@ def staged(job: Job) -> None:
     runtime=Runtime(cpu=2.0, memory_gb=8.0, timeout_s=1800),
 )
 def draw(job: Job) -> None:
-    """Plain colours in a hall, in a second a picture and without a graphics card: for drawn films and a quick look."""
+    """Plain colours in a hall, in a second a picture and without a graphics card: for drawn films and a quick look. A course may end
+    before the film does, and then the pictures do."""
     import time
 
     from ..contract import media
@@ -89,6 +92,12 @@ def draw(job: Job) -> None:
 
     camera, impact, course = (job.load(name) for name in ("camera", "impact", "course"))
     times = camera.t if job.params["pick"] is None else camera.t[sorted(set(job.params["pick"]))]
+    times = times[impact.since(times) <= course.t[-1]]
+    if not len(times):
+        raise Refused(
+            "course_too_short",
+            f"it ends {course.t[-1]:.3f} s after the touch, before the first picture that is asked for",
+        )
     images, began = job.scratch / "images", time.perf_counter()
     images.mkdir()
     drawing = Drawing(job.load("structure"), course, impact, camera)

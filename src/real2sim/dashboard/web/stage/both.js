@@ -3,7 +3,7 @@
 
 import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { file, Trouble } from "../api.js";
 import { t } from "../state.js";
 import { Button, Icon, Lost, Nothing, Tag } from "../ui/parts.js";
@@ -17,7 +17,7 @@ import { filmPlayer } from "./player.js";
 /** How one looks at it. Whoever shows the stage keeps it. @typedef {{look: Signal<Look>, line: Signal<number>, eye: Signal<import("./pair.js").Eye>,
  *   room: Signal<[number, number]>}} View `room` is the size of the stage in CSS pixels, once it is there */
 /** `both` is a film and `first` a picture that is there sooner; a still has no film. `size` is that of one side.
- * @typedef {{both?: string, first?: string, fps: number, frames: number, size: [number, number]}} Pictures */
+ * @typedef {{both?: string, first?: string, fps: number, plays: number, frames: number, size: [number, number]}} Pictures */
 
 const LINE_STEP = 0.02;
 const ZOOM_STEP = 1.6;
@@ -47,7 +47,7 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
     setTries(tries + 1);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const on = /** @type {HTMLCanvasElement} */ (canvas.current);
     let picture = /** @type {CanvasImageSource | null} */ (null);
     let asked = 0;
@@ -67,7 +67,7 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
     if (film.first) first.src = film.first;
 
     if (film.both) {
-      player.current = filmPlayer(video.current, { address: film.both, fps: film.fps, frames: film.frames }, (next) => {
+      player.current = filmPlayer(video.current, { ...film, address: film.both }, (next) => {
         picture = next;
         setThere(true);
         draw();
@@ -75,12 +75,14 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
       onPlayer?.(player.current);
     }
 
-    const sized = new ResizeObserver(() => {
+    const measure = () => {
       on.width = Math.round(on.clientWidth * devicePixelRatio);
       on.height = Math.round(on.clientHeight * devicePixelRatio);
       room.value = [on.clientWidth, on.clientHeight];
       draw();
-    });
+    };
+    measure(); // an observer calls a picture later, and by then somebody may have pressed on one of the two
+    const sized = new ResizeObserver(measure);
     sized.observe(on);
     const looked = effect(() => {
       [look, line, eye].forEach((one) => one.value);
@@ -105,7 +107,7 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   }, [trouble]);
   /** A video does not say why it shows nothing. The server knows whether there is a film; when there is, this browser cannot play it. */
   const why = () => {
-    const [, path] = film.both?.split("/api/") ?? [];
+    const [, path] = film.both?.split("api/") ?? [];
     if (path) file(path, { range: "bytes=0-0" }).then(() => setTrouble("unplayable"), setTrouble);
     else setTrouble("unplayable");
   };

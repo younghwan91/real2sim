@@ -91,6 +91,9 @@ def look(folder: Path) -> None:
         seen.frames[: found["count"]], Fraction(seen.fps).limit_denominator(1001), folder / "film.mp4", PAGE_CRF
     )
     write(folder / "found.json", found | {"stage": "over", "preview": True})
+    if not read(folder / "about.json")["job"]:  # else a run may read them
+        for other in set(folder.glob("clip-*.mp4")) - {folder / found["clip"]}:
+            other.unlink()
 
 
 def _example() -> Truth:

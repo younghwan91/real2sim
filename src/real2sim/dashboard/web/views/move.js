@@ -20,7 +20,7 @@ export function Stage({ scene }) {
     const over = new AbortController();
     if (scene.kind === "soft") setTrouble(t("move.bends"));
     else
-      begin(stage.current, grips.current, `/api/scenes/${scene.id}`, scene.film.fps, over.signal).catch((error) => {
+      begin(stage.current, grips.current, `api/scenes/${scene.id}`, scene.film, over.signal).catch((error) => {
         if (over.signal.aborted) return;
         console.warn(error);
         setTrouble(t("move.no_3d"));

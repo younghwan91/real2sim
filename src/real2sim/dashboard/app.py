@@ -7,7 +7,6 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -42,12 +41,12 @@ def build(key: str) -> ASGIApp:
         await asyncio.to_thread(tries.close)
 
     routes = [
-        Route("/ui", _page("ui.html")),
+        Route("/ui", _page(key, "ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
         # Which view it is the page itself knows, and also when there is none
-        Route("/{address:path}", _page("index.html")),
+        Route("/{address:path}", _page(key, "index.html")),
     ]
     app = Starlette(
         routes=routes,
@@ -58,9 +57,10 @@ def build(key: str) -> ASGIApp:
     return guard.guarded(app, key, turned_away)
 
 
-def _page(name: str) -> Callable[[Request], Response]:
+def _page(key: str, name: str) -> Callable[[Request], Response]:
+    """Its `<base>` holds the key, and no address in it begins at the root: so all that it asks for lies below the key as well."""
     imports = json.dumps({"imports": libraries.imports()})
-    html = (WEB / name).read_text().replace("%imports%", imports)
+    html = (WEB / name).read_text().replace("%base%", f"/{key}/").replace("%imports%", imports)
     headers = {"cache-control": "no-store", "content-security-policy": guard.page_policy(imports)}
     return lambda _: HTMLResponse(html, headers=headers)
 
@@ -75,7 +75,7 @@ def refused(_: Request, trouble: Trouble) -> Response:
 
 def turned_away(request: Request, trouble: Trouble) -> Response:
     """Somebody who opens an address gets a page to read, and only the page itself gets data."""
-    if request.scope["path"].startswith("/api/"):
+    if "/api/" in request.scope["path"]:
         return refused(request, trouble)
     html = (WEB / "locked.html").read_text()
     for language, said in trouble.say.items():
@@ -94,7 +94,7 @@ async def _fetch_libraries(app: Starlette) -> None:
         try:
             await asyncio.to_thread(libraries.fetch)
             app.state.lost = None
-        except (OSError, HTTPException, ValueError) as error:
+        except (OSError, ValueError) as error:
             LOG.warning("%s", error)
             app.state.lost = error
             await asyncio.sleep(AGAIN_S)
@@ -155,11 +155,12 @@ def of_runs(made: Callable[..., Any], *more: Any) -> Callable[..., Any]:
 
 
 def here(request: Request) -> Response:
-    ready = not libraries.missing()
+    ready, lost = not libraries.missing(), request.app.state.lost
     return answer(
         {
             "version": __version__,
-            "libraries": "ready" if ready else "failed" if request.app.state.lost else "fetching",
+            "libraries": "ready" if ready else "failed" if lost else "fetching",
+            "lost": None if ready else getattr(lost, "hosts", None),  # whose servers do not answer
             "account": jobs.account(),
             "language": "ko" if request.headers.get("accept-language", "").lower().startswith("ko") else "en",
         }
@@ -235,7 +236,7 @@ def job_picture(request: Request) -> Response:
 
 
 def unknown(_: Request) -> Response:
-    raise Trouble(404, "no_such_address", "There is nothing at this address.", "이 주소에는 아무것도 없습니다.")
+    raise guard.nothing_here()
 
 
 API = [

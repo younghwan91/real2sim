@@ -119,7 +119,7 @@ def test_a_part_of_a_film_leaves_the_film_as_it_is(plain: Path, tmp_path: Path) 
 def test_a_part_of_a_format_that_cannot_be_cut_is_written_anew(plain: Path, tmp_path: Path) -> None:
     ffmpeg("-i", plain, "-c:v", "libvpx", "-b:v", "2M", "-pix_fmt", "yuv420p", tmp_path / "browser.webm")
     its = film.usable(tmp_path / "browser.webm", tmp_path, part=(1.0, 2.0))
-    assert its.film == its.clip == tmp_path / "clip.mp4" and its.first == 0
+    assert its.film == its.clip and its.clip.match(f"{tmp_path}/clip-*.mp4") and its.first == 0
     assert np.abs(np.subtract(grey(media.read_video(its.film)), range(30, 60))).max() <= 1  # VP8 is no exact copy
 
 
@@ -203,3 +203,16 @@ def test_what_takes_for_ever_is_refused(plain: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(film, "ASKED_S", 0.001)
     with pytest.raises(Refused, match="unreadable: ffprobe was not done"):
         film.about(plain)
+
+
+def test_the_strip_of_a_few_pictures_that_last_for_minutes_stays_small(
+    plain: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """At five pictures a second a file of nothing would fill the memory."""
+    slow, run, read = tmp_path / "slow.mp4", film._run, []
+    ffmpeg("-i", plain, "-vf", "setpts=N*20/TB", "-frames:v", 30, "-fps_mode", "passthrough", slow)
+    assert film.about(slow).seconds > 500
+    monkeypatch.setattr(film, "_run", lambda *args, **more: read.append(run(*args, **more)) or read[-1])
+    strip = film.strip(slow)
+    assert strip.shape == (90, 160 * film.STRIP, 3)
+    assert sum(map(len, read)) <= 3 * strip.nbytes
