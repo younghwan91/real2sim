@@ -160,7 +160,10 @@ def write_video(path: str | Path, frames: np.ndarray | Iterable[np.ndarray], fps
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}"]
     right, down = CHROMA["left"]
     scale = f"scale=out_color_matrix=bt709:out_range=tv:out_h_chr_pos={right}:out_v_chr_pos={down}"
-    cmd += ["-r", f"{fps:.6f}", "-i", "-", "-vf", scale, "-c:v", "libx264", "-crf", str(crf), "-preset", "medium"]
+    # ffmpeg 8 believes what the pictures say of their colours and passes over the options; older ones do the opposite
+    named = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+    cmd += ["-r", f"{fps:.6f}", "-i", "-", "-vf", f"{scale},{named}", "-c:v", "libx264"]
+    cmd += ["-crf", str(crf), "-preset", "medium"]
     cmd += ["-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-colorspace", "bt709"]
     cmd += ["-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
     encoder = subprocess.Popen([*cmd, str(path)], stdin=subprocess.PIPE)
