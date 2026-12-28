@@ -85,14 +85,14 @@ def answer_all(page: TestClient, truth: Truth, its: dict[str, Any]) -> dict[str,
     its = told(page, draft, things={"list": corrected(truth, its), "right": True})
     its = told(page, draft, like={thing["id"]: next(t["id"] for t in its["things"] if t["role"] != "driver")
                                   for thing in its["things"] if thing["role"] != "driver"})  # fmt: skip
+    if its["open"] == "when":  # the finder has not seen when all lies still, and that is asked before the rest
+        its = told(page, draft, when={"still": STILL, "rest": REST})
     head = its["open"].partition(".")[2]
     its = told(page, draft, what={"of": head, "name": "wooden block", "material": "painted wood", "shape": "box"})
     its = told(page, draft, size={"of": head, "size_m": [0.015, 0.025, 0.075]})
     its = told(
         page, draft, starter={"kind": "stick", "material": "wood"}, ground={"material": "laminate", "wall": False}
     )
-    if its["open"] == "when":
-        its = told(page, draft, when={"still": STILL, "rest": REST})
     assert its["open"] is None, its["questions"]
     return its
 

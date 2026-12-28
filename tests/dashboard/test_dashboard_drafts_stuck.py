@@ -50,6 +50,40 @@ def test_a_ball_is_refused_before_anything_is_asked(ball: str) -> None:
     assert card["id"] == ball and card["why"] == its["refused"]["say"] and named("begun") == []
 
 
+def test_what_only_passes_is_refused_at_once_where_balls_can_be_made(
+    ball: str, runs: Path, monkeypatch, tmp_path: Path
+) -> None:
+    """It rolls in and off the table: nobody ever sees it lying still."""
+    several = made_up_draft.things_chain(tmp_path)
+    monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID, several))
+    file = runs / "drafts" / ball / "found.json"
+    found = notes.read(file)
+    notes.write(file, found | {"pieces": [found["pieces"][0] | {"gone": True}]})
+    its = drafts.read(ball)
+    assert its["state"] == "refused" and its["refused"]["code"] == "passes" and named("useless") == [ball]
+    assert its["refused"]["next"]["en"].startswith(
+        "Film so that it comes to rest in the picture, and leave it there for a second. What works today:"
+    )
+
+
+def test_what_may_be_the_end_of_it_is_asked_first(runs: Path, truth_domino: Truth, monkeypatch, tmp_path: Path) -> None:
+    several = made_up_draft.things_chain(tmp_path)
+    monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID, several))
+    folder = made_up_draft.several(
+        runs, truth_domino, "gone-0005", {"what": {"red": {"name": "ball", "material": "rubber", "shape": "sphere"}}}
+    )
+    kinds = lambda: [
+        one["id"].partition(".")[0] for one in drafts.read(folder.name)["questions"] if not one.get("quiet")
+    ]
+    assert kinds()[:2] == ["things", "what"] and kinds()[-2:] == ["ground", "when"]
+    found = notes.read(folder / "found.json")
+    pieces = [piece | {"gone": piece["id"] == "blue"} for piece in found["pieces"]]
+    notes.write(folder / "found.json", found | {"pieces": pieces})
+    assert kinds()[:3] == ["things", "ground", "what"]  # it may have fallen off the table
+    notes.write(folder / "found.json", found | {"rest": None})
+    assert kinds()[:3] == ["things", "when", "what"]  # what comes in is never seen lying still
+
+
 @pytest.mark.usefixtures("rows_of_blocks")
 def test_a_rim_alone_refuses_nothing(runs: Path, truth_domino: Truth) -> None:
     """A stick that begins to turn can be cut out so that it looks like a cup."""
@@ -120,4 +154,6 @@ def test_an_answer_that_stands_in_the_way_keeps_its_question_open(
 
 def test_every_refusal_that_only_another_video_helps_against_says_so() -> None:
     final = {code for code, its in says.TAKES.items() if its.get("final")}
-    assert final == {"turning_stick", "boxes", "one_size", "no_kind", "seen_through", "there_at_first", "over_the_edge"}
+    assert final == {
+        "turning_stick", "boxes", "one_size", "no_kind", "seen_through", "there_at_first", "over_the_edge", "passes",
+    }  # fmt: skip

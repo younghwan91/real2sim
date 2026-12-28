@@ -96,7 +96,6 @@ function Arriving({ its, tell }) {
           : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "common.looking")} />`}
     </div>
     <aside class="scene-beside make-beside">
-      <${FilmChecks} its=${its} tell=${tell} />
       ${refused && html`
         <${Note} kind="bad">
           <p><strong>${say(refused.say)}</strong></p>
@@ -108,6 +107,7 @@ function Arriving({ its, tell }) {
         </div>
         ${refused.detail && html`<details class="make-exact"><summary>${t("make.exactly")}</summary><p lang="en">${refused.detail}</p></details>`}
       `}
+      <${FilmChecks} its=${its} tell=${tell} />
     </aside>
   `;
 }

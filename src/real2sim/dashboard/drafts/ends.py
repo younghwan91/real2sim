@@ -1,4 +1,4 @@
-"""What the calm pictures at both ends of a film tell about its things, whatever happens in between.
+"""What the calm pictures before and after tell about the things in a film, whatever happens in between.
 
 The finder of `intake` follows what moves, and gives up when a hand has a part in it. For a chain that lets a hand roll a ball in this is enough: what has
 left its place, and what lies there at the end and did not at first.
@@ -23,15 +23,22 @@ SHOWN = 5  # pictures whose median shows what lies there
 MOST_OF = 0.8  # of a thing has to be seen
 
 
-def by_both_ends(seen: Film) -> Event | None:
-    """The things and the moments; None when there is no calm end, when nothing is different then, or when somebody still reaches into the picture. A
-    thing that has come in is seen in the last one."""
-    film, fps = seen.small, seen.fps
+def by_both_ends(seen: Film, came: int = 0) -> Event | None:
+    """The things and the moments; None when it never gets calm, when nothing is different then, or when somebody still reaches into the picture. A
+    thing that has come in is seen in the last one. The film may go on after that, and somebody may take things away again: the end is the calm moment
+    at which most things are somewhere else than at first, and of several the last one. `came`: so many have to lie there that were not there before."""
+    film, least = seen.small, CALM_S * seen.fps
     calm = _calm(film)
     begin = next((stop for first, stop in calm if first == 0), 0)
-    end, count = next((one for one in reversed(calm) if one[0] and one[1] - one[0] >= CALM_S * fps), (0, 0))
-    if not end:
-        return None
+    rests = [(_from_when(film, *one), one[1]) for one in reversed(calm) if one[0]]
+    events = [event for end, count in rests if count - end >= least and (event := _until(seen, begin, end, count))]
+    those = [event for event in events if sum(thing.hidden for thing in event.things) >= came]
+    return max(those, key=lambda event: len(event.things), default=None)
+
+
+def _until(seen: Film, begin: int, end: int, count: int) -> Event | None:
+    """What has happened when all lies still in the pictures [end, count)."""
+    film, fps = seen.small, seen.fps
     before, after = (_median(part) for part in (film[: min(max(begin, 1), SHOWN)], film[count - SHOWN : count]))
     changed = places.opened(places.far(before, after) > places.CHANGED)
     leaves, rests = places.times(film[:count], before, after, changed)
@@ -66,9 +73,18 @@ def _median(film: np.ndarray) -> np.ndarray:
     return np.median(film, 0).astype(np.uint8)
 
 
+def _is_same(a: np.ndarray, b: np.ndarray) -> bool:
+    return bool(places.opened(places.far(a, b) > places.ALIKE).sum() <= places.LEAST)
+
+
+def _from_when(film: np.ndarray, first: int, stop: int) -> int:
+    """From which picture of a calm stretch on all lies as in its last one. What creeps hardly differs from one picture to the next."""
+    return next((t + 1 for t in range(stop - 2, first - 1, -1) if not _is_same(film[t], film[stop - 1])), first)
+
+
 def _calm(film: np.ndarray) -> list[tuple[int, int]]:
     """All stretches [first, stop) in which nothing moves from one picture to the next."""
-    still = [places.opened(places.far(a, b) > places.ALIKE).sum() <= places.LEAST for a, b in itertools.pairwise(film)]
+    still = [_is_same(a, b) for a, b in itertools.pairwise(film)]
     turns = [t for t in range(1, len(still)) if still[t] != still[t - 1]]
     return [(a, b + 1) for a, b in itertools.pairwise([0, *turns, len(still)]) if still[a]]
 
