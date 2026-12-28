@@ -34,6 +34,13 @@ def top(
 ) -> list[list[float]]:
     """The corners (x, y) m of the table top as `Assets.support` has them; none when no end is seen. `still`: stretches of frames, [first, stop), in
     which nothing moves. `places`: (N, 3) m, the things that lie on the table."""
+    pixel, depth = camera.project(places * [1, 1, 0])
+    line = end(clip, masks, still, float(pixel[depth > 0, 1].min(initial=clip.size[1])))
+    return [] if line is None else _corners(camera, line)
+
+
+def end(clip: Clip, masks: Masks, still: Sequence[tuple[int, int]], lowest: float) -> np.ndarray | None:
+    """`far_end` in the longest of these stretches of frames."""
     first, stop = max(still, key=lambda some: some[1] - some[0])
     frames = np.unique(np.linspace(first, stop - 1, FRAMES).round().astype(int))
     light = np.median([LINEAR[clip.read(f, f + 1)[0]] for f in frames], axis=0).astype(np.float32)
@@ -41,9 +48,7 @@ def top(
     covered = np.any([np.zeros(light.shape[:2], bool), *(masks.mask(i)[rows].any(0) for i in masks.ids())], 0)
     grown = 2 * round(GROWN * clip.size[0]) + 1
     covered = cv2.dilate(covered.astype(np.uint8), np.ones((grown, grown), np.uint8)) > 0
-    pixel, depth = camera.project(places * [1, 1, 0])
-    line = far_end(light, covered, float(pixel[depth > 0, 1].min(initial=clip.size[1])))
-    return [] if line is None else _corners(camera, line)
+    return far_end(light, covered, lowest)
 
 
 def far_end(light: np.ndarray, covered: np.ndarray, lowest: float) -> np.ndarray | None:

@@ -53,7 +53,7 @@ def shapes(job: Job) -> None:
     things = things_of(want["objects"], masks, models)
     told = told_of(tuple(clip.size), want["focal_px"], first, want["known"])
     film = Film(clip, masks, view(told.eye, clip.size), shutter.readout_s, len(clip) - 1, soft=False)
-    fitted = solve(film, things, told, [(a + b - 1) // 2 for a, b in windows], seen)
+    fitted = solve(film, things, told, windows, seen)
     folder = job.scratch / "meshes"
     folder.mkdir()
     surfaces = {o["id"]: o["surface"] for o in want["objects"] if "surface" in o}
