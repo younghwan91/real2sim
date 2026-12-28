@@ -162,7 +162,7 @@ def one(film: Film, body: Body, view: View, reach: float, number: int = -1, leas
     drawn = lines(body, view.camera(t))
     drawn = drawn[film.inside(drawn.pixel, 3)]
     picture = cv2.GaussianBlur(film.frames[number].astype(np.float32), (0, 0), 1.0)
-    off = seek(picture, np.zeros(2), drawn, body.panels, reach)
+    off = seek(picture, np.zeros(2), drawn, body.gaps, reach)
     found = np.isfinite(off)
     if found.sum() < least:
         raise Refused("lost", f"only {found.sum()} places on the car's lines were found in the picture")

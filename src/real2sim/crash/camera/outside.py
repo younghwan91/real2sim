@@ -35,13 +35,13 @@ class Body:
     faces: np.ndarray  # (T, 3)
     region: np.ndarray  # (T,) uint8
     panels: int
+    gaps: int  # 1 to this meet in a dark gap; the others, and parts that differ by their colour alone, only where one colour ends
     rides: np.ndarray  # (256,) bool, regions on which a mark is a mark: paint, but not what shines through or turns
-    axles: tuple[np.ndarray, ...]  # rows of the nodes of each axle
-    places: np.ndarray  # (A, 3) m, a point of each axis, its height the rolling radius
+    places: np.ndarray  # (A, 3) m, a point on the axis of each axle, its height the rolling radius
 
     @property
     def dark(self) -> int:
-        return self.panels + 2 * len(self.axles) + 1
+        return self.panels + 2 * len(self.places) + 1
 
     @property
     def framed(self) -> int:
@@ -49,11 +49,6 @@ class Body:
 
     def tyre(self, axle: int) -> int:
         return self.panels + 1 + axle
-
-    def with_axle_at(self, axle: int, ahead: float, up: float) -> Body:
-        nodes = self.nodes.copy()
-        nodes[self.axles[axle]] += [ahead, 0.0, up]
-        return replace(self, nodes=nodes)
 
 
 @dataclass(frozen=True)
@@ -101,8 +96,8 @@ def body_of(car: Structure, coloured: Sequence[str] = ()) -> Body:
     rides[1 : len(panels) + 1] = True
     rides[dark] = bool(coloured)  # from below there is no opening to look into
     return Body(
-        car.nodes.astype(np.float64), faces[whole], region[part[whole]], len(panels), rides,
-        tuple(car.nodes_of(axle.parts) for axle in car.axles), np.array([axle.place for axle in car.axles], float),
+        nodes=car.nodes.astype(np.float64), faces=faces[whole], region=region[part[whole]], panels=len(panels),
+        gaps=0 if coloured else len(panels), rides=rides, places=np.array([axle.place for axle in car.axles], float),
     )  # fmt: skip
 
 

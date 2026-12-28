@@ -134,7 +134,7 @@ def axle(seen: Mean, body: Body, view: View, number: int) -> Axle:
     for reach in (18.0, 8.0, 5.0, 5.0):
         point = drawn.point + [move[0], 0, move[1]] + move[2] * out
         now = Lines(point, view.pixels(point, 0.0), drawn.normal, drawn.mine, drawn.other, drawn.per_m)
-        off = seek(seen.picture, seen.corner, now, body.panels, reach)
+        off = seek(seen.picture, seen.corner, now, body.gaps, reach)
         on = np.isfinite(off)
         if on.sum() < 20:
             raise Refused("no_wheel", f"the tyre of axle {number + 1} does not stand out from the floor behind it")
@@ -281,7 +281,7 @@ def nose(seen: Mean, body: Body, view: View) -> tuple[float, float]:
     ]
     if not len(drawn):
         return 0.0, PIECE
-    off = seek(seen.picture, seen.corner, drawn, body.panels, 5.0) / drawn.per_m
+    off = seek(seen.picture, seen.corner, drawn, body.gaps, 5.0) / drawn.per_m
     off = off[np.isfinite(off)]
     if len(off) < 8:
         return 0.0, PIECE

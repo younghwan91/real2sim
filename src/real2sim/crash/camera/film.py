@@ -141,10 +141,10 @@ def marks(seen: Mean, body: Body, t: np.ndarray) -> Marks | None:
 
 
 def seek(
-    picture: np.ndarray, corner: np.ndarray, lines: Lines, panels: int, reach: float, wide: float = 2.0
+    picture: np.ndarray, corner: np.ndarray, lines: Lines, gaps: int, reach: float, wide: float = 2.0
 ) -> np.ndarray:
-    """(N,) px along the normal of each sample to the line in the picture, NaN where there is none within `reach`. Between two panels it is the
-    middle of a dark line, about `wide` px wide, elsewhere the strongest change of colour."""
+    """(N,) px along the normal of each sample to the line in the picture, NaN where there is none within `reach`. Between two of the regions 1 to
+    `gaps` it is the middle of a dark line, about `wide` px wide, elsewhere the strongest change of colour."""
     far = reach + wide + 1
     across = np.arange(-far, far + STEP / 2, STEP)
     places = lines.pixel[:, None] + across[None, :, None] * lines.normal[:, None] - corner
@@ -157,7 +157,7 @@ def seek(
     light = convolve1d(profile.sum(2), np.full(broad, 1 / broad), axis=1)
     dip = np.zeros_like(change)
     dip[:, half:-half] = np.minimum(light[:, 2 * half :], light[:, : -2 * half]) - light[:, half:-half]
-    gap = (lines.other > 0) & (lines.other <= panels)
+    gap = (lines.other > 0) & (lines.other <= gaps)
     shown = np.nan_to_num(np.where(gap[:, None], dip, change))
     window = np.exp(-0.5 * (across / (0.6 * reach)) ** 2) * (np.abs(across) <= reach)
     row, k = np.arange(len(lines)), (shown * window).argmax(1)

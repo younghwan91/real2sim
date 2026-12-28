@@ -242,6 +242,14 @@ def test_a_car_without_axles_or_paint_is_refused() -> None:
         body_of(replace(car, parts=[replace(part, look="bare") for part in car.parts]))
 
 
+def test_painted_panels_meet_in_a_gap_and_coloured_parts_where_one_colour_ends() -> None:
+    car = crash_toys.car()
+    painted = body_of(car)
+    names = [part.name for part in car.parts if part.outside and part.look == "paint"][:2]
+    assert painted.gaps == painted.panels > 1
+    assert body_of(car, names).panels == 2 and body_of(car, names).gaps == 0
+
+
 def test_a_camera_that_moves_is_noticed() -> None:
     chance = np.random.default_rng(2)
     wide = np.kron(chance.integers(0, 255, (70, 100)), np.ones((16, 16))).astype(np.uint8)

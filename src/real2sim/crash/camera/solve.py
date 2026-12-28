@@ -100,7 +100,7 @@ def look(film: Film, body: Body, view: View, before: Known, reach: float) -> tup
     """Looks at the car in its own view and solves once."""
     seen = mean(film, view, body)
     drawn = lines(body, view.camera())
-    off = seek(seen.picture, seen.corner, drawn, body.panels, reach)
+    off = seek(seen.picture, seen.corner, drawn, body.gaps, reach)
     on = np.isfinite(off)
     found = Evidence(view, drawn[on], off[on], np.zeros(on.sum()), marks(seen, body, film.t), film.t)
     if found.marks is None:  # a car without stickers: its own lines say how far it went between single pictures
@@ -117,7 +117,7 @@ def _settle(
     for k in range(ROUNDS):
         fit, seen = look(film, body, view, known(stands, view.size, front, floor), 8.0 if k == 0 else 5.0)
         step, view = start.apart(body, view, fit.view), fit.view
-        axles = [ground.axle(seen, body, view, number) for number in range(len(body.axles))]
+        axles = [ground.axle(seen, body, view, number) for number in range(len(body.places))]
         floor = ground.floor(axles, body, fit, level)
         if step < SETTLED:
             break
