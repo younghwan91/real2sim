@@ -30,6 +30,9 @@ pieces = "what the model leaves out: mirrors, handles, the blade of a wiper"
 event = "[first, last] pictures that the film for people shows more slowly"
 sheet = "pictures that sheet.png shows, real above simulated"
 credit = "whose film and whose car it is, for the footer of the film"
+crops = "x, y, width and height of what the film for people shows of a camera, by its name: { right = [4, 292, 1500, 568] }, without what is written into the film"
+clear = "the same for all that may be shown of it, where one picture has a page for itself"
+about = "sentences for the last page of the film for people"
 
 [facts]
 still_in = []
@@ -43,6 +46,9 @@ areas = []
 stickers = []
 pieces = []
 sheet = []
+crops = {}
+clear = {}
+about = []
 
 # ---- what is there ----
 
@@ -98,10 +104,15 @@ params = { left_out = "$left_out", sprayed = "$sprayed", wheels = "$wheels", are
 use = "render.crash"
 inputs = { skin = "skin", course = "engine", impact = "camera", camera = "camera", appearance = "paint" }
 
-[steps.compare] # show.mp4: the film for people. compare.mp4: the plain pair. sheet.png: single pictures
-use = "evaluate.compare"
-inputs = { clip = "film", frames = "frames" }
-params = { event = "$event", sheet = "$sheet", credit = "$credit" }
+[steps.steel] # the same once more, with the outer panels faded out and every sheet in the colour of its plastic strain
+use = "render.plain"
+inputs = { structure = "car", course = "engine", impact = "camera", camera = "camera" }
+params = { dress = "strain", exposure_s = 0.001 }
+
+[steps.compare] # show.mp4: the film for people. right.png: single pictures, real above computed
+use = "evaluate.views"
+inputs = { impact = "camera", course = "engine", right = "film", right_drawn = "frames", steel = "steel" }
+params = { crops = "$crops", clear = "$clear", event = "$event", sheet = "$sheet", credit = "$credit", about = "$about" }
 
 [results]
 compare = "compare"
