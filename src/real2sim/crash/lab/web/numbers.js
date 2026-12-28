@@ -50,5 +50,5 @@ function go(t) {
 /** How far a number may be off, from runs that were left out. @param {string} name @param {number} scale @param {number} far */
 function off(name, scale, far) {
   const its = about.value?.off?.[name];
-  return its ? `\u00b1\u00a0${Math.max(1, Math.round(its * far * scale))}` : "";
+  return its ? `\u00b1\u00a0${Math.max(1, Math.round(Math.hypot(its[0], its[1] * far) * scale))}` : "";
 }

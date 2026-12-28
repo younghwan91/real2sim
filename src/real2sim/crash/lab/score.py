@@ -31,6 +31,7 @@ PLACES = {  # a word of the page -> groups or parts of the car
 }
 EACH = 300  # nodes of a place
 TIMES = np.arange(0.01, 0.121, 0.01)  # s
+BESIDE = 0.1  # `far` below which one run differs from another by chance only
 
 Nodes = Callable[[float], np.ndarray]  # time -> (n, 3) m in the car's own frame at the first touch
 
@@ -41,7 +42,7 @@ def places(car: Structure, rows: np.ndarray) -> dict[str, np.ndarray]:
     known = set(car.groups) | {part.name for part in car.parts}
     for name, groups in PLACES.items():
         if its := [group for group in groups if group in known]:
-            nodes = np.searchsorted(rows, car.nodes_of(car.rows(*its)))
+            nodes = np.flatnonzero(np.isin(rows, car.nodes_of(car.rows(*its))))
             made[name] = nodes[:: max(1, len(nodes) // EACH)]
     return made
 
@@ -53,18 +54,22 @@ class Way:
         self.runs, self.rest = runs, car.nodes[runs[0].rows[at]].astype(np.float64)
         self.move = [its.move[:, at].astype(np.float64) * UNIT_M for its in runs]
 
-    def _placed(self, cabin: np.ndarray, move: np.ndarray) -> np.ndarray:
-        return (self.rest + move) @ cabin[:3, :3].T + cabin[:3, 3]
+    def placed(self, cabin: np.ndarray, move: np.ndarray, first: int | None = None) -> np.ndarray:
+        """The nodes, or the `first` ones, that have gone so far from rest in the cabin's frame."""
+        return (self.rest[:first] + move) @ cabin[:3, :3].T + cabin[:3, 3]
 
     def of_run(self, i: int, t: float) -> np.ndarray:
         """Where a run itself has the nodes."""
         its = self.runs[i]
         row = np.interp(t, its.t, np.arange(len(its.t)))
         low = min(int(row), len(its.t) - 2)
-        share = row - low
-        return (1 - share) * self._placed(its.cabin[low], self.move[i][low]) + share * self._placed(
-            its.cabin[low + 1], self.move[i][low + 1]
-        )
+        here, there = (self.placed(its.cabin[k], self.move[i][k]) for k in (low, low + 1))
+        return (1 - row + low) * here + (row - low) * there
+
+    def mixed(self, terms: dict[tuple[int, int], float]) -> tuple[np.ndarray, np.ndarray]:
+        """The cabin and the ways of the nodes in it, from the rows of the runs that `Crash.terms` names."""
+        cabin = sum(weight * self.runs[i].cabin[row] for (i, row), weight in terms.items())
+        return cabin, sum(weight * self.move[i][row] for (i, row), weight in terms.items())
 
 
 def nearest(way: Way, small: Small, setting: Setting) -> Nodes:
@@ -87,55 +92,48 @@ def at_equal_times(way: Way, small: Small, setting: Setting) -> Nodes:
 def at_equal_ways(way: Way, small: Small, setting: Setting) -> Nodes:
     """The small model."""
     crash = small.at(setting)
-
-    def nodes(t: float) -> np.ndarray:
-        terms = crash.terms(t)
-        cabin = sum(weight * way.runs[i].cabin[row] for (i, row), weight in terms.items())
-        return way._placed(cabin, sum(weight * way.move[i][row] for (i, row), weight in terms.items()))
-
-    return nodes
+    return lambda t: way.placed(*way.mixed(crash.terms(t)))
 
 
 WAYS = {"nearest run": nearest, "mixed at equal times": at_equal_times, "mixed at equal ways": at_equal_ways}
 
 
 def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> dict[str, Any]:
-    """`left_out`: every run that lies among the others, asked of the others. `off`: what a number, or a place on the car, may be off where a run
-    says nothing (`far` 1); so far as the runs do say something it is less in the same measure."""
-    asked = {
-        name: _asked(car, runs, name)
-        for name in runs
-        if between(runs[name].setting, [its.setting for other, its in runs.items() if other != name])
-    }
-    counted = {name: its for name, its in asked.items() if not checks or name in checks} or asked
-    off = (
-        {
-            name: round(
-                float(np.sqrt(np.mean([(its["numbers"][name] / its["far"]) ** 2 for its in counted.values()]))), 4
-            )
-            for name in ("shorter", "hardest", "feet", "stopped", "car")
-        }
-        if counted
-        else {}
-    )
-    return {"left_out": asked, "off": off, "times_ms": (TIMES * 1000).round().astype(int).tolist()}
+    """`left_out`: every run that lies among the others, asked of the others. `off`: what a number, or a place on the car, may be off: beside a
+    run, which is chance, and what comes to it where no run says anything (`far` 1), less in the measure of `far`."""
+    asked = {}
+    for name, truth in runs.items():
+        others = [its for other, its in runs.items() if other != name]
+        if between(truth.setting, [its.setting for its in others]):
+            asked[name] = off(car, truth, others)
+    counted = [its for name, its in asked.items() if not checks or name in checks] or list(asked.values())
+    far = np.array([its["far"] for its in counted])
+    names = ("shorter", "hardest", "feet", "stopped", "car") if counted else ()
+    most = {name: _grows(far, np.array([its["numbers"][name] for its in counted])) for name in names}
+    return {"left_out": asked, "off": most, "times_ms": (TIMES * 1000).round().astype(int).tolist()}
 
 
-def _asked(car: Structure, runs: dict[str, Digest], name: str) -> dict[str, Any]:
-    """How far each way is from one run when it knows only the others."""
-    truth, others = runs[name], [its for other, its in runs.items() if other != name]
+def _grows(far: np.ndarray, off: np.ndarray) -> list[float]:
+    """[a, b] of an error that is the root of a^2 + (b far)^2: a from the runs that stand beside another one, b from those that do not."""
+    beside = far < BESIDE
+    chance = float(np.mean(off[beside] ** 2)) if beside.any() else 0.0
+    grown = np.maximum(off[~beside] ** 2 - chance, 0) / far[~beside] ** 2
+    return [round(float(np.sqrt(value)), 5) for value in (chance, grown.mean() if len(grown) else 0.0)]
+
+
+def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nodes] | None = None) -> dict[str, Any]:
+    """How far each way is from one run when it knows only the others. `more`: what somebody else answers for the nodes `asked_for`."""
     at = places(car, truth.rows)
-    every = np.concatenate(list(at.values()))
+    every = asked_for(car, truth.rows)
     ends = np.cumsum([0, *(len(rows) for rows in at.values())])
     small, way, true = Small(others), Way(car, others, every), Way(car, [truth], every)
     times = TIMES[TIMES < truth.t[-1]]
     crash, itself = small.at(truth.setting), Small([truth]).at(truth.setting)
     made = {}
-    for kind, answer in WAYS.items():
-        nodes = answer(way, small, truth.setting)
-        off = np.array([np.linalg.norm(nodes(t) - true.of_run(0, t), axis=1) for t in times]) * 1e3
+    for kind, nodes in ({name: its(way, small, truth.setting) for name, its in WAYS.items()} | (more or {})).items():
+        far = np.array([np.linalg.norm(nodes(t) - true.of_run(0, t), axis=1) for t in times]) * 1e3
         made[kind] = {
-            place: [round(float(np.median(row[a:b])), 1) for row in off] for place, a, b in zip(at, ends, ends[1:])
+            place: [round(float(np.median(row[a:b])), 1) for row in far] for place, a, b in zip(at, ends, ends[1:])
         }
     numbers = {key: abs(value - itself.numbers()[key]) for key, value in crash.numbers().items()}
     last = min(len(times) - 1, int(np.searchsorted(times, crash.stopped)))
@@ -146,3 +144,8 @@ def _asked(car: Structure, runs: dict[str, Digest], name: str) -> dict[str, Any]
         "ways_mm": made,
         "numbers": {key: round(value, 4) for key, value in numbers.items()},
     }
+
+
+def asked_for(car: Structure, rows: np.ndarray) -> np.ndarray:
+    """All nodes of `places`, one place after the other."""
+    return np.concatenate(list(places(car, rows).values()))

@@ -7,10 +7,12 @@
 const STEP = 0.002; // m between two rows of the tables over the way
 const LEAST = 1e-3; // a weight below this is none
 const SHARES = 50; // parts of the way until the standstill
+const [OVER_M, OVER_S] = [0.04, 0.004]; // in which what brakes the cabin goes over from the runs that have ended to the others
 
 /** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number}} Setting */
 /** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, speed: Float32Array, decel: Float32Array, shorter: Float32Array, feet: Float32Array, force: Float32Array}} Table */
 /** @typedef {{run: number, row: number, weight: number}} Term one stored row of one run and how much of it counts */
+/** @typedef {{run: Run, i: number, weight: number}} Weighed */
 
 /** One computed crash. */
 export class Run {
@@ -270,12 +272,8 @@ export class Crash {
   /** A curve at a time. @param {"decel" | "shorter" | "feet" | "force" | "speed"} name @param {number} t */
   value(name, t) {
     const { way, after } = this.where(t);
+    if (name === "decel" || name === "force") return this.acts(name, way, after);
     let sum = 0;
-    if (name === "decel" || name === "force") {
-      const its = after ? this.last : (this.stretches.find(({ end }) => way <= end) ?? this.stretches[this.stretches.length - 1]).its;
-      const share = (/** @type {Run} */ run) => (name === "decel" ? this.heavier(run) : 1);
-      return its.reduce((all, { run, weight }) => all + weight * share(run) * (after ? run.atAfter(name, after) : run.atWay(name, way)), 0);
-    }
     for (const { begin, end, its } of this.stretches) {
       if (way < begin) break;
       for (const { run, weight } of its) sum += weight * (run.atWay(name, Math.min(way, end)) - (begin ? run.atWay(name, begin) : 0));
@@ -283,6 +281,23 @@ export class Crash {
     }
     if (after) sum += this.last.reduce((all, { run, weight }) => all + weight * (run.atAfter(name, after) - run.atWay(name, run.top)), 0);
     return sum;
+  }
+
+  /** What acts in one moment and does not come together over the way. A run that has ended hands over to the others little by little.
+   * @param {"decel" | "force"} name @param {number} way @param {number} after */
+  acts(name, way, after) {
+    const mean = (/** @type {Weighed[]} */ its, /** @type {(run: Run) => number} */ read) =>
+      its.reduce((all, { run, weight }) => all + weight * (name === "decel" ? this.heavier(run) : 1) * read(run), 0);
+    let [made, left] = [0, 1];
+    for (const [k, { end, its }] of this.stretches.entries()) {
+      const over = k + 1 < this.stretches.length ? Math.min(1, Math.max(0, way - end) / OVER_M) : 0;
+      made += left * (1 - over) * mean(its, (run) => run.atWay(name, way));
+      left *= over;
+      if (!left) break;
+    }
+    if (!after) return made;
+    const [begun, now] = [0, after].map((since) => mean(this.last, (run) => run.atAfter(name, since)));
+    return now + Math.max(0, 1 - after / OVER_S) * (made - begun);
   }
 
   /** The moment at which the cabin is braked hardest. */

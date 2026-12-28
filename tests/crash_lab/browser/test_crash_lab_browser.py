@@ -85,12 +85,13 @@ def opened(browser, address):
             has_touch=touched,
             reduced_motion="reduce",
         )
+        context.set_default_timeout(120_000)  # a processor draws the real car in seconds
         contexts.append(context)
         page = context.new_page()
         page.on("console", lambda said: said.type == "error" and errors.append(said.text))
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(address + asked)
-        page.wait_for_function(WHOLE, timeout=60_000)
+        page.wait_for_function(WHOLE)
         stand_at(page, 0.05)
         return page
 

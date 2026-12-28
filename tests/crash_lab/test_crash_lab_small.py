@@ -1,5 +1,8 @@
 """The small model: a crash that nobody has computed, from those around it."""
 
+from dataclasses import replace
+
+import numpy as np
 import pytest
 
 from real2sim.crash.lab.score import errors
@@ -54,6 +57,32 @@ def test_it_says_when_the_crash_goes_beyond_all_that_was_computed(digested):
     small = Small([digested(15.0), digested(9.0)])
     assert small.at(Setting(20.0, 1.0, "wall", 1.0, KG)).beyond
     assert not small.at(Setting(14.0, 1.0, "wall", 1.0, KG)).beyond
+
+
+def test_the_brakes_do_not_jump_where_a_run_ends(runs):
+    """What brakes the cabin is read off the runs that come so far. One that ends hands over to the others little by little."""
+    clock = np.arange(0, 0.12, 0.0005)
+    unlike = [
+        replace(its, curves=its.curves | {"decel": np.float32(share) * its.curves["decel"]})
+        for its, share in zip(runs.values(), (1.0, 1.4, 0.6, 1.0, 1.4, 0.6))
+    ]
+    small = Small(unlike)
+
+    def steepest(setting: Setting) -> float:
+        crash = small.at(setting)
+        return float(np.abs(np.diff([crash.value("decel", t) for t in clock])).max())
+
+    alone = max(steepest(its.setting) for its in unlike)
+    assert steepest(Setting(19.0, 0.7, "block", 1.0, KG)) < 1.2 * alone
+
+
+def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, digested, runs):
+    beside = runs | {"beside": digested(15.02)}
+    alone, both = (
+        errors(car, its, ("narrow-fast", "film", *extra))["off"] for its, extra in ((runs, ()), (beside, ("beside",)))
+    )
+    assert alone["hardest"][0] == 0
+    assert both["hardest"][1] < 3 * alone["hardest"][1]
 
 
 def test_only_what_lies_between_the_runs_is_asked(runs):

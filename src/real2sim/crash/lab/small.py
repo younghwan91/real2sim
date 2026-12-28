@@ -21,6 +21,7 @@ from .types import Digest, Setting
 STEP = 0.002  # m between two rows of the tables over the way
 LEAST = 1e-3  # a weight below this is none
 SHARES = np.linspace(0, 1, 51)  # of the way until the standstill
+OVER_M, OVER_S = 0.04, 0.004  # in which what brakes the cabin goes over from the runs that have ended to the others
 FAMILY = {"wall": "wall", "block": "wall", "pole": "pole"}  # a wall is a block that all of the front hits
 AXES = ("speed_mps", "overlap", "thickness")
 REACH = {"speed_mps": 14.0, "overlap": 0.35, "thickness": 0.6}  # how far a run tells something about others
@@ -188,15 +189,10 @@ class Crash:
     def value(self, name: str, t: float) -> float:
         """One of the curves of `measure.curves` at a time."""
         way, after = self.where(t)
+        if name in ("decel", "force"):
+            return self._acts(name, way, after)
         runs = self.small.runs
         last = self.stretches[0]
-        if name in ("decel", "force"):  # what acts in this moment
-            part = last if after else next((part for part in self.stretches if way <= part.end), self.stretches[-1])
-            made = 0.0
-            for i, weight in zip(part.runs, part.weights):
-                heavier = runs[i].setting.kg / self.setting.kg if name == "decel" else 1.0
-                made += weight * heavier * float(runs[i].at_after(name, after) if after else runs[i].at_way(name, way))
-            return made
         made = 0.0  # what has come together until now
         for part in self.stretches:
             if way < part.begin or (way == part.begin and part.begin):
@@ -209,6 +205,28 @@ class Crash:
             for i, weight in zip(last.runs, last.weights):
                 made += weight * float(runs[i].at_after(name, after) - runs[i].at_way(name, runs[i].top))
         return made
+
+    def _acts(self, name: str, way: float, after: float) -> float:
+        """What acts in one moment and does not come together over the way."""
+
+        def mean(part: Stretch, read: Callable[[Run], np.ndarray]) -> float:
+            runs = [self.small.runs[i] for i in part.runs]
+            heavier = [run.setting.kg / self.setting.kg if name == "decel" else 1.0 for run in runs]
+            return sum(weight * more * float(read(run)) for run, weight, more in zip(runs, part.weights, heavier))
+
+        made, left = 0.0, 1.0
+        for part in self.stretches:
+            over = min(1.0, max(0.0, way - part.end) / OVER_M) if part is not self.stretches[-1] else 0.0
+            made += left * (1 - over) * mean(part, lambda run: run.at_way(name, way))
+            left *= over
+            if not left:
+                break
+        if not after:
+            return made
+        begun = mean(self.stretches[0], lambda run: run.at_after(name, 0.0))
+        return mean(self.stretches[0], lambda run: run.at_after(name, after)) + max(0.0, 1 - after / OVER_S) * (
+            made - begun
+        )
 
     @property
     def seconds(self) -> float:

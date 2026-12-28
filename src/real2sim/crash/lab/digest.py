@@ -7,6 +7,8 @@ crashes of different speeds can be laid over each other row by row.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 from ...contract import Course, Impact, Refused, Structure, geom
@@ -49,7 +51,7 @@ def digest(car: Structure, impact: Impact, course: Course) -> Digest:
     t = np.r_[np.interp(steps, way[: top + 1], clock[: top + 1]), clock[top], after[after < clock[-1]]]
     faces, _ = car.faces()
     rows = np.unique(faces).astype(np.int32)
-    strain = _PerNode(car, rows)
+    strain = per_node(car, rows)
     torn = np.flatnonzero(np.isfinite(course.gone))
     return Digest(
         rows=rows,
@@ -103,12 +105,8 @@ class Seen:
         return geom.transform(geom.invert(self.cabin(t)) @ self.to_car, self.course.nodes(t, rows))
 
 
-class _PerNode:
-    """The mean over the shells at a node."""
-
-    def __init__(self, car: Structure, rows: np.ndarray) -> None:
-        self.shells, self.rows, self.count = car.shells, rows, len(car.nodes)
-        self.shares = np.maximum(np.bincount(car.shells.ravel(), minlength=self.count), 1)
-
-    def __call__(self, value: np.ndarray) -> np.ndarray:
-        return (np.bincount(self.shells.ravel(), np.repeat(value, 4), self.count) / self.shares)[self.rows]
+def per_node(car: Structure, rows: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """From a value of each shell to the mean over the shells at each of these nodes; 0 where there is none."""
+    corners, count = car.shells.ravel(), len(car.nodes)
+    shells = np.maximum(np.bincount(corners, minlength=count), 1)
+    return lambda value: (np.bincount(corners, np.repeat(value, 4), count) / shells)[rows]

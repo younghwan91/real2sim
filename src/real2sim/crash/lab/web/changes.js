@@ -93,16 +93,16 @@ function Tests() {
       <div class="tests">
         ${all.map((test) => {
           const filmed = film && test.id === film.test;
-          const { speed_mps, overlap, obstacle } = test;
+          const { speed_mps, overlap, obstacle, sealed } = test;
           const go = () => {
             set({ speed_mps, overlap, obstacle, thickness: 1 });
             if (filmed) view.value = "film";
           };
           return html`
             <button key=${test.id} type="button" aria-pressed=${here === test} onClick=${go}>
-              <span class="test-picture" style=${filmed ? `background-image: url(data/${film.still})` : ""}><${Icon} name=${filmed ? "play" : "lock"} /></span>
+              <span class="test-picture" style=${filmed ? `background-image: url(data/${film.still})` : ""}><${Icon} name=${filmed ? "play" : sealed ? "lock" : "film"} /></span>
               <span>${t("speed_unit", { n: Math.round(kmh(speed_mps)) })}, ${t(obstacle)}</span>
-              <small>${t(filmed ? "see_film" : "is_sealed")}</small>
+              <small>${filmed ? t("see_film") : sealed && t("is_sealed")}</small>
             </button>
           `;
         })}
