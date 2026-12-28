@@ -363,21 +363,21 @@ def test_a_stop_that_is_refused_is_said(browser: Browser, dashboard: Dashboard) 
         assert all("403" in error for error in errors), "Chromium says itself that the server refused, Firefox does not"
 
 
+@pytest.mark.parametrize("leaves", [True, False], ids=["leaves", "stays"])
 @pytest.mark.parametrize("name", ["IMG_2041.MOV", "blocks.mp4"])
-def test_a_video_goes_in_and_pulls_nobody_away(page: Page, name: str) -> None:
+def test_a_video_goes_in_and_pulls_nobody_away(page: Page, name: str, leaves: bool) -> None:
     coming: list[Route] = []
     page.route("**/api/drafts?name=*", lambda route: coming.append(route))
     video = {"name": name, "mimeType": "" if name.endswith("MOV") else "video/mp4", "buffer": b"a film"}
-    for leaves in (True, False):
-        page.goto("/new")
-        page.locator(".drop input").set_input_files(files=[video])
-        page.get_by_text("Sending the video").wait_for()
-        if leaves:
-            page.locator(".top-home").click()
-            page.wait_for_url("**/")
-        coming.pop().fulfill(status=201, json={"id": "fresh-0001"})
-        page.wait_for_timeout(300)
-        assert page.url.endswith("/" if leaves else "/new/fresh-0001")
+    page.goto("/new")
+    page.locator(".drop input").set_input_files(files=[video])
+    page.get_by_text("Sending the video").wait_for()
+    if leaves:
+        page.locator(".top-home").click()
+        page.wait_for_url("**/")
+    coming.pop().fulfill(status=201, json={"id": "fresh-0001"})
+    page.wait_for_timeout(300)
+    assert page.url.endswith("/" if leaves else "/new/fresh-0001")
 
 
 def test_where_nothing_was_found_one_begins_to_draw(page: Page, dashboard: Dashboard) -> None:
