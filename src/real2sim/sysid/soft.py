@@ -48,6 +48,7 @@ SMALL = 0.5  # N: forces are foretold as ln(force + SMALL)
 DRAWS = 30  # joint draws that go into `Params.fit`, for whoever predicts something with them
 REACH = 2.0  # sigmas of a first guess, to either side, that the runs cover
 BEFORE = 4  # frames from the start of a run to the touch: nothing moves there, and the places are counted from two frames before it
+EACH = 4  # runs at least, among those that are spread evenly, for each number that is looked for
 BLIND = 0.25  # share of the runs where the video points to that may be lost
 AWAY = "away"  # m, how far the whole way of the weight is moved along the line of sight
 
@@ -105,6 +106,8 @@ def fit(
     look, video = watched(poses, tracks, masks, camera, assets, weight, thing, scale, touch, last)
     unknowns = doubted(params, scene, thing, held, way_sigma_m)
     rng, n, few = np.random.default_rng(seed), len(unknowns), runs // 3
+    if runs - few < EACH * n:
+        raise Refused("too_few_runs", f"{runs} runs for {n} unknowns, and it takes at least {(3 * EACH * n - 1) // 2}")
     lead, still = led(scene, poses, weight, int(touch) - BEFORE, last), _without_ropes(params)
     press = Press(engine, settings, lead, still, look, weight, thing, camera, assets)
 
@@ -120,7 +123,7 @@ def fit(
         pairs = [(row, m) for part in parts for row, m in zip(*part) if isinstance(m, Seen)]
         return np.array([row for row, _ in pairs]), [m for _, m in pairs]
 
-    even = run(evenly(rng, unknowns, runs - few), max(4 * n, (runs - few) / 2))
+    even = run(evenly(rng, unknowns, runs - few), max(EACH * n, (runs - few) / 2))
     draws, _ = posterior(rng, unknowns, Comparison(video, look, learnt(*shown(even))), lag)
     pointed = run(
         draws[rng.choice(len(draws), few, replace=False), :n], (1 - BLIND) * few, " where the video points to"

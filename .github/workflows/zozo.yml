@@ -1,0 +1,48 @@
+name: zozo
+# ZOZO's solver with our law, built from src/real2sim/engines/zozo/Dockerfile for a computer without a graphics card, and the tests that need it.
+# Elsewhere those are skipped. By hand, or:
+#   git push origin HEAD:slow/zozo && gh run watch -i 60
+# A branch slow/zozo-cuda builds the image that a step of a recipe gets. It cannot press anything here. What is built for the CPU is kept as long
+# as its sources stay the same.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["slow/zozo*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BACKEND: ${{ contains(github.ref_name, 'cuda') && 'cuda' || 'cpu' }}
+
+jobs:
+  solver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - id: kept
+        if: env.BACKEND == 'cpu'
+        uses: actions/cache/restore@v4
+        with:
+          path: keep
+          key: zozo-${{ hashFiles('src/real2sim/engines/zozo/Dockerfile', 'src/real2sim/engines/zozo/law.patch') }}
+      - name: The image
+        run: |
+          if [ -f keep/zozo.tar.zst ]; then zstd -dc keep/zozo.tar.zst | docker load; exit; fi
+          docker build --progress plain --build-arg BACKEND=$BACKEND -t zozo src/real2sim/engines/zozo
+          if [ $BACKEND = cpu ]; then mkdir -p keep && docker save zozo | zstd -q -T0 > keep/zozo.tar.zst; fi
+      - if: env.BACKEND == 'cpu' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4 # before the tests: when one fails, the next try has the image
+        with:
+          path: keep
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      - name: The tests that need the solver
+        run: |
+          if [ $BACKEND = cpu ]; then asked="tests/engines_zozo tests/bench/test_soft_engines.py"; else asked="tests/engines_zozo -k fall_back"; fi
+          docker run --rm -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src:/opt/ppf zozo sh -c "
+            python -m pip install -q --disable-pip-version-check --root-user-action ignore pytest mujoco==4.2.0 opencv-python-headless==5.1.0.95 &&
+            python -m pytest -q -rP --durations=15 -p no:cacheprovider -m 'not modal and not gpu' $asked"
