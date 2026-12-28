@@ -2,50 +2,18 @@
 
 from dataclasses import replace
 
+import crash_toys
 import numpy as np
 import pytest
 
-from real2sim.contract import Axle, Course, Impact, Load, Obstacle, Part, Quantity, Structure, call
+from real2sim.contract import Course, Impact, Load, Obstacle, Quantity, Structure, call
 from real2sim.crash.mock import Crash
 from real2sim.crash.modules import mock
-
-PARTS = ("hood", "railinner", "sidepanel", "enginetransmission", "tirefrontleft", "tirerearleft", "windshield")
-GROUPS = {"front rails": [1], "engine and gearbox": [3], "wheels": [4, 5]}
-
-
-def plate(corner: list[float], along: list[float], up: list[float], n: int, m: int) -> tuple[np.ndarray, np.ndarray]:
-    u, v = np.meshgrid(np.linspace(0, 1, n + 1), np.linspace(0, 1, m + 1), indexing="ij")
-    nodes = np.array(corner) + u[..., None] * along + v[..., None] * up
-    k = np.arange((n + 1) * (m + 1)).reshape(n + 1, m + 1)
-    return nodes.reshape(-1, 3), np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4)
 
 
 @pytest.fixture(scope="module")
 def car() -> Structure:
-    """Plates in the places of the things, 4.2 m long, 1.6 m wide; a wheel is a square around its axle."""
-    places = [
-        ([0, -0.7, 0.9], [-1, 0, 0], [0, 1.4, 0], 40, 10), ([0, 0.4, 0.4], [-1, 0, 0], [0, 0, 0.1], 40, 2),
-        ([0, 0.8, 0.3], [-4.2, 0, 0], [0, 0, 0.7], 100, 6), ([-0.4, -0.4, 0.3], [0, 0.8, 0], [0, 0, 0.4], 6, 4),
-        ([-1.1, 0.75, 0], [0.6, 0, 0], [0, 0, 0.6], 4, 4), ([-3.6, 0.75, 0], [0.6, 0, 0], [0, 0, 0.6], 4, 4),
-        ([-1, -0.7, 0.9], [-0.7, 0, 0.5], [0, 1.4, 0], 6, 8),
-    ]  # fmt: skip
-    made = [plate(*place) for place in places]
-    starts = np.cumsum([0, *(len(nodes) for nodes, _ in made)])
-    nodes = np.concatenate([*(nodes for nodes, _ in made), [[-2.0, 0.0, 0.4]]])
-    looks = ("paint", "bare", "paint", "engine", "rubber", "rubber", "glass")
-    return Structure(
-        nodes=nodes.astype(np.float32),
-        node_ids=np.arange(len(nodes)),
-        shells=np.concatenate([shells + start for (_, shells), start in zip(made, starts)]).astype(np.int32),
-        shell_part=np.repeat(np.arange(len(made)), [len(shells) for _, shells in made]).astype(np.int32),
-        solids=np.empty((0, 8), np.int32),
-        solid_part=np.empty(0, np.int32),
-        parts=[Part(i + 1, n, look, True, 0.001, 7890.0, 2e8, 10.0) for i, (n, look) in enumerate(zip(PARTS, looks))],
-        groups=GROUPS,
-        axles=[Axle([4], [-0.8, 0.0, 0.3]), Axle([5], [-3.3, 0.0, 0.3])],
-        sensors={"cg": len(nodes) - 1},
-        source={},
-    )
+    return crash_toys.car()
 
 
 def told(speed: float = 15.65, y: float = 0.0, width: float = 4.0, **change: object) -> Impact:
@@ -62,8 +30,8 @@ def told(speed: float = 15.65, y: float = 0.0, width: float = 4.0, **change: obj
 def made(car: Structure, tmp_path_factory: pytest.TempPathFactory) -> Course:
     folder = tmp_path_factory.mktemp("mock")
     car.save(folder / "structure"), told().save(folder / "impact")
-    job = call(mock, {name: folder / name for name in ("structure", "impact")}, folder / "out")
-    assert job.notes["made_up"] and job.notes["crush_m"] == pytest.approx(0.526, abs=1e-3)
+    job = call(mock, {name: folder / name for name in ("structure", "impact")}, folder / "out", {"begin_s": -0.02})
+    assert "no result" in job.notes["terms"] and job.notes["crush_m"] == pytest.approx(0.526, abs=1e-3)
     return Course.load(folder / "out" / "course")
 
 
@@ -100,11 +68,11 @@ def test_the_tail_lifts_and_comes_down_and_the_car_goes_back(made: Course, car: 
     assert -3.0 < speed < -1.5
 
 
-def test_strain_stays_where_it_folded_and_glass_loses_a_few_elements(made: Course, car: Structure) -> None:
+def test_strain_stays_where_it_folded_and_a_lamp_breaks(made: Course, car: Structure) -> None:
     grown = made.strain.astype(int)
     assert (np.diff(grown, axis=0) >= 0).all() and grown[0].max() == 0 and 100 < grown[-1].max() < 255
-    rail, glass = (car.shell_part == PARTS.index(name) for name in ("railinner", "windshield"))
-    assert made.strained(0.2)[rail].max() > 0.3 and np.isfinite(made.gone[glass]).sum() == 8
+    rail, lamp = (car.shell_part == car.rows(name)[0] for name in ("railinner", "headlightl"))
+    assert made.strained(0.2)[rail].max() > 0.3 and np.isfinite(made.gone[lamp]).any()
     assert not np.isfinite(made.gone[rail]).any()
 
 

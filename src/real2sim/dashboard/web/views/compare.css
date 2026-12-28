@@ -1,0 +1,279 @@
+/* Compare, the stage with both sides (stage/both.js) and "Which one is real?" (quiz.js). Only names that begin with `compare-`; values from
+   css/tokens.css. */
+
+/* The stage with both sides */
+
+.compare-hands,
+.compare-picture {
+  position: absolute;
+  inset: 0;
+}
+
+.compare-picture {
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+
+.compare-picture.over {
+  cursor: ew-resize;
+}
+
+.compare-picture.close {
+  cursor: grab;
+  touch-action: none;
+}
+
+.compare-picture:focus-visible {
+  outline-offset: calc(-1 * var(--bold));
+}
+
+/* What a side is stands on its picture, and at its edge the word is cut off. */
+.compare-side {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.compare-side > * {
+  white-space: nowrap;
+}
+
+.compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--line) * 100% - var(--control) / 2);
+  display: grid;
+  width: var(--control);
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.compare-line::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - var(--bold) / 2);
+  width: var(--bold);
+  background: var(--knob);
+  content: "";
+}
+
+.compare-line > span {
+  position: relative;
+  display: grid;
+  width: var(--control);
+  height: var(--control);
+  place-items: center;
+  border-radius: var(--round);
+  background: var(--knob);
+  color: var(--stage);
+}
+
+.compare-line:focus-visible {
+  outline: none;
+}
+
+.compare-line:focus-visible > span {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.compare-closer {
+  position: absolute;
+  right: var(--s-3);
+  bottom: var(--s-3);
+}
+
+.compare-closer,
+.compare-steps-closer {
+  display: flex;
+  gap: var(--s-1);
+}
+
+/* fingers bring it closer by themselves; only the way back stays */
+@media (pointer: coarse) {
+  .compare-steps-closer {
+    display: none;
+  }
+}
+
+/* sentences on the stage */
+.compare-note,
+.compare-wait {
+  position: absolute;
+  left: var(--s-3);
+  max-width: calc(100% - var(--control) - 3 * var(--s-3));
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--veil);
+  color: var(--stage-ink);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  pointer-events: none;
+}
+
+.compare-note {
+  top: var(--s-3);
+}
+
+.compare-wait {
+  bottom: var(--s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.compare-lost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--veil);
+}
+
+/* Beside the stage */
+
+.compare-ask,
+.compare-facts {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-3);
+}
+
+.compare-ask > p {
+  color: var(--ink-quiet);
+}
+
+/* On a phone it is one line with its button, so that the facts stay in sight. */
+@media (width < 900px) {
+  .compare-ask {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    margin-top: var(--s-4);
+  }
+
+  .compare-ask > p {
+    display: none;
+  }
+}
+
+.compare-ask + .compare-facts {
+  margin-top: var(--s-5);
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--line);
+}
+
+.compare-facts > dl {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.compare-facts > small + dl {
+  margin-top: var(--s-2);
+}
+
+.compare-facts dt {
+  color: var(--ink-quiet);
+}
+
+.compare-facts dd {
+  margin: 0;
+  color: var(--ink-quiet);
+}
+
+.compare-facts b {
+  color: var(--ink);
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+}
+
+/* "Which one is real?" */
+
+.compare-quiz {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  gap: var(--s-3);
+  min-height: 0;
+}
+
+/* The pictures with the answers right below them, in the middle as one. */
+.compare-table {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--s-3);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.compare-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+/* a picture that a press would choose */
+.compare-picture.pointed {
+  cursor: pointer;
+}
+
+.compare-pointed {
+  position: absolute;
+  border: var(--bold) solid var(--stage-accent);
+  border-radius: var(--r-1);
+  pointer-events: none;
+}
+
+.compare-steps,
+.compare-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-height: var(--control);
+  color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-steps > progress {
+  flex: 1;
+}
+
+.compare-marks > ol {
+  display: grid;
+  grid-template-columns: repeat(10, var(--control));
+  gap: var(--s-2);
+}
+
+.compare-marks button {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0;
+  border: var(--hair) solid var(--rim);
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink);
+  font-weight: var(--fw-strong);
+}
+
+.compare-marks .right {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.compare-marks button[aria-current] {
+  outline: var(--bold) solid var(--ink);
+  outline-offset: var(--bold);
+}
+
+@media (width < 900px) {
+  .compare-marks > ol {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+  }
+}

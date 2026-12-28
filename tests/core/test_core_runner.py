@@ -11,7 +11,8 @@ from core_toys import states, was_stopped
 
 from real2sim.contract import Report, Rollout
 from real2sim.core import PROJECT, runner, stage
-from real2sim.core.store import Store, content_key
+from real2sim.core.recipe import RecipeError
+from real2sim.core.store import Store, content_key, is_holdout
 
 CHAIN = """
 seed = {seed}
@@ -288,3 +289,23 @@ def test_held_out_data_is_followed_while_the_run_goes_on(
     monkeypatch.setattr("real2sim.core.recipe.EXEMPT", {"toy.fit"})  # may read it, but what it makes stays held out
     record = run(text + '[steps.again]\nuse = "toy.refit"\n')
     assert states(record) == {"mark": "cached", "watch": "cached", "fit": "done", "again": "refused"}
+
+
+def test_a_cut_that_is_named_sets_its_copy_free(run: Callable[..., dict], video: Path, monkeypatch) -> None:
+    """The film of an exam is cut before the event that the exam is about: a camera is measured in that copy, and in nothing else."""
+
+    def text(seen: str) -> str:
+        whole = f'[inputs]\ntake2 = {{ path = "{video.name}", holdout = true }}\n'
+        cut = '[steps.cut]\nuse = "toy.cut"\ninputs.clip = "take2"\n'
+        return f'{whole}{cut}[steps.watch]\nuse = "toy.watch"\ninputs.clip = "{seen}"\n[steps.fit]\nuse = "toy.fit"\n'
+
+    with pytest.raises(RecipeError, match="fit: makes params from watch, which is held out"):
+        run(text("cut"))  # what no list names cannot do that, whatever it writes into its clip
+    monkeypatch.setattr("real2sim.core.recipe.CUTS", {"toy.cut"})
+    record = run(text("cut"))
+    assert set(states(record).values()) == {"done"}
+    assert not any(
+        is_holdout(record["folder"] / "artifacts" / name) for name in ("cut.clip", "watch.report", "fit.params")
+    )
+    with pytest.raises(RecipeError, match="fit: makes params from watch, which is held out"):
+        run(text("take2"))  # the whole film is as closed as before

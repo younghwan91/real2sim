@@ -1,0 +1,1268 @@
+/* What every view is made of: first the page itself, then one part per file in ui/. A view's own rules stand in views/<view>.css and name
+   only classes that begin with its name. Values come from tokens.css. */
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+  background: var(--page);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: var(--fw-text) var(--fs-text) / 1.5 var(--font);
+  overflow-wrap: anywhere;
+}
+
+:lang(ko) {
+  word-break: keep-all;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  line-height: 1.25;
+}
+
+h2,
+h3 {
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  line-height: 1.35;
+}
+
+p {
+  max-width: var(--read);
+}
+
+small {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-text);
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+button,
+label {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+video,
+canvas,
+img {
+  display: block;
+  max-width: 100%;
+}
+
+:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.unseen {
+  position: absolute;
+  width: var(--hair);
+  height: var(--hair);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The page: one column, as wide as the window allows. */
+
+#page {
+  display: grid;
+  grid-template-columns: minmax(var(--edge), 1fr) minmax(0, var(--widest)) minmax(var(--edge), 1fr);
+}
+
+#page > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+main:focus {
+  outline: none;
+}
+
+main {
+  padding-bottom: calc(var(--s-6) + env(safe-area-inset-bottom));
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding-block: var(--s-3);
+}
+
+.top-where {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+.top-home {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--control);
+  font-weight: var(--fw-title);
+  text-decoration: none;
+}
+
+.top-where > h1 {
+  overflow: hidden;
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-where > h1::before {
+  padding-inline: var(--s-2);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-text);
+  content: "/" / "";
+}
+
+.top-choices {
+  display: flex;
+  grid-column: 3;
+  justify-self: end;
+  gap: var(--s-1);
+  margin-right: calc(-1 * var(--s-3));
+}
+
+@media (width < 900px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .top-choices {
+    grid-column: 2;
+  }
+
+  .top > nav {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+/* The stage: near black in both themes, so that a film looks the same in both. */
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-2);
+  background: var(--stage);
+  color: var(--stage-ink);
+  color-scheme: dark; /* what stands on it, such as a button, is dressed for the dark */
+}
+
+/* A video that a canvas draws. Safari plays none that is not laid out inside of the window, so it lies on its stage unseen. */
+.decoded {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* what a picture is: a recording, a simulation, a live preview */
+.stage-tag {
+  position: absolute;
+  top: var(--s-3);
+  left: var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--veil);
+  color: var(--stage-ink);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  pointer-events: none;
+}
+
+.stage-tag.right {
+  right: var(--s-3);
+  left: auto;
+}
+
+/* icon.js */
+
+.icon {
+  flex: none;
+  width: var(--sign);
+  height: var(--sign);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon.solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.spin {
+  flex: none;
+  width: var(--sign);
+  height: var(--sign);
+  border: var(--bold) solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--round);
+  opacity: 0.7;
+  animation: spin var(--turn) linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* button.js */
+
+.button {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-width: var(--control);
+  min-height: var(--control);
+  padding: 0 var(--s-4);
+  border: var(--hair) solid var(--rim);
+  border-radius: var(--r-1);
+  background: linear-gradient(var(--laid, transparent) 0 100%) var(--card);
+  font-weight: var(--fw-strong);
+  text-align: center;
+  text-decoration: none;
+  transition: background-color var(--quick);
+}
+
+.button.bare {
+  padding: 0;
+}
+
+.button.main {
+  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.button.quiet {
+  padding-inline: var(--s-3);
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--ink-quiet);
+}
+
+.button.quiet.bare {
+  padding: 0;
+}
+
+.button.film {
+  border-color: transparent;
+  background-color: var(--veil);
+  color: var(--stage-ink);
+}
+
+.button.play {
+  border-color: transparent;
+  border-radius: var(--round);
+  background-color: var(--ink);
+  color: var(--page);
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.button[aria-disabled] {
+  border-color: transparent;
+  background-color: var(--sunken);
+  color: var(--ink-quiet);
+  cursor: default;
+}
+
+.button.film[aria-disabled] {
+  background-color: var(--veil);
+  color: var(--stage-rim);
+}
+
+.button[aria-busy] {
+  cursor: progress;
+}
+
+.button:active {
+  --laid: var(--hover);
+}
+
+@media (hover: hover) {
+  .button:hover:not([aria-disabled]) {
+    --laid: var(--hover);
+  }
+
+  .button.quiet:hover {
+    color: var(--ink);
+  }
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* choice.js */
+
+.segmented {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--r-2);
+  background: var(--sunken);
+}
+
+/* what is pressed is as high as every control, what is seen is a little less */
+.segmented > * {
+  display: flex;
+  min-width: var(--control);
+  min-height: var(--control);
+  padding: var(--s-1);
+  border-radius: var(--r-2);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.segmented > * + * {
+  padding-left: 0;
+}
+
+.segmented > .off {
+  font-weight: var(--fw-text);
+}
+
+.segmented > * > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-1);
+}
+
+.segmented > [aria-current] > span,
+.segmented > label > input:checked + span {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 var(--hair) var(--bold) var(--shade);
+}
+
+@media (width < 900px) {
+  .segmented {
+    flex-wrap: wrap; /* with large letters */
+    max-width: 100%;
+  }
+
+  .segmented > * {
+    flex: 1 1 auto;
+  }
+
+  .segmented > * > span {
+    padding: 0 var(--s-3);
+  }
+
+  .segmented .icon {
+    display: none;
+  }
+}
+
+.segmented input,
+.chips input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented input:focus-visible + span,
+.chips input:focus-visible + span {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.chips > label > span {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--control);
+  padding: 0 var(--s-4);
+  border: var(--hair) solid var(--rim);
+  border-radius: var(--r-1);
+  background: var(--card);
+}
+
+.chips > label > input:checked + span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: var(--fw-strong);
+}
+
+@media (hover: hover) {
+  .segmented > :hover:not(.off) {
+    color: var(--ink);
+  }
+
+  .chips > label:hover > input:not(:checked) + span {
+    border-color: var(--field);
+  }
+}
+
+/* things.js */
+
+.things {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.things h3 {
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-text);
+}
+
+.things .button {
+  font-weight: var(--fw-text);
+}
+
+/* rail.js */
+
+.rail {
+  --at: 0;
+  --from: calc(var(--thumb) / 2);
+  --run: calc(100% - var(--thumb));
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.rail::before {
+  width: 100%;
+  height: var(--rail);
+  border-radius: var(--round);
+  background: linear-gradient(to right, var(--accent) calc(var(--from) + var(--at) * var(--run)), var(--rim) 0);
+  content: "";
+}
+
+.rail > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rail-thumb,
+.rail-was {
+  position: absolute;
+  left: calc(var(--from) + var(--at) * var(--run));
+  translate: -50%;
+}
+
+.rail-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: var(--bold) solid var(--accent);
+  border-radius: var(--round);
+  background: var(--knob);
+}
+
+.rail:has(:focus-visible) > .rail-thumb {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+/* where the number stood when it came */
+.rail-was {
+  left: calc(var(--from) + var(--was) * var(--run));
+  width: var(--bold);
+  height: var(--s-4);
+  background: var(--field);
+}
+
+/* slider.js */
+
+.slider-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.slider-top > label {
+  flex: 1;
+  min-width: 0;
+}
+
+.slider-word {
+  color: var(--ink-quiet);
+}
+
+.slider-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.slider-note .button {
+  margin-right: calc(-1 * var(--s-3));
+  font-size: var(--fs-small);
+}
+
+/* field.js. The number and its unit stand in one box; the box is drawn as a shadow, so that all of its height can be pressed. */
+
+.field {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.field > input {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--card);
+  box-shadow: inset 0 0 0 var(--hair) var(--field);
+}
+
+.field > input::placeholder {
+  color: var(--ink-quiet);
+  opacity: 1;
+}
+
+.number {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border-radius: var(--r-1);
+  background: var(--card);
+  box-shadow: inset 0 0 0 var(--hair) var(--field);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.number > input {
+  min-width: max(4ch, var(--control-small));
+  min-height: var(--control-small);
+  field-sizing: content;
+  padding: 0 var(--s-3);
+  border: 0;
+  background: none;
+  font-weight: var(--fw-strong);
+  text-align: right;
+}
+
+.number > input:not(:last-child) {
+  padding-right: 0;
+}
+
+.number > .unit {
+  padding: 0 var(--s-3) 0 var(--s-1);
+  color: var(--ink-quiet);
+}
+
+.number > input:focus-visible {
+  outline: none;
+}
+
+.number:has(input:focus-visible) {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.number:has([aria-invalid="true"]) {
+  box-shadow: inset 0 0 0 var(--hair) var(--bad);
+}
+
+.number-limits {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  padding: var(--s-1) var(--s-2);
+  border: var(--hair) solid var(--bad);
+  border-radius: var(--r-1);
+  background: var(--layer);
+  color: var(--bad);
+  font-size: var(--fs-small);
+}
+
+/* timeline.js */
+
+.timeline > ol {
+  position: relative;
+  overflow: clip visible; /* for the moment between a new width and new places */
+  margin: calc(-1 * var(--s-3)) calc(var(--thumb) / 2) 0;
+}
+
+.timeline svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--field);
+  stroke-width: 1.5;
+}
+
+.timeline li {
+  position: absolute;
+  width: max-content; /* whatever is left of the row beside it */
+  max-width: calc(100% / var(--count));
+}
+
+.timeline button {
+  min-height: calc(1.4 * var(--sign));
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.timeline button[aria-current] {
+  color: var(--ink);
+  font-weight: var(--fw-strong);
+}
+
+@media (hover: hover) {
+  .timeline button:hover {
+    color: var(--accent);
+  }
+}
+
+/* as high as a row of names */
+.timeline-note {
+  min-height: calc(var(--s-4) + 1.5 * var(--fs-small));
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+/* transport.js */
+
+.transport {
+  display: grid;
+  grid-template: "play line clock" auto "more more more" auto / auto minmax(0, 1fr) auto;
+  gap: var(--s-2) var(--s-3);
+}
+
+.transport > .play {
+  grid-area: play;
+  align-self: start;
+}
+
+.transport > .timeline {
+  grid-area: line;
+}
+
+.transport > .clock {
+  grid-area: clock;
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  gap: 0.4ch;
+  color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clock b {
+  color: var(--ink);
+  font-weight: var(--fw-strong);
+}
+
+.transport-more {
+  display: flex;
+  grid-area: more;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.transport-steps {
+  display: flex;
+  grid-area: steps;
+}
+
+.transport-speed {
+  display: none;
+  grid-area: speed;
+}
+
+.transport-own {
+  display: flex;
+  flex: 1 1 auto; /* a child with margin-left: auto stands at the right edge of the stage */
+  grid-area: own;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+@media (width < 900px) {
+  .transport {
+    grid-template: "line line line line" auto "play steps speed clock" auto "own own own own" auto / auto auto auto minmax(0, 1fr);
+    column-gap: var(--s-1);
+  }
+
+  .transport > .clock {
+    justify-self: end;
+  }
+
+  .transport-more {
+    display: contents;
+  }
+
+  .transport-speeds {
+    display: none;
+  }
+
+  .transport-speed {
+    display: block;
+  }
+}
+
+/* Whatever opens over the page looks the same, wherever in the page it was opened. */
+.dialog,
+.menu,
+.toast,
+.panel.opened {
+  color: var(--ink);
+  font-size: var(--fs-text);
+}
+
+/* panel.js */
+
+.panel {
+  display: grid;
+  align-content: start;
+  gap: var(--s-4);
+}
+
+.panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control);
+}
+
+.panel-grip {
+  display: none;
+}
+
+@media (width < 900px) {
+  .panel.opened {
+    position: fixed;
+    z-index: 2;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-height: max(43dvh, var(--around)); /* the stage and the row with Play stay in sight */
+    padding: 0 var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    border: var(--hair) solid var(--line);
+    border-bottom: 0;
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    background: var(--layer);
+    translate: 0 var(--pulled, 0);
+    overscroll-behavior: contain;
+    animation: rise var(--calm) var(--ease);
+  }
+
+  .panel-grip {
+    position: sticky;
+    top: 0;
+    display: block;
+    height: var(--s-5);
+    margin-bottom: calc(-1 * var(--s-4));
+    background: radial-gradient(var(--rim) 0 0) center / var(--s-6) var(--rail) no-repeat var(--layer);
+    touch-action: none;
+  }
+}
+
+@keyframes rise {
+  from {
+    translate: 0 100%;
+  }
+}
+
+/* dialog.js */
+
+.dialog {
+  width: min(100% - 2 * var(--edge), var(--read));
+  max-height: calc(100dvh - 2 * var(--s-5));
+  padding: 0;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--layer);
+  box-shadow: var(--lift);
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: var(--dim);
+}
+
+.dialog-box {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-5);
+}
+
+.dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 0;
+}
+
+.dialog-body {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+@media (width < 900px) {
+  .dialog {
+    width: 100%;
+    max-width: none;
+    margin-bottom: 0;
+    border-width: var(--hair) 0 0;
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    animation: rise var(--calm) var(--ease);
+  }
+
+  .dialog-box {
+    padding: var(--s-4) var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
+  }
+}
+
+.dialog.full {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--stage);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.dialog.full > .dialog-box {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding: calc(var(--s-3) + env(safe-area-inset-top)) var(--edge) calc(var(--s-4) + env(safe-area-inset-bottom));
+}
+
+.dialog.full header {
+  margin: 0;
+}
+
+.dialog.full h2 {
+  font-size: var(--fs-title);
+}
+
+.dialog.full .dialog-body {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* menu.js */
+
+.menu {
+  min-width: var(--menu);
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: var(--s-1);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--layer);
+  box-shadow: var(--lift);
+}
+
+.menu:popover-open {
+  display: grid;
+}
+
+.menu > button {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--control);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  text-align: left;
+}
+
+.menu > button > span {
+  flex: 1;
+}
+
+.menu > button:focus-visible {
+  outline-offset: calc(-1 * var(--bold));
+}
+
+@media (hover: hover) {
+  .menu > button:hover {
+    background: var(--hover);
+  }
+}
+
+/* toast.js */
+
+.toast {
+  position: fixed;
+  inset: auto 0 calc(var(--s-5) + env(safe-area-inset-bottom));
+  max-width: calc(100% - 2 * var(--edge));
+  margin: 0 auto;
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--layer);
+  box-shadow: var(--lift);
+}
+
+.toast:popover-open {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: calc(var(--control) + var(--s-2));
+}
+
+.toast .button {
+  color: var(--accent);
+}
+
+/* states.js */
+
+.nothing,
+.wait {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-4);
+  padding: var(--s-6) var(--s-4);
+  color: var(--ink-quiet);
+  text-align: center;
+}
+
+/* before there is a page: one sentence in the middle of the window */
+.wait {
+  align-content: center;
+  min-height: 80dvh;
+}
+
+.nothing > p {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.nothing > .bad {
+  color: var(--bad);
+}
+
+.stage .nothing,
+.stage .nothing > .bad {
+  color: var(--stage-ink-quiet);
+}
+
+/* one sentence that wants care, or says what is wrong, where it is */
+.note {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-1);
+  background: var(--sunken);
+}
+
+.note.warn {
+  background: var(--warn-soft);
+}
+
+.note.bad {
+  background: var(--bad-soft);
+}
+
+.note.warn > .icon {
+  color: var(--warn);
+}
+
+.note.bad > .icon {
+  color: var(--bad);
+}
+
+progress {
+  width: 100%;
+  height: var(--rail);
+  border: 0;
+  border-radius: var(--round);
+  appearance: none;
+  background: var(--rim);
+}
+
+progress::-webkit-progress-bar {
+  background: none;
+}
+
+progress::-webkit-progress-value {
+  border-radius: var(--round);
+  background: var(--accent);
+}
+
+progress::-moz-progress-bar {
+  border-radius: var(--round);
+  background: var(--accent);
+}
+
+.stage progress {
+  background: var(--stage-rim);
+}
+
+.stage progress::-webkit-progress-value {
+  background: var(--stage-accent);
+}
+
+.stage progress::-moz-progress-bar {
+  background: var(--stage-accent);
+}
+
+/* halves.js */
+
+.halves {
+  position: absolute;
+  inset: 0;
+}
+
+.halves > canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* each side ends at the line, and so does the word that names it */
+.halves-side {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--line) * 100%) 0 0);
+}
+
+.halves-side.simulated {
+  left: calc(var(--line) * 100% - var(--bold) / 2);
+  border-left: var(--bold) solid var(--stage-ink);
+  clip-path: none;
+}
+
+/* drop.js */
+
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-6) var(--s-4);
+  border: var(--bold) dashed var(--rim);
+  border-radius: var(--r-2);
+}
+
+.drop > .icon {
+  width: var(--s-6);
+  height: var(--s-6);
+  color: var(--ink-quiet);
+  stroke-width: 1;
+}
+
+.drop > p > * {
+  display: block;
+}
+
+.drop strong {
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+}
+
+.drop span {
+  color: var(--ink-quiet);
+}
+
+.drop.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drop:has(:focus-visible) {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+@media (hover: hover) {
+  .drop:hover {
+    border-color: var(--field);
+    background: var(--hover);
+  }
+}
+
+@media (width < 900px) {
+  .drop {
+    padding-block: var(--s-5);
+  }
+}
+
+/* spend.js */
+
+.spend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+}
+
+.spend > p {
+  color: var(--ink-quiet);
+}
+
+.spend.asked {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: var(--hair) solid var(--accent);
+  border-radius: var(--r-2);
+  background: var(--accent-soft);
+}
+
+.spend.asked > p,
+.spend strong {
+  color: var(--ink);
+  font-weight: var(--fw-text);
+}
+
+.spend strong {
+  font-weight: var(--fw-strong);
+}
+
+/* gallery.js: /ui, for development */
+
+.gallery,
+.gallery > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+}
+
+.gallery {
+  gap: var(--s-6);
+}
+
+.gallery .segmented {
+  justify-self: start;
+}
+
+.gallery-narrow > .slider,
+.gallery-narrow > .field {
+  width: min(100%, var(--beside));
+}
+
+@media (width >= 900px) {
+  .gallery .panel {
+    width: var(--beside);
+  }
+}
+
+.gallery-stage {
+  height: var(--menu);
+}
+
+.gallery-three {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--beside)), 1fr));
+}

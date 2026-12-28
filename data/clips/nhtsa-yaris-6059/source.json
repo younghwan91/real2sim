@@ -1,6 +1,6 @@
 {
   "clip": "nhtsa-yaris-6059",
-  "title": "NHTSA test 6059: the same kind of car runs into the same kind of wall at 40 km/h. Sealed: the exam",
+  "title": "NHTSA tests 6059 and 6069: one crash of the same kind of car into the same kind of wall at 40 km/h, its film under one number and its channels under the other. Sealed: the exam",
   "date_fetched": null,
   "sources": [
     {
@@ -13,7 +13,7 @@
         "statement": "Information presented on this web site is considered public information and may be distributed or copied.",
         "statement_url": "https://www.nhtsa.gov/about-nhtsa/terms-use",
         "statement_read": "2026-12-28, as a search engine quotes the page, which answers no program",
-        "attribution": "NHTSA test 6059, public domain"
+        "attribution": "NHTSA tests 6059 and 6069, public domain"
       }
     }
   ],
@@ -27,12 +27,22 @@
       "sha256": null,
       "sealed": true,
       "seen_utc": "2026-12-28T06:15:32Z"
+    },
+    {
+      "path": "v06069ISO.zip",
+      "source": "nhtsa",
+      "url": "https://nrd-static.nhtsa.dot.gov/compress/iso/vehdb/v00000/v06000/v06069ISO.zip",
+      "shows": "the measured channels as text",
+      "size": 696050,
+      "sha256": null,
+      "sealed": true,
+      "seen_utc": "2026-12-28T06:26:01Z"
     }
   ],
-  "file_count": 1,
-  "total_bytes": 2275328,
+  "file_count": 2,
+  "total_bytes": 2971378,
   "notes": [
-    "Nobody has opened the film: its size is what the server says, and its sha256 is written here when the score opens it.",
-    "The result for 40 km/h is computed and stored before that. What this test measured is not repeated here either."
+    "Nobody has opened these files: their sizes are what the server says, and their sha256 are written here when the score opens them.",
+    "The agency's list of tests has the speed and the weight: 39.8 km/h, 1212 kg. The result for them is computed and stored before a file is opened, and what the test measured is not repeated here."
   ]
 }
