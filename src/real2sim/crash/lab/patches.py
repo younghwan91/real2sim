@@ -62,12 +62,16 @@ class Patches:
         whole = np.rint(np.concatenate(found).transpose(1, 0, 2) / STEP_M)
         return np.clip(whole, -32767, 32767).astype(np.int16)
 
-    def ways(self, knots: np.ndarray) -> np.ndarray:
-        """(..., V, 4) float32 for knots (..., K, 4) in units of `STEP_M`: m from rest, and the value as a share of 1. In the order of `rows`."""
-        made = np.empty((*knots.shape[:-2], len(self.rest), 4), np.float32)
-        for patch in range(len(self.count)):
+    def ways(self, knots: np.ndarray, some: np.ndarray | None = None) -> np.ndarray:
+        """(..., V, 4) float32 for knots (..., K, 4) in units of `STEP_M`: m from rest, and the value as a share of 1. In the order of `rows`, all
+        of them or `some`, sorted."""
+        some = np.arange(len(self.rest)) if some is None else some
+        cut = np.searchsorted(some, self.first)
+        made = np.empty((*knots.shape[:-2], len(some), 4), np.float32)
+        for patch in np.flatnonzero(np.diff(cut)):
+            mine = slice(cut[patch], cut[patch + 1])
             its = knots[..., self.first_knot[patch] : self.first_knot[patch + 1], :].astype(np.float32) * STEP_M
-            made[..., self.first[patch] : self.first[patch + 1], :] = self.weights(patch) @ its
+            made[..., mine, :] = self.weights(patch)[some[mine] - self.first[patch]] @ its
         made[..., 3] /= VALUE_M
         return made
 

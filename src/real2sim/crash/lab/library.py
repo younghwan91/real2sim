@@ -3,15 +3,15 @@ model makes of it."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 import numpy as np
 
-from ...contract import Refused, Structure
+from ...contract import Course, Refused, Structure
 from . import patches, score
 from .drawn import Drawn, depths, drawn
 from .light import openness
-from .types import Digest, Library
+from .types import Digest, Library, Setting
 
 PIECES = ("outside", "inside", "cabin")  # of the page, in the order in which they come
 IN_PIECE = {0: 0, 1: 2, 2: 1, 3: 1}  # by `drawn.depths`
@@ -48,6 +48,36 @@ def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ())
         runs=[_about(name, its, made, knots[way.rows[name]], way) for name, its in runs.items()],
         errors=score.errors(car, runs, checks),
     )
+
+
+def again(car: Structure, its: Library, nodes: np.ndarray) -> dict[str, Digest]:
+    """The runs of a library as digests of these nodes, sorted rows of `Structure.nodes`, as near to the engine as `off_m` says."""
+    made = patches.Patches(its.rows, its.rest, its.count, its.knots, its.weight)
+    rows, vertex = np.unique(drawn(car).node[made.rows], return_index=True)
+    if len(missing := np.setdiff1d(nodes, rows)):
+        raise Refused("not_drawn", f"the library has nothing for {len(missing)} of these nodes")
+    vertex = vertex[np.searchsorted(rows, nodes)]
+    order = np.argsort(vertex)
+    back = np.argsort(order)
+    found = {}
+    for run in its.runs:
+        own = {key.split("/")[1]: values for key, values in its.tables.items() if key.split("/")[0] == run["name"]}
+        t, way, cabin = own.pop("t"), own.pop("way"), own.pop("cabin")
+        moved = made.ways(its.moves[run["name"]], vertex[order])[:, back]
+        found[run["name"]] = Digest(
+            rows=nodes.astype(np.int32),
+            t=t.astype(np.float64),
+            way=way.astype(np.float64),
+            cabin=np.concatenate([cabin, np.tile([[[0.0, 0.0, 0.0, 1.0]]], (len(t), 1, 1))], 1),
+            move=Course.way(moved[..., :3], 0.0),
+            strain=np.rint(255 * np.clip(moved[..., 3], 0, 1)).astype(np.uint8),
+            curves=own,
+            stop=run["stop"],
+            setting=Setting(**{field.name: run[field.name] for field in fields(Setting)}),
+            engine=run["engine"],
+            terms=run["terms"],
+        )
+    return found
 
 
 class _Ways:

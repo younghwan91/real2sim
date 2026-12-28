@@ -1,0 +1,17 @@
+# What a neural solver of 2026 makes of the crashes of crash-lab.toml, beside the small model of its page. Both learn from the same runs and are asked
+# for the checks of the plan, from which neither has learned. The report says how far each is off, in millimetres, at the places people look at.
+#
+#     r2s run crash-lab-rival --until rival                                     on a rented graphics card
+#     r2s run crash-lab-rival --until rival --local --set rival.steps=1500      where `uv pip install nvidia-physicsnemo==2.3.0` was run
+#
+# `check-1` differs from the film's crash by chance only. That is no question for a model, so they learn from it.
+
+extends = "crash-lab.toml"
+
+[steps.rival]
+use = "crash.lab.rival"
+inputs = { structure = "car", library = "library" }
+params = { checks = ["check-2", "check-3", "check-4", "check-5"] }
+
+[results]
+report = "rival"

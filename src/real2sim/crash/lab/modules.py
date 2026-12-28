@@ -5,13 +5,14 @@ crash.lab.impact    what the engine is told for one of them
 crash.lab.digest    a computed run in the small form that all of them together are worked with
 crash.lab.reduce    all runs as one library, and how far the small model is from runs that were left out
 crash.lab.export    the page as a folder; `python -m real2sim.crash.lab FOLDER` shows it
+crash.lab.rival     what a neural solver makes of the same runs, beside the small model, on runs that nobody learned from
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from ...contract import Camera, Clip, Course, Impact, Job, Refused, Runtime, Structure, module
+from ...contract import Camera, Clip, Course, Impact, Job, Refused, Report, Runtime, Structure, module
 from .types import Digest, Library, Page, Plan
 
 MOST = 40  # runs that one library can take
@@ -166,3 +167,26 @@ def export(job: Job) -> None:
     said = page.write(folder, job.load("structure"), job.load("library"), about)
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])
+
+
+@module(
+    "crash.lab.rival",
+    inputs={"structure": Structure, "library": Library},
+    outputs={"report": Report},
+    params={
+        "checks": [],  # names of the runs that are asked for
+        "solvers": ["GeoFLARE", "GeoTransolver"],  # and "Transolver"
+        "at": ["times", "ways"],  # see rival.py
+        "steps": 6000,
+        "tokens": 8192,  # nodes at a time
+    },
+    runtime=Runtime(where="modal", image="crash.lab", gpu="A10", cpu=4.0, memory_gb=16.0, timeout_s=3600),
+)
+def rival(job: Job) -> None:
+    from .rival import compare, table
+
+    want = dict(job.params)
+    said = compare(job.load("structure"), job.load("library"), **want, seed=job.seed)
+    off = table(said)
+    job.save("report", Report(metrics=off))
+    job.note(off_mm={name: value for name, value in off.items() if "," not in name})

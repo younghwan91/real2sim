@@ -3,6 +3,7 @@ name: crash lab
 # recipes/crash-lab.toml with the real one: made-up crashes for every run of the plan, their library, the page and pictures of it. By hand, or:
 #   git push origin HEAD:slow/crash-lab && gh run watch -i 60
 # The page is kept as an artifact: unpack it and `python -m real2sim.crash.lab page`.
+# A branch slow/crash-lab-rival* trains the neural rival of recipes/crash-lab-rival.toml instead, a small one, for hours on processors.
 permissions:
   contents: read
 on:
@@ -21,6 +22,7 @@ concurrency:
 
 jobs:
   page:
+    if: ${{ !contains(github.ref, 'rival') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -44,7 +46,7 @@ jobs:
           if-no-files-found: ignore
 
   whole:
-    if: github.event_name != 'pull_request'
+    if: ${{ github.event_name != 'pull_request' && !contains(github.ref, 'rival') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -69,3 +71,24 @@ jobs:
             .cache/browser
           include-hidden-files: true
           retention-days: 7
+
+  rival:
+    if: contains(github.ref, 'rival')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: uv sync --all-extras && uv pip install --torch-backend cpu nvidia-physicsnemo==2.3.0 torch==2.13.0
+      - run: uv run --no-sync pytest -q -p no:xdist --durations=3 tests/crash_lab/test_crash_lab_rival.py
+      - run: uv run --no-sync r2s run crash-lab-rival --until rival --local --set rival.steps=1500 --set rival.tokens=4096
+      - run: uv run --no-sync r2s show "$(basename runs/crash-lab-rival-*)" | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rival
+          path: runs/crash-lab-rival-*/artifacts
+          retention-days: 14
