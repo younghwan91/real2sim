@@ -10,6 +10,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 import numpy as np
 import pytest
@@ -29,6 +30,7 @@ NOT_OURS = (
     "ResizeObserver loop completed",  # WebKit says so when what an observer changes comes into the next picture
     "error loading dynamically imported module",  # Firefox, when a page is left before it was there; Chromium would tell a real one
     "Importing a module script failed",  # WebKit, the same
+    "due to access control checks",  # WebKit, about what the page was asking the server for when it is left; the same page is asked in Chromium
 )
 SWIPE_STEPS = 10
 WORST = 5  # the percentile of the ground's pixels that has to suffice: a hairline behind a word does not count
@@ -59,7 +61,8 @@ def _is_ours(error: str) -> bool:
 
 @contextlib.contextmanager
 def opened(browser: Browser, address: str, language: str, width: int) -> Iterator[tuple[Page, list[str]]]:
-    """A page of that width, touched when it is a phone, and the list of what it reports as errors. `address`: with the key."""
+    """A page of that width, touched when it is a phone, and the list of what it reports as errors. `goto("/new")` leads below `address`, where
+    all of the dashboard lies."""
     phone = width < PHONE
     how = {} if browser.browser_type.name == "firefox" else {"is_mobile": phone}  # which it cannot pretend to be
     context = browser.new_context(
@@ -69,9 +72,10 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
         has_touch=phone,
         **how,
     )
-    context.request.get(address)  # from now on this browser has the key
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
+    goto = page.goto
+    page.goto = lambda to, **how: goto(urljoin(address, to.removeprefix("/")), **how)
     page.on(
         "console", lambda said: said.type == "error" and _is_ours(said.text) and errors.append(f"console: {said.text}")
     )

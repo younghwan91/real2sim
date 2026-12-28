@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import re
 from pathlib import Path
+from urllib.parse import urljoin
 
 import anyio
 import pytest
@@ -48,35 +49,45 @@ def test_another_page_is_refused(page: TestClient, origin: str) -> None:
 @pytest.fixture
 def stranger(page: TestClient) -> TestClient:
     """Somebody else on the same computer: every account of it reaches the port."""
-    return TestClient(page.app, base_url=str(page.base_url), follow_redirects=False)
+    return TestClient(page.app, base_url="http://127.0.0.1:8800", raise_server_exceptions=False)
 
 
-@pytest.mark.parametrize("key", [None, "", "guessed", "ñ", "key2"])
-def test_who_has_no_key_gets_nothing(stranger: TestClient, key: str | None) -> None:
-    cookie = {} if key is None else {"cookie": f"real2sim-8800={key}".encode("latin-1")}
-    for path in ("/", "/ui", "/new", "/api/here", "/api/scenes", f"/api/scenes/{SCENE}/real.mp4", "/nothing"):
-        answer = stranger.get(path, headers=cookie)
-        assert answer.status_code == 403 and "set-cookie" not in answer.headers, path
-        assert SCENE not in answer.text and "importmap" not in answer.text and "key" in answer.text, path
-    for method, path in (("POST", "/api/jobs"), ("PUT", "/api/drafts/a-0000"), ("DELETE", "/api/drafts/a-0000")):
-        assert stranger.request(method, path, json={}, headers=cookie).json()["code"] == "locked"
-    assert stranger.get("/", params={} if key is None else {"key": key}).status_code == 403
+@pytest.mark.parametrize("key", ["", "guessed/", "key2/", "KEY/", "%C3%B1/", "/key/", "%2Fkey/", "web/%2e%2e/"])
+def test_who_has_no_key_gets_nothing(stranger: TestClient, key: str) -> None:
+    for path in ("", "ui", "new", "api/here", "api/scenes", f"api/scenes/{SCENE}/real.mp4", "nothing"):
+        answer = stranger.get(f"http://127.0.0.1:8800/{key}{path}")
+        assert answer.status_code in (403, 404) and SCENE not in answer.text and "importmap" not in answer.text, path
+    for method, path in (("POST", "api/jobs"), ("PUT", "api/drafts/a-0000"), ("DELETE", "api/drafts/a-0000")):
+        assert stranger.request(method, f"/{key}{path}", json={}).status_code in (403, 404, 405)
+    assert "key" in stranger.get("/new").text and stranger.get("/api/here").json()["code"] == "locked"
 
 
-def test_the_address_that_was_printed_opens_it_for_a_browser(stranger: TestClient) -> None:
-    answer = stranger.get("/new", params={"key": "key", "ask": "what"})
-    assert answer.status_code == 303 and answer.headers["location"] == "http://127.0.0.1:8800/new?ask=what"
-    [cookie] = answer.headers.get_list("set-cookie")
-    assert cookie.startswith("real2sim-8800=key;") and {"HttpOnly", "SameSite=lax"} <= set(cookie.split("; "))
-    assert stranger.get("/new").status_code == 200, "from now on without the key in the address"
-    assert stranger.get("/api/here").status_code == 200
+def test_whoever_has_the_address_that_was_printed_gets_everything(stranger: TestClient) -> None:
+    for address in ("/key", "/key/", f"/key/scene/{SCENE}/compare?t=1"):
+        page = stranger.get(address)
+        assert page.status_code == 200 and '<base href="/key/">' in page.text
+        for named in re.findall(r'(?:href|src)="([^"/][^"]*)"', page.text):
+            assert stranger.get(urljoin("/key/", named)).status_code == 200, named
+    assert stranger.get("/key/api/here").status_code == 200
 
 
-def test_two_dashboards_in_one_browser_keep_their_own_keys(stranger: TestClient) -> None:
-    """A browser gives a cookie to all ports of a computer."""
-    for port in (8800, 8801):
-        stranger.get("/", params={"key": "key"}, headers={"host": f"127.0.0.1:{port}"})
-    assert {"real2sim-8800", "real2sim-8801"} == set(stranger.cookies)
+def test_a_browser_is_given_no_cookie(stranger: TestClient) -> None:
+    """It would hand it to every port of the computer, and somebody else may listen there."""
+    for address in ("/", "/key/", "/key/api/here", f"/key/api/scenes/{SCENE}/preview.jpg", "/web/start.js"):
+        assert "set-cookie" not in stranger.get(address).headers
+
+
+def test_no_address_in_the_page_begins_at_the_root() -> None:
+    """There is nothing of ours: all that the page asks for lies below the key."""
+    for file in app.WEB.rglob("*"):
+        if file.suffix in (".js", ".html") and file.name != "locked.html":
+            found = re.findall(r"""["'`(=]/(?:api|web|lib)/[^"'`]*""", file.read_text())
+            assert not found, f"{file.name}: {found}"
+
+
+def test_an_address_with_a_zero_in_it_leads_nowhere(page: TestClient) -> None:
+    for path in ("%00", "api/%00", f"api/scenes/{SCENE}/texture/a%00b", "web/%00"):
+        assert page.get(f"/{path}").status_code == 404
 
 
 def test_the_program_itself_is_open_to_everybody(stranger: TestClient) -> None:

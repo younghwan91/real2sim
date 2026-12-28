@@ -23,15 +23,15 @@ def serve(port: int | None = None) -> int:
     key = guard.new_key()
     with listen(port) as door:
         _tell(door.getsockname()[1], key)
-        # A page that listens to a run never hangs up by itself
-        config = uvicorn.Config(app.build(key), log_level="warning", timeout_graceful_shutdown=1)
+        # A page that listens to a run never hangs up by itself; that it is cut off at the end is no error to print. Those of ours `app` writes down
+        config = uvicorn.Config(app.build(key), log_level="critical", timeout_graceful_shutdown=1)
         uvicorn.Server(config).run(sockets=[door])
     return 0
 
 
 def _tell(port: int, key: str) -> None:
     """Where it is, in a browser of this computer when there is one."""
-    address = f"http://{HOST}:{port}/?{guard.KEY}={key}"
+    address = f"http://{HOST}:{port}/{key}/"
     print(f"The dashboard is at\n\n    {address}\n", flush=True)
     print("Whoever has this address gets in. Ctrl-C ends it; a simulation that is being made goes on.", flush=True)
     if "SSH_CONNECTION" in os.environ:
