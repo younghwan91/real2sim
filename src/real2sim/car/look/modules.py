@@ -11,10 +11,10 @@ from ...contract import Course, Job, Runtime, Skin, Structure, module
     outputs={"skin": Skin},
     optional=("course",),
     params={
-        "absent": [],  # parts of the model that this car does not have, such as windows that were let down
-        "sprayed": {},  # colour -> names of parts that were painted for the test
+        "left_out": [],  # parts of the model that this car does not have, such as windows that were let down
+        "sprayed": [],  # {color, parts}: what was painted for the test, by patterns of the makers' names
         "wheels": [],  # {part, holes, nuts}: steel wheels with their holes, see `skin.turn_out`
-        "black": [],  # {side, points}: areas of the painted panels that are black, as corners of polygons without dents
+        "areas": [],  # {side, points, material}: what else covers the paint, black film or tape, as corners of polygons without dents
         "stickers": [],  # see `skin.stick`
         "pieces": [],  # {kind, foot, ...}: what the model leaves out, see `skin.MAKE`
     },

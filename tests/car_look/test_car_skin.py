@@ -89,3 +89,9 @@ def test_what_nobody_knows_is_refused(car, tmp_path):
     with pytest.raises(Refused, match="beside"):
         made(car, tmp_path, pieces=[{"kind": "handle", "side": "right", "start": [3.0, 0.7], "end": [3.2, 0.7]}])
     assert skin.SIDES.keys() == {"right", "left", "top", "front", "rear"}
+
+
+def test_parts_that_were_sprayed_for_the_test_wear_that_colour(car, tmp_path):
+    out = made(car, tmp_path, sprayed=[{"color": "white", "parts": ["flo+r"]}])
+    assert "spray_white" in out.groups and "floor" not in out.groups
+    assert "paint" not in made(car, tmp_path, left_out=[p.name for p in car.parts if p.look == "paint"]).groups

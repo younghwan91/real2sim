@@ -70,3 +70,15 @@ def test_what_broke_away_is_no_longer_there_and_what_was_strained_is_worn(worn):
         wear[torn].max() == 1
         and wear[np.setdiff1d(np.arange(len(wear)), np.r_[torn, worn.skin.faces[lost].ravel()])].max() == 0
     )
+
+
+def test_it_leaves_the_skin_as_it_is(worn):
+    worn, _, _ = worn
+    before = {name: getattr(worn.skin, name).copy() for name in ("rest", "shares", "on", "faces")}
+    again = Worn(worn.skin, worn.course)
+    assert all(np.array_equal(getattr(worn.skin, name), value) for name, value in before.items())
+    assert np.array_equal(again.surface(0.02), worn.surface(0.02))
+    assert (
+        np.allclose(np.einsum("vk->v", worn.skin.shares), 1, atol=1e-5)
+        and np.abs(again.surface(-0.02) - worn.surface(-0.02)).max() == 0
+    )

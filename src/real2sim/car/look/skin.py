@@ -6,6 +6,8 @@ import itertools
 from typing import Any
 
 import numpy as np
+from scipy import sparse
+from scipy.sparse.csgraph import connected_components
 
 from ...contract import Refused, Structure
 from . import parts, pieces
@@ -16,23 +18,29 @@ from .surface import refine
 SIDES = {"right": (1, (1, 0, 0), (0, 0, 1)), "left": (1, (-1, 0, 0), (0, 0, 1)), "top": (2, (0, -1, 0), (1, 0, 0)),
          "front": (0, (0, 1, 0), (0, 0, 1)), "rear": (0, (0, -1, 0), (0, 0, 1))}  # fmt: skip
 FRAME = 0.013  # m, the black rubber around a window
+EDGE = {"window_front": 0.045, "window_rear": 0.05}  # m, the black print along the edge of a glued window
 CELL, BEHIND = (
     0.005,
     0.004,
 )  # m: places that are told apart when looking from one side, and how far a sheet lies behind another
+# On what something may lie, beside stickers
 OUTER = (
     "paint",
     "window",
     "window_front",
     "window_rear",
+    "frit",
     "rubber",
     "black",
-)  # what a sticker may lie on, beside other stickers
+    "black_plastic",
+    "silver",
+    "lamp_cover",
+)
 
 
 def dressed(car: Structure, gone: np.ndarray, p: dict[str, Any]) -> Draft:
     """`gone` (F,) s, when a shell breaks away, inf: never. `p`: the params of `car.look.skin`."""
-    draft = bare(car, gone, p["sprayed"], p["absent"])
+    draft = bare(car, gone, p["sprayed"], p["left_out"])
     for part in car.parts:
         if part.look == "paint":
             for line in windows(car, part.name):
@@ -40,11 +48,13 @@ def dressed(car: Structure, gone: np.ndarray, p: dict[str, Any]) -> Draft:
                 draft.dress(draft.cut(_seen(draft, side, ("paint",)), *band(line, FRAME, along=1)), "rubber")
     for number, wheel in enumerate(p["wheels"]):
         turn_out(draft, car, wheel, number)
-    for black in p["black"]:
-        along = SIDES[black["side"]][0]
-        draft.dress(
-            draft.cut(_seen(draft, black["side"], ("paint",)), *polygon(_put(black["points"], along), along)), "black"
-        )
+    for name, width in EDGE.items():
+        for line in rims(car, [row for row, its in enumerate(parts.materials(car)) if its == name]):
+            draft.dress(draft.cut(draft.of_group(name), *band(line, width)), "frit")
+    for area in p["areas"]:
+        along = SIDES[area["side"]][0]
+        its = draft.cut(_seen(draft, area["side"]), *polygon(_put(area["points"], along), along))
+        draft.dress(its, area["material"])
     for sticker in p["stickers"]:
         stick(draft, sticker)
     for piece in p["pieces"]:
@@ -52,10 +62,10 @@ def dressed(car: Structure, gone: np.ndarray, p: dict[str, Any]) -> Draft:
     return draft
 
 
-def bare(car: Structure, gone: np.ndarray, sprayed: dict[str, list[str]], absent: list[str]) -> Draft:
+def bare(car: Structure, gone: np.ndarray, sprayed: list[dict], left_out: list[str]) -> Draft:
     """The parts of the model alone, each with its material."""
     named = parts.materials(car, sprayed)
-    kept = np.flatnonzero(parts.shown(car, named, absent))
+    kept = np.flatnonzero(parts.shown(car, named, left_out))
     faces, part = car.faces(kept)
     groups = sorted({named[row] for row in kept})
     number = np.array([groups.index(name) if name in groups else -1 for name in named])
@@ -73,26 +83,9 @@ def bare(car: Structure, gone: np.ndarray, sprayed: dict[str, list[str]], absent
 
 def windows(car: Structure, name: str) -> list[np.ndarray]:
     """The rims (S, 2, 3) of the openings in a panel through which one looks at glass."""
-    faces = car.shells[np.isin(car.shell_part, car.rows(name))]
-    sides = np.concatenate([faces[:, [k, (k + 1) % 4]] for k in range(4)])
-    sides = np.sort(sides[sides[:, 0] != sides[:, 1]], 1)
-    sides, count = np.unique(sides, axis=0, return_counts=True)
-    rim = sides[count == 1]
-    nodes, row = np.unique(rim, return_inverse=True)
-    row = row.reshape(-1, 2)
-    loop = np.arange(len(nodes))
-    while True:  # the lowest number runs along each line until it is everywhere
-        low = np.minimum(loop[row[:, 0]], loop[row[:, 1]])
-        new = loop.copy()
-        np.minimum.at(new, row[:, 0], low)
-        np.minimum.at(new, row[:, 1], low)
-        if (new == loop).all():
-            break
-        loop = new
-    whole = car.nodes[np.unique(faces)]
+    whole = car.nodes[car.shells[np.isin(car.shell_part, car.rows(name))]].reshape(-1, 3)
     found = []
-    for number in np.unique(loop):
-        line = car.nodes[rim[loop[row[:, 0]] == number]].astype(float)
+    for line in rims(car, car.rows(name)):
         low, high = line.reshape(-1, 3).min(0), line.reshape(-1, 3).max(0)
         inner = low[0] > whole[:, 0].min() + 0.01 and high[0] < whole[:, 0].max() - 0.01
         if inner and any(
@@ -100,6 +93,19 @@ def windows(car: Structure, name: str) -> list[np.ndarray]:
         ):
             found.append(line)
     return found
+
+
+def rims(car: Structure, rows: np.ndarray) -> list[np.ndarray]:
+    """The lines (S, 2, 3) along which these parts, taken together, end: one for every closed line."""
+    faces = car.shells[np.isin(car.shell_part, rows)]
+    sides = np.concatenate([faces[:, [k, (k + 1) % 4]] for k in range(4)])
+    sides, count = np.unique(np.sort(sides[sides[:, 0] != sides[:, 1]], 1), axis=0, return_counts=True)
+    rim = sides[count == 1]
+    nodes, row = np.unique(rim, return_inverse=True)
+    row = row.reshape(-1, 2)
+    links = sparse.coo_matrix((np.ones(len(row)), row.T), (len(nodes), len(nodes)))
+    line = connected_components(links, directed=False)[1][row[:, 0]]
+    return [car.nodes[rim[line == number]].astype(float) for number in np.unique(line)]
 
 
 ROUND = 0.12  # m by which a pane and its opening may differ on each side

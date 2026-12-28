@@ -41,25 +41,25 @@ SMOOTH = {"paint", "window", "window_front", "window_rear", "lamp_cover", "lamp_
           "headliner", "trim_light"}  # fmt: skip
 
 
-def materials(car: Structure, sprayed: dict[str, list[str]] | None = None) -> list[str]:
-    """One material for every part, "" for what is not drawn. `sprayed`: colour -> patterns of the parts that wear it for the test."""
+def materials(car: Structure, sprayed: list[dict] = ()) -> list[str]:
+    """One material for every part, "" for what is not drawn. `sprayed`, [{color, parts}]: paint that some wear for the test, by patterns."""
     found = []
     for part in car.parts:
         word = part.name.lower()
-        spray = next(
-            (c for c, patterns in (sprayed or {}).items() if any(re.fullmatch(p, word) for p in patterns)), None
-        )
+        spray = next((s["color"] for s in sprayed if any(re.fullmatch(p, word) for p in s["parts"])), None)
         name = next((group for group, pattern in DRAWN if re.fullmatch(pattern, word)), OF_LOOK[part.look])
         found.append(f"spray_{spray}" if spray and name else name)
     return found
 
 
-def shown(car: Structure, names: list[str], absent: list[str]) -> np.ndarray:
+def shown(car: Structure, names: list[str], left_out: list[str]) -> np.ndarray:
     """(P,) bool: the parts that are drawn. A part nobody sees while the car is whole may come to light in its front."""
     front = np.zeros(len(car.parts), bool)
     faces, part = car.faces()
     front[part[car.nodes[faces].mean(1)[:, 0] > FRONT]] = True
-    return np.array([bool(n) and p.name not in absent and (p.outside or f) for n, p, f in zip(names, car.parts, front)])
+    return np.array(
+        [bool(n) and p.name not in left_out and (p.outside or f) for n, p, f in zip(names, car.parts, front)]
+    )
 
 
 FRONT = -1.2  # m, own frame: what lies ahead of the dashboard may be laid open

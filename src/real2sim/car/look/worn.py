@@ -24,7 +24,7 @@ class Worn:
         at = at.reshape(skin.on.shape)
         many, held = skin.on.shape
         self.hang = sparse.csr_matrix(
-            (skin.shares.ravel(), at.ravel(), np.arange(0, many * held + 1, held)), (many, len(self.rows))
+            (skin.shares.flatten(), at.ravel(), np.arange(0, many * held + 1, held)), (many, len(self.rows))
         )
         self.hang.sum_duplicates()
         self.pieces = [(its, np.unique(at[its])) for its in self._pieces()]

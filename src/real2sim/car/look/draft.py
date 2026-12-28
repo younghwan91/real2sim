@@ -52,8 +52,8 @@ def polygon(points, along: int) -> tuple[Field, ...]:
     return tuple(sides)
 
 
-def band(line: np.ndarray, width: float, along: int) -> tuple[Field, ...]:
-    """What lies nearer than `width` to a line of segments (S, 2, 3)."""
+def band(line: np.ndarray, width: float, along: int | None = None) -> tuple[Field, ...]:
+    """What lies nearer than `width` to a line of segments (S, 2, 3), in space or as seen when looking along an axis."""
     across = [k for k in range(3) if k != along]
     start, way = line[:, 0][:, across], (line[:, 1] - line[:, 0])[:, across]
     size = np.maximum((way**2).sum(1), 1e-12)
