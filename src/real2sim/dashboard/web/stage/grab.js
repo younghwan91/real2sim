@@ -11,7 +11,7 @@ import { after, back, fromVector, turned } from "./turns.js";
 
 const SURE_PX = 5; // a pointer that went less far has pressed, not pulled
 const REST_MS = 180; // a finger that stayed this long holds on
-const FAT_PX = 14; // a finger hits what is this near
+const FAT_PX = [5, 10, 15, 21]; // a finger is this wide: what it misses it still means, the nearest first
 const HOVER = 2e-3; // m; what is pushed about does not scrape on the table
 const LOOK = 0.01; // rad per px, one looks around
 const SPIN = 0.012; // rad per px, a thing is turned
@@ -25,7 +25,15 @@ const REACH = 1.6; // times the eye's distance: farther away nothing is put
  * is above its origin; `foot`: where it is, seen from above; `lift`: how high its lowest point is above what lies below.
  * @typedef {{id: string, way: Way, pos: THREE.Vector3, quat: number[], point: THREE.Vector3, low: number, foot: number[][], lift: number, x: number,
  *   been: import("./throw.js").Been[]}} Carried */
-/** @typedef {{x: number, y: number, from: {x: number, y: number}, touch: boolean, does: "nothing" | "take" | "look", hit: any, resting: number}} Finger */
+/** `since`: when it came down, by its own clock; `guessed`: it took the thing because the page had heard of no movement; `before`: what was chosen.
+ * @typedef {{x: number, y: number, from: {x: number, y: number}, since: number, touch: boolean, does: "nothing" | "take" | "look", hit: any,
+ *   resting: number, guessed: boolean, before: string | null}} Finger */
+
+/** How far a finger is from where it came down, across and up or down. @param {PointerEvent} event @param {Finger} finger @returns {[number, number]} */
+const gone = (event, { from }) => [Math.abs(event.clientX - from.x), Math.abs(event.clientY - from.y)];
+
+/** The first movement that counts. The browser hands over several at once when the page was busy. @param {PointerEvent} event @param {Finger} finger */
+const first = (event, finger) => [...(event.getCoalescedEvents?.() ?? []), event].find((one) => Math.hypot(...gone(one, finger)) >= SURE_PX);
 
 export class Grab {
   /** @param {HTMLElement} stage takes the pointers @param {import("./scene3d.js").Scene3D} picture @param {import("./live.js").Live} live
@@ -87,8 +95,12 @@ export class Grab {
     const [x, y] = this.share(event);
     const right = this.picture.hit(x, y);
     if (right || event.pointerType !== "touch") return right;
-    const around = Array.from({ length: 8 }, (_, k) => [x + (FAT_PX * Math.cos((k * Math.PI) / 4)) / width, y + (FAT_PX * Math.sin((k * Math.PI) / 4)) / height]);
-    return around.map(([a, b]) => this.picture.hit(a, b)).find(Boolean) ?? null;
+    for (const far of FAT_PX) {
+      const ring = Array.from({ length: 12 }, (_, k) => [x + (far * Math.cos((k * Math.PI) / 6)) / width, y + (far * Math.sin((k * Math.PI) / 6)) / height]);
+      const near = ring.map(([a, b]) => this.picture.hit(a, b)).find((one) => one && this.free(one.id));
+      if (near) return near;
+    }
+    return null;
   }
 
   /** @param {PointerEvent} event */
@@ -96,10 +108,12 @@ export class Grab {
     if (event.button > 0) return;
     const place = { x: event.clientX, y: event.clientY };
     const touch = event.pointerType === "touch";
-    const finger = /** @type {Finger} */ ({ ...place, from: place, touch, does: "nothing", hit: this.fingers.size ? null : this.under(event), resting: 0 });
+    const hit = this.fingers.size ? null : this.under(event);
+    const before = this.chosen.peek();
+    const finger = /** @type {Finger} */ ({ ...place, from: place, since: event.timeStamp, touch, does: "nothing", hit, resting: 0, guessed: false, before });
     this.fingers.set(event.pointerId, finger);
     this.stage.setPointerCapture(event.pointerId);
-    if (touch && finger.hit && this.free(finger.hit.id)) finger.resting = setTimeout(() => this.take(finger), REST_MS);
+    if (touch && finger.hit && this.free(finger.hit.id)) finger.resting = setTimeout(() => this.take(finger, true), REST_MS);
     if (this.fingers.size > 1) for (const one of this.fingers.values()) clearTimeout(one.resting);
   }
 
@@ -107,6 +121,12 @@ export class Grab {
   moved(event) {
     const finger = this.fingers.get(event.pointerId);
     if (!finger) return this.point(event);
+    const began = finger.guessed && first(event, finger);
+    if (began) {
+      const [wide, high] = gone(began, finger);
+      if (high > wide && began.timeStamp - finger.since < REST_MS) return this.putBack(finger);
+      finger.guessed = false;
+    }
     const [across, down] = [event.clientX - finger.x, event.clientY - finger.y];
     if (this.fingers.size > 1) this.pinch(event, finger);
     else if (finger.does === "take") {
@@ -114,7 +134,7 @@ export class Grab {
       this.aim(event);
     } else if (finger.does === "look") this.orbit.turn(-across * LOOK, down * LOOK);
     else {
-      const [wide, high] = [Math.abs(event.clientX - finger.from.x), Math.abs(event.clientY - finger.from.y)];
+      const [wide, high] = gone(event, finger);
       if (Math.hypot(wide, high) < SURE_PX) return;
       clearTimeout(finger.resting);
       if (finger.touch && high > wide) return; // the page scrolls
@@ -140,7 +160,7 @@ export class Grab {
     if (!finger) return;
     clearTimeout(finger.resting);
     if (finger.does === "take") this.letGo();
-    else if (finger.does === "nothing" && Math.hypot(event.clientX - finger.from.x, event.clientY - finger.from.y) < SURE_PX) this.choose(finger.hit?.id ?? null);
+    else if (finger.does === "nothing" && Math.hypot(...gone(event, finger)) < SURE_PX) this.choose(finger.hit?.id ?? null);
   }
 
   /** @param {string | null} id */
@@ -154,7 +174,16 @@ export class Grab {
     const finger = this.fingers.get(event.pointerId);
     this.fingers.delete(event.pointerId);
     clearTimeout(finger?.resting);
-    if (finger?.does === "take") this.letGo();
+    if (finger?.guessed) this.putBack(finger);
+    else if (finger?.does === "take") this.letGo();
+  }
+
+  /** The finger was scrolling before it had rested, and the page was too busy to hear of it in time: the thing is as it was. @param {Finger} finger */
+  putBack(finger) {
+    Object.assign(finger, { does: "nothing", guessed: false });
+    this.carried = this.held.value = this.live.aim = null;
+    this.live.undo();
+    this.chosen.value = finger.before;
   }
 
   /** @param {PointerEvent} event */
@@ -170,9 +199,9 @@ export class Grab {
     else this.orbit.zoom(Math.exp(event.deltaY * 0.0015));
   }
 
-  /** @param {Finger} finger */
-  take(finger) {
-    finger.does = "take";
+  /** @param {Finger} finger @param {boolean} [guessed] it rests, as far as the page has heard */
+  take(finger, guessed = false) {
+    Object.assign(finger, { does: "take", guessed });
     this.hold(finger.hit.id, "table", finger.hit.point);
     if (finger.touch) navigator.vibrate?.(10);
   }
@@ -254,7 +283,7 @@ export class Grab {
   /** @param {number} x m @param {number} y m @param {number} [z] in front of a step it is on its way up */
   bring(x, y, z = 0) {
     const its = /** @type {Carried} */ (this.carried);
-    its.pos.set(x, y, z);
+    its.pos.set(...this.picture.ground.before(x, y, its.foot), z);
     this.settle();
     its.been.push({ at: performance.now(), pos: its.pos.toArray() });
   }
