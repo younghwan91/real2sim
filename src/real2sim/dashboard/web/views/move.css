@@ -1,0 +1,107 @@
+/* Lane dash-move. Only names that begin with `move-`; colours and sizes from css/tokens.css. */
+
+.move-stage {
+  position: absolute;
+  inset: 0;
+  cursor: move;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.move-stage:focus-visible {
+  outline-offset: calc(-2 * var(--bold));
+}
+
+.move-stage > canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.move-stage.free {
+  cursor: grab;
+}
+
+.move-stage.held {
+  cursor: grabbing;
+}
+
+/* The two handles beside what is chosen */
+.move-grips {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.move-grips[hidden] {
+  display: none;
+}
+
+.move-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: var(--hair) solid var(--stage-ink-quiet);
+  border-radius: var(--round);
+  background: var(--veil);
+  color: var(--stage-ink);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.move-grip:active {
+  cursor: grabbing;
+}
+
+.move-back {
+  position: absolute;
+  top: var(--s-3);
+  right: var(--s-3);
+}
+
+.move-held {
+  top: auto;
+  bottom: var(--s-3);
+}
+
+.move-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--control);
+  margin-top: var(--s-2);
+  color: var(--ink-quiet);
+}
+
+.move-note {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.move-things {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-inline: calc(-1 * var(--s-3));
+}
+
+/* The same start once more by the scene's own engine */
+.move-exact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.move-trouble {
+  color: var(--bad);
+}

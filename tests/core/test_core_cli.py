@@ -58,6 +58,12 @@ def test_run_and_show(toy: list[str], tmp_path: Path, capsys) -> None:
     assert "make  done" in capsys.readouterr().out
 
 
+def test_whoever_starts_a_run_can_say_which_folder_is_its_own(toy: list[str], tmp_path: Path) -> None:
+    (tmp_path / "runs" / "mine").mkdir(parents=True)  # it may have put something there before
+    assert main(["run", *toy, "--local", "--until", "make", "--into", "mine"]) == 0
+    assert json.loads((tmp_path / "runs" / "mine" / "run.json").read_text())["status"] == "done"
+
+
 def test_a_recipe_goes_by_its_name_and_a_run_ends_with_the_path_of_its_film(
     write: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
