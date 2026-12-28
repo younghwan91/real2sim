@@ -40,7 +40,7 @@ export default {
   sealed: "A real car was crashed just like this. We write down our answer first; only then do we look at the result.",
 
   into_wall: "At {speed} into a wall",
-  into_block: "At {speed} with {share}% of the front",
+  into_block: "At {speed} with {share}% of its width",
   into_pole: "At {speed} into a pole",
   said_pushed: "the front is pushed in by {cm} cm,",
   said_feet: "and the driver's feet have {left} of {all} cm left.",

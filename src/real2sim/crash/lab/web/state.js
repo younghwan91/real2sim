@@ -23,13 +23,14 @@ export const setting = signal(home.peek());
 
 /** What the page opens with, and what the address says otherwise. @param {any} its `lab.json`; its first run is that of the film */
 export function start(its) {
-  const pole = asked.get("obstacle") === "pole" && its.runs.find((/** @type {any} */ run) => run.obstacle === "pole");
-  const first = plain(pole || its.runs[0]);
+  const obstacle = asked.get("obstacle") === "pole" ? "pole" : "wall";
+  const first = its.runs.map(plain).find((/** @type {import("./model.js").Setting} */ run) => run.obstacle === obstacle) ?? home.value;
   batch(() => {
     about.value = its;
     home.value = plain(its.runs[0]);
     setting.value = meant({
       ...first,
+      obstacle,
       speed_mps: number("speed", 10, 100, first.speed_mps * 3.6) / 3.6,
       overlap: number("overlap", 0, 100, first.overlap * 100) / 100,
       thickness: number("steel", 50, 200, first.thickness * 100) / 100,
