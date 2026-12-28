@@ -50,7 +50,13 @@ PICTURES_S = (0.03, 0.06, 0.1, 0.29)  # s after the touch
 
 
 def draw(
-    given: Given, here: At, records: Mapping[str, lab.Record], edges: Edges, judged: Sequence[Line], clip: Clip
+    given: Given,
+    here: At,
+    records: Mapping[str, lab.Record],
+    edges: Edges,
+    judged: Sequence[Line],
+    clip: Clip,
+    knew: Mapping[str, str],
 ) -> np.ndarray:
     """(H, W, 3): four pictures of the film with both cars' places on them, four curves, and every line beside its limit."""
     panel = (WIDE - GAP * (ACROSS + 1)) // ACROSS
@@ -81,7 +87,7 @@ def draw(
         page.chart(
             (GAP + 46 + n * (panel + GAP), middle, GAP + n * (panel + GAP) + panel, middle + charts), title, curves
         )
-    page.lines(middle + charts + 60, judged, row, verdict=not made_up)
+    page.lines(middle + charts + 60, judged, row, not made_up, knew)
     return page.done()
 
 
@@ -182,7 +188,7 @@ class _Page:
             known = np.isfinite(x)
             self.line(at(t[known], x[known]), HUES[who], 2.4 if who in ("real", "computed") else 1.6)
 
-    def lines(self, y: float, judged: Sequence[Line], row: int, verdict: bool) -> None:
+    def lines(self, y: float, judged: Sequence[Line], row: int, verdict: bool, knew: Mapping[str, str]) -> None:
         """One row for a line. The bar is as long as the number is of its limit: what goes past the dashed stroke is broken."""
         value, bar, end = 440, 640, 1500
         limit = bar + (end - bar) / 2
@@ -190,7 +196,7 @@ class _Page:
         self.text(bar, y, "not at all", 14, SOFT)
         self.text(limit, y, "limit", 14, SOFT, "ma")
         self.text(end, y, "twice the limit or more", 14, SOFT, "ra")
-        self.text(end + 40, y, "said before the first run", 14, SOFT)
+        self.text(end + 40, y, "what the fit could know" if knew else "said before the first run", 14, SOFT)
         at = lambda line, x: bar + _of_limit(line, x) * (limit - bar)
         for n, its in enumerate(judged, 1):
             line, middle = its.line, y + n * row + 10
@@ -214,7 +220,7 @@ class _Page:
             for who in ("second", "makers"):
                 if who in line:
                     self.dot(at(line, line[who]), middle, HUES[who])
-            self.text(end + 40, middle, line.get("expect", ""), 14, SOFT, "lm")
+            self.text(end + 40, middle, knew.get(line["metric"], line.get("expect", "")), 14, SOFT, "lm")
         for k in range(round(y + row), round(y + (len(judged) + 1) * row), 10):
             self.line(np.array([[limit, k], [limit, k + 6]]), SOFT, 1.5)
 

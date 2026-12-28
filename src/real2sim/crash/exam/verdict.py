@@ -53,13 +53,16 @@ def counted(judged: Sequence[Line]) -> str:
     return f"{many['kept']} of {len(words)} lines kept, {many['broken']} broken, {many['open']} open, {many['not measured']} not measured"
 
 
-def told(judged: Sequence[Line], beside: Mapping[str, Numbers], fit: Mapping | None) -> list[str]:
+def told(judged: Sequence[Line], beside: Mapping[str, Numbers], knew: Mapping[str, str]) -> list[str]:
     """One sentence for a line: our number with its range over the clock, the limit, and what others score. `beside` {who: their numbers}, worked out by
-    the same code now; where it has none, what the file says. `fit`: that table of the file, for a course whose steel was fitted."""
-    knew = {
-        name: f"{word}: " for word in ("fitted", "follows", "half", "checked") for name in (fit or {}).get(word, ())
-    }
-    return [knew.get(its.line["metric"], "") + _sentence(its, beside) for its in judged]
+    the same code now; where it has none, what the file says. `knew`: see `words`, for a course whose steel was fitted."""
+    of_fit = lambda its: f"{word}: " if (word := knew.get(its.line["metric"])) else ""
+    return [of_fit(its) + _sentence(its, beside) for its in judged]
+
+
+def words(fit: Mapping) -> dict[str, str]:
+    """{line: what a fitted course proves by it}, from the table `fit` of the file: fitted, follows, half or checked."""
+    return {name: word for word in ("fitted", "follows", "half", "checked") for name in fit[word]}
 
 
 def _sentence(its: Line, beside: Mapping[str, Numbers]) -> str:

@@ -177,7 +177,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     numbers = [its.numbers | edge.numbers | alike for its, edge in zip(clocks, edges)]
     sigmas = work.sigmas(given, list(zip(clocks, numbers)))
     judged = verdict.judge(lines, *numbers, touch.sigma, rules.touch_sigma_s, sigmas)
-    here = clocks[0]
+    here, knew = clocks[0], verdict.words(fit(want["file"])) if want["course"] == "B" else {}
     records, beside = work.others(given, here, second)
 
     metrics = numbers[0] | {"film/touch_ms": here.touch * 1e3, "film/touch_sigma_ms": touch.sigma * 1e3}
@@ -191,14 +191,16 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     )
     notes = [
         f"{said}: {want['file']}, sha256 {want['sha256']}",
-        *verdict.told(judged, beside, fit(want["file"]) if want["course"] == "B" else None),
+        *verdict.told(judged, beside, knew),
         *verdict.listed(earlier, this | {"verdict": said}),
         "the makers of the car model compared it with this test themselves: it is an exam for the engine and for us, not for the model",
         *(f"not compared: {why}" for why in here.seen.left_out),
     ]
     metrics = {name: None if x is None else float(x) for name, x in metrics.items()}
     job.save("report", Report(metrics, [] if course.made_up else [its.gate for its in judged], notes=notes))
-    media.write_image(job.outputs["report"] / "exam.png", sheet.draw(given, here, records, edges[0], judged, clip))
+    media.write_image(
+        job.outputs["report"] / "exam.png", sheet.draw(given, here, records, edges[0], judged, clip, knew)
+    )
     job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))
 
 
