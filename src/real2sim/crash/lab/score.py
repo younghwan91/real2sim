@@ -69,9 +69,8 @@ class Way:
 
 def nearest(way: Way, small: Small, setting: Setting) -> Nodes:
     """The run whose setting is nearest, as it is."""
-    axes = [name for name in small.reach if FAMILY[setting.obstacle] != "pole" or name != "overlap"]
     far = [
-        sum(((getattr(run.setting, name) - getattr(setting, name)) / small.reach[name]) ** 2 for name in axes)
+        sum(((getattr(run.setting, name) - getattr(setting, name)) / small.reach[name]) ** 2 for name in small.reach)
         + 1e6 * (FAMILY[run.setting.obstacle] != FAMILY[setting.obstacle])
         for run in small.runs
     ]

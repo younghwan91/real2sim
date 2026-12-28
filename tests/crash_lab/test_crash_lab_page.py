@@ -49,7 +49,7 @@ def folder(car, library, tmp_path_factory):
 
 def test_the_folder_is_whole(folder, library):
     said = json.loads((folder / "data" / "lab.json").read_text())
-    assert said["home"]["speed_mps"] == 15.0 and said["made_up"]
+    assert said["runs"][0]["speed_mps"] == 15.0 and said["made_up"]
     assert {f.name for f in (folder / "data").iterdir()} == {"lab.json", *said["bytes"]}
     assert all((folder / "data" / name).stat().st_size == size for name, size in said["bytes"].items())
     assert "%imports%" not in (folder / "index.html").read_text()
@@ -116,7 +116,7 @@ def test_the_modules_hand_their_results_on(car, crash, tmp_path):
     }
     call(digest, given, tmp_path / "out")
     assert Digest.load(tmp_path / "out" / "digest").made_up
-    job = call(plan, {"structure": given["structure"]}, tmp_path / "out")
+    job = call(plan, {"structure": given["structure"]}, tmp_path / "out", {"usd": 5.0})
     assert job.notes["runs"] == len(Plan.load(tmp_path / "out" / "plan").runs)
 
 

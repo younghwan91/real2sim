@@ -6,7 +6,7 @@ import ko from "./words/ko.js";
 
 export const BEFORE_S = 0.02; // the car is seen coming, as in the film
 export const SLOWER = [40, 200, 10];
-const ALIKE = { speed_mps: 0.15, overlap: 0.01, thickness: 0.01, kg: 5 }; // settings that differ by less are one crash
+const ALIKE = { speed_mps: 0.05, overlap: 0.005, thickness: 0.005 }; // settings that differ by less are one crash
 
 const asked = new URLSearchParams(location.search);
 /** @param {string} name @param {number} low @param {number} high @param {number} other */
@@ -19,14 +19,16 @@ const number = (name, low, high, other) => {
 export const home = signal({ speed_mps: 56.3 / 3.6, overlap: 1, obstacle: "wall", thickness: 1, kg: 1270.6 });
 export const setting = signal(home.peek());
 
-/** What the page opens with, and what the address says otherwise. @param {import("./model.js").Setting} first */
-export function start(first) {
-  home.value = first;
+/** What the page opens with, and what the address says otherwise. @param {import("./model.js").Setting[]} runs the first is that of the film */
+export function start(runs) {
+  home.value = runs[0];
+  const obstacle = asked.get("obstacle") === "pole" ? "pole" : "wall";
+  const first = runs.find((run) => (run.obstacle === "pole") === (obstacle === "pole")) ?? runs[0];
   setting.value = {
-    ...first,
+    ...runs[0],
+    obstacle,
     speed_mps: number("speed", 10, 100, first.speed_mps * 3.6) / 3.6,
     overlap: number("overlap", 0, 100, first.overlap * 100) / 100,
-    obstacle: asked.get("obstacle") === "pole" ? "pole" : "wall",
     thickness: number("steel", 50, 200, 100) / 100,
   };
 }
@@ -46,15 +48,16 @@ export const crash = computed(() => small.value?.at(setting.value) ?? null);
 /** @type {import("@preact/signals").Signal<import("./stage.js").Stage | null>} */
 export const open = signal(null);
 export const come = signal(0); // share of the car that is here
+export const told = signal(false); // somebody has changed the crash: a sentence says what comes of it
 export const trouble = signal(/** @type {"" | "no_3d" | "lost"} */ (""));
 
 /** @param {import("./model.js").Setting} a @param {import("./model.js").Setting} b */
 function alike(a, b) {
-  const pole = a.obstacle === "pole";
-  if (pole !== (b.obstacle === "pole")) return false;
   const names = /** @type {(keyof typeof ALIKE)[]} */ (Object.keys(ALIKE));
-  return names.every((name) => (pole && name === "overlap") || Math.abs(a[name] - b[name]) < ALIKE[name]);
+  return (a.obstacle === "pole") === (b.obstacle === "pole") && names.every((name) => Math.abs(a[name] - b[name]) < ALIKE[name]);
 }
+/** Only the car's left side is hit: one looks from there. */
+export const from_left = computed(() => (setting.value.obstacle === "pole" ? setting.value.overlap > 0.05 : setting.value.overlap < 0.97));
 export const like_film = () => alike(setting.value, home.value);
 
 /** How we know what is shown. @returns {"computed" | "between" | "unknown" | "made_up"} */
@@ -71,11 +74,14 @@ export const tests = () => about.value?.tests ?? [];
 /** The one at this setting, if there is one. */
 export const tested = () => tests().find((test) => alike(test, setting.value));
 
-/** @param {Partial<import("./model.js").Setting>} change */
+/** Another crash. A real car weighed what it weighed; every other one weighs as much as that of the film. @param {Partial<import("./model.js").Setting>} change */
 export function set(change) {
-  setting.value = { ...setting.value, ...change };
+  const next = { ...setting.value, ...change };
+  setting.value = { ...next, kg: tests().find((test) => alike(test, next))?.kg ?? home.value.kg };
+  told.value = true;
+  const stopped = crash.value?.stopped ?? 0;
   // A car that has not touched yet looks the same at every speed: show what the change does
-  if (!playing.peek() && (at.peek() < 0.004 || at.peek() > (crash.value?.stopped ?? 0) - 0.004)) at.value = crash.value?.stopped ?? at.peek();
+  if (!playing.peek() && (at.peek() < 0.004 || at.peek() > stopped - 0.004)) at.value = stopped;
 }
 
 effect(() => {
@@ -83,7 +89,7 @@ effect(() => {
   const { speed_mps, overlap, obstacle, thickness } = setting.value;
   const said = new URLSearchParams();
   if (!like_film()) said.set("speed", String(Math.round(speed_mps * 36) / 10));
-  if (overlap < 1) said.set("overlap", String(Math.round(overlap * 100)));
+  if (overlap !== home.value.overlap) said.set("overlap", String(Math.round(overlap * 100)));
   if (obstacle !== "wall") said.set("obstacle", obstacle);
   if (thickness !== 1) said.set("steel", String(Math.round(thickness * 100)));
   if (peel.value) said.set("peel", String(Math.round(peel.value * 100) / 100));

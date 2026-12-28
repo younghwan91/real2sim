@@ -273,6 +273,12 @@ input[type="range"]::-moz-range-thumb {
   align-items: center;
   justify-content: space-between;
   min-height: var(--control-small);
+  white-space: nowrap;
+}
+
+.panel > header .button {
+  min-height: var(--control-small);
+  margin-right: calc(-1 * var(--s-3));
 }
 
 /* the page */
@@ -355,6 +361,10 @@ input[type="range"]::-moz-range-thumb {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.lab-stage.unknown canvas {
+  filter: grayscale(1) contrast(0.5) brightness(0.5);
 }
 
 .lab-stage.beside {
@@ -502,13 +512,27 @@ input[type="range"]::-moz-range-thumb {
   font-size: var(--fs-small);
 }
 
+/* what comes of a change, below the picture as a film says it */
+.lab-said {
+  position: absolute;
+  right: var(--s-4);
+  bottom: calc(var(--control) + var(--s-5));
+  left: var(--s-4);
+  max-width: none;
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  text-align: center;
+  text-shadow: 0 0 var(--s-2) var(--stage), 0 0 var(--s-1) var(--stage);
+  text-wrap: balance;
+  pointer-events: none;
+}
+
 .lab-scale {
   position: absolute;
-  bottom: calc(var(--control) + var(--s-5));
-  left: 50%;
-  width: min(26rem, calc(100% - 2 * var(--s-4)));
+  top: var(--s-4);
+  right: var(--s-5);
+  width: 24rem;
   font-size: var(--fs-small);
-  translate: -50%;
 }
 
 .lab-scale small {
@@ -647,33 +671,52 @@ input[type="range"]::-moz-range-thumb {
 
 .known b {
   bottom: calc(var(--rail) + var(--s-1));
-  border: var(--s-1) solid transparent;
-  border-top: var(--s-2) solid var(--ink);
-  border-bottom: 0;
+  color: var(--ink-quiet);
+}
+
+.known .icon {
+  display: block;
+  width: var(--s-4);
+  height: var(--s-4);
 }
 
 .slider-top output {
   white-space: nowrap;
 }
 
-.lab-tests {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
+/* the real crashes */
+
+.tests {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+  gap: var(--s-3);
 }
 
-.lab-tests .button {
-  min-height: var(--control-small);
-  padding-inline: var(--s-3);
+.tests button {
+  display: grid;
+  align-content: start;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+  background: none;
   font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  text-align: left;
 }
 
-.lab-tests h3 {
-  width: 100%;
-  margin: 0;
-  color: var(--ink-quiet);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-text);
+.test-picture {
+  display: grid;
+  aspect-ratio: 3 / 2;
+  place-items: center;
+  border: var(--bold) solid transparent;
+  border-radius: var(--r-1);
+  background: var(--stage) center / cover padding-box;
+  color: var(--stage-ink);
+}
+
+[aria-pressed="true"] > .test-picture {
+  border-color: var(--accent);
 }
 
 .lab-made {
@@ -754,6 +797,17 @@ input[type="range"]::-moz-range-thumb {
 
   .lab-views .segmented span {
     padding: 0 var(--s-2);
+  }
+
+  .lab-scale {
+    top: 6.5rem;
+    right: var(--s-4);
+    left: var(--s-4);
+    width: auto;
+  }
+
+  .lab-said {
+    font-size: var(--fs-text);
   }
 
   .lab-time {

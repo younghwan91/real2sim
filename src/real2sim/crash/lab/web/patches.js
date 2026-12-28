@@ -63,7 +63,10 @@ export class Piece {
     this.normals = target(vertices);
     this.first_pass = pass(PLACES, { rigid, bends, knots: this.knots });
     this.second_pass = pass(NORMALS, { places: this.places.texture, around: this.around });
-    this.meshes = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, glass);
+    const [solid, clear, ghost] = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, glass);
+    this.solid = solid;
+    this.clear = clear; // panes
+    this.ghost = ghost; // the outlines of what has been taken away
   }
 
   /** The weights as textures, and the knots that leave every vertex at rest. @param {Uint16Array} rest @param {number[][]} box @param {Record<string, any>} arrays */

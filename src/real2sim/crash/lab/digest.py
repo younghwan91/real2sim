@@ -27,12 +27,17 @@ def setting(car: Structure, impact: Impact, course: Course) -> Setting:
     """What the page would have to be set to for this crash."""
     if unknown := set(impact.change) - {RAILS}:
         raise Refused("unknown_change", f"the page has nothing for {', '.join(sorted(unknown))}")
-    overlap, speed = impact.obstacle.overlap(car, impact.T_world_car), impact.speed.value
+    speed, obstacle = impact.speed.value, impact.obstacle
+    if obstacle.kind == "pole":
+        across = geom.transform(geom.invert(impact.T_world_car), np.asarray(obstacle.T_world)[:3, 3])[1]
+        overlap = abs(float(across / car.nodes[:, 1].max()))
+    else:
+        overlap = obstacle.overlap(car, impact.T_world_car)
     clock, kinetic = course.signals["energy:kinetic"]
     kg = (
         2 * float(np.interp(0.0, clock, kinetic)) / speed**2
     )  # the parts of a deck do not tell all that is glued on to them
-    return Setting(speed, round(overlap, 3), impact.obstacle.kind, impact.change.get(RAILS, 1.0), round(kg, 1))
+    return Setting(speed, round(overlap, 3), obstacle.kind, impact.change.get(RAILS, 1.0), round(kg, 1))
 
 
 def digest(car: Structure, impact: Impact, course: Course) -> Digest:

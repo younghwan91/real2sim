@@ -92,6 +92,7 @@ function inverse(grows, other, value, count) {
   return other ? other[low] * (1 - share) + other[high] * share : low + share;
 }
 
+const AXES = /** @type {const} */ (["speed_mps", "overlap", "thickness"]);
 const FAMILY = /** @type {Record<string, string>} */ ({ wall: "wall", block: "wall", pole: "pole" }); // a wall is a block that all of the front hits
 
 export class Small {
@@ -109,9 +110,8 @@ export class Small {
   /** How much each of these runs counts at a setting. They add up to 1, and a run at its own setting counts alone. `far` is 0 at a run and about 1
    * where they say nothing. @param {{run: Run, i: number}[]} among @param {Setting} setting */
   weights(among, setting) {
-    const axes = /** @type {("speed_mps" | "overlap" | "thickness")[]} */ (setting.obstacle === "pole" ? ["speed_mps", "thickness"] : ["speed_mps", "overlap", "thickness"]);
-    const middle = axes.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / among.length);
-    const place = (/** @type {Setting} */ its) => axes.map((name, axis) => (its[name] - middle[axis]) / this.reach[name]);
+    const middle = AXES.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / among.length);
+    const place = (/** @type {Setting} */ its) => AXES.map((name, axis) => (its[name] - middle[axis]) / this.reach[name]);
     const [at, here, n] = [among.map(({ run }) => place(run.setting)), place(setting), among.length];
     const right = [...at.map((one) => alike(one, here)), 1];
     const found = solve(

@@ -22,7 +22,7 @@ STEP = 0.002  # m between two rows of the tables over the way
 LEAST = 1e-3  # a weight below this is none
 SHARES = np.linspace(0, 1, 51)  # of the way until the standstill
 FAMILY = {"wall": "wall", "block": "wall", "pole": "pole"}  # a wall is a block that all of the front hits
-AXES = {"wall": ("speed_mps", "overlap", "thickness"), "pole": ("speed_mps", "thickness")}
+AXES = ("speed_mps", "overlap", "thickness")
 REACH = {"speed_mps": 14.0, "overlap": 0.35, "thickness": 0.6}  # how far a run tells something about others
 
 
@@ -80,34 +80,41 @@ class Small:
         self.runs, self.reach = [Run(its) for its in runs], reach or REACH
 
     def weights(self, among: list[int], setting: Setting) -> tuple[np.ndarray, float]:
-        """How much each of these runs counts at a setting. They add up to 1, and a run at its own setting counts alone. The second number is 0 at a
-        run and about 1 where they say nothing."""
-        axes = AXES[FAMILY[setting.obstacle]]
-        reach = np.array([self.reach[name] for name in axes])
-        at = np.array([[getattr(self.runs[i].setting, name) for name in axes] for i in among]) / reach
-        here = np.array([getattr(setting, name) for name in axes]) / reach
-        middle, n = at.mean(0), len(among)
-        system = np.ones((n + 1, n + 1))
-        system[:n, :n] = _alike(at[:, None] - middle, at[None] - middle) + 1e-6 * np.eye(n)
-        system[n, n] = 0
-        right = np.r_[_alike(at - middle, here - middle), 1.0]
-        found = np.linalg.solve(system, right)
-        return found[:n], float(np.sqrt(max(0.0, _alike(here - middle, here - middle) - right @ found)))
+        """How much each of these runs counts at a setting, and how far they are from it, see `weigh`."""
+        weights, far = weigh(placed([self.runs[i].setting for i in among], self.reach), placed([setting], self.reach))
+        return weights[0], float(far[0])
 
     def at(self, setting: Setting) -> Crash:
         return Crash(self, setting)
+
+
+def placed(settings: list[Setting], reach: dict[str, float]) -> np.ndarray:
+    """(n, 3) settings as points: at a distance of 1 one run says little about another."""
+    return np.array([[getattr(its, name) / reach[name] for name in AXES] for its in settings])
+
+
+def weigh(runs: np.ndarray, asked: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """How much each of the runs (n, 3) counts at the points asked for (q, 3): (q, n) weights. They add up to 1, and a run at its own point counts
+    alone. And (q,) how far the runs are: 0 at a run, about 1 where they say nothing."""
+    middle, n = runs.mean(0), len(runs)
+    runs, asked = runs - middle, asked - middle
+    system = np.ones((n + 1, n + 1))
+    system[:n, :n] = _alike(runs[:, None], runs[None]) + 1e-6 * np.eye(n)
+    system[n, n] = 0
+    right = np.c_[_alike(asked[:, None], runs[None]), np.ones(len(asked))]
+    found = np.linalg.solve(system, right.T).T
+    return found[:, :n], np.sqrt(np.maximum(0.0, _alike(asked, asked) - (right * found).sum(1)))
 
 
 def between(setting: Setting, others: list[Setting]) -> bool:
     """Whether a setting is a mixture of others: beyond them nobody should answer."""
     from scipy.optimize import nnls
 
-    axes = AXES[FAMILY[setting.obstacle]]
     family = [its for its in others if FAMILY[its.obstacle] == FAMILY[setting.obstacle]]
     if not family:
         return False
-    at = np.array([[getattr(its, name) / REACH[name] for name in axes] + [1.0] for its in family]).T
-    return nnls(at, np.array([getattr(setting, name) / REACH[name] for name in axes] + [1.0]))[1] < 1e-3
+    at, here = (np.c_[placed(some, REACH), np.ones(len(some))].T for some in (family, [setting]))
+    return nnls(at, here[:, 0])[1] < 1e-3
 
 
 class Crash:

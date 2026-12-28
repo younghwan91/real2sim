@@ -9,7 +9,7 @@ from real2sim.crash.lab.plan import KMH, beside_the_rail, impact, plan
 
 @pytest.fixture(scope="module")
 def planned(car):
-    return plan(car)
+    return plan(car, 15.0)
 
 
 def test_every_beginning_of_the_list_leaves_less_unknown(planned):
@@ -20,8 +20,14 @@ def test_every_beginning_of_the_list_leaves_less_unknown(planned):
 def test_the_real_crashes_come_first_and_the_checks_among_the_others(planned):
     uses = [run.use for run in planned.runs]
     assert uses[:3] == ["real"] * 3 and [run.test for run in planned.runs[:3]] == ["5677", "6069", "7145"]
-    assert 15 <= len(uses) <= 25 and uses.count("check") >= 4 and uses[-1] == "learn"
+    assert 15 <= len(uses) <= 25 and uses.count("check") >= 4
     assert len({run.name for run in planned.runs}) == len(uses)
+
+
+def test_more_money_makes_the_same_list_longer(car, planned):
+    longer = plan(car, 25.0)
+    assert longer.runs[: len(planned.runs)] == planned.runs and len(longer.runs) > len(planned.runs) + 5
+    assert sum(run.usd for run in planned.runs) <= 15.0 < sum(run.usd for run in longer.runs) <= 25.0
 
 
 def test_the_block_just_misses_the_second_rail_and_just_hits_it(car):
@@ -36,6 +42,8 @@ def test_the_engine_is_told_what_the_plan_says(car, crash, planned):
         told = impact(car, film, run)
         assert not told.check() and told.speed.value == run.setting.speed_mps and told.end_s == run.end_s
         assert told.obstacle.kind == run.setting.obstacle
-        if run.setting.obstacle != "pole":
+        if run.setting.obstacle == "pole":
+            assert told.obstacle.T_world[1][3] == pytest.approx(run.setting.overlap * car.nodes[:, 1].max())
+        else:
             assert told.obstacle.overlap(car, told.T_world_car) == pytest.approx(run.setting.overlap, abs=0.01)
         assert told.change == ({RAILS: run.setting.thickness} if run.setting.thickness != 1 else {})

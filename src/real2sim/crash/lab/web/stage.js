@@ -7,6 +7,8 @@ import { Passes, Piece } from "./patches.js";
 
 const FOV = 30; // degrees, up and down
 const RAD = Math.PI / 180;
+const WHOLE = 1.3; // width over height of a picture into which all of the car fits; a narrower one is taken from farther away
+const [SLOW_MS, PATIENCE, LEAST] = [30, 12, 0.75]; // so many pictures in a row that take longer: fewer pixels, but not less than this
 
 /** @type {Record<string, import("./orbit.js").Look>} */
 export const LOOKS = {
@@ -61,6 +63,9 @@ export class Stage {
     this.film = /** @type {{K: number[][], size: number[], T_car_cam: number[][]} | null} */ (null); // the camera to look through, if not from anywhere
     this.waiting = 0;
     this.moved = false;
+    this.sharp = Math.min(devicePixelRatio, 2);
+    this.last = 0; // ms, the picture before
+    this.slow = 0; // pictures in a row that took long
     new ResizeObserver(() => this.fit()).observe(place);
     this.fit();
   }
@@ -95,7 +100,7 @@ export class Stage {
   add(file, moves) {
     const piece = new Piece(file, moves, this.shared, this.glass);
     this.pieces.push(piece);
-    this.scene.add(...piece.meshes);
+    this.scene.add(piece.solid, piece.clear, piece.ghost);
   }
 
   /** @param {{kind: string, size_m: number[], y: number, x: number}} its */
@@ -125,7 +130,7 @@ export class Stage {
   fit() {
     const [wide, high] = [this.place.clientWidth, this.place.clientHeight];
     if (!wide || !high) return;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.sharp);
     this.renderer.setSize(wide, high, false);
     this.camera.aspect = wide / high;
     this.ask();
@@ -133,19 +138,33 @@ export class Stage {
 
   /** Draw once before the next picture of the screen, however often it is asked for. */
   ask() {
-    this.waiting ||= requestAnimationFrame(() => {
+    this.waiting ||= requestAnimationFrame((now) => {
       this.waiting = 0;
+      this.keep_pace(now);
       this.draw();
     });
   }
 
+  /** A weak graphics card gets fewer pixels, so that the car still follows the finger. @param {number} now ms */
+  keep_pace(now) {
+    const took = now - this.last;
+    this.last = now;
+    if (took > 250) return; // nobody asked for a while
+    this.slow = took > SLOW_MS ? this.slow + 1 : 0;
+    if (this.slow < PATIENCE || this.sharp <= LEAST) return;
+    this.sharp = Math.max(LEAST, this.sharp * 0.75);
+    this.slow = 0;
+    this.fit();
+  }
+
   draw() {
     if (this.moved) for (const piece of this.pieces) this.passes.run(piece);
+    for (const { ghost } of this.pieces) ghost.visible = this.shared.peel.value > 0;
     this.moved = false;
     const { camera } = this;
     if (this.film) this.as_film(camera);
     else {
-      this.orbit.place(camera, Math.max(1, 1.5 / camera.aspect));
+      this.orbit.place(camera, Math.max(1, WHOLE / camera.aspect));
       camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld();

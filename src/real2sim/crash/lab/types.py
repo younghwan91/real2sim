@@ -17,7 +17,7 @@ class Setting:
     """What one can change on the page."""
 
     speed_mps: float
-    overlap: float  # share of the car's width that is hit
+    overlap: float  # share of the car's width that is hit; of a pole where it stands, 0 the middle of the car and 1 its left side
     obstacle: str  # wall | pole | block
     thickness: float = 1.0  # of the sheets of the front rails, times what it is
     kg: float = 0.0  # of the car with its load
@@ -32,10 +32,10 @@ class Planned:
     use: str  # learn | check | real: a real car was crashed like this
     why: str
     end_s: float
+    usd: float
     core_hours: float
     unknown: float  # what is then left unknown of the page's settings, 0 to 1
-    yaw_deg: float = 0.0  # by which the car runs askew
-    test: str = ""  # its number at NHTSA
+    test: str = ""  # the number that a real crash like this has at NHTSA
 
 
 @dataclass

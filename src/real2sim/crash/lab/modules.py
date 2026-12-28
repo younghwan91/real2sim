@@ -20,14 +20,19 @@ RUNS = tuple(f"run{number:02d}" for number in range(1, MOST + 1))
     "crash.lab.plan",
     inputs={"structure": Structure},
     outputs={"plan": Plan},
+    params={"usd": 15.0},  # where the list ends
     runtime=Runtime(cpu=1.0, memory_gb=2.0),
 )
 def plan(job: Job) -> None:
     from .plan import plan
 
-    made = plan(job.load("structure"))
+    made = plan(job.load("structure"), job.params["usd"])
     job.save("plan", made)
-    job.note(runs=len(made.runs), core_hours=round(sum(run.core_hours for run in made.runs)))
+    job.note(
+        runs=len(made.runs),
+        usd=round(sum(run.usd for run in made.runs), 2),
+        core_hours=round(sum(run.core_hours for run in made.runs)),
+    )
 
 
 @module(
@@ -99,7 +104,6 @@ def reduce(job: Job) -> None:
         "tests": [],  # crashes of a real car: id, speed_mps, overlap, obstacle, kg, sealed, measured {shorter, hardest, feet, stopped}
         "test": "",  # the id of the one that the film shows
         "credit": [],  # lines that name whose car and film it is
-        "pole": {"size_m": 0.254, "y": 0.0},  # how thick it is, and where it stands across the car
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
 )
@@ -108,7 +112,7 @@ def export(job: Job) -> None:
 
     want, folder = job.params, job.scratch / "page"
     (folder / "data").mkdir(parents=True, exist_ok=True)
-    about = {"tests": want["tests"], "credit": want["credit"], "pole": want["pole"]}
+    about = {"tests": want["tests"], "credit": want["credit"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
             "test": want["test"]

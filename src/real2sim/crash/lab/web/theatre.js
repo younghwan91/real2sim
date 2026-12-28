@@ -8,7 +8,7 @@ import { Film } from "./film.js";
 import { Numbers } from "./numbers.js";
 import { Segmented } from "./parts.js";
 import { LOOKS } from "./stage.js";
-import { about, at, bent, come, crash, cut, language, open, peel, setting, t, trouble, view } from "./state.js";
+import { about, bent, come, crash, cut, from_left, known, open, peel, setting, t, told, trouble, view } from "./state.js";
 
 const TURN = 0.12; // rad for a press of a key
 const PLACES = ["corner", "side", "front", "above", "below"];
@@ -35,11 +35,12 @@ export function Theatre() {
   const places = [...PLACES, ...(film ? ["film"] : [])].map((name) => ({ value: name, say: t(name) }));
   const beside = view.value === "film" && film;
   return html`
-    <div class=${`stage lab-stage${beside ? " beside" : ""}`}>
+    <div class=${`stage lab-stage${beside ? " beside" : ""}${known() === "unknown" ? " unknown" : ""}`}>
       ${beside && html`<${Film} film=${film} />`}
       <div ref=${place} class="lab-car" tabindex="0" role="group" aria-label=${t("stage")} onKeyDown=${key}><canvas></canvas></div>
       <${Numbers} />
       ${bent.value && html`<${Scale} />`}
+      <${Sentence} />
       ${trouble.value ? html`<p class="lab-wait" role="alert">${t(trouble.value)}</p>` : come.value < 1 && html`<p class="lab-wait" role="status">${t(come.value ? "loading_more" : "loading")} <progress max="1" value=${come.value}></progress></p>`}
       <div class="lab-views"><${Segmented} label=${t("views")} options=${places} value=${view.value} onChange=${(/** @type {string} */ to) => (view.value = to)} /></div>
     </div>
@@ -72,9 +73,8 @@ const POLE_M = 1.8; // height
 function stand() {
   const [stage, now] = [open.value, setting.value];
   if (!stage) return;
-  const { pole, car } = about.value;
-  const { front, left, right } = car;
-  if (now.obstacle === "pole") stage.stand({ kind: "pole", size_m: [pole.size_m, POLE_M], x: front, y: pole.y });
+  const { front, left, right, pole } = about.value.car;
+  if (now.obstacle === "pole") stage.stand({ kind: "pole", size_m: [pole, POLE_M], x: front, y: now.overlap * left });
   else if (now.overlap >= 1) stage.stand({ kind: "wall", size_m: [0.5, 3.6, 1.5], x: front, y: 0 });
   else stage.stand({ kind: "block", size_m: [0.5, BLOCK_M, 1.5], x: front, y: left - now.overlap * (left - right) + BLOCK_M / 2 });
 }
@@ -85,8 +85,21 @@ function look() {
   stage.orbit.taken = () => (view.value = "");
   stage.film = view.value === "film" ? about.value.film : null;
   const to = LOOKS[view.value];
-  if (to) stage.orbit.go(to, matchMedia("(prefers-reduced-motion: reduce)").matches);
+  if (to) stage.orbit.go(from_left.value ? { ...to, around: -to.around } : to, matchMedia("(prefers-reduced-motion: reduce)").matches);
   else stage.ask();
+}
+
+/** What comes of a change, said as a film says it: below the picture, until the car drives off again. */
+function Sentence() {
+  const now = crash.value;
+  if (!told.value || !now) return html`<p class="lab-said" role="status"></p>`;
+  const { speed_mps, overlap, obstacle } = now.setting;
+  const speed = t("speed_unit", { n: Math.round(speed_mps * 3.6) });
+  const how = obstacle === "pole" ? t("into_pole", { speed }) : overlap < 1 ? t("into_block", { speed, share: Math.round(overlap * 100) }) : t("into_wall", { speed });
+  if (known() === "unknown") return html`<p class="lab-said" role="status">${how} ${t("said_unknown")}</p>`;
+  const { shorter, feet } = now.numbers();
+  const [cm, left, all] = [shorter, feet, now.value("feet", 0)].map((m) => Math.round(m * 100));
+  return html`<p class="lab-said" role="status">${how} ${t("said_shorter", { cm })} ${left < all ? t("said_feet", { left, all }) : t("said_feet_whole")}</p>`;
 }
 
 const STEPS = [0, 5, 20, 40]; // percent

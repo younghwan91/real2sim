@@ -11,7 +11,7 @@ const START_MS = 600; // one sees the car before it drives off
 /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas */
 export async function begin(place, canvas) {
   const its = await (await fetch(`${DATA}lab.json`)).json();
-  start(its.home);
+  start(its.runs);
   about.value = its;
   const stage = new Stage(place, canvas, its.parts);
   const tables = (await bring(`${DATA}runs.bin`)).arrays;

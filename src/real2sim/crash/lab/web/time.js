@@ -3,7 +3,7 @@
 import { html } from "htm/preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "./parts.js";
-import { at, BEFORE_S, crash, playing, SLOWER, slower, t } from "./state.js";
+import { at, BEFORE_S, crash, playing, SLOWER, slower, t, told } from "./state.js";
 
 const GRAVITY = 9.81;
 const AFTER_S = 0.05; // the car springs back and comes to rest
@@ -18,13 +18,14 @@ export function Time() {
   useEffect(run, []);
   const now = crash.value;
   const [begins, ends] = [-BEFORE_S, over()];
-  const says = at.value < 0 ? t("before_touch") : t("after_touch", { n: Math.round(at.value * 1000) });
+  const says = t("moment", { n: String(Math.round(at.value * 1000)).replace("-", "\u2212") });
   const moments = now ? [{ t: 0, say: "touches" }, { t: now.hardest().t, say: "hardest_moment" }, { t: now.stopped, say: "stands" }] : [];
   const seek = (/** @type {number} */ to) => {
     playing.value = false;
     at.value = to;
   };
   const press = () => {
+    told.value = false;
     if (!playing.value && at.value >= ends - 1e-4) at.value = begins;
     playing.value = !playing.value;
   };

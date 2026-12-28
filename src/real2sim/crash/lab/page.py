@@ -4,7 +4,7 @@
     patches-<piece>.bin      vertices at rest, faces, and how the knots of each patch move them, see patches.py
     run-<run>-<piece>.bin    the knots of one run at the rows of its digest
     runs.bin                 for every run its rows: time, way and place of the cabin; and its curves over time
-    film.mp4                 the real film, see film.py
+    film.mp4, film.jpg       the real film, and one picture of it, see film.py
 
 The outside of the car is the first piece, so that something is to be seen before the rest has come. The programs lie beside `data/`, and what others
 wrote for them under `lib/`, so that the folder is whole.
@@ -25,6 +25,7 @@ from .digest import HZ
 from .drawn import depths, drawn
 from .library import PIECES
 from .patches import STEP_M, VALUE_M, Patches
+from .plan import POLE_M
 from .small import REACH
 from .types import Library
 
@@ -33,7 +34,7 @@ UNKNOWN = 0.75  # `far` from which on the page says that it does not know
 
 
 def write(folder: Path, car: Structure, library: Library, about: dict[str, Any]) -> dict[str, Any]:
-    """`about` goes into lab.json as it is: `credit`, `tests`, `film`, `pole`."""
+    """`about` goes into lab.json as it is: `credit`, `tests`, `film`."""
     shutil.copytree(WEB, folder, dirs_exist_ok=True)
     (folder / "index.html").write_text(
         (WEB / "index.html").read_text().replace("%imports%", json.dumps({"imports": libraries.into(folder)}))
@@ -49,14 +50,11 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
         "pieces": [{"name": name, "file": f"patches-{name}.bin"} for name in PIECES],
         "parts": [{"name": its.name, "look": its.look, "depth": int(deep[row])} for row, its in enumerate(car.parts)],
         "runs": library.runs,
-        "home": {
-            key: library.runs[0][key] for key in ("speed_mps", "overlap", "obstacle", "thickness", "kg")
-        },  # with which the page opens
         "curves_hz": HZ,
         "reach": REACH,
         "unknown": UNKNOWN,
         "off": library.errors.get("off", {}),
-        "car": {"front": front, "left": left, "right": right},
+        "car": {"front": front, "left": left, "right": right, "pole": POLE_M[0]},
         "bytes": sizes,
     } | about
     (data / "lab.json").write_text(json.dumps(said, indent=1) + "\n")
