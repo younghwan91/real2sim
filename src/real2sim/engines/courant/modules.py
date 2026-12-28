@@ -20,6 +20,7 @@ RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
 INPUTS = {"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive}
 PARAMS = {
     "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
+    "parameters": {},  # of the deck that this run sets otherwise than its makers, such as the switches of their dummies
     "step_us": None,  # None: the makers'. With a smaller one fewer nodes are made heavier, and it takes longer
     "ranks": 64,  # processes, two on each core of `runtime`, for each has two threads
     "hours": 0.75,  # after so long it stops where it is, and `state` goes on
@@ -103,7 +104,7 @@ def _compute(job: Job, settling: bool) -> _Done:
     began, folder, params = time.monotonic(), job.scratch, job.params
     structure, impact, stopped = job.load("structure"), job.load("impact"), job.load("state")
     springs = {int(number): force for number, force in params["springs"].items()}
-    planned = plan.write(folder, job.load("deck").file, structure, impact, springs)
+    planned = plan.write(folder, job.load("deck").file, structure, impact, springs, params["parameters"])
     if stopped:
         state = take_up(stopped.file, folder)
     else:

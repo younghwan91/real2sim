@@ -27,14 +27,16 @@ class Plan:
 
 
 def write(
-    folder: Path, archive: Path, structure: Structure, impact: Impact, springs: dict[int, float],
+    folder: Path, archive: Path, structure: Structure, impact: Impact, springs: dict[int, float], parameters: dict[str, float],
     times: settling.Times = settling.TIMES,
 ) -> Plan:  # fmt: skip
-    """The files of the run into `folder`. `springs`: see `deck.springs`; `times`: of the settling, if the car has to."""
+    """The files of the run into `folder`. `springs`: see `deck.springs`; `parameters`: see `deck.set_parameters`; `times`: of the settling, if the
+    car has to."""
     car, speed = deck.read(archive), 1e3 * impact.speed.value
     going = deck.Going(speed * np.cos(impact.askew), speed * np.sin(impact.askew), True)
     deck.load(car, impact.load)
     deck.springs(car, springs)
+    deck.set_parameters(car, parameters)
     factors = {
         what: dict(zip((p.id for p in structure.parts), f.tolist())) for what, f in impact.factors(structure).items()
     }
@@ -60,7 +62,7 @@ def write(
         car.step,
         its_kg,
         {"gap_mm": round(speed * touch, 3), "touch_after_start_ms": round(1e3 * touch, 4), "settled": bool(impact.stance),
-         "springs_n": {str(number): force for number, force in springs.items()}},
+         "springs_n": {str(number): force for number, force in springs.items()}, "parameters": parameters},
         times if impact.stance else None,
     )  # fmt: skip
 

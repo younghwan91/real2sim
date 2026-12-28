@@ -4,7 +4,7 @@ import pytest
 
 from real2sim.contract import Refused
 from real2sim.engines.courant.cards import Card, number
-from real2sim.engines.courant.deck import Car, Going, started
+from real2sim.engines.courant.deck import Car, Going, set_parameters, started
 
 
 def around(share: str, held: str) -> Car:
@@ -31,3 +31,18 @@ def test_a_car_begins_as_it_comes_whatever_its_deck_says():
         body, _, wheels, axis = started(rolls, going).lines
         assert [number(body, k) for k in range(6)] == [11, 1, 0, 9000, 1500, 0]
         assert [number(wheels, k) for k in range(6)] == [12, 1, spin, 9000, 1500, 0] and axis == rolls.lines[3]
+
+
+def test_the_makers_own_parameters_can_be_set_and_others_cannot():
+    car = Car(
+        [],
+        [
+            Card("*PARAMETER", ["R DUM_1          1.0"]),
+            Card("*PARAMETER", ["R DUM_2          1.0", "R VEL_1     15646.40"]),
+        ],
+    )
+    set_parameters(car, {"DUM_2": 0.6395})
+    assert [line.split() for card in car.around for line in card.lines] == [["R", "DUM_1", "1.0"], ["R", "DUM_2", "0.6395"], ["R", "VEL_1", "15646.40"]]  # fmt: skip
+    assert number(car.around[1].lines[0], 1) == 0.6395
+    with pytest.raises(Refused, match="no_parameter"):
+        set_parameters(car, {"DUM_3": 1.0})

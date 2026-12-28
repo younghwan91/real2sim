@@ -349,6 +349,24 @@ def load(car: Car, loads: list[Load], reach: float = 100.0) -> None:
         car.loads.append(Card("*ELEMENT_MASS", lines))
 
 
+def set_parameters(car: Car, values: dict[str, float]) -> None:
+    """Gives parameters that the makers left open another value than theirs, such as the switches of their dummies."""
+    lines = [
+        (card, k, line[2:10].strip())
+        for card in car.around
+        if card.keyword == "*PARAMETER"
+        for k, line in enumerate(card.lines)
+    ]
+    if unknown := set(values) - {name for _, _, name in lines}:
+        raise Refused(
+            "no_parameter",
+            f"the deck has {', '.join(name for _, _, name in lines)}, and not {', '.join(sorted(unknown))}",
+        )
+    for card, k, name in lines:
+        if name in values:
+            card.lines[k] = f"{card.lines[k][:10]}{values[name]:10.7g}"
+
+
 def springs(car: Car, forces: dict[int, float]) -> None:
     """Sets the force, N, that a spring of the suspension has at the length at which it stands in the deck, by the number of its curve: the
     curve's level stretch. It is the same as another free length."""
