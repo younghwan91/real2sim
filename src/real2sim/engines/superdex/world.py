@@ -486,6 +486,7 @@ class World:
                 table[i] = at(x - kept * beside[i + end], soft_t).astype(np.float32)
         pulls = at(np.asarray(ends).reshape(steps + 1, -1), clock).reshape(len(clock), len(hands), 7)
         edges = {i: scene.cover0[i][f[:, [1, 2, 0]]] - scene.cover0[i][f] for i, f in scene.cover_faces.items()}
+        spread = lambda x: (1e3 * np.quantile(np.linalg.norm(x, axis=1), (0.5, 0.95, 1))).round(2).tolist()
         settings = dataclasses.asdict(self.settings) | {
             "dt": dt, "integrator": "backward euler", "unsolved_share": round(unsolved / steps, 4),
             "support": "as given" if scene.support else "endless", "cells": "tetrahedra with one strain each",
@@ -494,7 +495,7 @@ class World:
                 i: round(1e3 * float(np.median(np.linalg.norm(e, axis=2))) / 2**self.settings.finer, 1) for i, e in edges.items()
             },
             "start": {"shapes_at_most": ROUNDS, "sag_m": CLOSE, "calm_m": CALM, "step_s": STILL},
-            "start_beside_mm": {i: round(1e3 * float(np.linalg.norm(x, axis=1).max()), 2) for i, x in beside.items()},
+            "start_beside_mm": {i: spread(x) for i, x in beside.items()},  # half of the nodes, 95 % and the farthest one
         }  # fmt: skip
         return Rollout(
             clock, pos, quat, at(overlap, clock),
