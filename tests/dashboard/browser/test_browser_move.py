@@ -192,7 +192,8 @@ def test_a_ball_is_moved_a_can_is_put_in_and_the_exact_run_agrees(page: Page, ba
     page.locator(".move-stage").focus()
     for key in ("ArrowLeft", "ArrowLeft", "ArrowUp"):
         page.keyboard.press(key)
-    page.get_by_role("button", name="Pause").wait_for()  # let go by itself, it falls and time goes on
+    page.keyboard.press("Enter")  # it hangs in the air at the start: nobody but us lets it go
+    page.get_by_role("button", name="Pause").wait_for()
     page.get_by_role("button", name="Compute exactly").click()
     page.get_by_role("heading", name="Live and exact").wait_for(timeout=60_000)
     page.get_by_text("both end at the same place").wait_for()

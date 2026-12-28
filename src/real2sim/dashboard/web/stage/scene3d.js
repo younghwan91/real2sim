@@ -89,7 +89,7 @@ export class Scene3D {
 
     this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
     this.ground = new Ground([]); // what stands still and can hold a thing, from above
-    this.walls = /** @type {{normal: THREE.Vector3, point: THREE.Vector3}[]} */ ([]);
+    this.walls = /** @type {{id: string, normal: THREE.Vector3, point: THREE.Vector3, mesh?: THREE.Mesh}[]} */ ([]);
     this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
@@ -102,6 +102,7 @@ export class Scene3D {
   furnish(meshes) {
     const { room } = this.world;
     const flat = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
+      id,
       normal: new THREE.Vector3(...chart[0]).cross(new THREE.Vector3(...chart[1])).normalize(),
       point: new THREE.Vector3().fromArray(meshes[id].arrays.position),
     }));
@@ -109,8 +110,8 @@ export class Scene3D {
     for (const { normal, point } of this.walls) if (this.middle.clone().sub(point).dot(normal) < 0) normal.negate();
     this.stand("support", table(this.middle, this.walls), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
     for (const its of room.things) {
-      const geometry = drawn(meshes[its.id]);
-      this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
+      const mesh = this.stand(its.id, drawn(meshes[its.id]), its, { gloss: 0, soft: 3, clear: 5e-3 });
+      for (const wall of this.walls) if (wall.id === its.id) wall.mesh = mesh;
     }
     // Once: how far the film's camera could see
     this.room.overrideMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...DEPTH, side: THREE.DoubleSide });
@@ -155,6 +156,7 @@ export class Scene3D {
     const mesh = new THREE.Mesh(geometry, look);
     this.surfaces.push({ mesh, look, change: this.shade.lit({ ...CHANGE, ...surface }) });
     this.room.add(mesh);
+    return mesh;
   }
 
   // --- the things ---
@@ -288,13 +290,16 @@ export class Scene3D {
     this.stale = true;
   }
 
-  /** Where the eye stands. @param {THREE.Matrix4} pose world from eye; `film` itself is the film's camera */
+  /** Where the eye stands. From behind a wall is not there: it would hide everything. @param {THREE.Matrix4} pose world from eye; `film` itself is the
+   * film's camera */
   look(pose) {
     this.tells.apart.value = pose === this.film ? 0 : 1;
     this.eye.matrixWorld.copy(pose);
     this.eye.matrixWorldInverse.copy(pose).invert();
     this.eye.projectionMatrix.copy(this.lens);
     this.eye.projectionMatrixInverse.copy(this.lens).invert();
+    const here = new THREE.Vector3().setFromMatrixPosition(pose);
+    for (const { normal, point, mesh } of this.walls) if (mesh) mesh.visible = here.clone().sub(point).dot(normal) > 0;
     this.stale = true;
   }
 
@@ -338,7 +343,8 @@ export class Scene3D {
     for (const { mesh, look } of this.surfaces) mesh.material = look;
 
     renderer.setRenderTarget(null);
-    renderer.setClearColor(new THREE.Color(...tells.stage.value.toArray()), 1);
+    const { x, y, z } = tells.stage.value;
+    renderer.setClearColor(new THREE.Color().setRGB(x, y, z, THREE.SRGBColorSpace), 1); // it is a display value, as the shaders have it
     renderer.clear();
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
