@@ -61,7 +61,7 @@ the video, take a block out of the row and let it go, vary one number and see wh
 takes rows of equal boxes so far that a turning stick tips over, and it has not been proven on a stranger's video. What costs money starts only after its price and a second press.
 
 <p align="center">
-  <img alt="Four views of the page: the video and its simulation with a line between them that can be dragged; the same scene live, with its things to take and move; one number varied through a range; the place where a new video is dropped" src="docs/media/dashboard.jpg" width="960">
+  <img alt="Four views of the page: the first page, with the place for a new video, what works today and the scenes; a video and its simulation with a line between them that can be dragged; the same scene live, with its things to take and move; the grip of the blocks varied through a range, and the value that comes nearest to the video" src="docs/media/dashboard.jpg" width="960">
 </p>
 
 <p align="center"><sub>Recording in the pictures: scene <code>block-domino</code> of the same benchmark, © 2024 DeepMind Technologies Limited, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>;
