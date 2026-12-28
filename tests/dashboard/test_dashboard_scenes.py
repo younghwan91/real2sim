@@ -138,6 +138,23 @@ def test_what_was_not_made_is_said_until_it_is_made(page: TestClient, runs: Path
     assert job not in shown(page)
 
 
+def test_a_job_that_cannot_be_read_breaks_nothing(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = "mine-20261228T050000.000Z"
+    (runs / job).mkdir()
+    (runs / job / "job.json").write_text("{")
+    assert list(shown(page)) == [SCENE]
+    monkeypatch.setattr(jobs, "running", lambda _: job)
+    assert shown(page)[job]["title"]["en"] == "Mine"
+
+
+def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert shown(page)[SCENE]["title"]["en"] == "Drawn"
+    monkeypatch.setattr(drafts, "title", lambda _: {"en": "My cat", "ko": "My cat"})
+    assert shown(page)[SCENE]["title"]["en"] == page.get(f"/api/scenes/{SCENE}").json()["title"]["en"] == "My cat"
+
+
 def test_what_somebody_stopped_or_forgot_did_not_fail(
     page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

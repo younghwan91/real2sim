@@ -82,6 +82,18 @@ def test_what_happens_and_when(ruler: Ruler, run: Rollout, case: Case) -> None:
     assert all(set(fact["say"]) == {"en", "ko"} and set(fact["measured_by"]) == {"en", "ko"} for fact in facts.values())
 
 
+def test_nothing_falls_is_a_number_as_well(ruler: Ruler, run: Rollout, case: Case) -> None:
+    stands = dataclasses.replace(
+        run,
+        pos={i: x[:1].repeat(len(x), 0) for i, x in run.pos.items()},
+        quat={i: x[:1].repeat(len(x), 0) for i, x in run.quat.items()},
+    )
+    facts = {fact["id"]: fact for fact in ruler.facts(stands, case, run)}
+    assert (facts["fall"]["value"], facts["fall"]["real"]) == (0, 6) and facts["first_falls"]["value"] is None
+    alone = Ruler(case, ruler.camera, None)
+    assert "fall" not in {fact["id"] for fact in alone.facts(stands, case, stands)}
+
+
 def test_without_anything_from_outside_the_first_two_that_meet_count(
     ruler: Ruler, run: Rollout, case: Case, tmp_path
 ) -> None:

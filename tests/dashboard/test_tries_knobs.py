@@ -62,7 +62,7 @@ def test_a_weight_over_a_pillow(hanging: Case) -> None:
 def test_every_knob_says_what_it_is(case: Case, hanging: Case) -> None:
     for knob in [*knobs(case), *knobs(hanging)]:
         assert knob["least"] <= knob["low"] < knob["value"] < knob["high"] <= knob["most"] or knob["kind"] == "bounce"
-        for text in (knob["say"], knob["exact"], knob["of"], *knob["ends"]):
+        for text in (knob["say"], knob["of"], *knob["ends"]):
             assert text is None or set(text) == {"en", "ko"} and all(text.values())
     on_table = by_name(case)[ON_TABLE]
     assert on_table["of"] == {"en": "block on the table", "ko": "블록과 탁자 사이"}

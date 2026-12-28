@@ -125,14 +125,20 @@ main {
 }
 
 .top {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s-4);
+  gap: var(--s-2) var(--s-4);
   padding-block: var(--s-3);
 }
 
-.top-name {
+.top-where {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+.top-home {
   display: flex;
   align-items: center;
   min-height: var(--control);
@@ -140,10 +146,43 @@ main {
   text-decoration: none;
 }
 
+.top-where > h1 {
+  overflow: hidden;
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-where > h1::before {
+  padding-inline: var(--s-2);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-text);
+  content: "/" / "";
+}
+
 .top-choices {
   display: flex;
+  grid-column: 3;
+  justify-self: end;
   gap: var(--s-1);
   margin-right: calc(-1 * var(--s-3));
+}
+
+@media (width < 900px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .top-choices {
+    grid-column: 2;
+  }
+
+  .top > nav {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 /* The stage: near black in both themes, so that a film looks the same in both. */
@@ -591,6 +630,7 @@ main {
 
 .timeline > ol {
   position: relative;
+  overflow: clip visible; /* for the moment between a new width and new places */
   margin: calc(-1 * var(--s-3)) calc(var(--thumb) / 2) 0;
 }
 
@@ -607,6 +647,7 @@ main {
 
 .timeline li {
   position: absolute;
+  width: max-content; /* whatever is left of the row beside it */
   max-width: calc(100% / var(--count));
 }
 

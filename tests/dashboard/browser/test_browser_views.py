@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 THEMES = ("light", "dark")
 WIDTHS = {1440: (1440, 1024), 390: (390,)}  # opened as -> looked at as
 SHIFT = 0.05
+DRAWN_ANEW = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 SETTLED_MS = 350  # what comes with a short delay on purpose, such as the word that something is loading
 
 
@@ -29,6 +30,7 @@ def test_view(state: State, language: str, chromium: Browser, address: str, scen
             _bring(page, state, scene)
             for width in widths:
                 page.set_viewport_size({"width": width, "height": look.HEIGHTS[width]})
+                page.evaluate(DRAWN_ANEW)
                 for theme in THEMES:
                     page.emulate_media(color_scheme=theme)
                     picture = taken[theme, width] = pictures / f"{state.name}-{language}-{width}-{theme}.png"
@@ -45,6 +47,16 @@ def test_nothing_sticks_out_of_the_smallest_phone(state: State, chromium: Browse
     with look.opened(chromium, address, "en", 360) as (page, _):
         _bring(page, state, scene)
         assert page.evaluate("document.documentElement.scrollWidth") <= 360
+
+
+@pytest.mark.parametrize("state", STATES, ids=lambda state: state.name)
+def test_the_focus_can_be_followed_through(state: State, chromium: Browser, address: str, scene: str) -> None:
+    with look.opened(chromium, address, "en", 1440) as (page, _):
+        _bring(page, state, scene)
+        stops = look.stops(page)
+        assert stops, "nothing can be reached with the Tab key"
+        assert not [stop["of"] for stop in stops if not stop["ring"]], "the focus cannot be seen"
+        assert not [stop["of"] for stop in stops if not stop["inside"]], "the focus is out of sight"
 
 
 def _bring(page: Page, state: State, scene: str) -> None:

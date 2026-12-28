@@ -49,6 +49,18 @@ def test_what_cannot_be_a_number_brings_the_old_one_back(page: Page) -> None:
     expect(friction).to_have_value("0.3")
 
 
+def test_a_number_that_nobody_has_said_yet_is_empty_and_not_wrong(page: Page) -> None:
+    page.goto("/ui")
+    width = page.get_by_role("textbox", name="Width, cm")
+    expect(width).to_have_value("")
+    expect(width).to_have_attribute("aria-invalid", "false")
+    width.press("Tab")
+    expect(width).to_have_value("")
+    width.fill("4.2")
+    width.press("Enter")
+    expect(width).to_have_value("4.2")
+
+
 def test_scrolling_over_a_slider_changes_nothing(phone: Page) -> None:
     phone.goto("/ui")
     line, (_, field) = phone.locator(".rail").nth(1), _slider(phone, "How slippery")
@@ -173,6 +185,10 @@ def test_on_a_phone_a_panel_is_a_sheet_that_is_pulled_down(phone: Page) -> None:
         ("{to:으로} 되돌리기", {"to": "0.18"}, "0.18로 되돌리기"),
         ("{to:으로} 되돌리기", {"to": "0.3"}, "0.3으로 되돌리기"),
         ("{usd:이} 듭니다", {"usd": "1.20달러"}, "1.20달러가 듭니다"),
+        ("{thing:을}", {"thing": "ball"}, "ball을"),
+        ("{thing:을}", {"thing": "disc"}, "disc를"),
+        ("{n:을}", {"n": 10}, "10을"),
+        ("{n:은}", {"n": "32\u00a0mm"}, "32\u00a0mm는"),
         ("“{name}”은", {"name": "a.txt"}, "“a.txt”은"),
         ("{a}, {b}", {"a": 1, "b": 2}, "1, 2"),
     ],
