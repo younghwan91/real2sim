@@ -61,31 +61,60 @@ test("what is held does not go into the table", { skip: missing }, () => {
   assert.ok(placeOf(engine, "a")[2] > 0.0378);
 });
 
-test("let go it falls and stands, without a jump", { skip: missing }, () => {
-  const engine = engineOf([block("a", 0, 0)]);
-  engine.hold("a", [0.05, 0.02, 0.045], [1, 0, 0, 0]);
+test("let go it falls and stands, without a jump, and the clock starts", { skip: missing }, () => {
+  const engine = engineOf([block("a", 0, 0), STICK], {}, WAY);
+  engine.hold("a", [0.05, 0.12, 0.045], [1, 0, 0, 0]);
   engine.advance(0.5);
+  assert.equal(engine.sample, 0);
   engine.release();
   engine.advance(1);
   const [x, y, z] = placeOf(engine, "a");
-  assert.ok(Math.hypot(x - 0.05, y - 0.02) < 1e-3 && Math.abs(z - 0.038) < 1e-4);
+  assert.ok(Math.hypot(x - 0.05, y - 0.12) < 1e-3 && Math.abs(z - 0.038) < 1e-4);
   assert.ok(upright(engine, "a") > 0.9999);
-  assert.ok(engine.asleep);
+  assert.equal(engine.sample, 480);
 });
 
-test("while time is stopped only what is held moves, and letting go sets time going again", { skip: missing }, () => {
+test("when the drivers have gone their way and all is at rest there is nothing more to compute", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  engine.play();
+  engine.advance(4);
+  assert.ok(!engine.plays() && !engine.moves());
+  engine.hold("a", [0, 0.1, 0.05], [1, 0, 0, 0]);
+  assert.ok(engine.moves());
+});
+
+test("in stopped time what is let go falls to its place, and nothing else moves", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.seek(1.1);
-  const before = placeOf(engine, "a");
+  const others = () => ["a", "b", "stick"].map((id) => placeOf(engine, id).map((x) => x.toFixed(9)));
+  const before = others();
+  const speeds = engine.save().places.a.slice(7, 13);
   engine.hold("c", [0.07, 0.1, 0.05], [1, 0, 0, 0]);
   engine.advance(1);
-  assert.deepEqual(placeOf(engine, "a").map((x) => x.toFixed(9)), before.map((x) => x.toFixed(9)));
   assert.ok(Math.abs(placeOf(engine, "c")[1] - 0.1) < 1e-3);
-  assert.equal(engine.sample, Math.round(1.1 * 480));
   engine.release();
+  engine.advance(1);
+  assert.ok(Math.abs(placeOf(engine, "c")[2] - 0.038) < 1e-4);
+  assert.deepEqual(others(), before);
+  assert.ok(!engine.moves() && engine.sample === Math.round(1.1 * 480));
+  assert.deepEqual(engine.save().places.a.slice(7, 13), speeds);
+  engine.play();
   engine.advance(0.2);
-  assert.notDeepEqual(placeOf(engine, "a"), before);
-  assert.ok(engine.sample > 1.1 * 480);
+  assert.notDeepEqual(others(), before);
+});
+
+test("back at the start one can put several things in their places before the clock runs", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  engine.seek(0.5);
+  engine.seek(0);
+  for (const [id, x] of [["a", 0.1], ["b", 0.15]]) {
+    engine.hold(id, [x, 0.1, 0.045], [1, 0, 0, 0]);
+    engine.advance(0.5);
+    engine.release();
+    engine.advance(0.5);
+  }
+  assert.equal(engine.sample, 0);
+  assert.ok(Math.abs(placeOf(engine, "a")[0] - 0.1) < 1e-3 && Math.abs(placeOf(engine, "b")[2] - 0.038) < 1e-4);
 });
 
 test("undo comes back to the place, the time and the changes", { skip: missing }, () => {

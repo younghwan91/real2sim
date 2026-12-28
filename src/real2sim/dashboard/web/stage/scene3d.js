@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { bring } from "./bring.js";
+import { Ground } from "./ground.js";
 import { bodies } from "./model.js";
 import { Outline } from "./outline3d.js";
 import { unpack } from "./pack.js";
@@ -87,7 +88,7 @@ export class Scene3D {
     this.marked = { chosen: "", pointed: "" };
 
     this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
-    this.solids = /** @type {THREE.Mesh[]} */ ([]); // of the room: things can stand on them
+    this.ground = new Ground([]); // what stands still and can hold a thing, from above
     this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
@@ -106,8 +107,8 @@ export class Scene3D {
     for (const its of room.things) {
       const geometry = drawn(meshes[its.id]);
       this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
-      if (its.solid) this.solids.push(new THREE.Mesh(geometry, HIT));
     }
+    this.ground = new Ground(room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index })));
     // Once: how far the film's camera could see
     this.room.overrideMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...DEPTH, side: THREE.DoubleSide });
     this.renderer.setRenderTarget(this.seen);
@@ -252,19 +253,12 @@ export class Scene3D {
     return nearest;
   }
 
-  /** The height of the highest thing of the room below a place; the table is 0. @param {number} x @param {number} y */
-  ground(x, y) {
-    this.pointer.set(new THREE.Vector3(x, y, 10), new THREE.Vector3(0, 0, -1));
-    const [first] = this.pointer.intersectObjects(this.solids, false);
-    return Math.max(0, first?.point.z ?? 0);
-  }
-
   /** Places on the table that one sees now, from the middle of the stage outwards. */
   seenPlaces() {
     const shares = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
     const sights = shares.flatMap((y) => shares.map((x) => ({ x, y: 0.25 + 0.7 * y }))).map(({ x, y }) => this.sight(x, y).clone());
     const places = sights.filter(({ direction }) => direction.z < -0.05).map(({ origin, direction }) => origin.addScaledVector(direction, -origin.z / direction.z));
-    return places.filter(({ x, y }) => this.ground(x, y) === 0).map(({ x, y }) => ({ x, y }));
+    return places.filter(({ x, y }) => this.ground.at(x, y) === 0).map(({ x, y }) => ({ x, y }));
   }
 
   /** The part of the stage that a thing takes up. @param {string} id */
