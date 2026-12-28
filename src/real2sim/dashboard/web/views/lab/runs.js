@@ -17,7 +17,7 @@ import { keep, query } from "../../state.js";
  *   nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
 /** @typedef {{id: string, kind: "try" | "sweep", name: string, say: Say[]}} Kept */
 /** @typedef {{scene: string, here: boolean, engine: {name: string, version: string}, made: {seconds: number, usd: number}, at_once: number,
- *   pace: number | null, original: Run, luck: Far | null, measures: {id: Measure, unit: string, from: "film" | "original", say: Say}[],
+ *   pace: number | null, original: Run, luck: Far | null, measured_from: "video" | "original",
  *   drift: number | null, knobs: Knob[], kept: Kept[]}} About `drift`: m between the end of the scene as it is computed today and the run that the
  *   film in Compare was drawn from */
 
@@ -58,7 +58,7 @@ function nearestRun(its) {
 export function open(scene) {
   about.value = range.value = trouble.value = null;
   // The scene as it was runs first; when it is done one knows how long a run takes, and a little later how much of a difference is luck.
-  const settled = (/** @type {About} */ its) => !its.here || (its.pace !== null && (its.luck !== null || its.measures[0].from !== "film"));
+  const settled = (/** @type {About} */ its) => !its.here || (its.pace !== null && (its.luck !== null || its.measured_from === "original"));
   let ends = [follow(`tries?scene=${encodeURIComponent(scene)}`, (its) => (about.value = its), settled)];
   let shows = /** @type {string | null} */ (null);
   const followed = effect(() => {

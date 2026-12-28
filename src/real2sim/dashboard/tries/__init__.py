@@ -50,7 +50,7 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     return {
         "scene": scene, "here": its.here, "engine": {"name": ENGINES.get(name, name), "version": version},
         "made": {"seconds": its.seconds, "usd": its.usd}, "at_once": line.HANDS, "pace": pace,
-        "original": _short(its, as_it_was), "luck": _luck(its, as_it_was), "measures": _measures(its), "drift": _drift(its, as_it_was),
+        "original": _short(its, as_it_was), "luck": _luck(its, as_it_was), "measured_from": "video" if its.ruler.real is not None else "original", "drift": _drift(its, as_it_was),
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
 
@@ -146,7 +146,7 @@ def parts(runs: Path, name: str) -> dict[str, Path]:
     """As `scenes.parts`, for a try that is done."""
     its = _of(runs, name)
     if _state(its, name) != "done":
-        raise Trouble(409, "not_done", "This run is not done yet.", "아직 끝나지 않은 실행입니다.")
+        raise Trouble(409, "not_done", "This try is not done yet.", "아직 끝나지 않은 실험입니다.")
     return parts_of(its, name)
 
 
@@ -244,7 +244,7 @@ def _drift(its: Lab, original: str) -> float | None:
 def _values(knob: Mapping[str, Any], vary: Mapping[str, Any]) -> list[float]:
     count, ends = vary.get("count"), (vary.get("low"), vary.get("high"))
     if not isinstance(count, int) or not MANY[0] <= count <= MANY[1]:
-        raise out_of_range({"en": "the number of runs", "ko": "실행 횟수"}, *MANY)
+        raise out_of_range({"en": "the number of tries", "ko": "실험 횟수"}, *MANY)
     numbers = all(isinstance(end, (int, float)) and knob["least"] <= end <= knob["most"] for end in ends)
     if not numbers or not ends[0] < ends[1]:
         raise out_of_range({"en": "the range", "ko": "범위"}, knob["least"], knob["most"], knob["unit"])
@@ -271,11 +271,6 @@ def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
     far = against.get("real") or against.get("original")
     far = far and {measure: far[measure] for measure in MEASURES}
     return {"id": name, "value": value, "state": _state(its, name), "far": far, "why": _why(name, done)}
-
-
-def _measures(its: Lab) -> list[dict[str, Any]]:
-    which = "film" if its.ruler.real is not None else "original"
-    return [{"id": name, "unit": "m", "from": which, "say": say[which]} for name, say in MEASURES.items()]
 
 
 def _names(its: Lab) -> dict[str, str]:
@@ -305,4 +300,4 @@ def _of(runs: Path, name: str, sweeps: bool = False) -> Lab:
     if NAME.fullmatch(name):
         for file in kept("tries").glob(f"*/{name}.json" if sweeps else f"*/{name}/asked.json"):
             return lab(runs, file.relative_to(kept("tries")).parts[0])
-    raise Trouble(404, "no_such_try", "There is no such run.", "그런 실행이 없습니다.")
+    raise Trouble(404, "no_such_try", "There is no such try.", "그런 실험이 없습니다.")

@@ -32,7 +32,7 @@ LIMITS: dict[str, tuple[float, float, str, Say]] = {
     "scale": (0.2, 5.0, "", {"en": "the size, as a multiple of what it is,", "ko": "크기의 배율"}),
     "speed": (0.1, 10.0, "", {"en": "the speed, as a multiple of what it is,", "ko": "빠르기의 배율"}),
     "gravity": (0.0, 100.0, "m/s²", {"en": "gravity", "ko": "중력"}),
-    "seconds": (SHORTEST, 30.0, "s", {"en": "the length of a run", "ko": "실행 길이"}),
+    "seconds": (SHORTEST, 30.0, "s", {"en": "the length of a try", "ko": "실험 시간"}),
     "size_m": (1e-3, 2.0, "m", {"en": "the size of a new thing", "ko": "새 물건의 크기"}),
     "linvel": (-100.0, 100.0, "m/s", {"en": "the speed at the start", "ko": "시작할 때 빠르기"}),
     "angvel": (-1000.0, 1000.0, "rad/s", {"en": "the turning at the start", "ko": "시작할 때 도는 빠르기"}),

@@ -94,7 +94,7 @@ export function Picture({ scene }) {
         Motion.of(`/api/tries/${id}/motion.bin`, AbortSignal.any([over.signal, late.signal])).then((motion) => {
           sides[side].motion = motion;
           soon();
-        }, (error) => late.signal.aborted || over.signal.aborted || setTrouble(error));
+        }, () => late.signal.aborted || over.signal.aborted || setTrouble({ say: { en: t("lab.no_motion"), ko: t("lab.no_motion") } }));
         return () => late.abort();
       }),
     );

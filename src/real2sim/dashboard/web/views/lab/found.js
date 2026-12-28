@@ -15,7 +15,7 @@ import { named, written } from "./values.js";
 export function Found() {
   const its = range.value;
   if (!its) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
-  const film = about.value?.measures[0].from !== "original";
+  const film = about.value?.measured_from !== "original";
   return html`
     <${Panel} title=${named(its.vary)} onClose=${leave}>
       <${Verdict} its=${its} film=${film} />

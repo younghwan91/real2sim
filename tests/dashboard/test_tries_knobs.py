@@ -207,4 +207,4 @@ def test_a_run_from_the_middle_says_since_when(case: Case) -> None:
     here = {"pos": [0.0, 0.8, 0.1], "quat": [1, 0, 0, 0]}
     middle = {"at": 1.0, "things": {i: here for i in COLOURS}, "gravity": 5.0}
     lines = [line["en"] for line in told(plain(middle, case), case)]
-    assert lines == ["From 1 s of the film on", "Gravity: 9.81 m/s² → 5 m/s²"]  # where all of them are then is no news
+    assert lines == ["From 1 s of the video on", "Gravity: 9.81 m/s² → 5 m/s²"]  # where all of them are then is no news
