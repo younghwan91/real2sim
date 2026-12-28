@@ -2,8 +2,8 @@ name: whole runs
 # Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
 # CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
 #   git push origin HEAD:whole/all && gh run watch
-# whole/pillow runs the recipe with that word in its name alone, whole/pillow/2 as well. A branch that is pushed again goes on from what its last
-# run has finished; a new one begins with an empty store.
+# whole/pillow, or whole/pillow-2, runs only the recipe with that word in its name. A branch that is pushed again goes on from what its last run
+# has finished; a new one begins with an empty store.
 permissions:
   contents: read
 on:
@@ -23,8 +23,8 @@ jobs:
     steps:
       - id: which
         run: |
-          all="synthetic mock-pillow domino-cpu" word=$(cut -d/ -f2 <<< "$GITHUB_REF_NAME")
-          mine=$(tr ' ' '\n' <<< "$all" | grep -- "$word" || tr ' ' '\n' <<< "$all")
+          all="synthetic mock-pillow domino-cpu" word=${GITHUB_REF_NAME#whole/}
+          mine=$(tr ' ' '\n' <<< "$all" | grep -- "${word%%-*}" || tr ' ' '\n' <<< "$all")
           echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
 
   whole:
