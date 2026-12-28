@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from real2sim.contract import Archive, Camera, Clip, Course, Frames, Impact, Structure, call, geom, media
+from real2sim.contract import Archive, Camera, Clip, Course, Frames, Impact, Structure, call, media
 from real2sim.core import clips
 
 CLIP = "nhtsa-yaris-5677"
@@ -67,7 +67,7 @@ def given(out: Path, made: list[Path]) -> None:
             course = course.with_run_up(
                 Structure.load(out / "structure"), told, np.arange(-0.03, course.t[0], 1 / RATE)
             )
-        in_the_film(course, told, measured).save(out / "course")
+        course.into(told, measured).save(out / "course")
         return
     from real2sim.car.modules import read
     from real2sim.crash.modules import mock
@@ -75,19 +75,6 @@ def given(out: Path, made: list[Path]) -> None:
     Archive(fetched(MODEL)[0]).save(out / "deck")
     call(read, {"deck": out / "deck"}, out)
     call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
-
-
-def in_the_film(course: Course, told: Impact, measured: Impact) -> Course:
-    """The course where the filmed car drives: it stands on the floor, looks the same way, and at t = 0 its foremost point is at the face of the
-    wall, which may lean a little."""
-    there, wall = measured.T_world_car, np.asarray(measured.obstacle.T_world)
-    turn = geom.quat_to_mat(geom.rotvec_to_quat([0.0, 0.0, np.arctan2(there[1, 0], there[0, 0])]))
-    place = geom.pose_to_mat([there[0, 3], there[1, 3], 0.0], geom.mat_to_quat(turn)) @ geom.invert(told.T_world_car)
-    at_touch = geom.transform(place, course.nodes(0.0))
-    into, ahead = ((at_touch - wall[:3, 3]) @ wall[:3, 0]).max(), turn[:, 0]
-    place[:3, 3] -= into / (ahead @ wall[:3, 0]) * ahead
-    move = np.stack([np.rint(row @ turn.T).astype(np.int16) for row in course.move])
-    return replace(course, x0=geom.transform(place, course.x0).astype(np.float32), move=move)
 
 
 def dress(inputs: Path, look: Path) -> None:
