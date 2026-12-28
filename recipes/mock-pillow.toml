@@ -59,9 +59,9 @@ band_length = [0.538, 0.01]
 band_stiffer = [1.0, 0.01] # an engine's band knows no time
 band_layers = 1
 
-[steps.truth]
+[steps.truth] # lit from so low that the weight throws its shadow on the wall: that tells `light.fit` its lamps
 use = "synth.pillow"
-params = { size = [1280, 720], look = { shutter_s = "$exposure_s", readout_s = "$readout_s" } }
+params = { size = [1280, 720], sun = [228, 22], look = { shutter_s = "$exposure_s", readout_s = "$readout_s" } }
 runtime = { where = "modal", cpu = 4 }
 
 [steps.film]
@@ -70,8 +70,8 @@ inputs = { clip = "truth" }
 [steps.shape] # coarse, and few runs of the fit, for four cores of a free runner
 params = { nodes = 1200, cloth_m = 0.025 }
 
-[steps.fit]
-params = { runs = 48, cores = 4, patience_s = 6000.0 }
+[steps.fit] # nine numbers are in doubt, and each asks for four runs of the first two thirds
+params = { runs = 96, cores = 4, patience_s = 6000.0 }
 
 [steps.place]
 runtime = { where = "modal", cpu = 2 }

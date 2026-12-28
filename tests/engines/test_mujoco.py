@@ -7,7 +7,7 @@ import checks
 import numpy as np
 import pytest
 
-from real2sim.contract import Params, Quantity, Refused, Rollout, Scene, Shape, call, geom, load_engine
+from real2sim.contract import Params, Quantity, Refused, Rollout, Scene, Shape, call, geom, load_engine, mesh
 from real2sim.engines.mujoco import contact, helpers
 from real2sim.engines.mujoco.modules import rollout
 from real2sim.synth.truth import Truth
@@ -152,6 +152,57 @@ def test_every_bounce_comes_in_time() -> None:
     lowest = 1 + np.flatnonzero((way[:-1] < 0) & (way[1:] > 0))
     exact = fall * (1 + 2 * np.cumsum([0, e, e**2, e**3]))
     assert made.t[lowest] == pytest.approx(exact, abs=4e-3)  # two samples
+
+
+@pytest.mark.parametrize("dt", (1 / 960, 1 / 480))
+def test_what_rolls_comes_to_rest(dt: float) -> None:
+    """After v^2 (1 + k) r / (2 g b): b is the lever of rolling resistance, k is 2/5 for a ball and 1/2 for a can. A ball without
+    resistance keeps its speed, and nothing starts to move by itself."""
+    r, lever, speed = 0.03, 6e-4, 0.35
+    ball, can = Shape("sphere", [r]), Shape("cylinder", [r, 0.08])
+    lying = tuple(geom.rotvec_to_quat([np.pi / 2, 0, 0]))
+    rolls = {"linvel": (speed, 0, 0), "angvel": (0, speed / r, 0)}
+    things = {
+        "ball": checks.Thing(ball, (0, 0, r), surface="felt", **rolls),
+        "can": checks.Thing(can, (0, 0.3, r), lying, surface="felt", **rolls),
+        "free": checks.Thing(ball, (0, 0.6, r), surface="glass", **rolls),
+        "still": checks.Thing(ball, (0, 0.9, r), surface="felt"),
+    }
+    values = {"felt__support:friction": 0.4, "glass__support:friction": 0.4, "felt__support:rolling": lever}
+    values |= {"felt__felt:friction": 0.4, "felt__glass:friction": 0.4}
+    made = checks.run("mujoco", things, values, 3.0, dt=dt)
+    way = {i: made.pos[i][-1, 0] for i in things}
+    for name, k in (("ball", 0.4), ("can", 0.5)):
+        assert way[name] == pytest.approx(speed**2 * (1 + k) * r / (2 * checks.G * lever), rel=0.01)
+        assert np.ptp(made.pos[name][made.t > 2.9], 0).max() < 1e-5
+    assert way["free"] == pytest.approx(3 * speed, rel=1e-3)
+    assert np.ptp(made.pos["still"][:, :2], 0).max() < 1e-9
+
+
+def test_a_ball_stops_on_what_carries_it() -> None:
+    """On a board that slides freely the ball comes to rest against the board, and both share its momentum."""
+    r, speed, ball = 0.03, 0.3, Shape("sphere", [0.03])
+    things = {
+        "board": checks.Thing(checks.box((0.8, 0.2, 0.02)), (0, 0, 0.01), surface="board"),
+        "ball": checks.Thing(ball, (-0.3, 0, 0.02 + r), linvel=(speed, 0, 0), angvel=(0, speed / r, 0), surface="felt"),
+    }
+    values = {"board__support:friction": 0, "board__felt:friction": 0.5, "felt__support:friction": 0.5}
+    made = checks.run("mujoco", things, values | {"board__felt:rolling": 3e-3}, 0.8)
+    mass = {i: mesh.solid(checks.solid(x.shape))[0] for i, x in things.items()}
+    both = speed * mass["ball"] / sum(mass.values())
+    ends = [(made.pos[i][-1, 0] - made.pos[i][-49, 0]) * 10 for i in things]
+    assert ends == pytest.approx([both, both], rel=0.02)
+
+
+def test_what_flies_turns_on() -> None:
+    """The torque ends with the contact: after a hop nothing holds the turning back."""
+    r, spin = 0.03, (0, 20.0, 0)
+    ball = checks.Thing(Shape("sphere", [r]), (0, 0, r), linvel=(0.6, 0, 1.0), angvel=spin, surface="felt")
+    slab = checks.Thing(checks.box((0.1, 0.1, 0.02)), (0, 0.5, 0.01))
+    values = {"felt__support:friction": 0.4, "felt__support:rolling": 1e-3, "block__support:friction": 0.4}
+    made = checks.run("mujoco", {"ball": ball, "slab": slab}, values | {"block__felt:friction": 0.4}, 0.18)
+    turned = geom.quat_to_rotvec(geom.quat_mul(made.quat["ball"][-1], geom.quat_conj(made.quat["ball"][-49])))
+    assert turned == pytest.approx(np.multiply(spin, 0.1), abs=2e-3)
 
 
 def test_contacts_name_the_first_touch(tmp_path: Path) -> None:
