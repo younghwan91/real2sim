@@ -171,11 +171,13 @@ def test_it_is_stopped_with_care(
     pretend(30)
     job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
     until((runs / job / "run.json").exists)
-    sent, kill = [], os.kill
-    monkeypatch.setattr(os, "kill", lambda pid, what: sent.append(what) or kill(pid, what))
-    for _ in range(2):
-        assert page.post(f"/api/jobs/{job}/stop").json() == {"id": job, "stopping": True}
-    assert sent == [signal.SIGTERM], "a second one would disturb it while it ends its containers"
+    sent = []
+    with monkeypatch.context() as patch:  # it is busy ending its containers
+        patch.setattr(os, "kill", lambda *asked: sent.append(asked))
+        for _ in range(2):
+            assert page.post(f"/api/jobs/{job}/stop").json() == {"id": job, "stopping": True}
+    assert sent == [(jobs.read(runs, job)["pid"], signal.SIGTERM)], "a second one would disturb it"
+    os.kill(*sent[0])
     until(lambda: jobs.running(runs) is None)
     assert json.loads((runs / job / "run.json").read_text())["steps"]["film"]["status"] == "stopped"
     assert json.loads((runs / job / "stopped.json").read_text()) == {"why": "person"}
