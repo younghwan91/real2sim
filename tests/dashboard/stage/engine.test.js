@@ -260,6 +260,20 @@ test("at the end there is nothing to stop: what one changes there goes its way a
   assert.ok(lies() && Math.abs(placeOf(engine, "box_2")[2] - 0.015) < 1e-4, "also of what somebody put in after they had stopped the time there");
 });
 
+test("what still falls in stopped time falls as everything else as soon as time goes on", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  engine.seek(1);
+  engine.hold("a", [0, 0.2, 0.3], [1, 0, 0, 0]);
+  engine.advance(1);
+  engine.release();
+  engine.advance(0.1);
+  assert.ok(engine.falling === "a" && placeOf(engine, "a")[2] > 0.2);
+  engine.play();
+  assert.ok(engine.falling === null && engine.free.places.a[2] > 0.2, "and the exact run begins here, not where it lay before");
+  engine.advance(3);
+  assert.ok(!engine.moves() && placeOf(engine, "a")[2] < 0.05);
+});
+
 test("before the first moment that was kept there is none, so one goes back to that", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.play();

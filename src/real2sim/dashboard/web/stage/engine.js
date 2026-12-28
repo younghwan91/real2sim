@@ -252,6 +252,11 @@ export class Engine {
   /** The clock runs from here on. */
   play() {
     this.paused = false;
+    if (this.falling) {
+      this.falling = null;
+      if (this.rock) this.harden(false);
+      this.act();
+    }
     if (!this.running) {
       this.way = [this.save()];
       this.running = true;
