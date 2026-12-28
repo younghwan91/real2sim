@@ -23,9 +23,28 @@
     return inner.slice(0, 3).map((one) => `scrolls sideways by ${root.scrollWidth - root.clientWidth} px: ${called(one)}`);
   }
 
+  /** The children that share a row or a grid; one that is only there for its own children is replaced by them. */
+  const beside = (box) =>
+    [...box.children].flatMap((one) => (getComputedStyle(one).display === "contents" ? beside(one) : visible(one) && /static|relative/.test(getComputedStyle(one).position) ? [one] : []));
+
+  /** What stands on its neighbour because there is too little room for both. What lies in the same field of a grid was put there on purpose. */
+  function crowded() {
+    const found = [];
+    for (const box of all("*").filter((one) => /^(inline-)?(flex|grid)$/.test(getComputedStyle(one).display))) {
+      const its = beside(box).map((one) => ({ one, field: getComputedStyle(one).gridArea, at: one.getBoundingClientRect() }));
+      its.forEach((a, k) => {
+        for (const b of its.slice(k + 1)) {
+          const [wide, high] = [Math.min(a.at.right, b.at.right) - Math.max(a.at.left, b.at.left), Math.min(a.at.bottom, b.at.bottom) - Math.max(a.at.top, b.at.top)];
+          if (wide > 1 && high > 1 && (a.field !== b.field || /^auto/.test(a.field))) found.push(`stand on each other by ${Math.round(wide)} px: ${called(a.one)}, ${called(b.one)}`);
+        }
+      });
+    }
+    return found;
+  }
+
   /** What is wrong wherever one has scrolled to, in words. */
   function problems({ language, phone }) {
-    const found = new Set(beyond());
+    const found = new Set([...beyond(), ...crowded()]);
 
     if (root.lang !== language) found.add(`<html lang> is ${root.lang}, not ${language}`);
     const heads = [...document.querySelectorAll("h1")].filter(visible).length;

@@ -13,12 +13,13 @@ const EVEN = [1 / 60, 1 / 120, 1 / 90, 1 / 75, 1 / 144]; // s; a wait near one o
 
 /** @implements {Player} */
 export class Live {
-  /** @param {string} library address of mujoco.js @param {any} world @param {any} ways @param {number} fps of the film
+  /** @param {string} library address of mujoco.js @param {any} world @param {any} ways @param {Pick<import("../api.js").Film, "fps" | "plays">} film
    * @param {(now: Now) => void} shown hears every new state */
-  constructor(library, world, ways, fps, shown) {
+  constructor(library, world, ways, { fps, plays }, shown) {
     this.shown = shown;
     this.seconds = world.seconds;
     this.fps = fps;
+    this.slower = fps / plays;
     this.at = signal(0);
     this.playing = signal(false);
     this.speed = signal(1);
@@ -68,14 +69,15 @@ export class Live {
     });
   }
 
-  /** Once per picture. @param {number} at time of the picture, ms */
+  /** Once per picture. What was filmed in slow motion goes on in slow motion, but as fast as the hand while that holds something.
+   * @param {number} at time of the picture, ms */
   tick(at) {
     const passed = (at - this.last) / 1000;
     this.last = at;
     if (this.busy || !(this.moves || this.aim)) return;
     this.busy = true;
     if (this.aim) this.ask("hold", this.aim.id, this.aim.pos, this.aim.quat);
-    this.ask("advance", Math.min(even(passed), LONGEST) * this.speed.peek()).finally(() => (this.busy = false));
+    this.ask("advance", (Math.min(even(passed), LONGEST) * this.speed.peek()) / (this.aim ? 1 : this.slower)).finally(() => (this.busy = false));
   }
 
   /** At the end it begins anew, as a film does. */
