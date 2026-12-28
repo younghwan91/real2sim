@@ -8,44 +8,42 @@ const COARSER = 0.7;
 const COARSEST = 0.4;
 
 export class Pace {
-  /** @param {(share: number) => void} resize draws with that share of the pixels along each side from now on */
+  /** @param {(share: number) => void} resize makes the picture that many times as fine along each side. It is empty then until it is drawn. */
   constructor(resize) {
     this.resize = resize;
     this.share = 1; // while things move
-    this.sharp = true;
+    this.now = 1;
     this.last = 0;
     this.mean = 0;
-    this.count = 0;
+    this.count = 0; // pictures one after the other
   }
 
-  /** The stage has another size. */
-  fit() {
-    this.resize(this.sharp ? 1 : this.share);
-  }
-
-  /** Once per turn of the browser. @param {number} at ms @param {boolean} drawn whether there was a picture */
-  drew(at, drawn) {
-    if (!drawn) {
-      if (this.count && !this.sharp) {
-        this.sharp = true;
-        this.fit();
-      }
+  /** Once per turn of the browser, before the picture. @param {number} at ms @param {boolean} moves whether there will be one */
+  turn(at, moves) {
+    if (!moves) {
       this.count = 0;
-      return;
+      return this.now < 1 && this.set(1);
     }
     const took = at - this.last;
     this.last = at;
-    this.count++;
-    if (this.count === 1) return;
+    if (++this.count === 1) return;
     this.mean = this.count === 2 ? took : this.mean + LEARN * (took - this.mean);
-    if (this.sharp && this.share < 1 && this.count === 2) {
-      this.sharp = false;
-      this.fit();
-    } else if (this.count > FIRST && this.mean > SLOW_MS && this.share > COARSEST) {
+    if (this.count > FIRST && this.mean > SLOW_MS && this.share > COARSEST) {
       this.share = Math.max(COARSEST, this.share * COARSER);
-      this.sharp = false;
       this.count = 1;
-      this.fit();
     }
+    this.set(this.share);
+  }
+
+  /** @param {number} share */
+  set(share) {
+    if (share === this.now) return;
+    this.now = share;
+    this.fit();
+  }
+
+  /** The stage has another size, or the picture another fineness. */
+  fit() {
+    this.resize(this.now);
   }
 }

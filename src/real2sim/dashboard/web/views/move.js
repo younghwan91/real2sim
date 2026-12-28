@@ -88,9 +88,12 @@ async function begin(stage, grips, address, fps, over) {
   });
   const grab = new Grab(stage, picture, live, orbit);
   const pace = new Pace((share) => picture.resize(stage.clientWidth, stage.clientHeight, share * Math.min(devicePixelRatio, 2)));
-  const watch = new ResizeObserver(() => pace.fit());
-  watch.observe(stage);
   pace.fit();
+  const watch = new ResizeObserver(() => {
+    pace.fit();
+    picture.draw(); // at once: a canvas of a new size is empty
+  });
+  watch.observe(stage);
   ends.push(() => watch.disconnect());
   ends.push(effect(() => picture.follow(live.changes.value)));
   ends.push(effect(() => picture.point(grab.chosen.value, grab.pointed.value)));
@@ -99,8 +102,8 @@ async function begin(stage, grips, address, fps, over) {
   const frame = (/** @type {number} */ at) => {
     if (over.aborted) return;
     live.tick(at);
+    pace.turn(at, picture.stale);
     const drawn = picture.draw();
-    pace.drew(at, drawn);
     const chosen = grab.chosen.peek();
     if (drawn && chosen && picture.its[chosen]) {
       lies.value = !grab.carried && grab.leans(chosen) > LEANS;
@@ -145,9 +148,11 @@ export function Under({ scene }) {
     <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments}>
       <${Menu} icon="plus" items=${things}>${t("move.add")}<//>
       <${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />
-      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
     <//>
-    <p class="move-hint">${hint(scene)}</p>
+    <div class="move-foot">
+      <p>${hint(scene)}</p>
+      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
+    </div>
   `;
 }
 
@@ -176,7 +181,7 @@ export function Beside({ scene }) {
       <ul class="move-things">
         ${here.map(({ id, name }) => html`<li key=${id}><${Button} kind="quiet" onPress=${() => grab.choose(id)}>${name}<//></li>`)}
       </ul>
-      <p class="move-hint">${t("move.same")}</p>
+      <p class="move-note">${t("move.same")}</p>
     <//>
   `;
 }
