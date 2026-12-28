@@ -12,3 +12,9 @@ sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354"
 when = "2026-12-28 03:10"
 bytes = 30499
 sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b"
+
+# The crash. Its numbers beside the limits come out of `crash.exam`, which is merged after it; what a second exam needs is added behind.
+[["gates-crash.toml"]]
+when = "2026-12-28 15:35"
+bytes = 26779
+sha256 = "d3d7434f8267b37a125bf7070b5d06bcf1b6769cc104483169a102dc3c63ce32"
