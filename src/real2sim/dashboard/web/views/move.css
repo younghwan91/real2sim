@@ -35,8 +35,9 @@
   pointer-events: none;
 }
 
-.move-grips[hidden] {
-  display: none;
+/* Not taken out: they get their place before they are seen, and for that they need a size */
+.move-grips.idle {
+  visibility: hidden;
 }
 
 .move-grip {
@@ -67,31 +68,36 @@
   right: var(--s-3);
 }
 
-.move-held {
+.move-hint {
   top: auto;
   bottom: var(--s-3);
 }
 
+/* What is put in stands apart from the controls of time */
+.move-add {
+  margin-left: auto;
+}
+
+/* In a low window it would be cut off, so there it stands on the stage. On a phone the stage has no room for it */
 .move-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  min-height: var(--control);
-  margin-top: var(--s-2);
-  color: var(--ink-quiet);
+  display: none;
+}
+
+@media (width < 900px) {
+  .move-foot {
+    display: block;
+    margin-top: var(--s-2);
+    color: var(--ink-quiet);
+  }
+
+  .move-hint:not(.held) {
+    display: none;
+  }
 }
 
 .move-note {
   color: var(--ink-quiet);
   font-size: var(--fs-small);
-}
-
-.move-things {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1);
-  margin-inline: calc(-1 * var(--s-3));
 }
 
 /* The same start once more by the scene's own engine */

@@ -13,12 +13,13 @@ const EVEN = [1 / 60, 1 / 120, 1 / 90, 1 / 75, 1 / 144]; // s; a wait near one o
 
 /** @implements {Player} */
 export class Live {
-  /** @param {string} library address of mujoco.js @param {any} world @param {any} ways @param {number} fps of the film
+  /** @param {string} library address of mujoco.js @param {any} world @param {any} ways @param {Pick<import("../api.js").Film, "fps" | "plays">} film
    * @param {(now: Now) => void} shown hears every new state */
-  constructor(library, world, ways, fps, shown) {
+  constructor(library, world, ways, { fps, plays }, shown) {
     this.shown = shown;
     this.seconds = world.seconds;
     this.fps = fps;
+    this.slower = fps / plays;
     this.at = signal(0);
     this.playing = signal(false);
     this.speed = signal(1);
@@ -32,6 +33,8 @@ export class Live {
     this.now = /** @type {Now | null} */ (null);
     this.last = 0;
     this.busy = false;
+    this.wanted = /** @type {Changes | null} */ (null); // the newest changes, until the engine has them
+    this.changing = /** @type {Promise<void> | null} */ (null);
 
     this.worker = new Worker(new URL("./physics.js", import.meta.url), { type: "module" });
     /** @type {{done: (value: any) => void, fail: (error: Error) => void}[]} */
@@ -56,7 +59,7 @@ export class Live {
     this.begun.value = now.begun;
     this.touched.value = now.touched;
     this.undoable.value = now.undoable;
-    if (JSON.stringify(now.changes) !== JSON.stringify(this.changes.peek())) this.changes.value = now.changes;
+    if (!this.wanted && JSON.stringify(now.changes) !== JSON.stringify(this.changes.peek())) this.changes.value = now.changes;
     this.shown(now);
   }
 
@@ -68,14 +71,15 @@ export class Live {
     });
   }
 
-  /** Once per picture. @param {number} at time of the picture, ms */
+  /** Once per picture. What was filmed in slow motion goes on in slow motion, but as fast as the hand while that holds something.
+   * @param {number} at time of the picture, ms */
   tick(at) {
     const passed = (at - this.last) / 1000;
     this.last = at;
     if (this.busy || !(this.moves || this.aim)) return;
     this.busy = true;
     if (this.aim) this.ask("hold", this.aim.id, this.aim.pos, this.aim.quat);
-    this.ask("advance", Math.min(even(passed), LONGEST) * this.speed.peek()).finally(() => (this.busy = false));
+    this.ask("advance", (Math.min(even(passed), LONGEST) * this.speed.peek()) / (this.aim ? 1 : this.slower)).finally(() => (this.busy = false));
   }
 
   /** At the end it begins anew, as a film does. */
@@ -89,9 +93,20 @@ export class Live {
 
   /** @param {(before: Changes) => Changes} how @param {boolean} [remembered] whether undo comes back to before it */
   change(how, remembered = true) {
+    if (remembered && this.wanted) this.ask("change", this.wanted);
     if (remembered) this.ask("remember");
-    this.changes.value = how(this.changes.peek());
-    return this.ask("change", this.changes.peek());
+    this.changes.value = this.wanted = how(this.changes.peek());
+    this.changing ??= this.settle();
+    return this.changing;
+  }
+
+  /** Until the engine has the newest changes. While one slides there are more of them than models can be made: those between are left out. */
+  async settle() {
+    for (let sent = null; sent !== this.wanted; ) {
+      sent = this.wanted;
+      await this.ask("change", sent);
+    }
+    this.wanted = this.changing = null;
   }
 
   /** The scene of the film, without any change. */

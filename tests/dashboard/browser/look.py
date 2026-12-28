@@ -5,20 +5,24 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import time
+from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin, urlsplit
 
 import numpy as np
 import pytest
 from PIL import Image
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, CDPSession, Locator, Page
 
 PROBE = Path(__file__).with_name("probe.js").read_text()
+PICTURES = Path(__file__).parents[3] / ".cache" / "browser"
 HEIGHTS = {1440: 900, 1024: 768, 390: 844, 360: 740}
 PHONE = 600  # what is narrower is a phone, and touched
 LOCALES = {"en": "en-US", "ko": "ko-KR"}
@@ -29,6 +33,7 @@ NOT_OURS = (
     "ResizeObserver loop completed",  # WebKit says so when what an observer changes comes into the next picture
     "error loading dynamically imported module",  # Firefox, when a page is left before it was there; Chromium would tell a real one
     "Importing a module script failed",  # WebKit, the same
+    "due to access control checks",  # WebKit, about what the page was asking the server for when it is left; the same page is asked in Chromium
 )
 SWIPE_STEPS = 10
 WORST = 5  # the percentile of the ground's pixels that has to suffice: a hairline behind a word does not count
@@ -53,13 +58,37 @@ WITHOUT_WORDS = """() => {
 }"""
 
 
+MOST_ASKED = 20  # requests that are remembered of a page
+STANDS = r"""() => {
+  const one = document.activeElement, called = one?.getAttribute("aria-label") ?? one?.textContent.trim().slice(0, 40);
+  const top = document.querySelector("dialog:modal") ?? document.body;
+  return `${location.pathname}${location.search}, the focus on ${!one || one === document.body ? "nothing" : `<${one.localName}> ${called}`}
+${top.innerText.replace(/\s*\n\s*/g, " | ").slice(0, 900)}`;
+}"""
+_asked: dict[Page, deque[str]] = {}  # of the pages that are open now
+
+
 def _is_ours(error: str) -> bool:
     return not any(one in error for one in NOT_OURS)
 
 
+def left_behind() -> str:
+    """What a red test leaves: a picture of every page that is open, and in words what stands there and what it last asked for."""
+    name = re.sub(r"\W+", "-", os.environ.get("PYTEST_CURRENT_TEST", "test").split("::")[-1].removesuffix(" (call)"))
+    said = []
+    for number, (page, asked) in enumerate(_asked.items()):
+        stands = "it does not answer"
+        with contextlib.suppress(Exception):  # it may be what is broken
+            stands = page.evaluate(STANDS)
+            page.screenshot(path=PICTURES / f"red-{name}{number or ''}.png", timeout=5000)
+        said.append("\n".join([stands, *asked]))
+    return "\n\n".join(said)
+
+
 @contextlib.contextmanager
 def opened(browser: Browser, address: str, language: str, width: int) -> Iterator[tuple[Page, list[str]]]:
-    """A page of that width, touched when it is a phone, and the list of what it reports as errors. `address`: with the key."""
+    """A page of that width, touched when it is a phone, and the list of what it reports as errors. `goto("/new")` leads below `address`, where
+    all of the dashboard lies."""
     phone = width < PHONE
     how = {} if browser.browser_type.name == "firefox" else {"is_mobile": phone}  # which it cannot pretend to be
     context = browser.new_context(
@@ -69,16 +98,34 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
         has_touch=phone,
         **how,
     )
-    context.request.get(address)  # from now on this browser has the key
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
+    asked = _asked[page] = deque(maxlen=MOST_ASKED)
+    page.on(
+        "request", lambda one: "/api/" in one.url and asked.append(f"asked    {one.method} {urlsplit(one.url).path}")
+    )
+    page.on(
+        "response",
+        lambda one: (
+            "/api/" in one.url and asked.append(f"{one.status} for  {one.request.method} {urlsplit(one.url).path}")
+        ),
+    )
+    page.on(
+        "requestfailed", lambda one: asked.append(f"nothing for {one.method} {urlsplit(one.url).path}: {one.failure}")
+    )
+    goto = page.goto
+    page.goto = lambda to, **how: goto(urljoin(address, to.removeprefix("/")), **how)
     page.on(
         "console", lambda said: said.type == "error" and _is_ours(said.text) and errors.append(f"console: {said.text}")
     )
     page.on("pageerror", lambda error: _is_ours(str(error)) and errors.append(f"script: {error}"))
     try:
         yield page, errors
+    except Exception:  # of a test that opened it itself; for the others see conftest.py
+        print(left_behind())
+        raise
     finally:
+        del _asked[page]
         context.close()
 
 
@@ -86,15 +133,20 @@ def _is_chromium(page: Page) -> bool:
     return page.context.browser.browser_type.name == "chromium"
 
 
+def finger(page: Page) -> CDPSession:
+    """For `Input.dispatchTouchEvent`: a finger that is moved step by step."""
+    if not _is_chromium(page):
+        pytest.skip("no other engine lets a test move a finger")
+    return page.context.new_cdp_session(page)
+
+
 def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
     """A finger lands on the middle of something, slides that far and leaves. What the browser then does is its own business: scroll, or tell
     the page."""
-    if not _is_chromium(page):
-        pytest.skip("no other engine lets a test move a finger")
+    session = finger(page)
     at.tap(trial=True)  # it is there and stands still
     box = at.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    session = page.context.new_cdp_session(page)
     session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     for share in np.linspace(0, 1, SWIPE_STEPS + 1)[1:]:
         point = {"x": x + float(share) * across, "y": y + float(share) * down}
@@ -102,6 +154,11 @@ def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
         page.wait_for_timeout(1000 / 60)
     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     session.detach()
+
+
+def stop_the_clock(page: Page) -> None:
+    """For the page no time passes from now on, and no picture is drawn. Its clock has to be Playwright's from the start: `page.clock.install()`."""
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
 
 
 def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None:

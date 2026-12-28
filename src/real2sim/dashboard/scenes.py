@@ -20,7 +20,7 @@ from ..contract import Clip, Frames, Poses
 from ..core import PROJECT
 from ..core.recipe import is_draft
 from ..core.store import is_holdout
-from . import Trouble, about, drafts, jobs, media
+from . import Trouble, about, drafts, export, jobs, media
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -75,8 +75,8 @@ def on_its_way(runs: Path, job: str) -> Record:
 
 
 def prepare(runs: Path, made: set[str]) -> None:
-    """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
-    which that is done, or did not work."""
+    """Make the films of the scenes that people know and what is drawn of them, so that nobody waits for one; first what the list shows. `made`
+    are the scenes for which that is done, or did not work."""
     new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
     for name in ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4"):
         for scene_id in new:
@@ -84,6 +84,11 @@ def prepare(runs: Path, made: set[str]) -> None:
                 film(runs, scene_id, name)
             except Exception as error:  # noqa: BLE001 - one that cannot be read holds up no other
                 LOG.warning("no %s of %s: %r", name, scene_id, error)
+    for scene_id in new:
+        try:
+            export.prepare(parts(runs, scene_id))
+        except Exception as error:  # noqa: BLE001 - as above
+            LOG.warning("no 3D of %s: %r", scene_id, error)
     made.update(new)
 
 
@@ -171,8 +176,8 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
             "kind": "soft" if soft else "rigid",
             "state": "ready",
             "made": record["started"],
-            "preview": f"/api/scenes/{folder.name}/preview.mp4",
-            "still": f"/api/scenes/{folder.name}/preview.jpg",
+            "preview": f"api/scenes/{folder.name}/preview.mp4",
+            "still": f"api/scenes/{folder.name}/preview.jpg",
             "can": ["compare", "lab"]
             if soft
             else ["compare", "move", "lab"],  # the browser moves nothing that bends yet

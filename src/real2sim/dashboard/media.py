@@ -32,12 +32,11 @@ from . import kept
 
 CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 640  # px of one side
 KEYS_PER_S = 2
-SEAM, EDGE, BITS = (
-    32,
-    12,
-    16,
-)  # rows between the two sides of `both.mp4`, those of either edge, and cells of the number between them
-AROUND = 0.6, 0.8  # seconds that the preview shows before the event and after it
+# Pictures a second. More than the first no screen shows; a film that was recorded with more is played with about the second
+FASTEST, SLOWED = 61, 30
+# Rows between the two sides of `both.mp4`, those of either edge, and cells of the number between them
+SEAM, EDGE, BITS = 32, 12, 16
+AROUND = 0.6, 0.8  # seconds as they are played that the preview shows before the event and after it
 MADE_BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()  # other code makes other films
 
 Pair = Callable[[np.ndarray, np.ndarray, int], np.ndarray]  # real, drawn, number of the picture
@@ -76,9 +75,21 @@ def is_film(t: np.ndarray) -> bool:
     return len(steps) > 0 and bool(np.ptp(steps) < 0.1 * steps.mean())
 
 
-def rate(frames: Frames) -> Fraction:
-    """Pictures per second, as the fraction that is meant: 30, 30000/1001."""
-    return Fraction((len(frames.t) - 1) / float(frames.t[-1] - frames.t[0])).limit_denominator(1001)
+def rate(t: np.ndarray) -> Fraction:
+    """Pictures per second as they were recorded at these times, as the fraction that is meant: 30, 30000/1001."""
+    return Fraction((len(t) - 1) / float(t[-1] - t[0])).limit_denominator(1001)
+
+
+def plays(t: np.ndarray) -> Fraction:
+    """Pictures per second of the files. A crash of a tenth of a second, recorded a hundred times, is seen as slowly as it needs: slower by
+    a number of one digit, 30 times and not 33.3, because that is what the page says."""
+    its = rate(t)
+    return its if its <= FASTEST else its / Fraction(f"{float(its / SLOWED):.0e}")
+
+
+def slower(t: np.ndarray) -> float:
+    """How many times longer the file lasts than what it shows."""
+    return float(rate(t) / plays(t))
 
 
 def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> Path:
@@ -92,7 +103,8 @@ def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> P
     if name == "preview.jpg":
         middle = int(np.abs(frames.t - (first + last) / 2).argmin())
         return _kept(clip, frames, f"{middle}-{name}", lambda path: _still(clip, frames, middle, _beside, path, size))
-    shown = np.flatnonzero((frames.t > first - AROUND[0] - 1e-6) & (frames.t < last + AROUND[1] + 1e-6))
+    before, after = (seconds / slower(frames.t) + 1e-6 for seconds in AROUND)
+    shown = np.flatnonzero((frames.t > first - before) & (frames.t < last + after))
     make = functools.partial(_film, clip, frames, shown, _beside, crf=PREVIEW_CRF, size=size)
     return _kept(clip, frames, f"{shown[0]}-{shown[-1]}-{name}", make)
 
@@ -123,7 +135,7 @@ def _film(
     size: tuple[int, int] | None = None,
 ) -> None:
     pictures = (pair(real, drawn, n) for n, (_, real, drawn) in enumerate(video.pairs(clip, frames, which)))
-    encode(pictures, rate(frames), path, crf, size)
+    encode(pictures, plays(frames.t), path, crf, size)
 
 
 def _still(

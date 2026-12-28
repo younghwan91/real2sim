@@ -117,7 +117,7 @@ def test_no_name_of_a_moment_lies_on_another(
 ) -> None:
     page.goto("/ui")
     placed = page.evaluate(
-        "(all) => import('/web/ui/timeline.js').then((its) => its.spread(...all))", [shares, widths, room]
+        "(all) => import('./web/ui/timeline.js').then((its) => its.spread(...all))", [shares, widths, room]
     )
     assert placed == lefts
 
@@ -150,7 +150,7 @@ def test_many_things_stand_together_by_their_kind(page: Page) -> None:
 def test_what_names_have_in_common_is_said_once(page: Page, names: list[str], common: str, own: list[str]) -> None:
     page.goto("/ui")
     things = [{"id": name, "name": name, "kind": "one"} for name in names]
-    [found] = page.evaluate("(all) => import('/web/ui/things.js').then((its) => its.sorted(all))", things)
+    [found] = page.evaluate("(all) => import('./web/ui/things.js').then((its) => its.sorted(all))", things)
     assert found["common"] == common and [one["own"] for one in found["members"]] == own
 
 
@@ -202,7 +202,9 @@ def test_money_is_spent_only_by_a_second_press_elsewhere(page: Page) -> None:
     make = page.get_by_role("button", name="Make the simulation")
     expect(page.get_by_text("$1.20, about 7 min")).to_be_visible()
     make.dblclick()
-    expect(page.get_by_role("group", name="This costs about $1.20. Start?")).to_contain_text("It stops before $1.50.")
+    expect(page.get_by_role("group", name="This costs about $1.20. Start?")).to_contain_text(
+        "It stops before $1.50, unless"
+    )
     expect(page.get_by_role("button", name="Cancel")).to_be_focused()
     expect(started).to_be_hidden()
     page.keyboard.press("Enter")
@@ -257,7 +259,8 @@ def test_a_korean_particle_fits_the_last_sound(
 ) -> None:
     page.goto("/ui")
     assert (
-        page.evaluate("(all) => import('/web/words/fill.js').then((its) => its.fill(...all))", [text, values]) == filled
+        page.evaluate("(all) => import('./web/words/fill.js').then((its) => its.fill(...all))", [text, values])
+        == filled
     )
 
 
@@ -275,7 +278,7 @@ def test_a_number_is_written_in_the_unit_that_reads_best(page: Page) -> None:
         (2.5e6, "Pa"),
     ]
     said = page.evaluate(
-        "(all) => import('/web/ui/amount.js').then((its) => all.map((one) => its.amount(...one)))", values
+        "(all) => import('./web/ui/amount.js').then((its) => all.map((one) => its.amount(...one)))", values
     )
     assert [re.sub("\u00a0", " ", text) for text in said] == [
         "20 g",

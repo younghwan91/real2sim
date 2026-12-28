@@ -18,6 +18,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ...contract import media
 from .. import Trouble, export
+from ..media import plays
 from .lab import Lab, case_of, parts_of
 from .measures import MEASURES
 
@@ -105,7 +106,7 @@ def film(its: Lab, pictures: Path, target: Path) -> None:
     tagged = part.with_name(f"{part.stem}-tagged.mp4")
     try:
         with pictures.open("rb") as file:
-            media.write_video(part, _pictures(file), 1 / float(np.median(np.diff(its.ruler.camera.t))), CRF)
+            media.write_video(part, _pictures(file), float(plays(its.ruler.camera.t)), CRF)
         tags = {"title": f"real2sim: {its.id}", "copyright": its.credit or "", "comment": "\n".join(terms(its))}
         said = [word for name, text in tags.items() for word in ("-metadata", f"{name}={text}")]
         copied = ["-c", "copy", "-movflags", "+faststart", str(tagged)]

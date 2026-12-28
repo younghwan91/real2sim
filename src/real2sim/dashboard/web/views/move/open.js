@@ -1,9 +1,11 @@
 // The scene that is open in the tab, and everything that belongs to it: the physics, the picture, the hand and the view.
 
 import { effect, signal } from "@preact/signals";
+import { get } from "../../api.js";
 import { bring } from "../../stage/bring.js";
 import { Grab } from "../../stage/grab.js";
 import { Live } from "../../stage/live.js";
+import { withEngine } from "../../stage/model.js";
 import { Orbit } from "../../stage/orbit.js";
 import { Pace } from "../../stage/pace.js";
 import { Scene3D } from "../../stage/scene3d.js";
@@ -11,6 +13,7 @@ import { Scene3D } from "../../stage/scene3d.js";
 const LIBRARY = import.meta.resolve("@mujoco/mujoco");
 const LEANS = 0.35; // sine of the angle from which on a thing can be stood up again
 const GAP = 0.02; // shares of the stage between a thing and its handles
+const AGAIN_MS = 1000;
 
 /** @typedef {import("../../stage/model.js").Changes} Changes */
 /** @typedef {{live: Live, picture: Scene3D, grab: Grab, orbit: Orbit}} Open */
@@ -23,17 +26,20 @@ export const away = signal(false); // whether one looks from elsewhere than the 
 export const lies = signal(false); // whether what is chosen fell over
 export const both = signal(/** @type {Both | null} */ (null)); // while they are shown, the live scene waits
 export const which = signal(/** @type {"live" | "exact"} */ ("live"));
+/** m between the end of the scene as today's engine computes it, here as well, and the run that the film in Compare was drawn from. */
+export const drift = signal(/** @type {number | null} */ (null));
 
 /** @param {Changes} before @param {string} id @param {import("../../stage/model.js").Change} its */
 export const withThing = (before, id, its) => ({ ...before, things: { ...before.things, [id]: { ...before.things[id], ...its } } });
 
-/** @param {HTMLElement} stage @param {HTMLElement} grips the two handles @param {string} address of the scene's files @param {number} fps
- * @param {AbortSignal} over */
-export async function begin(stage, grips, address, fps, over) {
+/** @param {HTMLElement} stage @param {HTMLElement} grips the two handles @param {string} address of the scene's files
+ * @param {import("../../api.js").Film} film @param {AbortSignal} over */
+export async function begin(stage, grips, address, film, over) {
   const read = async (/** @type {string} */ name) => (await bring(`${address}/${name}`, over)).json();
-  const [world, ways] = await Promise.all([read("world.json"), read("model/drivers.json")]);
+  const [drawn, engine, ways] = await Promise.all(["world.json", "engine.json", "model/drivers.json"].map(read));
+  const world = withEngine(drawn, engine);
   const picture = await Scene3D.open(/** @type {HTMLCanvasElement} */ (stage.querySelector("canvas")), address, world, over);
-  const live = new Live(LIBRARY, world, ways, fps, (now) => picture.show(now));
+  const live = new Live(LIBRARY, world, ways, film, (now) => picture.show(now));
   const ends = [() => live.close(), () => picture.close()];
   const close = () => ends.forEach((end) => end());
   if (over.aborted) return close();
@@ -47,13 +53,13 @@ export async function begin(stage, grips, address, fps, over) {
     away.value = !orbit.atHome;
   });
   const grab = new Grab(stage, picture, live, orbit);
-  const draw = () => {
-    if (!picture.draw()) return;
+  const beside = () => {
     const chosen = grab.chosen.peek();
     if (!chosen || !picture.its[chosen]) return;
     lies.value = !grab.carried && grab.leans(chosen) > LEANS;
     place(grips, picture.frame(chosen));
   };
+  const draw = () => picture.draw() && beside();
   const pace = new Pace((share) => picture.resize(stage.clientWidth, stage.clientHeight, share * Math.min(devicePixelRatio, 2)));
   pace.fit();
   const watch = new ResizeObserver(() => {
@@ -64,6 +70,7 @@ export async function begin(stage, grips, address, fps, over) {
   ends.push(() => watch.disconnect());
   ends.push(effect(() => picture.follow(live.changes.value)));
   ends.push(effect(() => picture.point(grab.chosen.value, grab.pointed.value)));
+  ends.push(grab.chosen.subscribe(beside)); // before one sees them: the next picture may take a while
   open.value = { live, picture, orbit, grab };
 
   const frame = (/** @type {number} */ at) => {
@@ -76,6 +83,17 @@ export async function begin(stage, grips, address, fps, over) {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/** Asks for `drift` until the server has computed the scene once. @param {string} scene @param {AbortSignal} over */
+export async function compare(scene, over) {
+  drift.value = null;
+  while (!over.aborted) {
+    const { original, drift: far } = await get(`tries?scene=${encodeURIComponent(scene)}`);
+    if (over.aborted) return;
+    if (original.state !== "waiting" && original.state !== "running") return void (drift.value = far);
+    await new Promise((done) => setTimeout(done, AGAIN_MS));
+  }
 }
 
 /** The handles stand above a thing and to its right, on the stage. @param {HTMLElement} grips @param {{left: number, right: number, top: number, below: number}} frame */

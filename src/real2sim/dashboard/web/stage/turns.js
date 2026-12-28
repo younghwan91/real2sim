@@ -36,9 +36,3 @@ export function turned(q, v) {
   const c = 2 * (x * v[1] - y * v[0]);
   return [v[0] + w * a + y * c - z * b, v[1] + w * b + z * a - x * c, v[2] + w * c + x * b - y * a];
 }
-
-/** @param {Numbers} q */
-export function unit(q) {
-  const long = Math.hypot(q[0], q[1], q[2], q[3]);
-  return [q[0] / long, q[1] / long, q[2] / long, q[3] / long];
-}

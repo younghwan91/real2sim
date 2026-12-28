@@ -22,7 +22,7 @@ def pair(page: Page):
 
     def call(name: str, *given: Any) -> Any:
         return page.evaluate(
-            "async ([name, given]) => (await import('/web/stage/pair.js'))[name](...given)", [name, given]
+            "async ([name, given]) => (await import('./web/stage/pair.js'))[name](...given)", [name, given]
         )
 
     return call

@@ -1,6 +1,7 @@
 """A finished run as the live stage needs it. Nothing is computed anew: it is the run's own scene, numbers and look in other files.
 
-    world.json         camera, room, lamps, things, and what the engine is told, as `Simulator._with` tells it for a run
+    world.json         what is drawn: camera, room, lamps, look, and every thing where it stands at the start
+    engine.json        what MuJoCo is told besides, as `Simulator._with` tells it for a run; there is none of a scene that it cannot compute
     plate.png          the empty room, as the camera saw it; where a thing never left its place, what is around goes on
     room/<thing>.jpg   a flat part of the room seen straight on, and beyond the borders of the film: there it goes on as in a mirror
     mesh/<thing>.bin   a drawn mesh, see `pack`: position, normal, uv, index; its groups in the head
@@ -13,6 +14,7 @@ Each file is made when it is first asked for and kept in the cache under the key
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -25,19 +27,23 @@ from typing import Any
 
 import numpy as np
 
-from ..contract import Appearance, Assets, Camera, Params, Rollout, Scene, geom, media, mesh, placed
+from ..contract import Appearance, Assets, Camera, Frames, Params, Rollout, Scene, geom, media, mesh, placed
 from ..contract.artifacts import Material
-from . import Trouble, kept
+from . import Trouble, backdrop, kept
+from .media import slower
 
-MOTION_HZ = 120  # samples per second of `motion.bin`, at most: twice as many as a screen shows
+MOTION_HZ = 120  # samples of `motion.bin` in a second as the film is played, at most: twice as many as a screen shows
 STILL_M, STILL_RAD = 5e-4, 4e-3  # what moves less than this before a driver touches anything stands still at the start
 AROUND = 0.12  # m
 BESIDE = 0.016  # picture widths: so near to a thing that never left its place the table has its shade
 DARK = 1e-3  # added to light before its logarithm
+MENDED = 15_000  # px of table that nobody saw: with more of them it is mended in a smaller picture, which takes a tenth of the time
+MENDED_PX = 640  # width of that picture, at least
 GAP = 0.004  # picture widths left out between two parts of the room: their edges are known no better
 NEAR_PX, BLURS = 4, (24, 72, 216)  # px of `room/<thing>.jpg`
 COARSE = 8  # the wide blurs are made on a picture that many times smaller
 ROOM_PX = 1024  # the longer side of `room/<thing>.jpg`
+BEHIND = "behind"  # what the picture of the room behind the table stands on, where nobody has measured a wall
 THICK = 0.03  # m; so far behind its picture something flat ends, a wall for example
 ROUND = 0.1  # share by which the hull of a thing in the room may be larger than the thing and still stand for it
 
@@ -69,14 +75,30 @@ def _in(folder: Path, name: str) -> Path:
     return path
 
 
+def prepare(parts: Parts) -> None:
+    """Makes all that is drawn of a scene, and last what an engine is told, so that nobody waits for it."""
+    world = json.loads(file(parts, "world.json").read_text())
+    room, things = world["room"], world["things"]
+    pictures = [its["picture"] for its in [room["table"] or {}, *room["things"]] if "picture" in its]
+    meshes = [f"mesh/{its['id']}.bin" for its in [*things, *room["things"]]]
+    for name in (room["plate"], *pictures, *meshes, "engine.json", "model/drivers.json"):
+        file(parts, name)
+
+
 def _nothing() -> Trouble:
     return Trouble(404, "no_such_file", "This scene has no such file.", "이 장면에는 그런 파일이 없습니다.")
 
 
 def _folder(parts: Parts) -> Path:
     made_from = sorted(f"{kind} {folder.resolve()}" for kind, folder in parts.items())
-    code = Path(__file__).read_bytes()
+    code = Path(__file__).read_bytes() + Path(backdrop.__file__).read_bytes()
     return kept("scenes", hashlib.sha256(repr(made_from).encode() + code).hexdigest()[:24])
+
+
+@functools.lru_cache(maxsize=12)
+def _read(kind: type[Any], folder: Path) -> Any:
+    """An artifact, read once: its files never change."""
+    return kind.load(folder)
 
 
 def pack(target: Path, head: dict[str, Any], **arrays: np.ndarray) -> None:
@@ -99,15 +121,17 @@ def pack(target: Path, head: dict[str, Any], **arrays: np.ndarray) -> None:
 
 
 def _world(parts: Parts, _: str, target: Path) -> None:
-    camera, scene, params = Camera.load(parts["camera"]), Scene.load(parts["scene"]), Params.load(parts["params"])
-    look, rollout = Appearance.load(parts["appearance"]), Rollout.load(parts["rollout"])
-    engine, things = _engine(scene, params)
+    import mujoco
+
+    camera, look = _read(Camera, parts["camera"]), _read(Appearance, parts["appearance"])
+    numbers = {name: q.value for name, q in _read(Params, parts["params"]).values.items()}
+    scene = placed(_read(Scene, parts["scene"]), numbers)
+    spec = mujoco.MjSpec.from_file(str(scene.xml))
     target.write_text(
         json.dumps(
             {
                 "t0": scene.t0,
                 "seconds": scene.duration,
-                "rests": _rests(scene, rollout),
                 "camera": {
                     "size": list(camera.size),
                     "K": camera.K.tolist(),
@@ -124,11 +148,21 @@ def _world(parts: Parts, _: str, target: Path) -> None:
                 },
                 "lights": [asdict(light) for light in look.lights],
                 "materials": {name: _paint(material) for name, material in look.materials.items()},
-                "engine": engine,
-                "things": things,
+                "things": [_thing(scene, spec, i) for i in scene.roles],
             }
         )
     )
+
+
+def _thing(scene: Scene, spec: Any, i: str) -> dict[str, Any]:
+    """Its place at the start and its shapes as in `scene.xml`, which cast its shade. What bends has neither: its mesh says all."""
+    its = {"id": i, "role": scene.roles[i], "surface": scene.surfaces[i], "bends": i in scene.soft0}
+    if its["bends"]:
+        return its | {"pos": [0.0, 0.0, 0.0], "quat": [1.0, 0.0, 0.0, 0.0], "shapes": []}
+    body = spec.body(i)
+    pos, quat = (scene.pos0[i], scene.quat0[i]) if i in scene.pos0 else (body.pos, body.quat)
+    shapes = [_shape(spec, scene.xml.parent, geometry) for geometry in body.geoms]
+    return its | {"pos": pos.tolist(), "quat": quat.tolist(), "shapes": shapes}
 
 
 def _glow(camera: Camera, look: Appearance, scene: Scene) -> list[float]:
@@ -152,44 +186,41 @@ def _paint(material: Material) -> dict[str, Any]:
     }
 
 
-def _engine(scene: Scene, params: Params) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """What MuJoCo is told: the settings and the numbers of every pair of surfaces, and every body with its shapes as in `scene.xml`.
-    How the adapter makes a model of that, `web/stage/model.js` does as well."""
-    import mujoco
-
+def _engine(parts: Parts, _: str, target: Path) -> None:
+    """The settings, the numbers of every pair of surfaces, and of every body its weight and how it moves at first. How the adapter makes a
+    model of that, `web/stage/model.js` does as well."""
     from ..engines import mujoco as adapter
+    from ..sysid import priors
 
+    scene, rollout = _read(Scene, parts["scene"]), _read(Rollout, parts["rollout"])
     if scene.soft or scene.ropes:
         raise Trouble(501, "bends", "Soft things cannot be moved yet.", "부드러운 물건은 아직 움직일 수 없습니다.")
-    simulator = adapter.Simulator(scene, params, adapter.Settings(), 1)
+    simulator = adapter.Simulator(scene, _read(Params, parts["params"]), adapter.Settings(), 1)
     values, start = simulator.values, placed(scene, simulator.values)
-    model, spec = simulator._with(values), mujoco.MjSpec.from_file(str(scene.xml))
-    things = []
-    for i, role in scene.roles.items():
-        body, moves = model.body(i), role == "dynamic"
-        things.append(
-            {
-                "id": i,
-                "role": role,
-                "surface": scene.surfaces[i],
-                "pos": (start.pos0[i] if moves else body.pos).tolist(),
-                "quat": (start.quat0[i] if moves else body.quat).tolist(),
-                "linvel": (start.linvel0[i] if moves else np.zeros(3)).tolist(),
-                "angvel": (start.angvel0[i] if moves else np.zeros(3)).tolist(),
-                "density": values.get(f"/objects/{i}:density", adapter.DENSITY),
-                "mass": float(body.mass[0]),
-                "inertia": body.inertia.tolist(),
-                "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
-                "shapes": [_shape(spec, scene.xml.parent, geometry) for geometry in spec.body(i).geoms],
-            }
-        )
-    numbers = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
+    model, things = simulator._with(values), {}
+    for i in scene.roles:
+        body, moves = model.body(i), i in start.pos0
+        things[i] = {
+            "linvel": (start.linvel0[i] if moves else np.zeros(3)).tolist(),
+            "angvel": (start.angvel0[i] if moves else np.zeros(3)).tolist(),
+            "density": values.get(f"/objects/{i}:density", adapter.DENSITY),
+            "mass": float(body.mass[0]),
+            "inertia": body.inertia.tolist(),
+            "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
+        }
     pairs = {
-        name.removeprefix("/pairs/"): [values[f"{name}:friction"], values.get(f"{name}:restitution", 0.0)]
+        name.removeprefix("/pairs/"): [
+            values[f"{name}:friction"], *(values.get(f"{name}:{kind}", 0.0) for kind in ("restitution", "rolling"))
+        ]
         for name in sorted(set(simulator.surfaces))
-    }
-    gravity = model.opt.gravity.tolist()
-    return numbers | {"near": adapter.contact.NEAR, "gravity": gravity, "pairs": pairs}, things
+    }  # fmt: skip
+    guess = [priors.guess("unknown", "unknown")[0].value, 0.0, 0.0]  # for two surfaces of which the scene knows nothing
+    # m, for something round that somebody puts in, as `tries.changes` has it
+    rolling = priors.ROLLING[0] if "rolling" in adapter.POSSIBLE else 0.0
+    engine = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
+    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs}
+    engine |= {"guess": guess, "rolling": rolling}
+    target.write_text(json.dumps({"rests": _rests(scene, rollout), "engine": engine, "things": things}))
 
 
 def _shape(spec: Any, folder: Path, geometry: Any) -> dict[str, Any]:
@@ -199,7 +230,7 @@ def _shape(spec: Any, folder: Path, geometry: Any) -> dict[str, Any]:
     if kind == "box":
         made["rounding"] = float(geometry.userdata[0]) if len(geometry.userdata) else 0.0
     if kind == "mesh":
-        shape = mesh.read_obj(folder / spec.mesh(geometry.meshname).file)
+        shape = mesh.read_obj(folder / spec.meshdir / spec.mesh(geometry.meshname).file)
         made |= {"vertices": shape.vertices.tolist(), "faces": shape.faces.tolist()}
     return made
 
@@ -222,13 +253,14 @@ def _table(parts: Parts, camera: Camera) -> dict[str, Any] | None:
 
 
 def room(parts: Parts, camera: Camera) -> list[dict[str, Any]]:
-    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself. `chart`: which row and
-    column of `picture` shows a place (x, y, z, 1) of something flat, as shares. `plain`: the mean of the linear light of anything else."""
-    made, plate = [], Appearance.load(parts["appearance"]).plate
+    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself; what is behind the end of a
+    table nobody knows, so its picture holds nothing. `chart`: which row and column of `picture` shows a place (x, y, z, 1) of something flat,
+    as shares. `plain`: the mean of the linear light of anything else."""
+    made, plate = [], _read(Appearance, parts["appearance"]).plate
     for i, path in _things(parts).items():
         if _role(parts, i) == "background":
             shape = mesh.read_obj(path)
-            its = {"id": i, "solid": _solid(shape, camera.T()[:3, 3])}
+            its = {"id": i, "solid": None if i == BEHIND else _solid(shape, camera.T()[:3, 3])}
             if (chart := _chart(shape.vertices)) is not None:
                 its |= {"picture": f"room/{i}.jpg", "chart": chart.tolist()}
             elif plate is not None and (shows := _shows(parts, i)).any():
@@ -272,10 +304,15 @@ def _solid(shape: mesh.Mesh, eye: np.ndarray) -> list[list[float]] | None:
 
 def _assets(parts: Parts) -> list[Assets]:
     """Those with the last look, and those that the scene was made from: only they may know what stands around."""
-    return [Assets.load(parts[kind]) for kind in ("assets", "shapes") if kind in parts]
+    return [_read(Assets, parts[kind]) for kind in ("assets", "shapes") if kind in parts]
 
 
 def _things(parts: Parts) -> dict[str, Path]:
+    behind = file(parts, f"room/{BEHIND}.obj")
+    return _measured(parts) | ({BEHIND: behind} if behind.stat().st_size else {})
+
+
+def _measured(parts: Parts) -> dict[str, Path]:
     found: dict[str, Path] = {}
     for assets in _assets(parts):
         for item in assets.items:
@@ -284,7 +321,30 @@ def _things(parts: Parts) -> dict[str, Path]:
 
 
 def _role(parts: Parts, thing: str) -> str:
-    return next(item.role for assets in _assets(parts) for item in assets.items if item.id == thing)
+    roles = (item.role for assets in _assets(parts) for item in assets.items if item.id == thing)
+    return next(roles, "background")
+
+
+def _behind(parts: Parts, _: str, target: Path) -> None:
+    """What stands at the end of the table when nobody has measured it; an empty file when somebody has, or nobody knows where the things go."""
+    if "rollout" not in parts:
+        return target.touch()
+    look, rollout = _read(Appearance, parts["appearance"]), _read(Rollout, parts["rollout"])
+    around = [mesh.read_obj(path) for i, path in _measured(parts).items() if _role(parts, i) == "background"]
+    walls = [shape for shape in around if _stands(shape)]
+    ways = [*rollout.pos.values(), *(nodes.mean(1) for nodes in rollout.soft.values())]
+    places = np.concatenate([way[:: max(1, len(way) // 50)] for way in ways])
+    made = look.plate is not None and backdrop.upright(look.plate, _read(Camera, parts["camera"]), places, walls)
+    if made:
+        mesh.write_obj(target, made)
+    else:
+        target.touch()
+
+
+def _stands(shape: mesh.Mesh) -> bool:
+    """Whether it is flat and upright, as a wall is."""
+    _, sizes, axes = np.linalg.svd(shape.vertices - shape.vertices.mean(0), full_matrices=False)
+    return bool(sizes[-1] < 0.02 * sizes[0] and abs(axes[2][2]) < 0.2)
 
 
 def _mesh(parts: Parts, name: str, target: Path) -> None:
@@ -306,7 +366,7 @@ def _mesh(parts: Parts, name: str, target: Path) -> None:
 
 
 def _plate(parts: Parts, _: str, target: Path) -> None:
-    look = Appearance.load(parts["appearance"])
+    look = _read(Appearance, parts["appearance"])
     if look.plate is None:
         raise _nothing()
     _write(target, look.camera.to_display(_mended(look, _shows(parts, "support"))), "png")
@@ -334,7 +394,7 @@ def _which(parts: Parts, _: str, target: Path) -> None:
     """In every pixel the number of the part of the room that is nearest there, counted from 1 as in `_around`; 0 where there is none."""
     import cv2
 
-    camera = Camera.load(parts["camera"])
+    camera = _read(Camera, parts["camera"])
     width, height = camera.size
     x, y = np.meshgrid(np.arange(width) + 0.5, np.arange(height) + 0.5)
     rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
@@ -364,15 +424,33 @@ def _which(parts: Parts, _: str, target: Path) -> None:
 
 
 def _mended(look: Appearance, table: np.ndarray) -> np.ndarray:
-    """The plate with the table whole again where things stood from first to last. Nobody saw it there, and what is seen right beside them
-    has their shade and their glow on it: its even light comes from farther off, its grain from the wood around."""
+    """The plate with the table whole again where things stood from first to last. Where that is much, what changes is found in a smaller picture;
+    the plate keeps its own finest detail."""
+    import cv2
+
+    plate, count = np.asarray(look.plate, np.float32), look.plate_count
+    if count is None or not (count == 0).any():
+        return plate
+    height, width = table.shape
+    wide = max(MENDED_PX, round(width * (MENDED / (table & (count == 0)).sum().clip(1)) ** 0.5))
+    if wide >= width:
+        return _whole(plate, count == 0, count < 0.95 * count.max(), table)
+    size = wide, round(wide * height / width)
+    small = lambda x: cv2.resize(np.asarray(x, np.float32), size, interpolation=cv2.INTER_AREA)
+    before = small(plate)
+    after = _whole(before, small(count == 0) > 0, small(count < 0.95 * count.max()) > 0, small(table) > 0.999)
+    change = np.log(np.maximum(after, 0) + DARK) - np.log(np.maximum(before, 0) + DARK)
+    share = np.exp(cv2.resize(change, (width, height), interpolation=cv2.INTER_LINEAR))
+    return np.maximum((np.maximum(plate, 0) + DARK) * share - DARK, 0)
+
+
+def _whole(plate: np.ndarray, never: np.ndarray, covered: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """Nobody saw the table where it was `never` free, and what is seen right beside that has the shade and the glow of the things on it: its even
+    light comes from farther off, its grain from the wood around. `covered`: things were there for a while."""
     from ..plate.fill import away_from, continued, invent, smooth
 
-    plate = np.asarray(look.plate, np.float32)
-    if look.plate_count is None or not (never := look.plate_count == 0).any():
-        return plate
     width = table.shape[1]
-    beside, covered = away_from(never) / width, look.plate_count < 0.95 * look.plate_count.max()
+    beside = away_from(never) / width
     seen, clear = table & (beside > BESIDE), table & (beside > 1.5 * BESIDE) & ~(covered & (beside < 4 * BESIDE))
     if not clear.any():
         return plate
@@ -391,7 +469,7 @@ def _room_picture(parts: Parts, name: str, target: Path) -> None:
 
     from ..plate.fill import smooth
 
-    thing, camera = name.removeprefix("room/").removesuffix(".jpg"), Camera.load(parts["camera"])
+    thing, camera = name.removeprefix("room/").removesuffix(".jpg"), _read(Camera, parts["camera"])
     if thing not in _around(parts):
         raise _nothing()
     shows = _shows(parts, thing)
@@ -439,15 +517,15 @@ def _table_chart(camera: Camera, table: np.ndarray) -> np.ndarray:
 
 
 def _texture(parts: Parts, name: str, target: Path) -> None:
-    textures = Appearance.load(parts["appearance"]).textures
+    textures = _read(Appearance, parts["appearance"]).textures
     if textures is None:
         raise _nothing()
     shutil.copyfile(_in(Path(textures), name.removeprefix("texture/")), target)
 
 
 def _motion(parts: Parts, _: str, target: Path) -> None:
-    rollout = Rollout.load(parts["rollout"])
-    every = max(1, round(1 / (rollout.t[1] - rollout.t[0]) / MOTION_HZ))
+    rollout, film = _read(Rollout, parts["rollout"]), _read(Frames, parts["frames"])
+    every = max(1, round(1 / (rollout.t[1] - rollout.t[0]) / (MOTION_HZ * slower(film.t))))
     poses = np.stack([np.concatenate([rollout.pos[i], rollout.quat[i]], 1)[::every] for i in rollout.pos], 1)
     head = {"things": list(rollout.pos), "t0": float(rollout.t[0]), "step": float(rollout.t[every] - rollout.t[0])}
     pack(target, head, poses=poses.astype(np.float32))
@@ -465,14 +543,14 @@ def _model(parts: Parts, _: str, target: Path) -> None:
         def _add(self, spec: Any) -> None:
             self.spec = spec
 
-    scene = Scene.load(parts["scene"])
-    simulator = Written(scene, Params.load(parts["params"]), adapter.Settings(), 1)
+    scene = _read(Scene, parts["scene"])
+    simulator = Written(scene, _read(Params, parts["params"]), adapter.Settings(), 1)
     start = placed(scene, simulator.values)
     simulator.spec.copy_back(simulator._with(simulator.values))
     simulator.spec.stat.meaninertia = np.nan  # MuJoCo no longer reads it, and says so
     for i in scene.pos0:
         simulator.spec.body(i).pos, simulator.spec.body(i).quat = start.pos0[i], start.quat0[i]
-    for its in room(parts, Camera.load(parts["camera"])):
+    for its in room(parts, _read(Camera, parts["camera"])):
         if its["solid"]:
             _stand(simulator.spec, its["id"], np.array(its["solid"]), simulator.spec.pairs)
     target.write_text(simulator.spec.to_xml())
@@ -490,12 +568,12 @@ def _stand(spec: Any, name: str, corners: np.ndarray, pairs: list[Any]) -> None:
 
 
 def _model_file(parts: Parts, name: str, target: Path) -> None:
-    shutil.copyfile(_in(Scene.load(parts["scene"]).xml.parent, name.removeprefix("model/")), target)
+    shutil.copyfile(_in(_read(Scene, parts["scene"]).xml.parent, name.removeprefix("model/")), target)
 
 
 def _drivers(parts: Parts, _: str, target: Path) -> None:
-    params = Params.load(parts["params"])
-    scene = placed(Scene.load(parts["scene"]), {name: q.value for name, q in params.values.items()})
+    params = _read(Params, parts["params"])
+    scene = placed(_read(Scene, parts["scene"]), {name: q.value for name, q in params.values.items()})
     tables = {"t": scene.driver_t, "pos": scene.driver_pos, "quat": scene.driver_quat}
     target.write_text(
         json.dumps({i: {name: table[i].tolist() for name, table in tables.items()} for i in scene.driver_t})
@@ -505,8 +583,10 @@ def _drivers(parts: Parts, _: str, target: Path) -> None:
 Maker = Callable[[Parts, str, Path], None]
 MAKERS: dict[str, Maker] = {
     "world.json": _world,
+    "engine.json": _engine,
     "plate.png": _plate,
     "room/which.png": _which,
+    f"room/{BEHIND}.obj": _behind,
     "motion.bin": _motion,
     "model/model.xml": _model,
     "model/drivers.json": _drivers,

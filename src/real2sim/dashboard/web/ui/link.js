@@ -1,5 +1,5 @@
 import { html } from "htm/preact";
-import { go } from "../state.js";
+import { at, go } from "../state.js";
 
 /** A link inside the page: a real address, without loading the page anew. @param {any} props */
 export function Link({ to, children, ...rest }) {
@@ -9,5 +9,5 @@ export function Link({ to, children, ...rest }) {
     event.preventDefault();
     go(to);
   };
-  return html`<a href=${to} onClick=${follow} ...${rest}>${children}</a>`;
+  return html`<a href=${at(to)} onClick=${follow} ...${rest}>${children}</a>`;
 }

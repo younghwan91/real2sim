@@ -8,6 +8,7 @@ import pytest
 
 from real2sim.contract import Clip, Course, Frames, Impact, Obstacle, Quantity, Refused, call, media
 from real2sim.crash.modules import MADE_UP
+from real2sim.evaluate import video
 from real2sim.evaluate import views as shown
 from real2sim.evaluate.modules import views
 
@@ -62,8 +63,11 @@ def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         shot[:] = [picture[::4, ::4].copy() for picture in pictures]
         path.write_bytes(b"")
 
-    def film(given: dict[str, Path], crop: list[int] = CROP) -> np.ndarray:
-        want = {"crops": {"right": crop, "below": crop}, "event": [1, 9], "sheet": [2, 5], "credit": "Whose film"}
+    def film(
+        given: dict[str, Path], crop: list[int] = CROP, clear: list[int] = CROP, sheet: tuple[int, ...] = (2, 5)
+    ) -> np.ndarray:
+        want = {"crops": {"right": crop, "below": crop}, "clear": {"right": clear}, "event": [1, 9], "sheet": list(sheet),
+                "credit": "Whose film"}  # fmt: skip
         with monkeypatch.context() as patch:
             patch.setattr(media, "write_video", write)
             call(views, given, tmp_path / "out", want)
@@ -84,16 +88,27 @@ def test_every_picture_of_the_event_stays_as_long_as_the_others(given: dict[str,
     assert steps[0] == round(shown.FIRST * shown.RATE) + 2 and np.diff(steps)[:7].tolist() == [3] * 7
 
 
-def test_a_wide_pair_lies_above_each_other(given: dict[str, Path], pages) -> None:
-    """That shows it larger than side by side, and the titles stand beside it."""
+def test_a_wide_pair_lies_above_each_other_and_is_as_high_as_the_page(given: dict[str, Path], pages) -> None:
+    """That shows it larger than side by side. All words stand beside it."""
     first = pages(given, crop=[0, 0, W, 60])[0].astype(int)
-    real, drawn = first[(3 * HEAD + END) // 4, HALF], first[(HEAD + 3 * END) // 4, HALF]
-    assert abs(real[0] - 24) < 8 and abs(drawn[0] - 130) < 8
-    ink = [
-        (first[rows, : shown.ASIDE // 4] > 150).any()
-        for rows in (slice(HEAD, (HEAD + END) // 2), slice((HEAD + END) // 2, END))
-    ]
-    assert all(ink) and first[:HEAD, : HALF // 2].max() < 40
+    real, drawn = np.split(first, 2)
+    ends = first.shape[1] - round(len(real) * W / 60) + 4
+    assert np.abs(real[2:-2, ends:, 1] - 24).max() < 8 and np.abs(drawn[2:-2, ends:] - 130).max() < 8
+    ink = [(rows[:, : ends - 8] > 130).any() for rows in np.split(first, 6)]
+    assert ink == [True] * 6  # what is seen, a title, the time, the other title, whose film it is
+
+
+def test_the_line_comes_right_after_the_first_pair_in_a_picture_that_fills_its_pane(
+    given: dict[str, Path], pages
+) -> None:
+    """The pair shows only the car; alone there is room for the hall above and below it, but not for what is written into the film."""
+    film = pages(given, crop=[0, 30, W, 50], clear=[0, 0, W, 90]).astype(int)
+    slow = round((9 / 1000 * shown.SLOWER + shown.FIRST + shown.LAST) * shown.RATE)
+    white = (film > 235).all(-1)
+    line = white[:, HEAD + 1 : END - 1].all(1).any(1)  # it is 3 px wide, and only every fourth pixel is looked at
+    assert line[slow + 5 : 2 * slow - 5].mean() > 0.6 and not line[: slow - 5].any()
+    assert white[line][:, HEAD:END].sum((1, 2)).max() <= END - HEAD
+    assert film[slow + 5, HEAD + 1 : END - 1].min() > shown.page.DARK + 4
 
 
 def test_nothing_of_what_is_written_into_the_film_is_seen(given: dict[str, Path], pages) -> None:
@@ -114,6 +129,17 @@ def test_what_no_engine_computed_is_called_that(given: dict[str, Path], tmp_path
     assert np.abs(computed - made_up).max() > 100
 
 
+def test_a_film_that_was_drawn_is_never_called_real(given: dict[str, Path], tmp_path: Path, pages) -> None:
+    """The synthetic truth goes through the same steps as the recording of a test."""
+    recording = Clip.load(given["right"])
+    drawn = replace(recording, source={"drawn_by": "crash.filmed"}).save(tmp_path / "drawn")
+    with_a_line = round((9 / 1000 * shown.SLOWER + shown.FIRST + shown.LAST) * shown.RATE) + 5
+    for page in (0, with_a_line):
+        real, other = (pages(some)[page, :HEAD].astype(int) for some in (given, given | {"right": drawn}))
+        assert np.abs(real - other)[:, :HALF].max() > 100
+    assert "real" not in shown.DRAWN.lower().replace("not a real one", "")
+
+
 def test_there_is_a_part_for_each_camera_that_is_there(given: dict[str, Path], pages) -> None:
     alone = {k: given[k] for k in ("impact", "course", "right", "right_drawn")}
     both = alone | {k: given[k] for k in ("below", "below_drawn")}
@@ -131,9 +157,10 @@ def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(given: dict[str,
 
 
 def test_a_sheet_for_each_camera(given: dict[str, Path], tmp_path: Path, pages) -> None:
-    pages(given)
+    """A course may end before the film does, and the pictures after its end are left out."""
+    pages(given, sheet=(2, 5, N + 200))
     for name in ("right", "below"):
-        assert media.read_image(tmp_path / "out" / "report" / f"{name}.png").ndim == 3
+        assert media.read_image(tmp_path / "out" / "report" / f"{name}.png").shape[1] == 2 * video.COLUMN
 
 
 def test_a_pair_needs_both_its_sides(given: dict[str, Path], pages) -> None:

@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from made_up_run import SLOW
+
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
@@ -176,6 +178,7 @@ STATES = [
     State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
     State("compare-beside", "/scene/{scene}/compare?t=1.2&look=beside", FILM_IS_THERE),
     State("compare-difference", "/scene/{scene}/compare?t=1.2&look=difference", FILM_IS_THERE),
+    State("compare-slow", f"/scene/{SLOW}/compare?t=0.25", FILM_IS_THERE),
     State("compare-lost", "/scene/{scene}/compare?t=1.2", "[role=alert]", answers={"scenes/*/both.mp4": SILENCE}),
     State("compare-quiz", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_begin_quiz),
     State("compare-score", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_end_quiz),
@@ -184,7 +187,7 @@ STATES = [
         "move-chosen",
         "/scene/{scene}/move",
         ".move-stage.ready",
-        act=lambda page: page.locator(".move-things button").nth(2).click(),
+        act=lambda page: page.locator(".things button").nth(2).click(),
     ),
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),

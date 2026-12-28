@@ -58,6 +58,9 @@ params = { rows_hz = 500.0 }
 [steps.hall] # hall, skin and paint are still to come, and the pictures are flat
 use = false
 
+[steps.other]
+use = false
+
 [steps.dress]
 use = false
 
