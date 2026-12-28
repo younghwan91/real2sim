@@ -88,6 +88,10 @@ class Bench:
         rows = np.flatnonzero(self.masks.frames == frame)
         return self.masks.mask(name)[rows[0]] if len(rows) else np.zeros(self.masks.size[::-1], bool)
 
+    def look(self, size: tuple[int, int], things: dict[str, list[rays.Solid]]) -> rays.Seen:
+        """What each pixel of a picture of this size sees."""
+        return rays.look(self.camera, size, things, self.ids, self.assets.support)
+
     def spent(self, on: str, began: float) -> None:
         self.seconds[on] = round(self.seconds.get(on, 0) + time.perf_counter() - began, 1)
 
@@ -95,9 +99,8 @@ class Bench:
 def bench(clip, masks, camera, assets, poses, look: Appearance, windows: Sequence[Sequence[int]]) -> Bench:
     windows = [tuple(w) for w in windows]
     stills = [measure.still(clip, masks, w, look.camera, clip.size) for w in windows]
-    seen = rays.look(
-        camera, clip.size, rays.placed(assets, poses, float(clip.t[stills[0].frame])), [a.id for a in assets.items]
-    )
+    standing = rays.placed(assets, poses, float(clip.t[stills[0].frame]))
+    seen = rays.look(camera, clip.size, standing, [a.id for a in assets.items], assets.support)
     fixed = [n for n, a in enumerate(assets.items) if a.role == "background"]
     still = np.isin(seen.owner, [rays.NOTHING, *fixed]) & ~stills[0].covered & ~stills[1].covered
     if still.sum() < 100:
@@ -118,7 +121,7 @@ def bench(clip, masks, camera, assets, poses, look: Appearance, windows: Sequenc
 def _off(b: Bench, still: int) -> dict[str, float]:
     """How far, in px, the outline of each thing that has a mask and a pose in this still lies from that of its mask."""
     frame, things = b.stills[still].frame, rays.placed(b.assets, b.poses, b.time(still))
-    owner = rays.look(b.camera, b.masks.size, things, b.ids).owner
+    owner = b.look(b.masks.size, things).owner
     masks = {n: b.mask(a.id, frame) for n, a in enumerate(b.assets.items) if a.role == "dynamic" and a.id in things}
     return {b.ids[n]: round(measure.apart(m, owner == n), 1) for n, m in masks.items() if m.any()}
 
@@ -169,7 +172,7 @@ def first(b: Bench, look: Appearance) -> tuple[Appearance, dict[str, Any]]:
     for a in b.of("background"):
         materials[a.id] = Material([1.0] * 3)
     things = [rays.placed(b.assets, b.poses, b.time(n)) for n in range(2)]
-    seen = [rays.look(b.camera, b.camera.size, t, b.ids) for t in things]
+    seen = [b.look(b.camera.size, t) for t in things]
     table = np.logical_and.reduce(
         [(s.owner == rays.SUPPORT) & ~p.covered & s.inside(4) for s, p in zip(seen, b.stills)]
     )
@@ -230,7 +233,7 @@ def views(b: Bench, look: Appearance) -> list[solve.View]:
     out = []
     for n, still in enumerate(b.stills):
         things = rays.placed(b.assets, b.poses, b.time(n))
-        seen = rays.look(b.camera, size, things, b.ids)
+        seen = b.look(size, things)
         painted, dark = (
             layers(b.assets, b.camera, x, b.poses, b.time(n), samples=SAMPLES, per_light=True, things_only=x is black)
             for x in (drawn, black)
@@ -240,7 +243,7 @@ def views(b: Bench, look: Appearance) -> list[solve.View]:
         out.append(solve.View(still.picture, seen, things, painted, dark, trusted))
     scenery = {a.id: out[0].things[a.id] for a in b.of("background")}
     empty = [replace(p, lit=p.open, gloss1=p.gloss0) for p in out[0].painted]
-    seen = rays.look(b.camera, size, scenery, b.ids)
+    seen = b.look(size, scenery)
     out.append(solve.View(look.plate, seen, scenery, empty, empty, seen.inside(MARGIN)))
     b.spent("draw", began)
     return out
@@ -365,7 +368,7 @@ def bounded(b: Bench, look: Appearance) -> tuple[Appearance, dict[str, float]]:
     size = b.small
     surfaces = {n: a.id for n, a in enumerate(b.assets.items) if a.role in ("background", "static")}
     standing = rays.placed(b.assets, b.poses, b.time(0))
-    seen = rays.look(b.camera, size, {n: x for n, x in standing.items() if n in surfaces.values()}, b.ids)
+    seen = b.look(size, {n: x for n, x in standing.items() if n in surfaces.values()})
     way = b.camera.T()[:3, 3] - seen.point
     angle = np.degrees(np.arccos(np.clip((way * seen.normal).sum(-1) / np.linalg.norm(way, axis=-1), 0.01, 1)))
     plate = cv2.resize(look.plate, size, interpolation=cv2.INTER_AREA)
@@ -448,7 +451,7 @@ def _photos(b: Bench, look: Appearance) -> list[paint.Photo]:
             for x in (drawn, black)
         )
         things = rays.placed(b.assets, b.poses, b.time(n))
-        seen = rays.look(b.camera, b.camera.size, things, b.ids)
+        seen = b.look(b.camera.size, things)
         light = np.full_like(painted.color, np.nan)
         for number, a in enumerate(b.assets.items):
             if a.role == "dynamic":

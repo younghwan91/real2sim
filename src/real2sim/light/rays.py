@@ -209,8 +209,12 @@ class Seen:
         return cv2.dilate(key, around) - cv2.erode(key, around) < 0.01
 
 
-def look(camera: Camera, size: tuple[int, int], things: dict[str, list[Solid]], ids: Sequence[str]) -> Seen:
-    """`things` in world coordinates, as `placed` gives them; `ids`: their numbers in the result, also of those not there."""
+def look(
+    camera: Camera, size: tuple[int, int], things: dict[str, list[Solid]], ids: Sequence[str],
+    table: Sequence[Sequence[float]] = ()
+) -> Seen:  # fmt: skip
+    """`things` in world coordinates, as `placed` gives them; `ids`: their numbers in the result, also of those not there. `table`:
+    its corners as `Assets.support` has them; without any it goes on for ever."""
     width, height = size
     v, u = np.mgrid[:height, :width] + 0.5
     pixels = np.stack([u * camera.size[0] / width, v * camera.size[1] / height, np.ones_like(u)], -1)
@@ -219,6 +223,12 @@ def look(camera: Camera, size: tuple[int, int], things: dict[str, list[Solid]], 
     eye = np.broadcast_to(T[:3, 3], ways.shape)
     with np.errstate(divide="ignore"):
         nearest = np.where(ways[:, 2] < 0, -eye[:, 2] / ways[:, 2], np.inf)
+    if table:
+        corners, down = np.asarray(table, float), np.isfinite(nearest)
+        at = eye[down, :2] + ways[down, :2] * nearest[down, None]
+        along, off = np.roll(corners, -1, 0) - corners, at[:, None] - corners
+        left = along[:, 0] * off[..., 1] - along[:, 1] * off[..., 0]
+        nearest[down] = np.where((left >= 0).all(1), nearest[down], np.inf)
     owner = np.where(np.isfinite(nearest), SUPPORT, NOTHING)
     normal = np.tile([0.0, 0.0, 1.0], (len(ways), 1))
     for number, name in enumerate(ids):
