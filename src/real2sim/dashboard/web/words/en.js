@@ -51,7 +51,10 @@ export default {
     lab: "Try out",
   },
   compare: {},
-  move: {},
+  move: {
+    preview: "Live preview",
+    start: "Back to the start",
+  },
   lab: {},
   make: {
     title: "New from a video",

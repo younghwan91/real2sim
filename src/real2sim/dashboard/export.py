@@ -30,6 +30,7 @@ from . import Trouble
 
 MOTION_HZ = 120  # samples per second of `motion.bin`, at most: twice as many as a screen shows
 STILL_M, STILL_RAD = 5e-4, 4e-3  # what moves less than this before a driver touches anything stands still at the start
+AROUND = 0.12  # m
 ROUND = 0.1  # share by which the hull of a thing in the room may be larger than the thing and still stand for it
 
 Parts = dict[str, Path]
@@ -98,7 +99,12 @@ def _world(parts: Parts, _: str, target: Path) -> None:
                     "colors": look.camera.colors,
                     "curve": look.camera.curve,
                 },
-                "room": {"plate": "plate.png", "support": scene.support, "things": _room(parts)},
+                "room": {
+                    "plate": "plate.png",
+                    "glow": _glow(camera, look, scene),
+                    "support": scene.support,
+                    "things": _room(parts),
+                },
                 "lights": [asdict(light) for light in look.lights],
                 "materials": {name: _paint(material) for name, material in look.materials.items()},
                 "engine": engine,
@@ -106,6 +112,18 @@ def _world(parts: Parts, _: str, target: Path) -> None:
             }
         )
     )
+
+
+def _glow(camera: Camera, look: Appearance, scene: Scene) -> list[float]:
+    """What the table sends back at the things: the mean of its linear light within `AROUND` of them, as the film shows it."""
+    x, y = np.meshgrid(*[np.linspace(-AROUND, AROUND, 21)] * 2)
+    places = np.concatenate([[*pos[:2], 0] + np.stack([x, y, 0 * x], -1).reshape(-1, 3) for pos in scene.pos0.values()])
+    pixels, _ = camera.project(places)
+    there = np.isfinite(pixels).all(1) & (pixels >= 0).all(1) & (pixels < camera.size).all(1)
+    if look.plate is None or not there.any():
+        return [0.1, 0.1, 0.1]
+    column, row = pixels[there].astype(int).T
+    return look.plate[row, column].mean(0).tolist()
 
 
 def _paint(material: Material) -> dict[str, Any]:
@@ -163,7 +181,8 @@ def _shape(spec: Any, folder: Path, geometry: Any) -> dict[str, Any]:
     if kind == "box":
         made["rounding"] = float(geometry.userdata[0]) if len(geometry.userdata) else 0.0
     if kind == "mesh":
-        made["vertices"] = mesh.read_obj(folder / spec.mesh(geometry.meshname).file).vertices.tolist()
+        shape = mesh.read_obj(folder / spec.mesh(geometry.meshname).file)
+        made |= {"vertices": shape.vertices.tolist(), "faces": shape.faces.tolist()}
     return made
 
 

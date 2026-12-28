@@ -51,7 +51,10 @@ export default {
     lab: "실험",
   },
   compare: {},
-  move: {},
+  move: {
+    preview: "실시간 미리보기",
+    start: "처음으로",
+  },
   lab: {},
   make: {
     title: "영상으로 새로 만들기",
