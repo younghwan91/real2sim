@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from real2sim.riders import model
+from real2sim.riders import belt, model
 from real2sim.riders.bag import driver_bag
 from real2sim.riders.cabin import Piece
 from real2sim.riders.numbers import Numbers
@@ -37,8 +37,9 @@ def made() -> SimpleNamespace:
     who = model.Rider("driver", 1, at, 30.0)
     one.rider(who)
     hip = np.array(SEATED.hip)
-    line = np.linspace(hip + [-0.2, 0.2, 0.6], hip + [0, -0.2, 0], 60)
-    one.belt(who, line, line[::-1], 0.003, model.body_solid(at), ("pillars", line[0]), "rails left")
+    line, solid = np.linspace(hip + [-0.2, 0.2, 0.6], hip + [0, -0.2, 0], 60), model.body_solid(at)
+    one.belt(who, belt.strip(solid, line, 0.003, 0.06), belt.strip(solid, line[::-1], 0.003), "pillars", "rails left")
+    one.tape("driver 1", line[0] + [0, 0, 0.3], one.handles.cloth["belt driver shoulder"][20], "pillars")
     bag = driver_bag(numbers.driver_litres, 0.03)
     one.bag("driver", bag.x, bag.faces, bag.x, bag.mouth, "wheel", 1e-3, (1.0, 1.0))
     one.meet(who, "driver")
@@ -72,3 +73,17 @@ def test_a_bag_meets_nothing_by_a_law_that_rises_without_end(made):
     contacts = re.findall(r"^/INTER/(TYPE\d+)/\d+\n(.*)\n", made.text, re.MULTILINE)
     of_bags = {kind for kind, title in contacts if "bag" in title}
     assert of_bags == {"TYPE23"} and len([1 for _, title in contacts if "bag" in title]) == 4
+
+
+def test_a_tape_hangs_between_roof_and_belt_and_can_tear(made):
+    ids, belt_ = made.handles.cloth["tape driver 1"], made.handles.cloth["belt driver shoulder"]
+    assert ids[-1] == belt_[20] and len(ids) == model.TAPE_CELLS + 1
+    x = {
+        int(n): np.array(place.split(), float)
+        for n, place in re.findall(r"^ *(\d+) (.*)$", made.text.split("/NODE\n")[1].split("\n/")[0], re.MULTILINE)
+    }
+    line = np.stack([x[int(n)] for n in ids])
+    steps = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    assert np.allclose(steps, steps[0], rtol=1e-3)
+    prop = made.text.split("\ntape driver 1\n")[1].split("\n")
+    assert float(prop[2][-20:]) == pytest.approx(steps[0] * Numbers().tape_tears, rel=1e-3)

@@ -11,18 +11,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..contract import Course, Impact, Structure, geom
+from ..contract import Course, Impact, geom
 from . import seen
+from .belt import Strip
 from .compose import Composed
-from .crew import Member, Wheel
-from .seen import Bodies
+from .crew import Member
+from .model import TAPE_CELLS
+from .seen import SENSED, Bodies, Fixed, Ribbon, Seen
 
 HIDDEN, DEPTH, OPENS = 0.15, 0.070, 0.003  # its size behind the lid, m that it lies below it, s in which it comes out
-UNDER, SIDE, REACH = (
-    0.004,
-    0.8,
-    0.075,
-)  # m from the belt to the shirt below it, slope of the shirt beside it, m that this goes
+UNDER, SIDE, REACH = 0.004, 0.8, 0.075  # m from belt to shirt, slope of the shirt beside the belt, m that this goes
 CELL = 0.009  # m, what lies under a belt is no farther than this from one of its corners
 CLOTHES = {"shirt": ("shoulder", "lap"), "shorts": ("lap",)}  # what gives way under which belt
 
@@ -40,68 +38,85 @@ class Went:
         return self.x[i] + share * (self.x[i + 1].astype(np.float64) - self.x[i])
 
 
+def at_rest(parts: list[Seen], members: list[Member], folded: dict[str, np.ndarray]) -> list[np.ndarray]:
+    """Every part in the own frame of the car, before anything touches it, and at last the places of the sensors. `folded`: per member the corners
+    of the bag in its own frame, as they come out of the press."""
+    here, cloth = np.eye(4), {}
+    for m in members:
+        cloth[f"belt {m.name} shoulder"] = to_the_ring(m.shoulder.x, m.shoulder, here)
+        cloth[f"belt {m.name} lap"] = m.lap.x
+        for number, corner in enumerate((0, 4), 1):
+            cloth[f"tape {m.name} {number}"] = np.linspace(m.roof, m.shoulder.x[5 * m.cell + corner], TAPE_CELLS + 1)
+        cloth[f"bag {m.name}"] = behind(geom.transform(m.bag_place, folded[m.name]), m.bag_place, 0.0, 1.0)
+    cabin = {part.piece: here for part in parts if isinstance(part, Fixed)}
+    return _drawn(parts, members, {m.name: m.at for m in members}, cloth, cabin)
+
+
 def outcome(
-    members: list[Member], wheel: Wheel, made: Composed, went: Went, impact: Impact, course: Course, source: dict
-) -> tuple[Structure, Course, dict[str, tuple[float, float, float]]]:
-    """The riders, how they went at the times of the `course` of their car, and part -> its colour."""
-    parts = seen.parts(members, wheel)
-    zero = int(np.argmin(np.abs(course.t)))
+    parts: list[Seen], rest: np.ndarray, members: list[Member], made: Composed, went: Went, impact: Impact, course: Course,
+    most: float,
+) -> Course:  # fmt: skip
+    """How everything went that one sees, at the times of the `course` of their car. Its rows are those of `rest`: all nodes of the riders'
+    `Structure`, in the own frame of the car. `most`: share by which a tape is longer when it tears."""
+    velocity = impact.speed.value * impact.ahead()
     clock = course.t[course.t <= went.t[-1] + 5e-4]
-    rest = _shown(parts, members, made, went, 0.0, zero)
-    own = [geom.transform(geom.invert(made.turn), x) for x in rest]
-    start = np.concatenate(own)
-    first = riding(start, impact, float(clock[0]))
-    move = np.empty((len(clock), len(start), 3), np.int16)
+    first = riding(rest, made.stands, velocity, float(clock[0]))
+    move = np.empty((len(clock), len(rest), 3), np.int16)
     for k, t in enumerate(clock):
         if t <= 0:
-            x = riding(start, impact, float(t))
+            x = riding(rest, made.stands, velocity, float(t))
         else:
-            x = np.concatenate(_shown(parts, members, made, went, float(t), k)) + impact.T_world_car[:3, 3]
+            x = np.concatenate(_shown(parts, members, made, went, float(t), k)) + made.stands[:3, 3]
         move[k] = Course.way(x, first)
-    structure = seen.structure(parts, own, source)
-    cells = len(structure.shells)
-    return (
-        structure,
-        Course(
-            t=clock,
-            x0=first.astype(np.float32),
-            move=move,
-            strain=np.zeros((1, cells), np.uint8),
-            t_strain=np.zeros(1),
-            gone=np.full(cells, np.inf, np.float32),
-        ),
-        seen.colors(parts),
-    )
+    gone = np.concatenate([_gone(part, made.handles.cloth, went, most) for part in parts])
+    return Course(
+        t=clock, x0=first.astype(np.float32), move=move, strain=np.zeros((1, len(gone)), np.uint8), t_strain=np.zeros(1), gone=gone,
+    )  # fmt: skip
 
 
-def riding(x: np.ndarray, impact: Impact, t: float) -> np.ndarray:
-    """Places in the own frame of the car, up to the first touch, in the world."""
+def _gone(part: Seen, nodes: dict[str, np.ndarray], went: Went, most: float) -> np.ndarray:
+    """(F,) float32, s: only tape tears."""
+    if isinstance(part, Ribbon):
+        return tears(went.t, went.x[:, nodes[part.cloth] - 1], most).astype(np.float32)
+    return np.full(len(part.faces), np.inf, np.float32)
+
+
+def riding(x: np.ndarray, stands: np.ndarray, velocity: np.ndarray, t: float) -> np.ndarray:
+    """Places in the own frame of the car, up to the first touch, in the world. `stands`: (4, 4) the car at the touch."""
     if t > 0:
         raise ValueError("after the touch the engine says where things are")
-    return geom.transform(impact.T_world_car, x) + impact.speed.value * t * impact.ahead()
+    return geom.transform(stands, x) + velocity * t
 
 
-def _shown(parts: list, members: list[Member], made: Composed, went: Went, t: float, row: int) -> list[np.ndarray]:
+def _shown(
+    parts: list[Seen], members: list[Member], made: Composed, went: Went, t: float, row: int
+) -> list[np.ndarray]:
     """Every part in the frame of the deck; `row` is that of `t` in the course of the car."""
-    x, cloth, now = went.at(t), {}, {}
+    x, cloth = went.at(t), {}
+    now = {m.name: bodies(x, made.handles.axes[m.name]) for m in members}
+    take = lambda name: x[made.handles.cloth[name] - 1]
     for m in members:
-        now[m.name] = bodies(x, made.handles.axes[m.name])
-        shoulder, lap = (made.handles.cloth[f"belt {m.name} {belt}"] - 1 for belt in ("shoulder", "lap"))
-        pillar = made.carried("pillars", m.shoulder[0], row) @ geom.invert(made.turn)
-        ring = geom.transform(made.turn, m.shoulder[0])
-        cloth[f"belt {m.name} shoulder"] = to_the_ring(x[shoulder], went.x[0][shoulder], ring, pillar)
-        cloth[f"belt {m.name} lap"] = x[lap]
-        lid = made.carried(m.bag_piece, m.bag_place[:3, 3], row) @ m.bag_place
-        cloth[f"bag {m.name}"] = behind(x[made.handles.cloth[f"bag {m.name}"] - 1], lid, t, made.gas)
-    cabin = {p.piece: made.carried(p.piece, p.x[0], row) for p in parts if isinstance(p, seen.Fixed)}
-    start, shown = {m.name: m.at for m in members}, []
+        shoulder, lap, bag = f"belt {m.name} shoulder", f"belt {m.name} lap", f"bag {m.name}"
+        cloth[shoulder] = to_the_ring(take(shoulder), m.shoulder, made.carried("pillars", m.shoulder.line[0], row))
+        cloth |= {name: take(name) for name in (lap, f"tape {m.name} 1", f"tape {m.name} 2")}
+        cloth[bag] = behind(take(bag), made.carried(m.bag_piece, m.bag_place[:3, 3], row) @ m.bag_place, t, made.gas)
+    cabin = {part.piece: made.carried(part.piece, part.x[0], row) for part in parts if isinstance(part, Fixed)}
+    return _drawn(parts, members, now, cloth, cabin)
+
+
+def _drawn(
+    parts: list[Seen], members: list[Member], now: dict[str, Bodies], cloth: dict[str, np.ndarray],
+    cabin: dict[str, np.ndarray],
+) -> list[np.ndarray]:  # fmt: skip
+    start, drawn = {m.name: m.at for m in members}, []
     for part in parts:
         who, _, what = part.name.partition(" ")
         its = seen.placed(part, start.get(who), now.get(who), cloth, cabin)
         if what in CLOTHES:
-            its = tucked(its, part.faces, np.concatenate([cloth[f"belt {who} {belt}"] for belt in CLOTHES[what]]))
-        shown.append(its)
-    return shown
+            belts = np.concatenate([cloth[f"belt {who} {belt}"] for belt in CLOTHES[what]])
+            its = tucked(its, part.faces, belts, np.stack([now[who][body][1] for body in ("chest", "pelvis")]))
+        drawn.append(its)
+    return [*drawn, np.stack([now[m.name][body][1] for m in members for body in SENSED])]
 
 
 def bodies(x: np.ndarray, axes: dict[str, np.ndarray]) -> Bodies:
@@ -126,29 +141,41 @@ def behind(x: np.ndarray, lid: np.ndarray, t: float, gas: float) -> np.ndarray:
     return geom.transform(lid, (HIDDEN + (1 - HIDDEN) * out) * here - np.array([0, 0, DEPTH * (1 - out)]))
 
 
-def to_the_ring(band: np.ndarray, first: np.ndarray, ring: np.ndarray, gone: np.ndarray) -> np.ndarray:
+def tears(t: np.ndarray, way: np.ndarray, most: float) -> np.ndarray:
+    """(N-1,) s, when each piece of a tape was first longer by more than its share `most`; inf: it held. `way`: (M, N, 3) its nodes over time."""
+    long = np.linalg.norm(np.diff(way, axis=1), axis=2)
+    torn = long > (1 + most) * long[0]
+    return np.where(torn.any(0), t[torn.argmax(0)], np.inf)
+
+
+def to_the_ring(cloth: np.ndarray, before: Strip, pillar: np.ndarray) -> np.ndarray:
     """Corners of a shoulder belt with one more row at the ring on the pillar: in the run the piece from there on is a spring that lets out belt.
-    `first`: its corners at the touch, `ring`: the place of the ring then, `gone`: (4, 4) where the pillar has taken it."""
-    return np.concatenate([geom.transform(gone, ring + first[:5] - first[:5].mean(0)), band])
+    `before`: the belt in the own frame of the car, `pillar`: (4, 4) from there to where the pillar has gone."""
+    end = before.x[:5]
+    return np.concatenate([geom.transform(pillar, before.line[0] + end - end.mean(0)), cloth])
 
 
-def tucked(x: np.ndarray, faces: np.ndarray, belt: np.ndarray) -> np.ndarray:
+def tucked(x: np.ndarray, faces: np.ndarray, belt: np.ndarray, spine: np.ndarray) -> np.ndarray:
     """Corners of a shirt, `faces` with their front outwards. Where a belt lies deeper than the shirt this gives way along its own normal, down to
-    just below the belt and in a slope beside it. `belt`: corners."""
+    just below the belt and in a slope beside it. `belt`: corners; `spine`: (2, 3) both ends of the axis of the body, by which it is known where
+    outside is: cloth that faces elsewhere, as between the legs, stays."""
     from scipy.spatial import cKDTree
 
-    near = np.flatnonzero(cKDTree(belt).query(x, distance_upper_bound=2 * REACH)[0] < np.inf)
+    tree = cKDTree(belt)
+    near = np.flatnonzero(tree.query(x, distance_upper_bound=2 * REACH)[0] < np.inf)
     if not len(near):
         return x
     out = _normals(x, faces)[near]
-    many = min(48, len(belt))
-    far, its = cKDTree(belt).query(x[near], many)
-    way = x[near, None] - belt[its]
-    height = (way * out[:, None]).sum(2)
+    far, its = tree.query(x[near], min(48, len(belt)))
+    height = ((x[near, None] - belt[its]) * out[:, None]).sum(2)
     beside = np.sqrt(np.maximum(far**2 - height**2, 0))
     down = np.where(np.abs(height) < REACH, height + UNDER - SIDE * np.maximum(beside - CELL, 0), 0).max(1)
+    along = spine[1] - spine[0]
+    share = np.clip((x[near] - spine[0]) @ along / (along @ along), 0, 1)
+    away = x[near] - spine[0] - share[:, None] * along
+    faces_out = (out * away).sum(1) / np.maximum(np.linalg.norm(away, axis=1), 1e-9)
     made = x.copy()
-    made[near] -= np.maximum(down, 0)[:, None] * out
+    made[near] -= (np.maximum(down, 0) * np.clip(2.5 * faces_out - 0.5, 0, 1))[:, None] * out
     return made
 
 

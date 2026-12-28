@@ -3,13 +3,41 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
+from ..contract import geom
 from .solid import Solid, slope
 
 WIDTH, THICK = 0.047, 0.0012  # m
 KG_PER_M = 0.060  # NCAC's model of this car
+ACROSS = 4  # elements
+
+
+@dataclass
+class Strip:
+    line: np.ndarray  # (N, 3) m, the middle of the belt from one end to the other
+    x: (
+        np.ndarray
+    )  # corners of its cloth, row by row along it. It may begin a little after the line: the rest is the reel's
+    faces: np.ndarray  # (F, 4)
+
+    def moved(self, T: np.ndarray) -> Strip:
+        return Strip(geom.transform(T, self.line), geom.transform(T, self.x), self.faces)
+
+
+def strip(solid: Solid, line: np.ndarray, clear: float, free: float = 0.0) -> Strip:
+    """A belt along a line on the solid, as cloth from `free` m after its first end on."""
+    x, faces = band(solid, line[np.linalg.norm(line - line[0], axis=1) >= free], ACROSS, clear)
+    return Strip(line, x, faces)
+
+
+def cells(rows: int, across: int = ACROSS) -> np.ndarray:
+    """(F, 4) corners of a band of so many rows."""
+    row, step = np.meshgrid(np.arange(rows - 1), np.arange(across), indexing="ij")
+    first = (row * (across + 1) + step).ravel()
+    return np.stack([first, first + 1, first + across + 2, first + across + 1], 1)
 
 
 def taut(solid: Solid, through: Sequence[Sequence[float]], clear: float, count: int) -> np.ndarray:
@@ -52,6 +80,4 @@ def band(solid: Solid, line: np.ndarray, across: int, clear: float) -> tuple[np.
     for _ in range(4):
         deep = clear - solid(x)
         x += np.maximum(deep, 0)[:, None] * slope(solid, x, 1e-3)
-    row, step = np.meshgrid(np.arange(len(line) - 1), np.arange(across), indexing="ij")
-    first = (row * (across + 1) + step).ravel()
-    return x, np.stack([first, first + 1, first + across + 2, first + across + 1], 1)
+    return x, cells(len(line), across)

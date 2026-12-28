@@ -16,6 +16,7 @@ from .numbers import Numbers
 from .seating import Placed, Seated, posture
 
 STEP = 0.012  # m, edges of the cloth of the bags
+REEL = 0.06  # m of the belt at its ring that are a spring
 RIM = 72.0  # degrees from the top of the wheel to either hand, as the pictures before the touch and the photographs show them
 
 
@@ -25,21 +26,25 @@ class Member:
     side: int  # +1 left, -1 right
     at: Placed
     outfit: Outfit
-    shoulder: np.ndarray  # (N, 3) m, the middle of the belt from the ring at the pillar to the buckle
-    lap: np.ndarray  # and from there to the outer anchor
+    shoulder: belt.Strip  # from the ring at the pillar to the buckle; the first 6 cm are the reel's
+    lap: belt.Strip  # and from there to the outer anchor
     bag: Sewn
     bag_place: np.ndarray  # (4, 4) from the bag's own frame to the car's
     bag_piece: str  # what of the cabin holds it
+    cell: int  # the row of the shoulder belt on which its load cell sits
+    roof: np.ndarray  # (3,) m, where the tape that holds up the load cell sticks to the roof
 
 
 def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Member]:
-    """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands."""
+    """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands, and of the shoulder belt's load cell `cell`, m from the ring
+    along the belt, and `roof`, (3,) m, where the tape sticks that holds it up."""
     wheel = steering_wheel(car)
     members = []
     for name, side, outfit in (("driver", 1, DRIVER), ("passenger", -1, PASSENGER)):
         hands = tuple(wheel.on_rim(side_ * RIM) for side_ in (-1, 1)) if name == "driver" else None
-        at = posture(Seated(**seated[name], hands=hands))
-        hip = np.array(seated[name]["hip"])
+        its = seated[name]
+        at = posture(Seated(**{k: v for k, v in its.items() if k not in ("cell", "roof")}, hands=hands))
+        hip = np.array(its["hip"])
         chest_turn, chest = at["chest"]
         solid = model.body_solid(at)
         ring = _middle(car, r"seatbeltbpillarbrktslide", side) + [0.012, -0.028 * side, 0.0]
@@ -51,7 +56,10 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
         bag, place = (
             (_in_wheel(car, wheel, numbers), "wheel") if name == "driver" else (_in_dash(car, numbers), "dashboard")
         )
-        members.append(Member(name, side, at, outfit, shoulder, lap, *bag, place))
+        belts = belt.strip(solid, shoulder, model.LIES, REEL), belt.strip(solid, lap, model.LIES)
+        middles = belts[0].x.reshape(-1, 5, 3).mean(1)
+        cell = int(np.argmin(np.abs(np.linalg.norm(middles - ring, axis=1) - its["cell"])))
+        members.append(Member(name, side, at, outfit, *belts, *bag, place, cell, np.array(its["roof"], float)))
     return members
 
 

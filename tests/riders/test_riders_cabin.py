@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from real2sim.contract import Course, Structure
+from real2sim.contract import Course, Structure, geom
 from real2sim.contract.crash import Part
 from real2sim.riders import cabin, model
 from real2sim.riders.hybrid3 import turn
@@ -84,3 +84,17 @@ def test_the_bags_fire_by_the_rule():
     [floor] = cabin.cut(its, going(its, nod=0.0), ["floor"], 0.015)
     assert model.fires(15.0, floor, CLOCK, Numbers()) == pytest.approx(np.sqrt(2 * 0.1778 / 200) - 0.030, abs=5e-4)
     assert model.fires(5.0, floor, CLOCK, Numbers()) == float("inf")
+
+
+def test_the_cabin_says_itself_how_it_stands_at_the_touch():
+    """A car that has settled on its springs does not stand as in its own file."""
+    its = car()
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = turn("y", -0.02), [1.5, 6.0, -0.03]
+    course = going(its)
+    settled = np.stack([geom.transform(T, course.nodes(t)) for t in CLOCK])
+    moved = Course(
+        t=CLOCK, x0=settled[0].astype(np.float32), move=np.stack([Course.way(p, settled[0]) for p in settled]), engine="mock@1",
+        strain=course.strain, t_strain=course.t_strain, gone=course.gone,
+    )  # fmt: skip
+    assert np.abs(cabin.stands(its, moved) - T).max() < 2e-4

@@ -21,8 +21,8 @@ from real2sim.riders.numbers import Numbers
 
 IMAGE = "ghcr.io/opencourant/opencourant@sha256:31f53aab37da92e77831e6d276280cac34dfa9b415d3e3f7d495c3b07b2b8093"
 SEATED = {
-    "driver": {"hip": (-1.930, 0.330, 0.529), "pelvis": 24.0, "chest": -12.3, "neck": -4.0, "thigh": 20.1, "shin": 48.5, "knees": 0.320, "ankles": 0.320, "foot": 30.0},
-    "passenger": {"hip": (-1.954, -0.330, 0.546), "pelvis": 20.7, "chest": -8.3, "neck": -4.0, "thigh": 21.0, "shin": 50.4, "knees": 0.274, "ankles": 0.217, "foot": 30.0},
+    "driver": {"hip": (-1.930, 0.330, 0.529), "pelvis": 24.0, "chest": -12.3, "neck": -4.0, "thigh": 20.1, "shin": 48.5, "knees": 0.320, "ankles": 0.320, "foot": 30.0, "cell": 0.185, "roof": (-2.145, 0.47, 1.37)},
+    "passenger": {"hip": (-1.954, -0.330, 0.546), "pelvis": 20.7, "chest": -8.3, "neck": -4.0, "thigh": 21.0, "shin": 50.4, "knees": 0.274, "ankles": 0.217, "foot": 30.0, "cell": 0.185, "roof": (-2.145, -0.47, 1.37)},
 }  # fmt: skip
 
 
@@ -91,7 +91,8 @@ def main() -> None:
             engine(folder, press.deck(m.bag, numbers), press.orders(), threads)
         folded[m.name] = corners(read_picture(max(folder.glob("runA[0-9][0-9][0-9]"))), len(m.bag.x)).astype(float)
         print(m.name, "folded into", np.ptp(folded[m.name], axis=0).round(3), flush=True)
-    made = compose(members, folded, car, course, impact, numbers, end)
+    impact.end_s = end
+    made = compose(members, folded, car, course, impact, numbers)
     print(
         "fires at",
         round(1e3 * made.fire, 2),
@@ -102,7 +103,7 @@ def main() -> None:
         flush=True,
     )
     text, made.text = made.text, ""  # it is long, and the engine has it
-    kept = {"members": members, "wheel": steering_wheel(car), "made": made, "impact": impact}
+    kept = {"members": members, "wheel": steering_wheel(car), "made": made, "impact": impact, "folded": folded}
     (out / "made.pkl").write_bytes(pickle.dumps(kept))
     if not threads:
         (out / "run_0000.rad").write_text(text)

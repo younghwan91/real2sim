@@ -44,6 +44,23 @@ class Piece:
         return (x - self.centre) @ self.turn[k].T + self.centre + self.way[k]
 
 
+def stands(car: Structure, course: Course) -> np.ndarray:
+    """(4, 4) from the own frame of the car to the world at the first touch, by the pieces of the cabin that are the stiffest. On its springs a car
+    does not stand quite as in its own file."""
+    its = np.unique(car.shells[np.concatenate([rows(car, name) for name in ("floor", "dashboard")])])
+    x0, x = car.nodes[its].astype(np.float64), course.nodes(0.0, its).astype(np.float64)
+    T = np.eye(4)
+    T[:3, :3] = _turned(x0, x)
+    T[:3, 3] = x.mean(0) - T[:3, :3] @ x0.mean(0)
+    return T
+
+
+def _turned(x0: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """(3, 3) the rotation that brings the one cloud nearest to the other."""
+    u, _, vt = np.linalg.svd((x - x.mean(0)).T @ (x0 - x0.mean(0)))
+    return u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt
+
+
 def rows(car: Structure, name: str) -> np.ndarray:
     """The shells that belong to a piece."""
     pattern, side = PIECES[name]
@@ -92,9 +109,7 @@ def _stiff(name: str, faces: np.ndarray, course: Course) -> Piece:
     turn, way, off = [], [], []
     for t in course.t:
         x = course.nodes(t, used).astype(np.float64)
-        middle = x.mean(0)
-        u, _, vt = np.linalg.svd((x - middle).T @ (x0 - centre))
-        R = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt
+        middle, R = x.mean(0), _turned(x0, x)
         turn.append(R)
         way.append(middle - centre)
         off.append(np.linalg.norm((x0 - centre) @ R.T + middle - x, axis=1).max())

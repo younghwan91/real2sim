@@ -7,7 +7,8 @@ import dataclasses
 import numpy as np
 
 from ..contract import Course, Impact, Refused, Structure, geom
-from .cabin import Piece, cut
+from . import cabin
+from .cabin import Piece
 from .crew import Member
 from .model import Handles, Model, Rider, body_solid, fires, pressed_away
 from .numbers import Numbers
@@ -19,12 +20,21 @@ SEATS = ["seat right", "seat left"]
 
 @dataclasses.dataclass
 class Composed:
+    """The deck's axes are those of the world, its origin lies where that of the car's own frame lies at the first touch, its clock begins there."""
+
     text: str
     handles: Handles
-    fire: float  # s after the touch, the signal for the bags
+    fire: float  # s, the signal for the bags
     gas: float  # s, their first gas
-    pieces: dict[str, Piece]  # of the cabin, in the frame of the deck
-    turn: np.ndarray  # (4, 4) from the car's own frame to the deck's
+    pieces: dict[str, Piece]  # of the cabin
+    stands: np.ndarray  # (4, 4) from the own frame of the car to the world at the first touch
+
+    @property
+    def turn(self) -> np.ndarray:
+        """(4, 4) from the own frame of the car to that of the deck."""
+        T = self.stands.copy()
+        T[:3, 3] = 0
+        return T
 
     @property
     def off(self) -> dict[str, float]:
@@ -32,8 +42,8 @@ class Composed:
         return {name: float(piece.off.max()) for name, piece in self.pieces.items()}
 
     def carried(self, name: str, near: np.ndarray, row: int) -> np.ndarray:
-        """(4, 4) from the car's own frame to where the piece of this name, or its half that is nearest to a place, has gone. `near`: (3,) m, own
-        frame; `row`: of the course."""
+        """(4, 4) from the own frame of the car to where the piece of this name, or its half that is nearest to a place, has gone. `near`: (3,) m,
+        own frame; `row`: of the course."""
         piece = nearest(self.pieces, name, geom.transform(self.turn, near))
         T = np.eye(4)
         T[:3, :3], T[:3, 3] = piece.turn[row], piece.at(row, np.zeros(3))
@@ -41,46 +51,49 @@ class Composed:
 
 
 def compose(
-    members: list[Member],
-    folded: dict[str, np.ndarray],
-    car: Structure,
-    course: Course,
-    impact: Impact,
-    numbers: Numbers,
-    end: float,
-) -> Composed:
-    """`folded`: per member the corners of the bag in its own frame, as they come out of the press."""
-    turned = np.eye(4)
-    turned[:3, :3] = impact.T_world_car[:3, :3]
-    here = _moved(course, -impact.T_world_car[:3, 3])
-    pieces = {p.name: p for p in cut(car, here, NAMES, LOOSE)}
-    seats = {p.name: p for p in cut(car, here, SEATS, np.inf)}
-    floor = next(p for name, p in pieces.items() if name.startswith("floor"))
-    fire = fires(impact.speed.value, floor, course.t, numbers)
+    members: list[Member], folded: dict[str, np.ndarray], car: Structure, course: Course, impact: Impact, numbers: Numbers
+) -> Composed:  # fmt: skip
+    """`folded`: per member the corners of the bag in its own frame, as they come out of the press. The run goes on as long as `impact` says."""
+    if impact.ahead()[0] < 0.999:
+        raise Refused("drives_elsewhere", "the riders' run is written for a car that drives along +x of the world")
+    stands = cabin.stands(car, course)
+    here = dataclasses.replace(course, x0=(course.x0 - stands[:3, 3]).astype(np.float32))
+    pieces = {p.name: p for p in cabin.cut(car, here, NAMES, LOOSE)}
+    seats = {p.name: p for p in cabin.cut(car, here, SEATS, np.inf)}
+    speed, clock = impact.speed.value, course.t
+    fire = fires(speed, next(p for name, p in pieces.items() if name.startswith("floor")), clock, numbers)
     if not np.isfinite(fire):
         raise Refused("too_soft", "in this crash a rider never flies 7 inches ahead of the car: no bag would fire")
-    riders = [Rider(m.name, m.side, _placed(m, turned), m.outfit.curl) for m in members]
+    made = Composed("", Handles(), fire, fire + numbers.gas_after, pieces, stands)
+    riders = [Rider(m.name, m.side, _placed(m, made.turn), m.outfit.curl) for m in members]
     solids = {r.name: body_solid(r.at) for r in riders}
     for r in riders:
         side = "left" if r.side > 0 else "right"
         seat = pressed_away(seats[f"seat {side}"], solids[r.name], numbers.cushion - 0.010)
         rails = nearest(pieces, f"rails {side}", seat.centre)
         pieces[seat.name] = dataclasses.replace(seat, centre=rails.centre, turn=rails.turn, way=rails.way)
-    model = Model(numbers, impact.speed.value, fire)
-    model.cabin(list(pieces.values()), course.t, end)
+    model = Model(numbers, speed, fire)
+    model.cabin(list(pieces.values()), clock, impact.end_s)
     for r in riders:
         model.rider(r)
     for member, rider in zip(members, riders):
-        _held(model, member, rider, solids[rider.name], pieces, turned)
-        _bagged(model, member, rider, folded[member.name], turned)
-    return Composed(model.finish(), model.handles, fire, fire + numbers.gas_after, pieces, turned)
+        _held(model, member, rider, pieces, made.turn)
+        _bagged(model, member, rider, folded[member.name], made.turn)
+    made.text, made.handles = model.finish(), model.handles
+    return made
 
 
-def _held(model: Model, member: Member, rider: Rider, solid, pieces: dict[str, Piece], turned: np.ndarray) -> None:
+def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], turned: np.ndarray) -> None:
     n, side = model.n, "left" if rider.side > 0 else "right"
-    line, lap = (geom.transform(turned, x) for x in (member.shoulder, member.lap))
-    pillar, rails = nearest(pieces, "pillars", line[0]), nearest(pieces, f"rails {side}", line[-1])
-    model.belt(rider, line, lap, 0.003, solid, (pillar.name, line[0]), rails.name)
+    shoulder, lap = (strip.moved(turned) for strip in (member.shoulder, member.lap))
+    pillar, rails = nearest(pieces, "pillars", shoulder.line[0]), nearest(pieces, f"rails {side}", shoulder.line[-1])
+    model.belt(rider, shoulder, lap, pillar.name, rails.name)
+    roof, edges = (
+        geom.transform(turned, member.roof),
+        model.handles.cloth[f"belt {rider.name} shoulder"][5 * member.cell :],
+    )
+    for number, corner in enumerate((edges[0], edges[4]), 1):
+        model.tape(f"{rider.name} {number}", roof, int(corner), nearest(pieces, "pillars", roof).name)
     nodes = model.skins[rider.name][1]
 
     def of(*kinds: str) -> np.ndarray:
@@ -131,7 +144,3 @@ def nearest(pieces: dict[str, Piece], name: str, place: np.ndarray) -> Piece:
     """The piece of this name, or of its halves the one with a corner nearest to a place."""
     its = [p for key, p in pieces.items() if key == name or key.startswith(name + " ")]
     return min(its, key=lambda p: np.linalg.norm(p.x - place, axis=1).min())
-
-
-def _moved(course: Course, by: np.ndarray) -> Course:
-    return dataclasses.replace(course, x0=(course.x0 + by).astype(np.float32))

@@ -3,14 +3,22 @@ this run, not drawn by anybody."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
+from ..contract import Refused
+from ..engines.courant import solve
+from ..engines.courant.deck import RUN
+from ..engines.courant.files import Picture, read_picture
 from .bag import Sewn
 from .cards import BLANK, Deck, reals, whole
 from .numbers import Numbers
 
 SECONDS = 0.080
 REST = 0.012  # s for the cloth to come to rest between the closed walls
+STEP = 4e-6  # s
+PATIENCE = 1200.0  # s of real time
 
 
 def deck(bag: Sewn, numbers: Numbers) -> str:
@@ -49,24 +57,26 @@ def deck(bag: Sewn, numbers: Numbers) -> str:
     return d.write()
 
 
-def orders() -> str:
+def fold(bag: Sewn, numbers: Numbers, folder: Path, ranks: int) -> np.ndarray:
+    """(V, 3) m, the corners of the bag as it comes out of the press, in its own frame. Takes the engine about a minute."""
+    folder.mkdir(parents=True)
+    (folder / f"{RUN}_0000.rad").write_text(deck(bag, numbers))
+    solve.start(folder, ranks)
     end = SECONDS + REST
-    return (
-        "\n".join(
-            [
-                "/RUN/run/1",
-                f"{end:.6g}",
-                "/DT/NODA/CST/0",
-                "0.8 4e-6",
-                "/ANIM/DT",
-                f"0 {end / 2:.6g}",
-                "/ANIM/ELEM/EPSP",
-                "/PRINT/-1000",
-                "/PARITH/OFF",
-            ]
-        )
-        + "\n"
-    )
+    solve.orders(folder, 1, end, 0.0, end / 2, 1e-3, STEP)
+    solve.go(folder, 1, ranks, PATIENCE)
+    last = read_picture(max(folder.glob(f"{RUN}A[0-9][0-9][0-9]")))
+    if last.time < 0.99 * end:
+        raise Refused("not_folded", f"the press stopped after {1e3 * last.time:.0f} of {1e3 * end:.0f} ms")
+    return corners(last, len(bag.x)).astype(float)
+
+
+def corners(picture: Picture, count: int) -> np.ndarray:
+    """(count, 3) nodes 1 to `count` in their order. The engine keeps nodes of its own among them, which have no number."""
+    row = np.full(picture.node_id.max() + 1, -1)
+    known = picture.node_id > 0
+    row[picture.node_id[known]] = np.flatnonzero(known)
+    return picture.x[row[1 : count + 1]]
 
 
 def fabric(d: Deck, n: Numbers) -> tuple[int, int]:

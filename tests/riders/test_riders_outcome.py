@@ -3,10 +3,11 @@
 import numpy as np
 import pytest
 
-from real2sim.contract import Impact, Quantity, geom
-from real2sim.contract.crash import Obstacle
-from real2sim.riders import outcome
+from real2sim.contract import geom
+from real2sim.riders import belt, outcome
 from real2sim.riders.hybrid3 import turn
+
+BODY = np.array([[-0.3, 0, -0.5], [0.3, 0, -0.5]])  # its axis, below the sheet
 
 
 def _band(height: float, wide: float = 0.047, rows: int = 60) -> np.ndarray:
@@ -38,7 +39,7 @@ def test_a_body_is_found_from_its_three_nodes():
 
 def test_a_shirt_lies_under_the_belt_that_presses_on_it_and_is_left_alone_farther_away():
     sheet, faces = _sheet()
-    pressed = outcome.tucked(sheet, faces, _band(-0.03))
+    pressed = outcome.tucked(sheet, faces, _band(-0.03), BODY)
     under = np.abs(sheet[:, 1]) < 0.0235
     assert (pressed[under, 2] < -0.03).all() and (pressed[under, 2] > -0.036).all()
     away = np.abs(sheet[:, 1]) > 0.12
@@ -48,30 +49,35 @@ def test_a_shirt_lies_under_the_belt_that_presses_on_it_and_is_left_alone_farthe
 
 def test_a_belt_in_the_air_leaves_the_shirt_alone():
     sheet, faces = _sheet()
-    assert np.array_equal(outcome.tucked(sheet, faces, _band(0.02)), sheet)
+    assert np.array_equal(outcome.tucked(sheet, faces, _band(0.02), BODY), sheet)
 
 
 def test_a_belt_in_a_corner_leaves_what_rises_beside_it_alone():
     """The lap belt lies where the belly meets the thighs: they rise beside it, and it has not sunk in."""
     sheet, faces = _sheet()
     sheet[:, 2] = np.maximum(np.abs(sheet[:, 1]) - 0.03, 0) * 1.2
-    assert np.abs(outcome.tucked(sheet, faces, _band(0.006)) - sheet).max() < 1e-3
+    assert np.abs(outcome.tucked(sheet, faces, _band(0.006), BODY) - sheet).max() < 1e-3
 
 
 def test_a_belt_that_stands_on_its_edge_does_not_tear_the_shirt():
     sheet, faces = _sheet()
     belt = _band(0.0)
     belt[:, 1:] = np.stack([0 * belt[:, 1], belt[:, 1] - 0.005], 1)  # across is now up and down
-    pressed = outcome.tucked(sheet, faces, belt)
+    pressed = outcome.tucked(sheet, faces, belt, BODY)
     assert np.allclose(pressed[:, :2], sheet[:, :2]) and pressed[:, 2].min() > -0.034
 
 
+def test_cloth_that_faces_away_from_the_belt_is_not_pulled_through_it():
+    sheet, faces = _sheet()
+    assert np.array_equal(outcome.tucked(sheet, faces[:, ::-1], _band(0.02), BODY), sheet)
+
+
 def test_a_drawn_belt_reaches_its_ring_however_much_the_reel_has_let_out():
-    band, ring = _band(0.0, rows=10), np.array([-0.5, 0.0, 0.2])
-    whole = outcome.to_the_ring(band, band, ring, _frame(np.eye(3), [0.1, 0, 0]))
-    assert len(whole) == len(band) + 5 and np.array_equal(whole[5:], band)
-    assert np.allclose(whole[:5].mean(0), ring + [0.1, 0, 0])
-    assert np.allclose(whole[4] - whole[0], band[4] - band[0])
+    strip = belt.Strip(np.array([[-0.5, 0.0, 0.2], [0.3, 0, 0]]), _band(0.0, rows=10), belt.cells(10))
+    whole = outcome.to_the_ring(strip.x + [0.2, 0, 0], strip, _frame(np.eye(3), [0.1, 0, 0]))
+    assert len(whole) == len(strip.x) + 5 and np.array_equal(whole[5:], strip.x + [0.2, 0, 0])
+    assert np.allclose(whole[:5].mean(0), strip.line[0] + [0.1, 0, 0])
+    assert np.allclose(whole[4] - whole[0], strip.x[4] - strip.x[0])
 
 
 def test_a_bag_waits_behind_its_lid_until_its_gas_comes():
@@ -85,17 +91,17 @@ def test_a_bag_waits_behind_its_lid_until_its_gas_comes():
     assert behind(0.0)[:, 2].mean() < halfway < x[:, 2].mean()
 
 
-@pytest.fixture
-def impact() -> Impact:
-    T = _frame(turn("y", -0.01), [1.5, 6.0, 0.0])
-    wall = Obstacle("wall", _frame(np.eye(3), [1.6, 6.0, 0]).tolist(), [0.5, 2.0, 1.4], 0.5)
-    return Impact(Quantity(15.0, "m/s", 0.1, 10, 20, "truth", "a test"), T, wall, end_s=0.05)
-
-
-def test_before_the_touch_the_riders_go_with_the_car(impact):
-    x = np.array([[-2.0, 0.3, 1.0], [-1.0, -0.3, 0.5]])
-    now, then = outcome.riding(x, impact, 0.0), outcome.riding(x, impact, -0.02)
-    assert np.allclose(now, geom.transform(impact.T_world_car, x))
-    assert np.allclose(now - then, 0.3 * impact.ahead())
+def test_up_to_the_touch_the_riders_go_with_the_car():
+    x, T = np.array([[-2.0, 0.3, 1.0], [-1.0, -0.3, 0.5]]), _frame(turn("y", -0.01), [1.5, 6.0, 0.0])
+    now, then = (outcome.riding(x, T, np.array([15.0, 0, 0]), t) for t in (0.0, -0.02))
+    assert np.allclose(now, geom.transform(T, x)) and np.allclose(now - then, [0.3, 0, 0])
     with pytest.raises(ValueError, match="touch"):
-        outcome.riding(x, impact, 0.01)
+        outcome.riding(x, T, np.array([15.0, 0, 0]), 0.01)
+
+
+def test_a_tape_is_gone_where_it_has_torn_and_stays_so():
+    before = np.stack([np.zeros(4), np.zeros(4), np.arange(4) * 0.02], 1)
+    torn = before + [[0, 0, 0], [0, 0, 0], [0, 0, 0.003], [0, 0, 0.003]]
+    way = np.stack([before, before + [0, 0, 0.001], torn, before])
+    since = outcome.tears(np.array([0, 0.01, 0.02, 0.03]), way, 0.10)
+    assert since.tolist() == [np.inf, pytest.approx(0.02), np.inf]

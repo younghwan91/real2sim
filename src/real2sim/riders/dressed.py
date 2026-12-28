@@ -269,9 +269,15 @@ def _shorts(at: Placed) -> Piece:
 def _around(
     solid: Solid, middles: list[np.ndarray], spare: float, step: float, uncut: Solid
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Cloth is open where it was cut: only what lies on the uncut solid stays."""
+    """Cloth is open where it was cut: only what lies on the uncut solid stays, and of that the largest piece."""
+    from scipy.sparse import coo_array
+    from scipy.sparse.csgraph import connected_components
+
     x, faces = skin(solid, np.min(middles, 0) - spare, np.max(middles, 0) + spare, step)
-    return _only(x, faces[(uncut(x) > -0.004)[faces].all(1)])
+    faces = faces[(uncut(x) > -0.004)[faces].all(1)]
+    sides = np.concatenate([faces[:, [k, (k + 1) % 4]] for k in range(4)])
+    _, piece = connected_components(coo_array((np.ones(len(sides)), sides.T), (len(x), len(x))), directed=False)
+    return _only(x, faces[piece[faces[:, 0]] == np.bincount(piece[faces[:, 0]]).argmax()])
 
 
 def _shares(x: np.ndarray, solids: list[Solid]) -> np.ndarray:

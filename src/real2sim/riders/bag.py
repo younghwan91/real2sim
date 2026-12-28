@@ -1,8 +1,4 @@
-"""An airbag of cloth: how it is cut and sewn, and how it lies folded before the gas comes.
-
-It is folded as K. Miura folds a map: in zigzags both ways at once, which leaves every piece of the cloth as large as it was cut. No thread is
-stretched or pressed at the start, so the engine may take long steps, and the bag comes out as folded cloth does.
-"""
+"""An airbag of cloth: how it is cut and sewn, and into which box it goes. `press` folds it."""
 
 from __future__ import annotations
 

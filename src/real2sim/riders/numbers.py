@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 INCH = 0.0254
 
@@ -43,6 +43,12 @@ class Numbers:
 
     slack: float = 0.03  # share by which a belt is longer than its way (NCAC)
 
+    # The paper tape that holds up the load cell of each shoulder belt, 12 mm wide: 3M's data sheets of its crepe tapes 201+ and 202 say 33 and
+    # 52 N per cm of width, and that they tear at a tenth more than their length
+    tape: float = 420.0  # N, tension over stretch
+    tape_tears: float = 0.10
+    tape_kg_per_m: float = 0.002
+
     # What gives way under a load. Each is a layer so thick over something stiff; a corner of the surface pushes back with so many N/m at first
     # and harder as the layer closes
     ribs: float = 0.045  # m. With 300 N/m a belt at 4 kN sinks 3 cm in: the chest of a Hybrid III gives 64 to 73 mm at 5.2 to 5.9 kN (49 CFR 572.34)
@@ -51,6 +57,9 @@ class Numbers:
     cushion_n_m: float = 100.0
     padding: float = 0.040  # of the dashboard where the knees reach it
     padding_n_m: float = 4.0e3
+
+    def plain(self) -> dict[str, float]:
+        return asdict(self)
 
 
 FLOW = (  # ms after the first gas, kg/s, K: NCAC's driver inflator, 35 g in all

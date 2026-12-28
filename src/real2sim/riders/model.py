@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from . import belt, figure
+from .belt import Strip
 from .cabin import Piece, spin
 from .cards import BLANK, Deck, reals, whole
 from .hybrid3 import BODIES, JOINTS, Joint
@@ -19,6 +20,8 @@ from .seating import Placed
 from .solid import Solid, bone, melt, placed, skin, slope
 
 SPARE = " " * 20
+LIES = 0.003  # m from the shirt to the belt
+TAPE_CELLS = 12
 TRUNK = ("chest", "abdomen", "pelvis")
 
 
@@ -67,7 +70,7 @@ class Model:
         self.surfaces: dict[str, int] = {}
         for piece in pieces:
             ids = self.deck.nodes(piece.x)
-            part = self.deck.part(piece.name, self.thin, self.stiff, _squares(ids[piece.faces]))
+            part = self.deck.part(piece.name, self.thin, self.stiff, ids[piece.faces])
             self.surfaces[piece.name] = self.deck.surface(piece.name, [part])
             self.kept[piece.name].append(ids)
         self.end = end
@@ -187,18 +190,9 @@ class Model:
 
     # Belts
 
-    def belt(
-        self,
-        who: Rider,
-        line: np.ndarray,
-        lap: np.ndarray,
-        clear: float,
-        solid: Solid,
-        ring: tuple[str, np.ndarray],
-        low: str,
-    ) -> None:
-        """`line` from the ring at the pillar to the buckle, `lap` from there to the outer anchor. The first 6 cm at the ring are a spring that
-        gives way at the limit; the charge at the reel pulls its far end back."""
+    def belt(self, who: Rider, shoulder: Strip, lap: Strip, pillar: str, low: str) -> None:
+        """The shoulder belt from the ring on the `pillar` to the buckle, the lap belt from there to the outer anchor; both ends of that go with the
+        piece `low`. The belt between ring and cloth is a spring that gives way at the limit; the charge at the reel pulls its far end back."""
         d, n = self.deck, self.n
         web = d.add(
             "/MAT/LAW1",
@@ -213,47 +207,34 @@ class Model:
             reals(0, 0, 0, 0.05, 0.05),
             whole(1) + BLANK + reals(belt.THICK, 0) + BLANK + whole(0, 0, 0),
         )
-        free = np.linalg.norm(line - line[0], axis=1) > 0.06
-        ends, nodes = [], []
-        for title, path in (("shoulder", line[free]), ("lap", lap)):
-            x, faces = belt.band(solid, path, 4, clear)
-            ids = d.nodes(x)
-            d.part(f"{who.name} {title} belt", flat, web, ids[faces])
+        nodes = []
+        for title, its in (("shoulder", shoulder), ("lap", lap)):
+            ids = d.nodes(its.x)
+            d.part(f"{who.name} {title} belt", flat, web, ids[its.faces])
             self.handles.cloth[f"belt {who.name} {title}"] = ids
             nodes.append(ids)
-            ends += [ids[:5], ids[-5:]]
         self.moving += nodes
-        clip = self._clip(f"{who.name} upper end", ends[0], line[free][0], 0.05)
-        buckle = self._clip(f"{who.name} buckle", np.r_[ends[1], ends[2]], line[-1], 0.30)
-        outer = self._clip(f"{who.name} outer end", ends[3], lap[-1], 0.05)
-        long = np.linalg.norm(np.diff(lap, axis=0), axis=1).sum()
-        cable = d.add("/PROP/TYPE4", "cable", *_pull_only(d, 5e5, 1e5, 50.0, n.slack * long / 2))
-        base = d.nodes(line[-1] + [-0.05, 0.0, -0.12])
-        fixed = d.nodes(lap[-1] + [-0.06, 0.0, -0.08])
+        (upper, inner), (other, last) = ((ids[:5], ids[-5:]) for ids in nodes)
+        clip = self._clip(f"{who.name} upper end", upper, shoulder.x[:5].mean(0), 0.05)
+        buckle = self._clip(f"{who.name} buckle", np.r_[inner, other], shoulder.line[-1], 0.30)
+        outer = self._clip(f"{who.name} outer end", last, lap.line[-1], 0.05)
+        cable = d.add("/PROP/TYPE4", "cable", *_pull_only(d, 5e5, 1e5, 50.0, n.slack * _length(lap.line) / 2))
+        base = d.nodes(shoulder.line[-1] + [-0.05, 0.0, -0.12])
+        fixed = d.nodes(lap.line[-1] + [-0.06, 0.0, -0.08])
         self.hold(low, np.r_[base, fixed])
         d.part(f"{who.name} buckle cable", cable, 0, np.array([[base[0], buckle]]))
         d.part(f"{who.name} outer cable", cable, 0, np.array([[fixed[0], outer]]))
         most = n.limit * np.exp(n.bend * n.wrap)
-        reel = d.add(
-            "/PROP/TYPE4",
-            "reel",
-            *_pull_only(d, n.webbing / 1.0, most, 60.0, n.slack * np.linalg.norm(np.diff(line, axis=0), axis=1).sum()),
-        )
-        far = d.nodes(line[0])
+        long = _length(shoulder.line)
+        reel = d.add("/PROP/TYPE4", "reel", *_pull_only(d, n.webbing / 1.0, most, 60.0, n.slack * long))
+        far = d.nodes(shoulder.line[0])
         [self.handles.reels[who.name]] = d.elements[d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))]
-        self._reel(who, far, line, ring[0])
+        self._reel(who, far, shoulder.line, pillar)
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
-        self._touch(
-            f"{who.name} belt on the ribs",
-            group,
-            d.surface("ribs", [parts["ribs"]]),
-            n.ribs + clear,
-            n.belt_rub,
-            n.ribs_n_m,
-            0.3,
-        )
+        ribs = d.surface("ribs", [parts["ribs"]])
+        self._touch(f"{who.name} belt on the ribs", group, ribs, n.ribs + LIES, n.belt_rub, n.ribs_n_m, 0.3)
         limbs = d.surface("under the belt", [parts[b] for b in ("neck", "thigh_r", "thigh_l")])
-        self._touch(f"{who.name} belt on the limbs", group, limbs, 0.8 * clear, n.belt_rub, 1.0e5)
+        self._touch(f"{who.name} belt on the limbs", group, limbs, 0.8 * LIES, n.belt_rub, 1.0e5)
 
     def _clip(self, title: str, nodes: np.ndarray, at: np.ndarray, kg: float) -> int:
         main = self.deck.rigid(title, nodes, at, kg, np.eye(3) * kg * 4e-4)
@@ -264,7 +245,7 @@ class Model:
         """The far end of the spring at the ring: it goes with the pillar, and from the charge on back along the belt by so much that a
         belt that nothing else moves carries what the charge pulls."""
         d, n, piece = self.deck, self.n, self.pieces[pillar]
-        length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+        length = _length(line)
         carried = n.pull / np.exp(n.bend * n.wrap)
         stroke = n.slack * length + carried * (length + 1.0) / n.webbing
         back = (line[0] - line[6]) / np.linalg.norm(line[0] - line[6])
@@ -330,6 +311,18 @@ class Model:
             begin = float(np.linalg.norm(x[a] - x[b]))
             prop = d.add("/PROP/TYPE4", "strap", *_pull_only(d, 2e3, 1e4, 0.5, length - begin))
             d.part("strap", prop, 0, ids[[[a, b]]])
+
+    def tape(self, name: str, roof: np.ndarray, corner: int, piece: str) -> None:
+        """Paper tape from the roof, where a piece of the cabin holds it, to a corner of a belt. It pulls until it tears, and pushes nothing."""
+        d, n = self.deck, self.n
+        way = np.linspace(roof, np.concatenate(d.places)[corner - 1], TAPE_CELLS + 1)
+        ids = np.r_[d.nodes(way[:-1]), corner]
+        long = _length(way) / TAPE_CELLS
+        spring = _pull_only(d, n.tape / long, n.tape, 0.02, tears=n.tape_tears * long, kg=n.tape_kg_per_m * long)
+        d.part(f"tape {name}", d.add("/PROP/TYPE4", f"tape {name}", *spring), 0, np.stack([ids[:-1], ids[1:]], 1))
+        self.hold(piece, ids[:1])
+        self.moving.append(ids[1:-1])
+        self.handles.cloth[f"tape {name}"] = ids
 
     # What touches what
 
@@ -445,21 +438,24 @@ def pressed_away(piece: Piece, solid: Solid, clear: float) -> Piece:
     return replace(piece, x=x)
 
 
-def _squares(faces: np.ndarray) -> np.ndarray:
-    return faces
+def _length(line: np.ndarray) -> float:
+    return float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum())
 
 
 def _spring(k: float, c: float, law: int = 0, plastic: int = 0) -> tuple[str, str, str]:
     return reals(k, c, 0, 0, 0), whole(law, plastic, 0, 0, 0) + BLANK + reals(0, 0), reals(1, 1, 1, 1)
 
 
-def _pull_only(d: Deck, k: float, most: float, c: float, slack: float = 0.0) -> tuple[str, ...]:
-    """A spring that pulls once its slack is out, up to `most`, and does not push. What it gave way by it does not take back."""
+def _pull_only(
+    d: Deck, k: float, most: float, c: float, slack: float = 0.0, tears: float = 0.0, kg: float = 1e-3
+) -> tuple[str, ...]:
+    """A spring that pulls once its slack is out, up to `most`, and does not push. What it gave way by it does not take back. `tears`: m by which
+    it is longer when it breaks; 0: it holds."""
     law = d.curve("pull", [-1.0, slack, slack + most / k, slack + most / k + 1.0], [0.0, 1e-3, most, most * 1.001])
     return (
-        reals(1e-3) + " " * 30 + whole(0, 0, 0),
+        reals(kg) + " " * 30 + whole(0, 0, 0),
         reals(k, c, 0, 0, 0),
-        whole(law, 1, 0, 0, 0) + BLANK + reals(0, 0),
+        whole(law, 1, 0, 0, 0) + BLANK + reals(-1e3 if tears else 0, tears),
         reals(1, 1, 1, 1),
     )
 

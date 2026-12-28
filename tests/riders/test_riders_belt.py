@@ -25,3 +25,13 @@ def test_the_band_lies_flat_and_does_not_twist():
     side = (rows[:, -1] - rows[:, 0]) / width[:, None]
     assert (np.einsum("ij,ij->i", side[1:], side[:-1]) > 0.98).all()
     assert faces.max() == len(x) - 1
+
+
+def test_a_strip_leaves_a_piece_at_its_ring_to_the_reel():
+    line = belt.taut(BARREL, [[-0.4, 0, 0], [0, 0, 0.3], [0.4, 0, 0]], 0.002, 90)
+    strip = belt.strip(BARREL, line, 0.002, free=0.06)
+    whole = belt.strip(BARREL, line, 0.002)
+    assert len(whole.x) == 5 * 90 and len(strip.x) < len(whole.x) and np.array_equal(strip.line, line)
+    assert np.linalg.norm(strip.x[:5].mean(0) - line[0]) > 0.06
+    turned = strip.moved(np.array([[0, -1, 0, 5.0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]))
+    assert np.allclose(turned.x[:, 0], 5 - strip.x[:, 1]) and np.allclose(turned.line[:, 1], line[:, 0])

@@ -44,3 +44,16 @@ def test_shirt_and_shorts_are_open_where_they_end(pieces):
 def test_the_head_has_the_size_of_a_head(pieces):
     whole = np.concatenate([pieces[name].x for name in ("head", "head blue", "head yellow")])
     assert 0.145 < np.ptp(whole[:, 1]) < 0.16 and 0.19 < np.ptp(whole[:, 0]) < 0.23
+
+
+def test_a_garment_is_one_piece(pieces):
+    for name in ("shirt", "shorts"):
+        faces = pieces[name].faces
+        first = np.arange(faces.max() + 1)
+        for _ in range(400):  # the smallest number spreads over everything that hangs together
+            least = first[faces].min(1)
+            before = first.copy()
+            np.minimum.at(first, faces.ravel(), np.repeat(least, 4))
+            if np.array_equal(first, before):
+                break
+        assert not first.any(), name
