@@ -33,8 +33,7 @@ def write(
 ) -> Plan:  # fmt: skip
     """The files of the run into `folder`. `springs`: see `deck.springs`; `parameters`: see `deck.set_parameters`; `times`: of the settling, if the
     car has to."""
-    car, speed = deck.read(archive), 1e3 * impact.speed.value
-    going = deck.Going(speed * np.cos(impact.askew), speed * np.sin(impact.askew), True)
+    car, speed, comes = deck.read(archive), 1e3 * impact.speed.value, going(impact)
     deck.load(car, impact.load)
     deck.springs(car, springs)
     deck.set_parameters(car, parameters)
@@ -48,12 +47,12 @@ def write(
         stands = settling.pose(structure, impact.stance, settling.centre(car, structure, body), roll)
         x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
         brakes = {name: settling.braked(car, structure, name) for name in settling.BRAKES}
-        more = settling.cards(body, brakes, stands, going, times)
+        more = settling.cards(body, brakes, stands, comes, times)
     at = to_world(impact, x / 1e3, origin / 1e3, speed * touch / 1e3)
     stands_there, its_kg = obstacle.cards(impact, at, x / 1e3, car)
-    text = deck.main_file(car, going, factors["thickness"], factors["yield"], stands_there, more)
+    text = deck.main_file(car, comes, factors["thickness"], factors["yield"], stands_there, more)
     (folder / f"{deck.RUN}_0000.rad").write_text(text)
-    (folder / deck.MAKERS).write_text(deck.makers_file(car, going))
+    (folder / deck.MAKERS).write_text(deck.makers_file(car, comes))
     names = {int(structure.node_ids[row]): name for name, row in structure.sensors.items()}
     return Plan(
         touch,
@@ -68,6 +67,13 @@ def write(
          "springs_n": {str(number): force for number, force in springs.items()}, "parameters": parameters},
         times if impact.stance else None,
     )  # fmt: skip
+
+
+def going(impact: Impact) -> deck.Going:
+    speed = 1e3 * impact.speed.value
+    return deck.Going(
+        speed * float(np.cos(impact.askew)), speed * float(np.sin(impact.askew)), impact.comes == "rolling"
+    )
 
 
 def to_world(impact: Impact, x: np.ndarray, origin: np.ndarray, way: float) -> np.ndarray:

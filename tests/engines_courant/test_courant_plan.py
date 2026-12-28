@@ -79,3 +79,11 @@ def test_a_wall_may_stand_askew_but_must_be_wider_than_what_comes():
     np.testing.assert_allclose(corners[0] - corners[1], 4000 * np.array([-0.5, np.sqrt(3) / 2, 0]), atol=1e-6)
     with pytest.raises(Refused, match="narrow_wall"):
         obstacle.cards(impact(replace(askew, size_m=[0.5, 1.5, 1.4]), np.eye(4)), np.eye(4), car, Car([], []))
+
+
+def test_a_car_goes_as_its_impact_says():
+    wall = Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
+    rolls = replace(impact(wall, np.eye(4)), askew=0.2)
+    going = plan.going(rolls)
+    np.testing.assert_allclose([going.ahead, going.left], [15e3 * np.cos(0.2), 15e3 * np.sin(0.2)])
+    assert going.rolls and not plan.going(replace(rolls, comes="carried")).rolls
