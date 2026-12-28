@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 import os
 import time
-from pathlib import Path
 
 import numpy as np
 
 from ...contract import Archive, Course, Impact, Job, Runtime, Structure, module
-from . import RELEASE
+from . import RELEASE, course, obstacle, plan, settling, solve
+from .files import read_histories
+from .state import State, keep, take_up
 
 EVERY, SAMPLE = 1e-3, 2e-5  # s between two pictures of the mesh, and between two samples of a history
 RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
@@ -31,10 +32,6 @@ RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
     runtime=Runtime(where="modal", image="engines.courant", cpu=32, memory_gb=16, timeout_s=3200),
 )
 def run(job: Job) -> None:
-    from . import course, obstacle, plan, settling, solve
-    from .files import read_histories
-    from .state import State, keep, take_up
-
     began, folder, params = time.monotonic(), job.scratch, job.params
     structure, impact, stopped = job.load("structure"), job.load("impact"), job.load("state")
     springs = {int(number): force for number, force in params["springs"].items()}
@@ -45,45 +42,45 @@ def run(job: Job) -> None:
         solve.start(folder, params["ranks"])
         state = State(params["ranks"], [])
     step = 1e-6 * params["step_us"] if params["step_us"] else planned.step
-    this = state.runs + 1
     end = planned.touch + impact.end_s + 5 * step  # a little later, so that the last picture is still taken
+    this = state.runs + 1
     solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
     solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
-    cores = int(
-        os.environ.get("OMP_NUM_THREADS") or os.cpu_count()
-    )  # the runner tells a step in this way how many it has
+    cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
+    job.note(set_up_s=round(set_up), spent=state.spent)
+    _hand_out(job, structure, impact, planned, state, step)
 
+
+def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan, state: State, step: float) -> None:
+    """The course as far as it goes, and what it takes to go on."""
+    folder, credit = job.scratch, structure.source.get("credit")
     taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
+    reached = float(rows["t"][-1])
+    finished = reached > impact.end_s - EVERY
+    settings = planned.settings | {
+        "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * step, "ranks": state.ranks, "precision": "single",
+    }  # fmt: skip
     made = Course(
         **rows,
         signals=course.signals(taken, planned.touch, obstacle.NUMBER, planned.sensors),
         engine=f"opencourant@{RELEASE}",
-        settings=planned.settings
-        | {
-            "mass_kg": round(course.mass(taken) - planned.still_kg, 2),
-            "step_us": 1e6 * step,
-            "ranks": state.ranks,
-            "precision": "single",
-        },
-        terms=f"to be named wherever it is shown. {credit}" if (credit := structure.source.get("credit")) else "",
+        settings=settings,
+        terms=f"to be named wherever it is shown. {credit}" if credit else "",
         car=structure.digest(),
         told=impact.plain(),
+        origin=_origin(reached, state.spent),
     )
-    reached = float(made.t[-1])
-    finished = reached > impact.end_s - EVERY
-    made.origin = _origin(reached, state.spent)
     np.savez(folder / course.ROWS, **rows)
-    kept = Path(folder / "state.zip")
+    kept = folder / "state.zip"
     keep(folder, state, kept, finished)
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
     job.save("state", Archive(file=kept))
     held = settling.held_with(taken, planned.settled) if planned.settled else {}
     job.note(
-        terms=made.terms, finished=finished, reached_s=round(reached, 4), set_up_s=round(set_up), spent=state.spent,
-        **course.balance(made.signals), **held, **made.settings,
+        terms=made.terms, finished=finished, reached_s=round(reached, 4), **course.balance(made.signals), **held, **settings
     )  # fmt: skip
 
 
