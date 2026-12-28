@@ -74,12 +74,13 @@ def _lock(runs: Path) -> Iterator[TextIO]:
 
 
 def _begin(runs: Path, job: str, recipe: Path, most: float | None, lock: int) -> subprocess.Popen:
-    """The run in a session of its own, for Ctrl-C on the server is not meant for it. It takes the open file of the lock along."""
+    """The run, behind everything else on this computer and in a session of its own, for Ctrl-C on the server is not meant for it. It takes
+    the open file of the lock along."""
     (runs / job).mkdir()
     with open(runs / job / "output.log", "wb") as output:
         streams = {"stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
         its = {"cwd": PROJECT, "env": surroundings(runs, job, most), "start_new_session": True, "pass_fds": [lock]}
-        return subprocess.Popen(_command(recipe, job), **streams, **its)
+        return subprocess.Popen(["nice", *_command(recipe, job)], **streams, **its)
 
 
 def running(runs: Path) -> str | None:

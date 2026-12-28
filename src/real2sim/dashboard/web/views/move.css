@@ -67,8 +67,18 @@
   right: var(--s-3);
 }
 
-.move-hint {
+/* One line high with or without its button, so that nothing jumps when the first thing is touched */
+.move-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--control);
   margin-top: var(--s-2);
+  color: var(--ink-quiet);
+}
+
+.move-note {
   color: var(--ink-quiet);
 }
 
