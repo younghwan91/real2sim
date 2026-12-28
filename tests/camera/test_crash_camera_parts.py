@@ -13,6 +13,7 @@ from real2sim.crash.camera import ground, solve
 from real2sim.crash.camera.film import Film, Marks, hall_moves, pieces, seek
 from real2sim.crash.camera.fit import KIND, PIECE, Evidence, Fit
 from real2sim.crash.camera.fit import solve as bundle
+from real2sim.crash.camera.modules import _trust
 from real2sim.crash.camera.outside import Lines, body_of
 from real2sim.crash.camera.view import NAMES, View, looking
 
@@ -175,6 +176,12 @@ def test_a_result_that_hangs_together_is_trusted_and_a_strange_one_is_not() -> N
         assert len(said) == 1 and word in said[0], said
 
 
+def test_a_strict_run_takes_no_result_that_doubts_itself() -> None:
+    assert _trust([], True) == _trust([], False) and _trust(["a, b"], False) == "no: a, b"
+    with pytest.raises(Refused, match="doubtful.*a, b"):
+        _trust(["a, b"], True)
+
+
 def test_a_car_without_axles_or_paint_is_refused() -> None:
     car = crash_toys.car()
     with pytest.raises(Refused, match="no_axles"):
@@ -191,6 +198,7 @@ def test_a_camera_that_moves_is_noticed() -> None:
     t = np.array([-0.018, -0.009, 0.0])
     assert hall_moves(Film(frames[[0, 0, 0]], t), its, body) < 0.05
     assert hall_moves(Film(frames, t), its, body) == pytest.approx(2.0, abs=0.1)
+    assert hall_moves(Film(np.full_like(frames, 90), t), its, body) is None
 
 
 def test_a_piece_is_the_same_one_in_every_picture() -> None:

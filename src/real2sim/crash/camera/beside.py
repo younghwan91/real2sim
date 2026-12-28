@@ -7,12 +7,12 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from ...contract import Camera, Impact, Refused, Structure, geom
+from ...contract import Camera, Impact, Structure, geom
 from . import start
-from .film import Film, hall_moves
+from .film import Film
 from .fit import Fit, Known
 from .outside import Body
-from .solve import ROUNDS, SETTLED, STILL, fits_well, look
+from .solve import ROUNDS, SETTLED, fits_well, look, stands_still
 from .view import NAMES, View, looking
 
 WAY = ("speed", "aside", "down")
@@ -52,8 +52,7 @@ def find(film: Film, body: Body, car: Structure, impact: Impact, last_s: float, 
         if step < SETTLED:
             break
     fits_well(fit)
-    if (moves := hall_moves(film, view, body)) > STILL:
-        raise Refused("moving_camera", f"the hall beside the car shifts by {moves:.1f} px while the car rolls")
+    stands_still(film, view, body)
     speed = None
     if fit.marks_px is not None:
         alone, _ = look(film, body, view, before | {"speed": (view["speed"], 5.0), "aside": (view["aside"], 0.02)}, 5.0)

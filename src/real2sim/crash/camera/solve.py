@@ -79,8 +79,8 @@ def find(film: Film, body: Body, stands: Stands, wall: dict[str, float]) -> Foun
     aim = np.array([eye[0], 0.0, body.nodes[:, 2].mean()])
     view = start.first(film, body, looking(size, stands.f_px, eye, aim, body.places.mean(0), 0.0), before)
     fit, axles, floor = _settle(film, body, view, stands, front, 0.0)
-    if (moves := hall_moves(film, fit.view, body)) > STILL:
-        raise Refused("moving_camera", f"the hall beside the car shifts by {moves:.1f} px while the car rolls")
+    if (moves := stands_still(film, fit.view, body)) is None:
+        raise Refused("no_hall", "beside the car nothing shows whether the camera stood still")
     # The lower edge of the sheet was measured over the floor and is as level as that: the wall shows which way the car leans
     level = float(ground.wall(film, body, fit.view, floor, plate).values[-1])
     fit, axles, floor = _settle(film, body, fit.view, stands, front, level)
@@ -125,6 +125,14 @@ def _settle(
     return fit, axles, floor
 
 
+def stands_still(film: Film, view: View, body: Body) -> float | None:
+    """px, by how much the hall moves in the pictures; None: they do not say."""
+    moves = hall_moves(film, view, body)
+    if moves is not None and moves > STILL:
+        raise Refused("moving_camera", f"the hall beside the car shifts by {moves:.1f} px while the car rolls")
+    return moves
+
+
 def fits_well(fit: Fit) -> None:
     if fit.lines_px > 2.5 or (fit.marks_px or 0.0) > 0.4:
         raise Refused(
@@ -166,7 +174,7 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
             want["friction"],
         ),
         load=[Load(**one) for one in want["load"]],
-        end_s=end_s,
+        end_s=end_s, change=want["change"],
         stance=Stance(
             sink=[measured(x, "m", ground.FOOT_SIGMA, 0.3, "where the rubber of its tyre ends") for x in sink],
             flat=[measured(x, "m", ground.FOOT_SIGMA, 0.3, "the outline of its tyre") for x in flat],

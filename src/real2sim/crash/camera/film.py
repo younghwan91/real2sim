@@ -185,15 +185,20 @@ def pieces(lines: Lines, long: float = 0.15) -> np.ndarray:
     return np.unique(key, axis=0, return_inverse=True)[1].reshape(-1)
 
 
-def hall_moves(film: Film, view: View, body: Body) -> float:
-    """px, by how much what lies beside the car shifts from the first to the last picture: the camera has to stand still."""
+def hall_moves(film: Film, view: View, body: Body) -> float | None:
+    """px, by how much what lies beside the car shifts from the first to the last picture: the camera has to stand still. None: the car fills the
+    picture, or the hall has nothing to hold on to."""
     first, last = (cv2.cvtColor(film.frames[k], cv2.COLOR_RGB2GRAY) for k in (0, -1))
     places = np.stack(np.meshgrid(np.arange(first.shape[1]), np.arange(first.shape[0])), -1) + 0.5
     free = film.inside(places, 8).astype(np.uint8)
     for t in film.t[[0, len(film.t) // 2, -1]]:
         free[cv2.dilate((see(body, view.camera(t))[0] > 0).astype(np.uint8), np.ones((61, 61))) > 0] = 0
     corners = cv2.goodFeaturesToTrack(first, 300, 0.005, 12, mask=free)
-    if corners is None or len(corners) < 12:
-        raise Refused("no_hall", "beside the car nothing shows whether the camera stood still")
+    if corners is None:
+        return None
     there, ok, _ = cv2.calcOpticalFlowPyrLK(first, last, corners, None, winSize=(21, 21))
-    return float(np.median(np.linalg.norm((there - corners)[ok[:, 0] == 1], axis=-1)))
+    back, again, _ = cv2.calcOpticalFlowPyrLK(last, first, there, None, winSize=(21, 21))
+    sure = (ok[:, 0] == 1) & (again[:, 0] == 1) & (np.linalg.norm(back - corners, axis=-1)[:, 0] < 0.5)
+    if sure.sum() < 12:
+        return None
+    return float(np.median(np.linalg.norm((there - corners)[sure], axis=-1)))
