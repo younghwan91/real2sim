@@ -156,6 +156,7 @@ main {
   border-radius: var(--r-2);
   background: var(--stage);
   color: var(--stage-ink);
+  color-scheme: dark; /* what stands on it, such as a button, is dressed for the dark */
 }
 
 /* what a picture is: a recording, a simulation, a live preview */

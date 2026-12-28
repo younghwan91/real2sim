@@ -5,6 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Both, newView } from "../stage/both.js";
+import { noPlayer } from "../stage/player.js";
 import { keep, query, say, t } from "../state.js";
 import { amount, Button, Segmented, Transport } from "../ui/parts.js";
 import { Quiz } from "./quiz.js";
@@ -43,11 +44,10 @@ function begin(its) {
 export function Under({ scene }) {
   const { film, moments } = scene;
   const named = useMemo(() => moments.map((moment) => ({ ...moment, t: moment.t - film.t0 })), [scene]);
-  const its = player.value;
-  useAddress(its);
-  if (!its) return null;
+  const none = useMemo(() => noPlayer(film), [film]);
+  useAddress(player.value);
   return html`
-    <${Transport} player=${its} moments=${named}>
+    <${Transport} player=${player.value ?? none} moments=${named}>
       <${Segmented} label=${t("compare.look")} value=${view.look.value} onChange=${(/** @type {Look} */ to) => (view.look.value = to)}
         options=${LOOKS.map(({ value, word, icon }) => ({ value, icon, say: t(word) }))} />
     <//>

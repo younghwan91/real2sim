@@ -39,7 +39,7 @@ export function Scene({ id, tab }) {
       <aside class="scene-beside"><${Beside} key=${id} scene=${scene} /></aside>
     </div>
     <footer class="scene-foot">
-      ${scene.credit && html`<p>${scene.credit}</p>`}
+      ${scene.credit && html`<p lang="en">${scene.credit}</p>`}
       ${scene.terms.map((/** @type {string} */ text) => html`<p>${t("scene.terms", { terms: text })}</p>`)}
     </footer>
   `;

@@ -9,6 +9,12 @@ import { effect, signal } from "@preact/signals";
 /** @typedef {{address: string, fps: number, frames: number}} Film */
 /** @typedef {import("../ui/transport.js").Player & {end: () => void}} FilmPlayer `end` stops it and gives everything back */
 
+/** What the controls show before there is a film to play, so that they stand in their place from the start.
+ * @param {{fps: number, frames: number}} film @returns {import("../ui/transport.js").Player} */
+export const noPlayer = ({ fps, frames }) => ({
+  at: signal(0), playing: signal(false), speed: signal(1), fps, seconds: (frames - 1) / fps, play: () => {}, pause: () => {}, seek: () => {},
+});
+
 /** @param {HTMLVideoElement} video what decodes the film; it need not be seen @param {Film} film
  * @param {(picture: VideoFrame) => void} show gets every picture as it comes; it stays whole until the next one
  * @returns {FilmPlayer} */

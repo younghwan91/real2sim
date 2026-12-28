@@ -213,6 +213,12 @@
   gap: var(--s-1);
 }
 
+@media (width < 900px) {
+  .compare-marks {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
 .compare-marks button {
   display: grid;
   width: 100%;
