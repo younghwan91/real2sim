@@ -56,5 +56,5 @@ function off(name, scale, far) {
   const [beside, grows] = about.value.off[name] ?? [0, null];
   if (far && grows === null) return "";
   const m = Math.hypot(beside, (grows ?? 0) * far);
-  return m * scale >= 0.05 ? `\u00b1\u00a0${Math.max(1, Math.round(m * scale))}` : "";
+  return m * scale >= 0.05 ? `\u00b1${Math.max(1, Math.round(m * scale))}` : "";
 }

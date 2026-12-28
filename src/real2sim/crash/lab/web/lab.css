@@ -558,6 +558,10 @@ input[type="range"].lab-wipe::-moz-range-thumb {
   pointer-events: auto;
 }
 
+.lab-numbers button small {
+  margin-left: var(--s-1);
+}
+
 .lab-numbers dd b {
   font-size: var(--fs-title);
   font-weight: var(--fw-title);
