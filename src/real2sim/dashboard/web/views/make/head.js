@@ -6,7 +6,7 @@ import { t } from "../../state.js";
 
 /** What the film is called, and where one is, in three words. @param {{name: string, here?: Place}} props */
 export function Head({ name, here }) {
-  const steps = /** @type {[Place, string][]} */ ([["video", t("make.the_video")], ["things", t("make.the_things")], ["make", t("make.make_it")]]);
+  const steps = /** @type {[Place, string][]} */ ([["video", t("common.video")], ["things", t("make.the_things")], ["make", t("make.make_it")]]);
   useEffect(() => {
     document.title = `${name} · real2sim`;
   }, [name]);

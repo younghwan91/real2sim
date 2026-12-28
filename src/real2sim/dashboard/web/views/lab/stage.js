@@ -127,19 +127,19 @@ export function Picture({ scene }) {
   return html`
     <video ref=${video} hidden></video>
     <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${wipes ? hands({ slide }) : {}}></canvas>
-    <${Sides} film=${film} />
+    <${Sides} drawn=${scene.drawn} />
     ${wipes && html`<${Line} />`}
   `;
 }
 
-/** What each side shows; on the left another run can take the place of the video. @param {{film: any}} props */
-function Sides({ film }) {
+/** What each side shows; on the left another run can take the place of the video. @param {{drawn: boolean}} props */
+function Sides({ drawn }) {
   const its = range.value;
   const called = (/** @type {string | null} */ id) => {
     const run = runs.value.find((one) => one.id === id);
     return !run || !its || run.id === its.own.id ? t("lab.before") : written(its.vary, run.value);
   };
-  const real = t(scene.drawn ? "stage.drawn" : "stage.real");
+  const real = t(drawn ? "stage.drawn" : "stage.real");
   const items = [
     { say: real, checked: other.value === null, onPress: () => lay(null) },
     ...runs.value.filter(({ state }) => state === "done").map(({ id }) => ({ say: called(id), checked: other.value === id, onPress: () => lay(id) })),

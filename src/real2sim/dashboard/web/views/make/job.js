@@ -85,10 +85,10 @@ function Going({ id, its, now, silent }) {
       ${now && html`<p>${say(now.now)}</p>`}
       ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}
       <p><small>${its.usd > 0 ? t("make.spent", { usd: dollars(its.usd) }) : ""} ${t("make.leave")}</small></p>
-      <div class="acts"><${Button} icon="stop" onPress=${() => ask(true)}>${t("make.stop")}<//></div>
+      <div class="acts"><${Button} icon="stop" onPress=${() => ask(true)}>${t("common.stop")}<//></div>
       ${asked && html`
         <${Dialog} title=${t("make.stop_title")} onClose=${() => ask(false)}
-          actions=${html`<${Button} onPress=${() => ask(false)}>${t("make.go_on")}<//><${Button} kind="main" onPress=${stop}>${t("make.stop")}<//>`}>
+          actions=${html`<${Button} onPress=${() => ask(false)}>${t("make.go_on")}<//><${Button} kind="main" onPress=${stop}>${t("common.stop")}<//>`}>
           <p>${t("make.stop_what")}</p>
         <//>
       `}
