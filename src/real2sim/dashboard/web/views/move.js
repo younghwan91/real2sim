@@ -23,7 +23,7 @@ export function Stage({ scene }) {
       begin(stage.current, grips.current, `api/scenes/${scene.id}`, scene.film, over.signal).catch((error) => {
         if (over.signal.aborted) return;
         console.warn(error);
-        setTrouble(t("move.no_3d"));
+        setTrouble(error.say ? say(error.say) : t("move.no_3d"));
       });
     return () => {
       over.abort();

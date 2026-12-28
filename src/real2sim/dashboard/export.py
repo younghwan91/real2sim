@@ -170,6 +170,7 @@ def _engine(parts: Parts, _: str, target: Path) -> None:
     """The settings, the numbers of every pair of surfaces, and of every body its weight and how it moves at first. How the adapter makes a
     model of that, `web/stage/model.js` does as well."""
     from ..engines import mujoco as adapter
+    from ..sysid import priors
 
     scene, rollout = Scene.load(parts["scene"]), Rollout.load(parts["rollout"])
     if scene.soft or scene.ropes:
@@ -188,11 +189,14 @@ def _engine(parts: Parts, _: str, target: Path) -> None:
             "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
         }
     pairs = {
-        name.removeprefix("/pairs/"): [values[f"{name}:friction"], values.get(f"{name}:restitution", 0.0)]
+        name.removeprefix("/pairs/"): [
+            values[f"{name}:friction"], *(values.get(f"{name}:{kind}", 0.0) for kind in ("restitution", "rolling"))
+        ]
         for name in sorted(set(simulator.surfaces))
-    }
+    }  # fmt: skip
+    guess = [priors.guess("unknown", "unknown")[0].value, 0.0, 0.0]  # for two surfaces of which the scene knows nothing
     engine = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
-    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs}
+    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs, "guess": guess}
     target.write_text(json.dumps({"rests": _rests(scene, rollout), "engine": engine, "things": things}))
 
 

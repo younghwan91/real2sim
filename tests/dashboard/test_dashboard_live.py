@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -16,8 +17,9 @@ import pytest
 from made_up_run import SCENE
 from starlette.testclient import TestClient
 
-from real2sim.contract import load_engine
-from real2sim.dashboard import libraries
+from real2sim.contract import Params, Rollout, Scene, load_engine
+from real2sim.dashboard import export, libraries
+from real2sim.engines.mujoco import Simulator
 from real2sim.synth.truth import Truth
 
 STAGE = Path(__file__).with_name("stage")
@@ -25,22 +27,60 @@ CACHE = libraries.folder().parents[1]  # before a test puts another one in its p
 FILES = f"/api/scenes/{SCENE}"
 
 
-def test_the_browser_ends_where_our_engine_ends(page: TestClient, truth_domino: Truth, tmp_path: Path) -> None:
-    """Six blocks fall over in 2 s. A hair decides how, so this also says that not a hair is different."""
+@pytest.mark.parametrize(
+    ("truth", "moved"),
+    [
+        ("truth_domino", 5),  # a hair decides how blocks fall over, so this also says that not a hair is different
+        ("truth_slide_bounce", 2),  # a ball that bounces
+        ("truth_stack_push", 2),  # a can that rides on a bracket of three convex pieces
+    ],
+)
+def test_the_browser_ends_where_our_engine_ends(
+    page: TestClient, tmp_path: Path, request: pytest.FixtureRequest, truth: str, moved: int
+) -> None:
+    its: Truth = request.getfixturevalue(truth)
+    scene = made_up_run.make(tmp_path, its, "other-20261228T010204.456Z").name
+    for name in ("world.json", "engine.json", "model/drivers.json"):
+        (tmp_path / Path(name).name).write_bytes(page.get(f"/api/scenes/{scene}/{name}").content)
+    ways = _both(tmp_path, its.load("scene"), its.load("params"))
+    assert sum(way > 0.01 for way in ways.values()) >= moved, ways
+
+
+def test_what_rolls_comes_to_rest_there_as_well(
+    truth_slide_bounce: Truth, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if "rolling" not in Simulator.reads:
+        pytest.skip("this adapter lets a ball roll on for ever")
+    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    scene, params = truth_slide_bounce.load("scene"), truth_slide_bounce.load("params")
+    scene = dataclasses.replace(scene, linvel0=scene.linvel0 | {"ball": np.array([0.4, 0.1, 0.0])})
+    lever = dataclasses.replace(params.values["/pairs/ball__support:friction"], value=0.002, unit="m", lo=1e-5)
+    held = Params(params.values | {"/pairs/ball__support:rolling": lever})
+    parts = {kind: truth_slide_bounce.dir(kind) for kind in ("camera", "assets", "appearance", "rollout")}
+    parts |= {"scene": scene.save(tmp_path / "scene"), "params": held.save(tmp_path / "params")}
+    for name in ("world.json", "engine.json", "model/drivers.json"):
+        (tmp_path / Path(name).name).write_bytes(export.file(parts, name).read_bytes())
+    [free] = load_engine("mujoco", scene, params).run([{}])
+    assert _both(tmp_path, scene, held)["ball"] < 0.95 * _far(free)["ball"]
+
+
+def _both(folder: Path, scene: Scene, params: Params) -> dict[str, float]:
+    """Runs the world in `folder` in the browser's engine and the scene in ours: they agree to a thousandth of a millimetre all the way.
+    Returns how far each thing has gone."""
     if not shutil.which("node") or not list((CACHE / "dashboard" / "lib").glob("mujoco-*/mujoco.js")):
         pytest.skip("needs node, and the libraries of the page in the cache")
-    for name in ("world.json", "engine.json", "model/drivers.json"):
-        (tmp_path / Path(name).name).write_bytes(page.get(f"{FILES}/{name}").content)
     env = os.environ | {"R2S_CACHE": str(CACHE)}
-    ran = subprocess.run(["node", STAGE / "course.js", tmp_path], capture_output=True, text=True, check=True, env=env)
+    ran = subprocess.run(["node", STAGE / "course.js", folder], capture_output=True, text=True, check=True, env=env)
     live = json.loads(ran.stdout)
     poses = np.reshape(live["poses"], (live["count"], len(live["ids"]), 7))
-    [exact] = load_engine("mujoco", truth_domino.load("scene"), truth_domino.load("params")).run([{}])
-    fell = 0
+    [exact] = load_engine("mujoco", scene, params).run([{}])
     for k, thing in enumerate(live["ids"]):
         assert np.abs(poses[:, k, :3] - exact.pos[thing]).max() < 1e-6, thing
-        fell += abs(exact.quat[thing][-1] @ exact.quat[thing][0]) < 0.9
-    assert fell >= 5
+    return _far(exact)
+
+
+def _far(run: Rollout) -> dict[str, float]:
+    return {thing: float(np.linalg.norm(pos[-1] - pos[0])) for thing, pos in run.pos.items()}
 
 
 def test_every_file_that_the_world_names_is_there(page: TestClient) -> None:

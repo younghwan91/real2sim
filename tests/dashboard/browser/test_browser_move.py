@@ -126,3 +126,10 @@ def test_the_exact_run_ends_where_the_live_one_does(page: Page, live: Callable[[
     look.until(page, "() => document.querySelector('.stage-tag').textContent === 'Computed exactly'", seconds=20)
     page.get_by_role("button", name="Go on moving things").click()
     page.get_by_role("button", name="Compute exactly").wait_for()
+
+
+def test_the_page_passes_on_what_the_server_says(page: Page, scene: str) -> None:
+    said = {"code": "gone", "say": {"en": "A part of this scene is missing.", "ko": "이 장면의 일부가 없습니다."}}
+    page.route("**/world.json", lambda route: route.fulfill(status=410, json=said))
+    page.goto(f"/scene/{scene}/move")
+    page.get_by_text("A part of this scene is missing.").wait_for()

@@ -13,8 +13,33 @@ export function drawn({ head, arrays }) {
   return made;
 }
 
-/** The body as the engine has it: a few triangles. @param {import("./model.js").Shape} shape @returns {THREE.BufferGeometry} */
-export function solid({ kind, size, vertices, faces }) {
+/** A thing as the engine has it, all of its pieces in one: a few triangles. @param {import("./model.js").Shape[]} shapes */
+export function solid(shapes) {
+  const pieces = shapes.map((shape) => {
+    const { pos, quat } = shape;
+    const turn = new THREE.Quaternion(quat[1], quat[2], quat[3], quat[0]);
+    return piece(shape).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...pos), turn, new THREE.Vector3(1, 1, 1)));
+  });
+  const corners = (/** @type {THREE.BufferGeometry} */ its) => its.getAttribute("position");
+  const [position, normal, index] = [[], [], []].map(() => /** @type {number[]} */ ([]));
+  for (const its of pieces) {
+    const first = position.length / 3;
+    if (!its.getAttribute("normal")) its.computeVertexNormals();
+    for (const k of /** @type {THREE.BufferAttribute} */ (its.index).array) index.push(first + k);
+    for (const x of corners(its).array) position.push(x);
+    for (const x of its.getAttribute("normal").array) normal.push(x);
+    its.dispose();
+  }
+  const made = new THREE.BufferGeometry();
+  made.setAttribute("position", new THREE.BufferAttribute(new Float32Array(position), 3));
+  made.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normal), 3));
+  made.setAttribute("uv", new THREE.BufferAttribute(new Float32Array((2 * position.length) / 3), 2));
+  made.setIndex(index);
+  return made;
+}
+
+/** @param {import("./model.js").Shape} shape @returns {THREE.BufferGeometry} */
+function piece({ kind, size, vertices, faces }) {
   if (kind === "box") return new THREE.BoxGeometry(2 * size[0], 2 * size[1], 2 * size[2]);
   if (kind === "sphere") return new THREE.SphereGeometry(size[0], 32, 24);
   if (kind === "cylinder") return new THREE.CylinderGeometry(size[0], size[0], 2 * size[1], 32).rotateX(Math.PI / 2);

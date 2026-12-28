@@ -20,7 +20,7 @@ const SMOOTH = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilte
 
 /** @typedef {import("./model.js").Body} Body */
 /** `solid` is what a pointer hits, `reach` how far the thing goes from its origin, `wide` the same as large as it is now.
- * @typedef {{thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number, wide: number}} Its */
+ * @typedef {{thing: THREE.Mesh, casts: THREE.Mesh, solid: THREE.Mesh, reach: number, wide: number}} Its */
 
 export class Scene3D {
   /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world @param {AbortSignal} [over] */
@@ -92,6 +92,7 @@ export class Scene3D {
     this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
+    this.survey(meshes);
   }
 
   // --- the room ---
@@ -108,7 +109,6 @@ export class Scene3D {
       const geometry = drawn(meshes[its.id]);
       this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
     }
-    this.ground = new Ground(room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index })));
     // Once: how far the film's camera could see
     this.room.overrideMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...DEPTH, side: THREE.DoubleSide });
     this.renderer.setRenderTarget(this.seen);
@@ -116,6 +116,18 @@ export class Scene3D {
     this.renderer.render(this.room, this.eye);
     this.renderer.setRenderTarget(null);
     this.room.overrideMaterial = null;
+  }
+
+  /** What can hold a thing and stands still: of the room, and of the things. @param {Record<string, any>} meshes */
+  survey(meshes) {
+    const { room, things } = this.world;
+    const still = things.filter((/** @type {Body} */ { role }) => role === "static").map((/** @type {Body} */ { id }) => {
+      const { solid } = this.its[id];
+      solid.updateMatrixWorld();
+      return solid.geometry.clone().applyMatrix4(solid.matrixWorld);
+    });
+    const around = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index }));
+    this.ground = new Ground([...around, ...still.map((/** @type {THREE.BufferGeometry} */ its) => ({ corners: its.getAttribute("position").array, index: /** @type {THREE.BufferAttribute} */ (its.index).array }))]);
   }
 
   /** @param {string} id @param {THREE.BufferGeometry} geometry @param {any} its picture and chart, or its plain colour
@@ -173,19 +185,10 @@ export class Scene3D {
   add(thing, mesh) {
     const { materials } = this.world;
     const paints = mesh ? mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? PLAIN)) : this.paint(PLAIN);
-    const body = new THREE.Mesh(mesh ? drawn(mesh) : solid(thing.shapes[0]), paints);
+    const its = solid(thing.shapes);
+    const body = new THREE.Mesh(mesh ? drawn(mesh) : its, paints);
     body.frustumCulled = false;
-    const [casts, hits] = [new THREE.Group(), new THREE.Group()];
-    for (const shape of thing.shapes) {
-      const geometry = solid(shape);
-      const [caster, hit] = [this.shade.caster(geometry), new THREE.Mesh(geometry, HIT)];
-      for (const one of [caster, hit]) {
-        one.position.set(shape.pos[0], shape.pos[1], shape.pos[2]);
-        one.quaternion.set(shape.quat[1], shape.quat[2], shape.quat[3], shape.quat[0]);
-      }
-      casts.add(caster);
-      hits.add(hit);
-    }
+    const [casts, hits] = [this.shade.caster(its), new THREE.Mesh(its, HIT)];
     this.things.add(body);
     this.shade.casters.add(casts);
     const ball = new THREE.Sphere();
@@ -246,8 +249,8 @@ export class Scene3D {
     let nearest = /** @type {{id: string, point: THREE.Vector3, distance: number} | null} */ (null);
     for (const [id, { solid }] of Object.entries(this.its)) {
       if (!solid.visible) continue;
-      solid.updateMatrixWorld(true);
-      const [first] = this.pointer.intersectObject(solid, true);
+      solid.updateMatrixWorld();
+      const [first] = this.pointer.intersectObject(solid);
       if (first && first.distance < (nearest?.distance ?? Infinity)) nearest = { id, point: first.point, distance: first.distance };
     }
     return nearest;

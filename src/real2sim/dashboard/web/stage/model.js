@@ -1,6 +1,7 @@
 // The scene as MuJoCo's own text, with the changes that were made on the page. How shapes, planes and contact pairs come about is the
 // rule of `Simulator._compile` in engines/mujoco; without changes it compiles to the adapter's very model.
 
+import { marked } from "./contact.js";
 import { after, turned } from "./turns.js";
 
 /** @typedef {{kind: string, pos: number[], quat: number[], size: number[], rounding?: number, vertices?: number[][], faces?: number[][]}} Shape */
@@ -13,7 +14,7 @@ import { after, turned } from "./turns.js";
  *   things: Record<string, Change>, added: Added[]}} Changes */
 
 export const NOTHING = /** @type {Changes} */ ({ numbers: {}, things: {}, added: [] });
-const GUESS = [0.3, 0]; // friction and restitution of two surfaces of which the scene knows nothing
+const RUBS = ["friction", "restitution", "rolling"];
 
 /** What is drawn together with what an engine is told of it: the world of a scene that somebody can move things in.
  * @param {any} world world.json @param {any} engine engine.json */
@@ -23,10 +24,15 @@ export const withEngine = (world, engine) => ({
   things: world.things.map((/** @type {{id: string}} */ thing) => ({ ...thing, ...engine.things[thing.id] })),
 });
 
-/** Everything that is there after the changes. @param {any} world as `withEngine` makes it @param {Changes} changes @returns {Body[]} */
+/** Whether a thing moves, by itself or as a driver does. @param {Body} thing */
+export const moves = ({ role }) => role !== "static";
+
+/** Everything that is there after the changes, those that move first. @param {any} world as `withEngine` makes it @param {Changes} changes
+ * @returns {Body[]} */
 export function bodies(world, changes) {
   const added = changes.added.map((thing) => made(thing, world.things.find((/** @type {Body} */ { id }) => id === thing.like)));
-  return [...world.things, ...added].filter(({ id }) => !changes.things[id]?.gone).map((thing) => changed(thing, changes.things[thing.id] ?? {}));
+  const there = [...world.things, ...added].filter(({ id }) => !changes.things[id]?.gone).map((thing) => changed(thing, changes.things[thing.id] ?? {}));
+  return [...there.filter(moves), ...there.filter((thing) => !moves(thing))];
 }
 
 /** @param {Body} thing @param {Change} change @returns {Body} */
@@ -115,11 +121,12 @@ export function foot(thing, quat) {
   return rim.flatMap(([x, y]) => [[x, y], [x / 2, y / 2]]);
 }
 
-/** Friction and restitution between two surfaces. @param {any} engine @param {Changes} changes @param {string} a @param {string} b */
-function rub({ pairs }, { numbers }, a, b) {
+/** Friction, restitution and rolling between two surfaces. @param {any} engine @param {Changes} changes @param {string} a @param {string} b
+ * @returns {[number, number, number]} */
+function rub({ pairs, guess }, { numbers }, a, b) {
   const name = [a, b].sort().join("__");
-  const [friction, restitution] = pairs[name] ?? GUESS;
-  return [numbers[`/pairs/${name}:friction`] ?? friction, numbers[`/pairs/${name}:restitution`] ?? restitution];
+  const its = pairs[name] ?? guess;
+  return /** @type {[number, number, number]} */ (RUBS.map((what, k) => numbers[`/pairs/${name}:${what}`] ?? its[k]));
 }
 
 /** What stands around and is solid. It holds things as the table does. @param {any} world @returns {Body[]} */
@@ -131,34 +138,65 @@ function room(world) {
     .map((/** @type {any} */ { id, solid }) => ({ id, ...still, shapes: [{ kind: "mesh", vertices: solid, size: [], ...here }] }));
 }
 
-/** @param {any} world @param {Changes} changes @param {Body[]} things as `bodies` gives them @param {boolean} touched whether what stands around
- * is solid */
+const FEET = 6;
+const MANY = 60; // shapes that move: with more of them hollow things stand on `feet`
+
+/** What something hollow stands on. The table only ever feels the outermost corners, so many pieces can meet it in a few groups of neighbours: a
+ * cup of 33 pieces has 132 contacts with the table, and four of them would be too much for a browser. How the weight is shared out is another
+ * matter then, which moves a cup that slides by some tenths of a millimetre. @param {Shape[]} shapes of one thing
+ * @returns {Shape[] | null} null: on its shapes */
+export function feet(shapes) {
+  const pieces = shapes.filter(({ kind }) => kind === "mesh").map(({ vertices = [], pos, quat }) => vertices.map((point) => turned(quat, point).map((x, axis) => x + pos[axis])));
+  if (shapes.length <= FEET || pieces.length < shapes.length) return null;
+  const middles = pieces.map((points) => [0, 1, 2].map((axis) => points.reduce((sum, point) => sum + point[axis], 0) / points.length));
+  const chosen = [0];
+  const far = (/** @type {number} */ k, /** @type {number} */ from) => Math.hypot(...middles[k].map((x, axis) => x - middles[from][axis]));
+  const nearest = (/** @type {number} */ k) => chosen.reduce((best, from) => (far(k, from) < far(k, best) ? from : best));
+  while (chosen.length < FEET) chosen.push(pieces.reduce((best, _, k) => (far(k, nearest(k)) > far(best, nearest(best)) ? k : best), 0));
+  const here = { pos: [0, 0, 0], quat: [1, 0, 0, 0] };
+  return chosen.map((from) => ({ kind: "mesh", size: [], ...here, vertices: pieces.filter((_, k) => nearest(k) === from).flat() }));
+}
+
+/** The text, and what the pairs of shapes in it are to each other. @param {any} world @param {Changes} changes @param {Body[]} things as `bodies`
+ * gives them @param {boolean} touched whether what stands around is solid @returns {{text: string, pairs: import("./contact.js").Pair[]}} */
 export function mjcf(world, changes, things, touched) {
   const { engine } = world;
-  const around = touched ? room(world) : [];
-  const parts = [...things, ...around].flatMap((body) => body.shapes.map((shape, k) => ({ body, shape, name: `${body.id}/${k}`, round: shape.kind === "box" ? (shape.rounding ?? 0) : 0 })));
+  const all = [...things, ...(touched ? room(world) : [])];
+  const part = (/** @type {Body} */ body, /** @type {Shape} */ shape, /** @type {string} */ name) => ({ body, number: all.indexOf(body) + 1, shape, name: `${body.id}/${name}`, round: shape.kind === "box" ? (shape.rounding ?? 0) : 0 });
+  const parts = all.flatMap((body) => body.shapes.map((shape, k) => part(body, shape, String(k))));
+  const loose = things.filter(({ role }) => role === "dynamic");
+  const many = loose.reduce((sum, { shapes }) => sum + shapes.length, 0) > MANY;
+  const stands = loose.flatMap((body) => (many && feet(body.shapes)?.map((shape, k) => part(body, shape, `foot_${k}`))) || parts.filter((its) => its.body === body));
   const rounds = [...new Set([0, ...parts.map((part) => part.round)])];
+  /** @type {import("./contact.js").Pair[]} */
   const pairs = [];
-  for (const { body, name, round } of parts) if (body.role === "dynamic") pairs.push(pair(engine, plane(round), name, 2 * round, rub(engine, changes, "support", body.surface)));
-  for (let i = 0; i < parts.length; i++) {
-    for (let j = i + 1; j < parts.length; j++) {
-      const [a, b] = [parts[i], parts[j]];
-      if (a.body !== b.body && (a.body.role === "dynamic" || b.body.role === "dynamic")) pairs.push(pair(engine, a.name, b.name, a.round + b.round, rub(engine, changes, a.body.surface, b.body.surface)));
-    }
-  }
-  const meshes = parts.filter(({ shape }) => shape.kind === "mesh").map(({ name, shape }) => `<mesh name="${name}" vertex="${list(/** @type {number[][]} */ (shape.vertices).flat())}"/>`);
-  return `<mujoco>
+  const meetings = /** @type {string[]} */ ([]);
+  /** @param {typeof parts[0] | null} a the table: null @param {typeof parts[0]} b */
+  const meet = (a, b) => {
+    const numbers = rub(engine, changes, a ? a.body.surface : "support", b.body.surface);
+    const margin = (a ? a.round : b.round) + b.round + engine.near;
+    meetings.push(`<pair geom1="${a ? a.name : plane(b.round)}" geom2="${b.name}" condim="3" margin="${margin}" friction="${numbers[0]} ${numbers[0]}" ${marked(pairs.length, engine.give)}/>`);
+    pairs.push([...numbers, a ? a.number : 0, b.number]);
+  };
+  for (const part of stands) meet(null, part);
+  parts.forEach((a, k) => {
+    for (const b of parts.slice(k + 1)) if (a.body !== b.body && (a.body.role === "dynamic" || b.body.role === "dynamic")) meet(a, b);
+  });
+  const every = [...new Set([...parts, ...stands])];
+  const meshes = every.filter(({ shape }) => shape.kind === "mesh").map(({ name, shape }) => `<mesh name="${name}" vertex="${list(/** @type {number[][]} */ (shape.vertices).flat())}"/>`);
+  const text = `<mujoco>
 <compiler angle="radian"/>
 <option timestep="${engine.dt}" cone="elliptic" impratio="${engine.impratio}" iterations="${engine.iterations}" tolerance="${engine.tolerance}" gravity="${list(engine.gravity)}"><flag autoreset="disable"/></option>
 <asset>${meshes.join("")}</asset>
 <worldbody>
 ${rounds.map((round) => `<geom name="${plane(round)}" type="plane" size="0 0 1" pos="0 0 ${-round}" ${UNTOUCHED}/>`).join("\n")}
-${[...things, ...around].map((body) => written(body, parts.filter((part) => part.body === body))).join("\n")}
+${all.map((body) => written(body, every.filter((part) => part.body === body))).join("\n")}
 </worldbody>
 <contact>
-${pairs.join("\n")}
+${meetings.join("\n")}
 </contact>
 </mujoco>`;
+  return { text, pairs };
 }
 
 const UNTOUCHED = 'contype="0" conaffinity="0"'; // only the pairs touch
@@ -170,15 +208,10 @@ const plane = (/** @type {number} */ round) => `support/${round}`;
 function written(body, parts) {
   const { pos, quat } = body.centre;
   const [mass, inertia] = body.role === "driver" ? [HEAVY, [HEAVY, HEAVY, HEAVY]] : [body.mass, body.inertia];
-  const free = body.role === "static" ? "" : `<inertial pos="${list(pos)}" quat="${list(quat)}" mass="${mass}" diaginertia="${list(inertia)}"/><freejoint name="${body.id}"/>`;
+  const free = !moves(body) ? "" : `<inertial pos="${list(pos)}" quat="${list(quat)}" mass="${mass}" diaginertia="${list(inertia)}"/><freejoint name="${body.id}"/>`;
   const shapes = parts.map(({ name, shape, round }) => {
     const size = shape.kind === "mesh" ? `mesh="${name}"` : `size="${list(shape.size.map((x) => x - round))}"`;
     return `<geom name="${name}" type="${shape.kind}" ${size} pos="${list(shape.pos)}" quat="${list(shape.quat)}" ${UNTOUCHED}/>`;
   });
   return `<body name="${body.id}" pos="${list(body.pos)}" quat="${list(body.quat)}"${body.role === "driver" ? ' gravcomp="1"' : ""}>${free}${shapes.join("")}</body>`;
-}
-
-/** @param {any} engine @param {string} a @param {string} b @param {number} rounding @param {number[]} rub */
-function pair({ near, give }, a, b, rounding, [friction, restitution]) {
-  return `<pair geom1="${a}" geom2="${b}" condim="3" margin="${rounding + near}" friction="${friction} ${friction} ${restitution} 0 0" solimp="${1 - give} ${1 - give} 0.001 0.5 2"/>`;
 }

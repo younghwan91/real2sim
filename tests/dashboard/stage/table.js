@@ -24,11 +24,29 @@ export function block(id, x, y, size = [0.014, 0.024, 0.076], more = {}) {
   return { id, role: "dynamic", surface: "block", density: 500, mass, inertia, centre: HERE, shapes: [shape], pos: [x, y, c / 2], ...STILL, ...more };
 }
 
-/** @param {any[]} things @param {any} more what differs, such as `rests` or `room` */
-export function world(things, more = {}) {
+/** A ball of 1000 kg/m³ that lies on the table. */
+export function ball(id, x, y, radius) {
+  const mass = (4000 / 3) * Math.PI * radius ** 3;
+  const shape = { kind: "sphere", size: [radius, 0, 0], ...HERE };
+  return { id, role: "dynamic", surface: "ball", density: 1000, mass, inertia: [1, 1, 1].map(() => 0.4 * mass * radius ** 2), centre: HERE, shapes: [shape], pos: [x, y, radius], ...STILL };
+}
+
+/** A cup of 16 staves and a bottom, 60 mm wide and high, as the chain of things makes one. Its origin is the middle of its foot. */
+export function cup(id, x, y) {
+  const [staves, radius, wall, high, mass] = [16, 0.03, 0.003, 0.06, 0.03];
+  const at = (k, r, z) => [r * Math.cos((2 * Math.PI * k) / staves), r * Math.sin((2 * Math.PI * k) / staves), z];
+  const piece = (vertices) => ({ kind: "mesh", size: [], vertices, faces: [], ...HERE });
+  const stave = (_, k) => piece([k, k + 1].flatMap((n) => [at(n, radius, 0), at(n, radius, high), at(n, radius - wall, high), at(n, radius - wall, 0)]));
+  const bottom = piece([0, wall].flatMap((z) => Array.from({ length: staves }, (_, k) => at(k, radius - wall, z))));
+  const inertia = [0.65, 0.65, 0.8].map((share) => share * mass * radius ** 2);
+  return { id, role: "dynamic", surface: "cup", density: 1000, mass, inertia, centre: { ...HERE, pos: [0, 0, 0.4 * high] }, shapes: [...Array.from({ length: staves }, stave), bottom], pos: [x, y, 0], ...STILL };
+}
+
+/** @param {any[]} things @param {any} more what differs, such as `rests` or `room`; `pairs` are added to those of the blocks */
+export function world(things, { pairs: other = {}, ...more } = {}) {
   const engine = { dt: 1 / 960, steps: 2, hz: 480, give: 0.01, impratio: 10, iterations: 50, tolerance: 1e-10, near: 0.003, gravity: [0, 0, -9.81] };
-  const pairs = { block__block: [0.15, 0], block__support: [0.25, 0], block__stick: [0.3, 0] };
-  return { t0: 0, seconds: 2, rests: true, engine: { ...engine, pairs }, room: { things: [] }, things, ...more };
+  const pairs = { block__block: [0.15, 0, 0], block__support: [0.25, 0, 0], block__stick: [0.3, 0, 0] };
+  return { t0: 0, seconds: 2, rests: true, engine: { ...engine, pairs: { ...pairs, ...other }, guess: [0.3, 0, 0] }, room: { things: [] }, things, ...more };
 }
 
 export const engineOf = (things, more, ways = {}) => new Engine(mujoco, world(things, more), ways);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
-import { block, engineOf, missing, placeOf, upright } from "./table.js";
+import { ball, block, cup, engineOf, missing, placeOf, upright } from "./table.js";
 
 const ROW = ["a", "b", "c"].map((id, k) => block(id, 0.035 * k, 0));
 /** A stick that comes from the left and knocks the row over. */
@@ -81,6 +81,77 @@ test("when the drivers have gone their way and all is at rest there is nothing m
   assert.ok(!engine.plays() && !engine.moves());
   engine.hold("a", [0, 0.1, 0.05], [1, 0, 0, 0]);
   assert.ok(engine.moves());
+});
+
+test("the clock ends with the film, also when a driver would go on", { skip: missing }, () => {
+  const round = Array.from({ length: 241 }, (_, k) => [Math.cos(k / 2), 0, 0, Math.sin(k / 2)]);
+  const engine = engineOf([...ROW, STICK], {}, { stick: { t: round.map((_, k) => k), pos: round.map(() => [-0.1, 0, 0.06]), quat: round } });
+  engine.play();
+  engine.advance(240);
+  assert.ok(!engine.plays() && !engine.moves());
+  assert.equal(engine.sample, 2 * 480);
+  assert.ok(engine.way.length <= 21);
+});
+
+test("what is let go at the end of the film still falls, and what rolls on for ever is left alone at last", { skip: missing }, () => {
+  const engine = engineOf([...ROW, ball("ball", 0, 0.2, 0.015)]);
+  engine.play();
+  engine.advance(1.9);
+  engine.hold("a", [0, 0.1, 0.2], [1, 0, 0, 0]);
+  engine.advance(0.3);
+  engine.release();
+  engine.advance(0.05);
+  assert.ok(engine.moves() && placeOf(engine, "a")[2] > 0.1);
+  engine.advance(5);
+  assert.ok(!engine.moves() && Math.abs(placeOf(engine, "a")[2] - 0.038) < 1e-4);
+  engine.hold("ball", [0, 0.2, 0.017], [1, 0, 0, 0]);
+  engine.release([0.5, 0, 0]);
+  engine.advance(60);
+  assert.ok(!engine.moves());
+});
+
+test("a ball rolls, and comes to rest when its contact holds it back", { skip: missing }, () => {
+  const [radius, speed, lever] = [0.02, 0.4, 1e-3];
+  const engine = engineOf([ball("ball", 0, 0, radius)], { pairs: { ball__support: [0.5, 0, lever] } });
+  engine.data.qvel.set([speed, 0, 0, 0, speed / radius, 0]);
+  engine.play();
+  engine.advance(8);
+  const far = (0.7 * speed ** 2 * radius) / (9.81 * lever);
+  assert.ok(Math.abs(placeOf(engine, "ball")[0] / far - 1) < 0.01, `${placeOf(engine, "ball")[0]} m instead of ${far} m`);
+  assert.ok(!engine.moves());
+});
+
+test("something that never moves holds what is put on it, wherever it stands in the list", { skip: missing }, () => {
+  const brick = { ...block("brick", 0, 0, [0.08, 0.08, 0.03]), role: "static" };
+  const engine = engineOf([brick, block("a", 0.1, 0)]);
+  engine.hold("a", [0, 0, 0.075], [1, 0, 0, 0]);
+  engine.advance(0.5);
+  engine.release();
+  engine.advance(1);
+  assert.ok(Math.abs(placeOf(engine, "a")[2] - 0.068) < 1e-4 && upright(engine, "a") > 0.9999);
+});
+
+test("in a crowd every thing goes its way as it does alone", { skip: missing }, () => {
+  const falls = (/** @type {any[]} */ others) => {
+    const engine = engineOf([{ ...block("a", 0, 0), pos: [0, 0, 0.1], angvel: [0, 1, 0] }, ...others]);
+    engine.play();
+    engine.advance(1.5);
+    return placeOf(engine, "a");
+  };
+  const crowd = Array.from({ length: 6 }, (_, k) => [cup(`cup_${k}`, 0.1 * k - 0.2, 0.2), block(`b_${k}`, 0.1 * k - 0.2, 0.4), ball(`ball_${k}`, 0.1 * k - 0.2, 0.6, 0.01)]).flat();
+  const [alone, among] = [falls([]), falls(crowd)];
+  assert.ok(alone.every((x, k) => Math.abs(x - among[k]) < 1e-6), `${alone} ${among}`);
+});
+
+test("a ball falls into a cup and stays there, also when the cup stands on fewer feet", { skip: missing }, () => {
+  for (const more of [[], [cup("other", 0.2, 0), cup("third", 0.4, 0), cup("fourth", 0.6, 0), cup("fifth", 0.8, 0)]]) {
+    const engine = engineOf([cup("cup", 0, 0), { ...ball("ball", 0.004, 0, 0.012), pos: [0.004, 0, 0.12] }, ...more]);
+    engine.play();
+    engine.advance(3);
+    const [x, y, z] = placeOf(engine, "ball");
+    assert.ok(Math.hypot(x, y) < 0.02 && z > 0.01 && z < 0.03, `${x} ${y} ${z}`);
+    assert.ok(upright(engine, "cup") > 0.999 && Math.hypot(...placeOf(engine, "cup").slice(0, 2)) < 5e-3);
+  }
 });
 
 test("in stopped time what is let go falls to its place, and nothing else moves", { skip: missing }, () => {
