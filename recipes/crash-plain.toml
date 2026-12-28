@@ -9,6 +9,9 @@ extends = "crash.toml"
 [steps.hall]
 use = false
 
+[steps.other]
+use = false
+
 [steps.dress]
 use = false
 
