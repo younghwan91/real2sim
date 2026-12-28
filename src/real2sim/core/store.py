@@ -64,14 +64,6 @@ def is_source(path: Path) -> bool:
     return not any(part == "__pycache__" or part.startswith(".") for part in path.parts)
 
 
-def _belongs(file: Path, place: Path) -> bool:
-    """Whether a file is part of an area. One that lies in it and has a `modules.py` of its own is another area."""
-    if file == place:
-        return True
-    around = next((folder for folder in file.parents if folder == place or (folder / "modules.py").is_file()), None)
-    return around == place
-
-
 def _places(mod: Module, params: dict[str, Any], image: str) -> list[Path]:
     """The code that decides the result: the module's area, the contract, the areas it `uses`, those whose images it runs
     in, and the base image, which names the versions of the packages, here as well."""
@@ -96,15 +88,14 @@ def not_covered(mod: Module, params: dict[str, Any], image: str) -> list[str]:
     loaded = [getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("real2sim.")]
     files = {Path(file).resolve() for file in loaded if file}
     files -= {parent / "__init__.py" for place in covered for parent in place.parents}  # such as engines/__init__.py
-    alien = [file for file in files if not any(_belongs(file, place) for place in covered)]
+    alien = [file for file in files if not any(place in (file, *file.parents) for place in covered)]
     return sorted(file.relative_to(PACKAGE).as_posix() for file in alien)
 
 
 def _code(place: Path) -> str:
     if place.is_file():  # a module outside the project's areas, in a test
         return digest(place)
-    files = (p for p in place.rglob("*") if p.is_file() and is_source(p.relative_to(place)))
-    return _hash(place, (p for p in files if _belongs(p, place)))
+    return _hash(place, (p for p in place.rglob("*") if p.is_file() and is_source(p.relative_to(place))))
 
 
 def step_key(mod: Module, params: dict[str, Any], image: str, seed: int, inputs: dict[str, str]) -> str:
