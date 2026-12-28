@@ -70,9 +70,9 @@ def test_a_bright_thing_is_no_wider_before_black(smear):
     """A colour keeps its hue until it is nearly dark, but the edge lies where the colour changes most, on both of its sides."""
     image = np.full((60, 200, 3), drawn.BLACK)
     image[:, 50:100] = [0.55, 0.38, 0.20]
-    image = cv2.blur(image, (smear + 1, 1))
+    picture = fit.Picture(cv2.blur(image, (smear + 1, 1)), (200, 60))
     for left, right in ((99.3, 100.0), (50.6, 50.0)):
-        found = fit.search(fit.Picture(image, (200, 60)), outline(left), 3.0)
+        found = fit.search(picture, outline(left), 3.0, beside=2 * picture.spread)
         np.testing.assert_allclose(left + found.offset, right, atol=0.3)
 
 

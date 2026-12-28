@@ -388,7 +388,8 @@ def equations(
                 lines = lines[~lines.crease]
             if not len(lines):
                 continue
-            found = search(s.photo, lines, reach * (END_REACH if part is end else 1))
+            far = reach * (END_REACH if part is end else 1)
+            found = search(s.photo, lines, far, beside=max(1.0, 2 * s.photo.spread))  # what it lies on is black
             w = weights(lines, found, line_sigma=END_SIGMA if part is end else LINE_SIGMA)
             world = lines.local @ geom.quat_to_mat(quat).T + pos
             grad = slopes(camera, world, lines.normal)
