@@ -201,6 +201,28 @@ def test_what_begins_on_a_slope_is_refused(steep, tmp_path):
         _start(Assets([wedge, box], folder, metric=True), ways, dict.fromkeys(ways, 0.001), tmp_path).set_out()
 
 
+def _on_the_edge(folder: Path, high: np.ndarray, seen: int = 6) -> Start:
+    """A ball rolls away from the camera, 3 cm per frame, towards the end of the table at y = 0.6 m. It is `seen` in so many frames."""
+    folder.mkdir()
+    ball = Body("sphere", np.array([0.04])).asset("ball", "dynamic", "", folder)[0]
+    pos = np.stack([np.zeros(6), 0.45 + 0.03 * np.arange(6), 0.02 + high], 1)
+    pos[seen:] = np.nan
+    assets = Assets([ball], folder, metric=True, support=[[1.0, 0.6], [-1.0, 0.6], [-1.0, 0.0], [1.0, 0.0]])
+    return _start(assets, {"ball": (pos, UPRIGHT)}, {"ball": 0.001}, folder)
+
+
+def test_what_leaves_the_table_is_refused(tmp_path):
+    """Nothing holds a ball there any more, but in the engine the table has no end."""
+    with pytest.raises(Refused, match="over_the_edge: ball is below the table from frame 3 on.*come to rest there"):
+        _on_the_edge(tmp_path / "falls", np.array([0, 0, 0, -0.06, -0.1, -0.16])).stays("ball")
+    with pytest.raises(Refused, match="over_the_edge: ball goes over the end of the table after frame 4"):
+        _on_the_edge(tmp_path / "gone", np.zeros(6), seen=5).stays("ball")
+    _on_the_edge(tmp_path / "rolls", np.zeros(6)).stays("ball")
+    _on_the_edge(tmp_path / "lost", np.zeros(6), seen=2).stays(
+        "ball"
+    )  # in the middle of the table: only its mask is gone
+
+
 def test_refusals_say_what_to_film_instead(rolled, tmp_path):
     with pytest.raises(Refused, match="comes_in_later: ball is seen only from frame .*Let things come in"):
         _begun(rolled, 0.0, tmp_path / "early", _without(rolled, "ball", 5))

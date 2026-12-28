@@ -33,6 +33,11 @@ OFF_WAY = 5.0  # px at 1280 px width: two frames so far beside its way, and a th
 CLOSE = 0.004  # as a share of the distance to the table: things as near to each other as this may touch
 # sigma, as a share of its distance, by which a thing may seem too near or too far beyond what its edges say
 AFAR = 0.015
+DEEP, FALLS = (
+    0.05,
+    3,
+)  # as a share of the distance, and frames: so deep in the table for so long nothing seems to be that lies on it
+SOON = 0.1  # s, after which what was seen last at the end of the table is over it
 LEVEL_TOP = 0.999  # cosine: a place that carries something is level when it leans by less, 2.6 degrees
 LATE = 3  # frames after the first one in which a thing may still come in
 CALM = 1.0  # px at 1280 px width, by which a thing at rest may seem to move in its first frames
@@ -49,7 +54,8 @@ class Start:
         self.clip, self.masks, self.camera, self.assets, self.poses, self.first = (
             clip, masks, camera, assets, poses, first,
         )  # fmt: skip
-        self.fine, self.close = camera.size[0] / 1280, CLOSE * far_from_table(camera)
+        self.fine, self.far = camera.size[0] / 1280, far_from_table(camera)
+        self.close = CLOSE * self.far
         self.touch = Touch(assets, folder)
         roles = {a.id: a.role for a in assets.items if a.id in poses.pos and a.role in ("dynamic", "static", "driver")}
         self.things = [i for i, role in roles.items() if role != "driver"]
@@ -71,6 +77,7 @@ class Start:
         """First what lies there, from the lowest up, then what moves, then what comes from outside."""
         for i in self.things:
             self._is_there(i)
+            self.stays(i)
         moving = [i for i in self.things if self._moves(i)]
         lying = [i for i in self.things if i not in moving]
         for i in sorted(lying, key=lambda i: self.touch.gap(i, self.tracks[i].at(0), TABLE).wide):
@@ -86,6 +93,19 @@ class Start:
         if not len(rows) or self.poses.frames[rows[0]] > self.first + LATE:
             when = f"only from frame {self.poses.frames[rows[0]]} on" if len(rows) else "in no frame"
             raise refused("comes_in_later", f"{i} is seen {when}, and the simulation begins at frame {self.first}")
+
+    def stays(self, i: str) -> None:
+        """Refuses what falls off the table: the engine knows no end of it. This looks at all frames, and says nothing else of them."""
+        track, frames = self.tracks[i], self.poses.frames
+        deep = [k for k in range(len(track)) if self.touch.gap(i, track.at(k), TABLE).wide < -DEEP * self.far]
+        if len(deep) >= FALLS:
+            raise refused("over_the_edge", f"{i} is below the table from frame {frames[track.rows[deep[0]]]} on")
+        if len(track) > 1 and track.rows[-1] < len(frames) - 1:
+            ahead = track.pos[-1] + SOON * track.speed()[-1, :3]
+            if not geom.over(self.assets.support, ahead[None])[0]:
+                raise refused(
+                    "over_the_edge", f"{i} goes over the end of the table after frame {frames[track.rows[-1]]}"
+                )
 
     def _moves(self, i: str) -> bool:
         """Whether what is seen of it goes through the picture in its first frames."""
@@ -150,7 +170,7 @@ class Start:
         """On what seems to carry it; and when it does not keep to that, through the air, if that says more of its way."""
         pose = self.tracks[i].at(0)
         carrier, gap = self._under(i, pose)
-        if gap.way[2] > -LEVEL_TOP and abs(gap.wide) < 3 * AFAR * far_from_table(self.camera):
+        if gap.way[2] > -LEVEL_TOP and abs(gap.wide) < 3 * AFAR * self.far:
             raise refused("on_a_slope", f"{i} begins on a slope of {carrier}")
         laid = self._laid(i, pose)
         tries = [self._along(i, "rolls" if self._can_roll(i) else "slides", laid)] if laid else []

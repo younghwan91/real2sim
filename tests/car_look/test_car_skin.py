@@ -1,5 +1,7 @@
 """The dressed car: which sheet a sticker lands on, and what the pieces hang on."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from test_car_surface import sheet
@@ -81,6 +83,60 @@ def test_pieces_stand_on_the_door_and_go_with_it(car, tmp_path):
     assert (car.nodes[np.unique(out.on[out.stiff == 1])][:, 1] > 0).all() and mirror[:, 1].max() > 1.14
 
 
+def test_the_paint_of_a_mirror_ends_in_straight_lines(car, tmp_path):
+    middle, size = np.array([0.1, 1.05, 0.75]), np.array([0.12, 0.2, 0.12])
+    out = made(car, tmp_path, pieces=[{"kind": "mirror", "middle": middle, "size": size, "arm": [0.15, 0.9, 0.7]}])
+    its = out.faces[(out.group == out.groups.index("paint")) & (out.element < 0)]
+    edges = np.sort(np.concatenate([its[:, [0, 1]], its[:, [1, 2]], its[:, [2, 0]]]), 1)
+    edges, times = np.unique(edges, axis=0, return_counts=True)
+    rim = (out.rest[np.unique(edges[times == 1])] - middle) / size
+    assert len(rim) > 40 and np.minimum(np.abs(rim[:, 0] + 0.36), np.abs(rim[:, 2] + 0.36)).max() < 1e-4
+
+
+def test_a_wheel_house_is_closed_behind_the_wheel(car, tmp_path):
+    out = made(
+        car,
+        tmp_path,
+        pieces=[
+            {"kind": "liner", "axle": [0.0, 0.3], "radius": 0.2, "across": [-0.7, -0.88], "start": -20, "end": 200}
+        ],
+    )
+    assert out.stiff.max() == 7  # it goes with the edge of the arch in pieces, as that is crushed
+    x = out.rest[out.stiff >= 0] - [0.0, 0.0, 0.3]
+    assert np.allclose(np.hypot(x[:, 0], x[:, 2]), 0.2, atol=1e-5) and np.allclose(
+        [x[:, 1].min(), x[:, 1].max()], [-0.88, -0.7]
+    )
+    assert abs(x[:, 2].min() + 0.2 * np.sin(np.radians(20))) < 1e-5 and "liner" in out.groups
+
+
+def test_nothing_is_tied_to_a_wheel(car, tmp_path):
+    """The flange behind the door is taken for a tyre: it is nearer to the liner than the door, but it turns."""
+    names = {"sidepanel": "tirefrontleft", "sidepanelR": "tirefrontright"}
+    parts = [replace(p, name=names.get(p.name, p.name)) for p in car.parts]
+    liner = {"kind": "liner", "axle": [0.0, 0.3], "radius": 0.2, "across": [-0.7, -0.88], "start": 20, "end": 160}
+    out = made(replace(car, parts=parts), tmp_path, pieces=[liner])
+    turning = np.unique(
+        car.shells[np.isin(car.shell_part, [k for k, p in enumerate(parts) if p.name.startswith("tire")])]
+    )
+    assert (
+        "tyre" in out.groups and not np.isin(out.on[(out.stiff >= 0)][out.shares[out.stiff >= 0] != 0], turning).any()
+    )
+
+
+def test_a_cover_goes_smoothly_through_the_lines_that_it_is_given(car, tmp_path):
+    y = np.linspace(-0.6, 0.6, 5)
+    lines = [np.stack([0.1 - 0.1 * y**2, y, 0 * y + 0.3], 1), np.stack([-0.1 - 0.1 * y**2, y, 0.05 * y + 0.32], 1)]
+    out = made(car, tmp_path, pieces=[{"kind": "cover", "lines": [line.tolist() for line in lines]}])
+    x = out.rest[out.stiff >= 0]
+    front, rear = (x[np.abs(x[:, 0] + 0.1 * x[:, 1] ** 2 - at) < 2e-3] for at in (0.1, -0.1))
+    assert (
+        out.stiff.max() == 7
+        and np.abs(front[:, 2] - 0.3).max() < 1e-3
+        and np.abs(rear[:, 2] - 0.32 - 0.05 * rear[:, 1]).max() < 1e-3
+    )
+    assert len(front) > 40 and len(rear) > 40
+
+
 def test_what_nobody_knows_is_refused(car, tmp_path):
     from real2sim.contract import Refused
 
@@ -156,3 +212,16 @@ def test_a_side_window_is_one_even_bend(tmp_path):
     turn = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
     now = np.einsum("vk,vkj->vj", out.shares, (car.nodes @ turn.T + 1)[out.on])
     assert np.abs(now - (out.rest @ turn.T + 1)).max() < 1e-5
+
+
+def test_a_picture_on_one_material_and_its_mirror_image_on_the_other_side(car, tmp_path):
+    """The lens of a lamp takes the picture that the film shows of it; the lamp on the other side takes the same one turned round."""
+    lens = {"material": "lamp_cover", "points": [[-0.1, 0.65], [0.1, 0.65], [0.1, 0.8], [-0.1, 0.8]]}
+    picture = {"picture": "lamp", "outline": "strip", "places": [[0.0, 0.7]], "size": [0.4, 0.3], "on": ["lamp_cover"]}
+    out = made(car, tmp_path, areas=[{"side": s, **lens} for s in ("right", "left")],
+               stickers=[{"side": "right", **picture}, {"side": "left", "mirrored": True, **picture}])  # fmt: skip
+    its = out.faces[out.group == out.groups.index("sticker_lamp")]
+    assert "lamp_cover" not in out.groups and "paint" in out.groups
+    x, uv = out.rest[its].reshape(-1, 3), out.uv[its].reshape(-1, 2)
+    assert np.ptp(x[:, 0]) < 0.21 and np.allclose(uv[:, 0], x[:, 0] / 0.4 + 0.5, atol=1e-5)
+    assert np.allclose(uv[:, 1], (x[:, 2] - 0.7) / 0.3 + 0.5, atol=1e-5)

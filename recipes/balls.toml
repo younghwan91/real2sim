@@ -4,6 +4,11 @@
 #
 # Take 1, centre camera, is the only video that anything is made from. The pipes belong to the background: nothing touches them any more once both
 # balls are out.
+#
+# On 28 December 2026, on a free runner: at the end the simulated balls lie 10 and 7 px beside the real ones, in a picture 1280 px wide in which a ball
+# is 52 px. Until they meet they are at most 5 px off, on their way apart at most 63 and 28. Fitted on this same take, so none of it is an exam:
+# bounce 0.78 +- 0.07, friction on the table 0.24 (+- 40 %), lever of the rolling resistance 0.6 mm (+- 50 %), and the table goes down by
+# 6 mm (+- 2) per metre away from the camera, which nobody has measured. What gives the film away: the white seams of the balls are missing.
 
 extends = "chains/things.toml"
 
@@ -22,7 +27,7 @@ focal_px = [1066, 40] # its lens at the wide end, 16 mm, with the crop of that m
 still = [0, 77]
 rest = [190, 240]
 start = 2.8
-support = "laminate" # seen by eye. Nobody has measured how the table leans: `fit` finds that it goes down by 0.4 degrees away from the camera
+support = "laminate" # seen by eye
 event = [84, 130]
 sheet = [84, 88, 92, 94, 98, 106, 124, 239]
-credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
+credit = "Bounce, friction, rolling and the lean of the table were fitted on this same take. Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
