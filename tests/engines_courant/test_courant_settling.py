@@ -40,11 +40,24 @@ def test_it_goes_its_way_softly_and_ends_at_rest():
     assert np.abs(speed).max() < 2.01 * 30.0 / 0.05
 
 
-def test_what_it_was_held_with_is_the_slope_just_before_it_was_let_go():
+LISTING = """
+      RIGID BODY INITIALIZATION (SENSOR ACTIVATED)
+     RIGID BODY ID  90060000
+          PRIMARY NODE      90060000
+          NEW X,Y,Z        -1860.082     -3.653045      580.7444
+          NEW MASS          1.093788
+"""
+
+
+def test_what_it_was_held_with_is_what_the_springs_did_not_bear_just_before_it_was_let_go():
+    """The engine writes what the rest of the car has pushed with, without gravity."""
     t = np.linspace(0, 0.1, 1001)
-    taken = np.zeros((len(t), 6))
-    taken[:, 2] = 500.0 * t  # N s: 500 N up
-    taken[:, 4] = -2e5 * t  # N mm s
-    taken[t > 0.08] = taken[t <= 0.08][-1]
-    held = settling.held_with(Histories(t, {}, {("held", settling.HOLD): taken}), settling.Times(0.05, 0.08, 0.085))
-    np.testing.assert_allclose([held["up_n"], held["nose_down_nm"]], [500.0, -200.0], rtol=1e-6)
+    pushed = np.zeros((len(t), 6))
+    pushed[:, 2] = 10_000.0 * t  # N s: springs that bear 10 kN of 10.7
+    pushed[:, 4] = -2e5 * t  # N mm s: and lift the nose
+    pushed[t > 0.08] = pushed[t <= 0.08][-1]
+    histories = Histories(t, {}, {("held", settling.HOLD): pushed})
+    held = settling.held_with(histories, LISTING, settling.Times(0.05, 0.08, 0.085))
+    np.testing.assert_allclose(
+        [held["held_up_n"], held["held_nose_down_nm"]], [1.093788 * 9806 - 10_000, 200.0], rtol=1e-6
+    )

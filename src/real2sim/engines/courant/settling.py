@@ -15,6 +15,7 @@ are wrong by, `held_with`. `deck.springs` sets them right.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -150,11 +151,12 @@ def softly(way: float, time: float, steps: int = 100) -> list[tuple[float, float
     return [*zip(t.tolist(), speed.tolist(), strict=True), (10 * time, 0.0)]
 
 
-def held_with(histories: Histories, times: Times) -> dict[str, float]:
+def held_with(histories: Histories, listing: str, times: Times) -> dict[str, float]:
     """What kept the piece in its stance in the last fifth of the time that it had to come to rest: 0 for springs that carry the car as it was
-    filmed. The engine writes what it has taken up since the start."""
-    t, taken = histories.time, histories.things["held", HOLD]
+    filmed. The history has what the rest of the car has pushed it with since the start, the starter's listing what it weighs."""
+    t, pushed = histories.time, histories.things["held", HOLD]
     ends = [times.release - (times.release - times.lower) / 5, times.release]
-    since, until = (np.array([np.interp(end, t, column) for column in taken.T]) for end in ends)
+    since, until = (np.array([np.interp(end, t, column) for column in pushed.T]) for end in ends)
     mean = (until - since) / (ends[1] - ends[0])
-    return {"up_n": float(mean[2]), "nose_down_nm": float(mean[4]) / 1e3}
+    [tonnes] = re.findall(rf"RIGID BODY ID +{HOLD}\n(?:.*\n){{1,2}} +NEW MASS +(\S+)", listing)
+    return {"held_up_n": G * float(tonnes) - float(mean[2]), "held_nose_down_nm": -float(mean[4]) / 1e3}

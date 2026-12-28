@@ -9,7 +9,7 @@ import time
 import numpy as np
 
 from ...contract import Archive, Course, Impact, Job, Runtime, Structure, module
-from . import RELEASE, course, obstacle, plan, settling, solve
+from . import RELEASE, course, deck, obstacle, plan, settling, solve
 from .files import read_histories
 from .state import State, keep, take_up
 
@@ -79,7 +79,10 @@ def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan
     keep(folder, state, kept, finished)
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
     job.save("state", Archive(file=kept))
-    held = settling.held_with(taken, planned.settled) if planned.settled else {}
+    begun = folder / f"{deck.RUN}_0000.out"  # a run that goes on has none
+    held = {}
+    if planned.settled and begun.exists():
+        held = settling.held_with(taken, begun.read_text("latin-1"), planned.settled)
     job.note(
         terms=made.terms, finished=finished, reached_s=round(reached, 4), **course.balance(made.signals), **held, **settings
     )  # fmt: skip
