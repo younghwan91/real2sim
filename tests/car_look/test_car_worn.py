@@ -10,11 +10,7 @@ from real2sim.car.look import Worn
 from real2sim.car.look.draft import Draft
 from real2sim.car.look.surface import refine
 from real2sim.car.look.worn import upright
-<<<<<<< HEAD
 from real2sim.contract import Course, Refused, Rollout, geom, mesh
-=======
-from real2sim.contract import Course, geom, mesh
->>>>>>> origin/develop
 
 TURN = geom.rotvec_to_quat(np.array([0.1, -0.4, 0.3]))
 

@@ -18,7 +18,6 @@ REACH = 0.06  # m around the foot of a piece
 WHEEL = 0.31  # m, a little more than the radius of the tyre
 HOLES, HOLES_AT, HOLE = 16, 0.147, 0.0135  # of a steel wheel: how many, and m, their circle and their radius
 NUTS, NUTS_AT = 4, 0.050  # and those that hold it
-<<<<<<< HEAD
 
 
 class Piece(NamedTuple):
@@ -27,10 +26,6 @@ class Piece(NamedTuple):
     foot: np.ndarray
     shapes: list[tuple[str, pieces.Shape]]  # with their materials
     name: str = ""  # by which it can come loose
-=======
-# The foot, one place or several (P, 3) for what touches the car all over, and shapes with their materials
-Made = list[tuple[np.ndarray, list[tuple[str, pieces.Shape]]]]
->>>>>>> origin/develop
 
 
 def turn_out(draft: Draft, car: Structure, wheel: dict[str, Any], number: int) -> None:
@@ -75,24 +70,15 @@ def fix(draft: Draft, piece: dict[str, Any]) -> None:
     make = MAKE.get(piece["kind"])
     if make is None:
         raise Refused("unknown_piece", f"{piece['kind']} is none of {', '.join(MAKE)}")
-    wheels = np.unique(draft.faces[draft.of_group("tyre", "rim", "brake", "suspension")])
-    body = np.setdiff1d(draft.held, draft.hang[wheels].indices)
-    tree = cKDTree(draft.nodes[body])
-<<<<<<< HEAD
+    tree = cKDTree(draft.nodes[draft.firm])
     for foot, shapes, name in make(draft, **{k: v for k, v in piece.items() if k != "kind"}):
-=======
-    for foot, shapes in make(draft, **{k: v for k, v in piece.items() if k != "kind"}):
->>>>>>> origin/develop
         if np.ndim(foot) == 1:
             near = np.union1d(tree.query(foot, k=25)[1], tree.query_ball_point(foot, REACH)).astype(int)
         else:
             near = np.unique(tree.query(foot, k=8)[1])
-<<<<<<< HEAD
         if name:
             draft.names[name] = int(draft.stiff.max()) + 1
-=======
->>>>>>> origin/develop
-        _join(draft, shapes, body[near])
+        _join(draft, shapes, draft.firm[near])
 
 
 def _join(draft: Draft, shapes: list[tuple[str, pieces.Shape]], foot: np.ndarray) -> None:
@@ -107,19 +93,12 @@ def _mirror(draft: Draft, middle, size, arm) -> list[Piece]:
     """A door mirror in four pieces, so that it can fold and lose its cap: the foot with the hinge, at the door where `arm` is; the housing,
     black, with the rest of the bar; the glass; and the painted cap in front, below which the housing goes on."""
     middle, size, arm = (np.asarray(x, float) for x in (middle, size, arm))
-<<<<<<< HEAD
     glass, front = _halves(pieces.housing(middle, size), lambda x: x[:, 0] - middle[0] + 0.36 * size[0])
     low, cap = _halves(front, lambda x: x[:, 2] - middle[2] + 0.36 * size[2])
-=======
-    shell = pieces.housing(middle, size)
-    glass, front = _halves(shell, lambda x: x[:, 0] - middle[0] + 0.36 * size[0])
-    low, high = _halves(front, lambda x: x[:, 2] - middle[2] + 0.36 * size[2])
->>>>>>> origin/develop
     glass.vertices[:, 0] = glass.vertices[:, 0].min() + 0.004
     under = pieces.Shape(middle + 0.95 * (cap.vertices - middle), cap.faces)
     inner = middle + [0.02, np.sign(arm[1] - middle[1]) * size[1] * 0.42, -0.25 * size[2]]
     bar = pieces.smooth_path([inner, (inner + arm) / 2, arm], 0.01)
-<<<<<<< HEAD
     rod = lambda path: pieces.tube(path, np.full((len(path), 2), [0.045, 0.03]), sides=14)
     sleeve = pieces.swollen(bar[-3], [0.05, 0.05, 0.045], square=2.0, steps=10)
     name = f"mirror_{'right' if middle[1] < 0 else 'left'}"
@@ -127,27 +106,6 @@ def _mirror(draft: Draft, middle, size, arm) -> list[Piece]:
     made = {"foot": [("black", rod(bar[-3:])), ("black", sleeve)], "housing": [("black", low), ("black", under), ("black", rod(bar[:-2]))],
             "glass": [("mirror", glass)], "cap": [("paint", cap)]}  # fmt: skip
     return [Piece(arm, shapes, f"{name}_{part}") for part, shapes in made.items()]
-=======
-    bar = pieces.tube(bar, np.full((len(bar), 2), [0.045, 0.03]), sides=14)
-    return [(arm, [("paint", high), ("black", low), ("mirror", glass), ("black", bar)])]
-
-
-def _halves(shape: pieces.Shape, outline: Field) -> tuple[pieces.Shape, pieces.Shape]:
-    """A shape cut where `outline` is 0: what lies below, and what lies above."""
-    many = len(shape.faces)
-    whole = Draft(
-        shape.vertices,
-        sparse.identity(len(shape.vertices), format="csr"),
-        shape.faces,
-        [""],
-        np.zeros(many),
-        np.full(many, -1),
-    )
-    inside = whole.cut(np.arange(many), outline)
-    below = np.isin(np.arange(len(whole.faces)), inside)
-    cut = pieces.Shape(whole.rest, whole.faces)
-    return cut.only(below & whole.there), cut.only(~below & whole.there)
->>>>>>> origin/develop
 
 
 def _halves(shape: pieces.Shape, outline: Field) -> tuple[pieces.Shape, pieces.Shape]:
@@ -197,7 +155,6 @@ def _cable(draft: Draft, places, side="", width=0.005, group="cable") -> list[Pi
     return [Piece(part.mean(0), [(group, pieces.tube(part, width, sides=8))]) for part in lengths]
 
 
-<<<<<<< HEAD
 def _liner(draft: Draft, axle, radius, across, start, end) -> list[Piece]:
     """What closes a wheel house around its wheel, see `pieces.arch`: eight pieces, each of which goes with the edge of the arch beside it."""
     made = [pieces.arch(axle, radius, across, a, b, steps=6) for a, b in pairwise(np.linspace(start, end, 9))]
@@ -208,18 +165,6 @@ def _cover(draft: Draft, lines, group="black_plastic") -> list[Piece]:
     """A sheet between two lines of places, as below the windscreen: eight pieces, each of which goes with what is beside the second line."""
     grid = pieces.loft(lines)
     return [Piece(grid[-1, a : a + 6], [(group, pieces.net(grid[:, a : a + 6]))]) for a in range(0, 40, 5)]
-=======
-def _liner(draft: Draft, axle, radius, across, start, end) -> Made:
-    """What closes a wheel house around its wheel, see `pieces.arch`: eight pieces, each of which goes with the edge of the arch beside it."""
-    made = [pieces.arch(axle, radius, across, a, b, steps=6) for a, b in pairwise(np.linspace(start, end, 9))]
-    return [(shape.vertices, [("liner", shape)]) for shape in made]
-
-
-def _cover(draft: Draft, lines, group="black_plastic") -> Made:
-    """A sheet between two lines of places, as below the windscreen: eight pieces, each of which goes with what is beside the second line."""
-    grid = pieces.loft(lines)
-    return [(grid[-1, a : a + 6], [(group, pieces.net(grid[:, a : a + 6]))]) for a in range(0, 40, 5)]
->>>>>>> origin/develop
 
 
 MAKE = {"mirror": _mirror, "handle": _handle, "plate": _plate, "cable": _cable, "liner": _liner, "cover": _cover}

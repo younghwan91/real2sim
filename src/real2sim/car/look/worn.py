@@ -3,10 +3,7 @@
 worn = Worn(skin, course, loose=None)
 worn.surface(t)       # (K, V, 3) float32, m, world, for times t (K,)
 worn.normals(places)  # (V, 3) float32, what the paint mirrors with when the vertices are there
-<<<<<<< HEAD
 worn.pose(name, t)    # (3, 3), (3,): how the car carries a stiff piece, from the skin's own frame into the world
-=======
->>>>>>> origin/develop
 worn.wear(t)          # (V,) 0 to 1
 worn.there(t)         # (T,) bool: the triangles that have not broken away
 """
@@ -18,11 +15,7 @@ from functools import cached_property
 import numpy as np
 from scipy import sparse
 
-<<<<<<< HEAD
 from ...contract import Course, Impact, Refused, Rollout, Skin, Structure, geom
-=======
-from ...contract import Course, Impact, Skin, Structure
->>>>>>> origin/develop
 from .outside import OUTER
 
 # Plastic strain at which the first cracks show in the paint, and at which it has come off. Baked paint on steel is tough: in the film the
@@ -96,15 +89,12 @@ class Worn:
                 out[k, its] = self.skin.rest[its] @ turn.T + shift
         return out.reshape(*np.shape(t), *out.shape[1:])
 
-<<<<<<< HEAD
     def pose(self, name: str, t: float) -> tuple[np.ndarray, np.ndarray]:
         """(3, 3), (3,): the turn and shift with which the car carries this piece, whether or not it has come loose."""
         number = self.skin.source["pieces"][name]
         row = next(k for k, (its, _) in enumerate(self.pieces) if self.skin.stiff[its[0]] == number)
         return _onto(self.feet[row], self.course.nodes(t, self.rows[self.pieces[row][1]]))
 
-=======
->>>>>>> origin/develop
     def normals(self, places: np.ndarray) -> np.ndarray:
         """(V, 3) float32. Bends finer than its elements are the engine's own noise, a few tenths of a millimetre high, but paint is a mirror
         and shows them as ripples. So the sheets mirror with normals whose change since the start is evened out among neighbours. The
