@@ -42,7 +42,7 @@ OURS = {"look_broke"}  # of the first look at a video, see drafts
 # Of the chain for any things, whose words are here before it is.
 AWAITED = {
     "things_no_start", "things_too_few_frames", "on_a_slope", "no_kind", "outline_off", "no_scale", "nothing_there", "never_at_rest",
-    "comes_in_later",
+    "comes_in_later", "things_driver_not_steady",
 }  # fmt: skip
 
 

@@ -211,8 +211,9 @@ def test_a_line_of_known_length_fills_the_size_in(page: Page, dashboard: Dashboa
     page.goto("/new/line-0009?ask=size")
     page.get_by_role("button", name="I cannot measure it").click()
     page.get_by_text("Bank card, long side").click()
-    page.get_by_role("button", name="Use this line").click()
-    page.get_by_text("Estimated from your line").wait_for()
+    page.locator(".make-end").first.wait_for()  # a line, and no longer the corners of a sheet of paper
+    page.locator(".make-open .button.main").click()
+    page.get_by_text("Estimated from what you pointed at").wait_for()
     edges = [
         float(value) for value in page.locator(".make-edge input").evaluate_all("(all) => all.map((one) => one.value)")
     ]

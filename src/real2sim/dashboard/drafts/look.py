@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import itertools
+import math
 import os
 import resource
 import shutil
@@ -39,7 +40,7 @@ from ...synth.cache import cached
 from ...synth.truth import Truth
 from .. import media as films
 from ..notes import read, write
-from . import drawn, film, recipes, things
+from . import common, drawn, film, recipes, sheet, things
 from .takes import LEAST
 
 SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ingest.clip`
@@ -90,7 +91,9 @@ def look(folder: Path) -> None:
         found |= {"first": found["first"] + begin, "count": len(seen.frames), "late_s": round(begin / seen.fps, 1)}
         found["changes"].append("late")
     media.write_image(folder / "frame-0.jpg", np.ascontiguousarray(seen.frames[0]))
-    found |= _happens(event, seen) | {"ground": _ground(seen, event)}
+    moves = _moves(seen, event)
+    found |= _happens(event, seen) | {"ground": _ground(seen, moves)}
+    found["sheet"] = _sheet(seen, moves, found.get("focal_px"))
     found["pieces"] = _pieces(folder, seen, event)
     write(folder / "found.json", found | {"stage": "over"})
     films.encode(
@@ -234,6 +237,7 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
                 "role": thing.role if thing else "dynamic",
                 "small": thing is None,
                 "comes_later": bool(thing and thing.hidden),
+                "gone": bool(thing and thing.fate == "gone"),  # at the end
                 "many_colours": bool(thing and len(thing.paints) > 1),
                 "cut_off": bool(thing and thing.cut and thing.role != "driver"),
                 "picture": f"{name}.png",
@@ -262,6 +266,21 @@ def cut_out(folder: Path, entry: Found, found: Found) -> Found:
     return its | {"colour": word(np.median(picture[mask], 0)), "box": made.box} | entry
 
 
+def on_its_edges(folder: Path, found: Found, ruler: Found, before: Found | None) -> Found:
+    """A sheet of paper whose corners somebody has pointed at, with its corners where its edges meet in the picture and its sides in their order. Whoever
+    then moves one of them a little has the last word."""
+    px, last = ruler["px"], before["px"] if before and before.get("by") == "edges" else []
+    if px == last:
+        return before
+    if last and max(map(math.dist, px, last)) < sheet.REACH * found["size"][0]:
+        return ruler
+    at = sheet.refined(_picture(folder, found, 0), px)
+    if at is None:
+        return ruler
+    sides = sheet.laid(at, ruler["m"], tuple(found["size"]), found.get("focal_px") or ())
+    return ruler | {"px": at.round(2).tolist(), "m": list(sides), "by": "edges"}
+
+
 def _picture(folder: Path, found: Found, frame: int) -> np.ndarray:
     """(H, W, 3) uint8: one of the used part. The page gets it as well."""
     file = folder / f"frame-{frame}.jpg"
@@ -272,14 +291,28 @@ def _picture(folder: Path, found: Found, frame: int) -> np.ndarray:
     return media.read_image(file)
 
 
-def _ground(seen: Film, event: Event | None) -> Found:
-    """What the things stand on, guessed from its colour, and the line above them that may be the foot of a wall, as `register.solve`
-    will look for it."""
-    first = np.array(seen.frames[0])
+def _moves(seen: Film, event: Event | None) -> np.ndarray:
+    """(H, W) bool: what of the first picture belongs to something that moves later."""
     taken = np.zeros(seen.small.shape[1:3], np.uint8)
     for thing in event.things if event else ():
         taken |= thing.mask.astype(np.uint8) if thing.frame == 0 else 0
-    taken = cv2.resize(taken, seen.size, interpolation=cv2.INTER_NEAREST) > 0
+    return cv2.resize(taken, seen.size, interpolation=cv2.INTER_NEAREST) > 0
+
+
+def _sheet(seen: Film, moves: np.ndarray, focal_px: list[float] | None) -> Found | None:
+    """A sheet of paper that lies there, if the program sees one: the page then asks whether it is one."""
+    its = sheet.found(np.array(seen.frames[0]), list(common.SHEETS.values()), moves, focal_px or ())
+    if its is None:
+        return None
+    corners, sides = its
+    kind = next(name for name, size in common.SHEETS.items() if size == sides)
+    return {"of": kind, "px": corners.round(2).tolist()}
+
+
+def _ground(seen: Film, taken: np.ndarray) -> Found:
+    """What the things stand on, guessed from its colour, and the line above them that may be the foot of a wall, as `register.solve`
+    will look for it. `taken`: what belongs to them."""
+    first = np.array(seen.frames[0])
     below = np.s_[round(0.6 * len(first)) :]
     hue, saturation, _ = np.moveaxis(cv2.cvtColor(first[below], cv2.COLOR_RGB2HSV)[~taken[below]], -1, 0)
     (low, high), least = WOOD

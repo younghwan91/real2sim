@@ -21,7 +21,6 @@ from .answers import Answers
 HEAD = "# Made in the dashboard: a chain, and what somebody has said about the film. Change it there."
 EXAMPLE = Path(__file__).with_name("example.toml")
 BESIDE_S = 0.2  # before and after the event, shown slowly as well
-RULED = 0.02  # how exactly somebody draws along something of known length, as a share of it
 # A fact of the right kind for everything that a chain asks, to know its price before anybody has answered.
 ANY = {
     "exposure_s": 0.01,
@@ -110,8 +109,9 @@ def _object(answers: Answers, thing: dict[str, Any]) -> dict[str, Any]:
         its["kind"] = answers.what(name)["shape"]
         if (size := answers.size(name)) and not answers.measured(name):
             its |= {"size_m": size["size_m"], "size_sigma": size["sigma"]}
-    if below := answers.on.get(name) if answers.chain.several else None:
-        its["on"] = below
+    if answers.chain.several:
+        more = {"on": answers.on.get(name), "wall_m": answers.wall(name), "mass_kg": answers.weight(name)}
+        its |= {key: value for key, value in more.items() if value is not None}
     if not driver or not thing["pieces"]:
         its["prompt"] = {"frame": thing["frame"], "box": thing["box"]}
     return its
@@ -141,18 +141,18 @@ def _materials(answers: Answers) -> dict[str, str]:
 
 
 def _facts(answers: Answers) -> dict[str, Any]:
-    found, when, last = answers.found, answers.when, answers.found["count"] - 1
-    begin, end = found["event"] or (when["still"], when["rest"])
+    found, scene, last = answers.found, answers.scene, answers.found["count"] - 1
+    windows = [list(window) if long else [] for window, long in zip((scene.still, scene.rest), scene.windows)]
+    begin, end = found["event"] or (scene.still[1], scene.rest[0] if scene.rest else last)
     beside = round(BESIDE_S * found["fps"])
-    line = answers.said.get("line")
     return {
         **found["shutter"],
         "focal_px": found.get("focal_px") or [],
-        "known": {"px": [line["from"], line["to"]], "m": line["length_m"], "sigma": RULED} if line else {},
-        "start": round(when["start"] / found["fps"], 4),
-        "still": [0, when["still"]],
-        "driver": [0, when["still"] - 1],
-        "rest": [when["rest"], found["count"]],
+        "known": answers.ruler or {},
+        "start": round(scene.start / found["fps"], 4),
+        "still": windows[0],
+        "driver": [0, scene.still[1] - 1],
+        "rest": windows[1],
         "wall": answers.ground["wall"],
         "support": answers.ground["material"],
         "event": [max(begin - beside, 0), min(end + beside, last)],

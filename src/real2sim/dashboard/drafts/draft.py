@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import names
-from . import recipes, says, takes
+from . import questions, recipes, says, takes
 from .answers import Answers
 
 Found = dict[str, Any]
@@ -40,7 +40,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         "film": _film(folder, found),
         "checks": _checks(found),
         "refused": None,
-        **{key: [] for key in ("things", "aside", "questions", "obstacles")},
+        **{key: [] for key in ("things", "aside", "questions", "obstacles", "better")},
         "open": None,
         "price": None,
     }
@@ -51,21 +51,22 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     answers = Answers(found, said)
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
-    _, obstacles = takes.choose(answers.scene())
-    asks = answers.chain.asks
-    ready = answers.open() is None and not obstacles
+    chain, obstacles = takes.choose(answers.scene)
+    asked = questions.asked(answers)
+    still_open = questions.first_open(asked)
+    ready = still_open is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],
         "state": "ready" if ready else "open",
         "things": [_thing(folder, answers, thing) for thing in answers.things],
         "aside": [_piece(folder, piece) for piece in answers.aside],
-        "questions": answers.questions(),
-        "open": answers.open(),
+        "questions": asked,
+        "open": still_open,
         "obstacles": obstacles,
-        "line": said.get("line"),
+        "better": takes.better(chain, answers.scene),
         "when": answers.when,
-        "ground": {"wall": found["ground"]["wall"] if "wall" in asks else None},
-        "several": answers.chain.several,
+        "ground": {"wall": found["ground"]["wall"] if "wall" in chain.asks else None},
+        "several": chain.several,
         "price": _price(folder, answers, its, ready),
     }
 
