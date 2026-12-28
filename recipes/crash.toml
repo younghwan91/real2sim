@@ -31,21 +31,24 @@ load = [ # the tested car weighed 1270.6 kg, the model 1253.3
 ]
 above_m = 0.13 # two boxes with targets on the roof
 letters = [[0, 980, 1036, 1018]]
+black = 0.0145 # the paint of the doors, fitted as mirrored light plus colour, lacks this much; tyres and black ink ask for as much or more
 empty_aspect = 0.90909 # 720 x 480 for a picture of 4 : 3
 empty_points = [ # read by eye off the mean of its first second, 1 px at best
   # the plywood's corners
   [135, 121, 0, 1.0715, 1.378], [142, 249, 0, 1.0715, 0.153], [48.5, 296, 0, -1.0715, 0.153], [37.5, 131, 0, -1.0715, 1.378],
   # where the seams of the glass meet its near edge
-  [87, 302.5, 0.07, -0.68, 0], [170, 304, 0.66, -0.68, 0], [255, 305.5, 1.28, -0.68, 0], [339.5, 307.5, 1.87, -0.68, 0],
-  [424, 308, 2.48, -0.68, 0], [481, 308, 2.84, -0.68, 0], [568, 307.5, 3.45, -0.68, 0], [653, 307, 4.05, -0.68, 0],
+  [87, 302.5, 0.08, -0.668, 0], [170, 304, 0.69, -0.668, 0], [255, 305.5, 1.29, -0.668, 0], [339.5, 307.5, 1.885, -0.668, 0],
+  [424, 308, 2.5, -0.668, 0], [481, 308, 2.84, -0.668, 0], [568, 307.5, 3.455, -0.668, 0], [653, 307, 4.04, -0.668, 0],
   # on the far edge of the glass, on the far and on the near edge of the steel
-  [150, 273, nan, 0.672, 0], [240, 274.5, nan, 0.672, 0], [350, 276, nan, 0.672, 0], [480, 276, nan, 0.672, 0], [570, 275.3, nan, 0.672, 0], [640, 274.5, nan, 0.672, 0],
-  [170, 264.5, nan, 1.111, 0], [250, 265, nan, 1.111, 0], [350, 266, nan, 1.111, 0], [480, 266, nan, 1.111, 0], [600, 265.5, nan, 1.111, 0], [680, 265, nan, 1.111, 0],
-  [150, 316, nan, -1.11, 0], [300, 317.5, nan, -1.11, 0], [400, 318.8, nan, -1.11, 0], [480, 319.5, nan, -1.11, 0], [600, 320, nan, -1.11, 0], [660, 320, nan, -1.11, 0],
+  [150, 273, nan, 0.663, 0], [240, 274.5, nan, 0.663, 0], [350, 276, nan, 0.663, 0], [480, 276, nan, 0.663, 0], [570, 275.3, nan, 0.663, 0], [640, 274.5, nan, 0.663, 0],
+  [170, 264.5, nan, 1.095, 0], [250, 265, nan, 1.095, 0], [350, 266, nan, 1.095, 0], [480, 266, nan, 1.095, 0], [600, 265.5, nan, 1.095, 0], [680, 265, nan, 1.095, 0],
+  [150, 316, nan, -1.15, 0], [300, 317.5, nan, -1.15, 0], [400, 318.8, nan, -1.15, 0], [480, 319.5, nan, -1.15, 0], [600, 320, nan, -1.15, 0], [660, 320, nan, -1.15, 0],
 ]
 source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
 event = [15, 165]
 sheet = [0, 20, 40, 60, 80, 120, 200, 340]
+crops = { right = [4, 292, 1500, 568] }
+clear = { right = [0, 196, 1536, 776] }
 credit = "Real video: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 
 [steps.engine] # the published course, if it is one of this car, this wall and this speed; anything else is refused

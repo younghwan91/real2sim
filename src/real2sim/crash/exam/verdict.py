@@ -76,6 +76,7 @@ def _sentence(its: Line, beside: Mapping[str, Numbers]) -> str:
         ("second", "a second real car"),
         ("makers", "the makers' LS-DYNA"),
         ("published", "published for this engine"),
+        ("other", "another car against the same pole"),
     ):
         x = beside.get(who, {}).get(name)
         x = line.get(who) if x is None else x
@@ -96,10 +97,45 @@ def history(before: Sequence[str]) -> list[dict]:
     return [json.loads(note.removeprefix(SCORED)) for note in before if note.startswith(SCORED)]
 
 
+def entry(course: Course, test: str, letter: str, remark: str) -> dict:
+    """What the list keeps of a course. `letter`: A or B."""
+    its = {"engine": course.engine, "origin": course.origin, "settings": course.settings, "told": told_to(course)}
+    return {"test": test, "course": letter, "remark": remark} | its
+
+
 def fits(course: Course, car: Structure) -> None:
     """Refuses the course of another mesh: its rows would be read as other places of this car."""
     if course.car and course.car != car.digest():
         raise Refused("other_car", "the course was computed with another mesh")
+
+
+def _how(its: Mapping) -> tuple:
+    """What has to be the same in two entries of the list for both to be the same car in the same engine."""
+    without = lambda table, names: {name: x for name, x in table.items() if name not in names}
+    settings = its["settings"]
+    own = without(settings, (*FOLLOW, "parameters")), without(settings.get("parameters", {}), DUMMIES)
+    return its["engine"], *own, its.get("told", {}).get("change")
+
+
+def alike(course: Course, other: Course) -> None:
+    """Refuses two courses that differ in more than what their cars ran into."""
+    if _how(entry(course, "", "", "")) != _how(entry(other, "", "", "")):
+        raise Refused("other_settings", "the courses that stand beside each other have other settings or other steel")
+
+
+def no_course(course: Course, made: float | None, limits: Mapping[str, float]) -> str:
+    """Why there are numbers and no verdict, or "". `made`: the share of its energy that the run has made, `limits`: `rules.made`."""
+    if course.made_up:
+        return "a formula made this course"
+    if made is not None and made > limits["no_course_above"]:
+        return f"this run has made {made:.1%} of the energy that it began with"
+    return ""
+
+
+def counts(course: Course, made: float | None, limits: Mapping[str, float]) -> None:
+    """Refuses what is no course before anything sealed is opened for it."""
+    if not course.made_up and (why := no_course(course, made, limits)):
+        raise Refused("no_course", f"{why}, and above {limits['no_course_above']:.0%} nothing is judged")
 
 
 def told_to(course: Course) -> dict:
@@ -121,14 +157,7 @@ def once(earlier: Sequence[dict], this: dict) -> None:
     same = [its for its in earlier if its["course"] == this["course"]]
     if any(its["test"] == this["test"] for its in same):
         raise Refused("scored_already", f"course {this['course']} has had its one score on {this['test']}")
-    without = lambda table, names: {name: x for name, x in table.items() if name not in names}
-    how = lambda its: (
-        its["engine"],
-        without(its["settings"], (*FOLLOW, "parameters")),
-        without(its["settings"].get("parameters", {}), DUMMIES),
-        its.get("told", {}).get("change"),
-    )
-    if how(this) not in map(how, same):
+    if _how(this) not in map(_how, same):
         raise Refused(
             "other_settings",
             f"no course {this['course']} with this engine and these settings was scored on the first test",

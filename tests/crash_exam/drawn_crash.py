@@ -41,6 +41,7 @@ PARTS = {  # name: (look, corner, two edges in m, elements along them); own fram
     "enginetransmission": ("engine", [-0.4, -0.4, 0.3], [0, 0.8, 0], [0, 0, 0.4], 6, 4),
     "fenderright": ("paint", [0, -0.8, 0.35], [-1.2, 0, 0], [0, 0, 0.55], 30, 14),
     "doorfrontouterR": ("paint", [-1.2, -0.8, 0.25], [-1.1, 0, 0], [0, 0, 0.7], 22, 14),
+    "doorfrontouter": ("paint", [-1.2, 0.8, 0.25], [-1.1, 0, 0], [0, 0, 0.7], 22, 14),
     "sidepanelR": ("paint", [-2.3, -0.8, 0.25], [-1.95, 0, 0], [0, 0, 0.7], 40, 14),
     "roof": ("paint", [-1.7, -0.6, 1.45], [-1.5, 0, 0], [0, 1.2, 0], 20, 12),
     "windshield": ("glass", [-1.1, -0.65, 0.95], [-0.6, 0.05, 0.5], [0, 1.25, 0], 8, 12),
@@ -227,6 +228,21 @@ def _target(shown: np.ndarray, middle: np.ndarray, ahead: np.ndarray, up: np.nda
     inside, light = small((a**2 + b**2 <= 1).astype(float)), small(((a**2 + b**2 <= 1) & (a * b > 0)).astype(float))
     window = shown[y0 : y0 + 2 * reach, x0 : x0 + 2 * reach]
     window[:] = window * (1 - inside) + light * [225, 230, 120] + (inside - light) * [15, 15, 15]
+
+
+def making(went: Course, share: float) -> Course:
+    """The same course from a run whose contact has made this share of the energy that it began with: what was lost to it comes back by so much."""
+    t = np.linspace(0, 0.2, 201)
+    lost = 0.05 * np.clip(t / 0.05, 0, 1) - share * np.clip((t - 0.1) / 0.05, 0, 1)
+    kinetic = 1 - 0.9 * np.clip(t / 0.08, 0, 1)
+    energies = {
+        "kinetic": kinetic,
+        "internal": 1 - kinetic - lost,
+        "contact": np.full_like(t, 0.05),
+        "hourglass": 0 * t,
+    }
+    signals = {f"energy:{name}": np.stack([t, 1.5e5 * x]).astype(np.float32) for name, x in energies.items()}
+    return replace(went, signals=went.signals | signals, engine="courant@test")
 
 
 HEAD = """\

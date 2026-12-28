@@ -40,7 +40,7 @@
   }
 
   /* a video and its simulation lie below each other on an upright phone, each as wide as the stage */
-  .scene > .stage:has(> :is(.compare-picture, .lab-picture).beside) {
+  .scene > .stage:has(:is(.compare-picture, .lab-picture).beside) {
     height: calc((100vw - 2 * var(--edge)) * 2 / var(--film) + var(--s-3));
     aspect-ratio: auto;
   }

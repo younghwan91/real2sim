@@ -12,6 +12,7 @@ the things that stand there and beside the picture. There each surface goes on a
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -20,7 +21,7 @@ import numpy as np
 
 from ..contract import Appearance, Assets, Camera, Refused
 from ..contract.look import Layers, lens
-from .layers import Bare, Motion, _scene, studio
+from .layers import Bare, Motion, Scene, _scene, studio
 from .quilt import laid
 
 RANGE = (0.001, 0.95)  # darkest and brightest colour
@@ -103,28 +104,37 @@ def _grained(color: np.ndarray, even: np.ndarray, known: np.ndarray, camera: Cam
 def fit_paint(assets: Assets, camera: Camera, look: Appearance, motion: Motion, *, samples: int = 64) -> Paint:
     """`camera` is the one of the plate. `samples` as in the pictures to come: the light then has the same small errors, and
     the paint makes up for them."""
+    paint, bare = painted(lambda paint: _scene(assets, camera, look, motion, paint=paint), camera, look, samples)
+    nothing = (bare.surface < 0.99).mean()
+    if nothing > 1e-3:
+        raise Refused("no_background", f"{nothing:.1%} of the picture shows nothing that has a shape")
+    return paint
+
+
+def painted(
+    scene: Callable[[Paint | None], Scene], camera: Camera, look: Appearance, samples: int
+) -> tuple[Paint, Bare]:
+    """The paint with which the surfaces of `scene`, a function of their paint, look as in the plate, and the light that they are then in.
+    Where a picture shows no surface the paint means nothing."""
     room, glass = studio(), lens(look.camera, look.plate.shape[:2])
     plate = look.plate / glass
 
     def light_on(paint: Paint) -> Bare:
-        scene = _scene(assets, camera, look, motion, paint=paint)
-        room.load(scene)
-        room.shine(scene.lamps, 1.0)
-        return room.bare_light(scene, samples)
+        now = scene(paint)
+        room.load(now)
+        room.shine(now.lamps, 1.0)
+        return room.bare_light(now, samples)
 
-    parts = [part["name"] for part in _scene(assets, camera, look, motion).parts if part["plate"]]
+    parts = [part["name"] for part in scene(None).parts if part["plate"]]
     white, nowhere = np.ones(plate.shape[:2], np.float32), np.zeros(plate.shape[:2], np.uint8)
     paint = Paint(camera, np.clip(plate, *RANGE), white, np.zeros_like(plate), nowhere, parts, np.nan)
     bare = light_on(paint)
-    nothing = (bare.surface < 0.99).mean()
-    if nothing > 1e-3:
-        raise Refused("no_background", f"{nothing:.1%} of the picture shows nothing that has a shape")
     for _ in range(TURNS):
         paint = _mixed(paint, bare, plate)
         bare = light_on(paint)
     drawn = bare.scattered * bare.color + bare.rest + bare.mirrored * bare.mirror
-    off = look.camera.to_display(drawn * glass) - look.camera.to_display(look.plate)
-    return replace(paint, shows=bare.shows, off=255 * float(np.sqrt(np.mean(off**2))))
+    off = (look.camera.to_display(drawn * glass) - look.camera.to_display(look.plate))[bare.surface > 0.99]
+    return replace(paint, shows=bare.shows, off=255 * float(np.sqrt(np.mean(off**2)))), bare
 
 
 def _mixed(paint: Paint, bare: Bare, plate: np.ndarray) -> Paint:

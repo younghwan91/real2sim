@@ -452,7 +452,8 @@ source = "as above, against the largest crush in the record"
 #
 # WHERE THE CAMERA IS LOOKED FOR. The report stays closed, and with it the table that says where the cameras stood. So the camera is looked for around the place from
 # which film 9 of test 5677 was taken, the same view of the same hall, with a sigma of 0.3 m, and with the sheet on the wall as it is in that film. The step
-# refuses when the wall does not fit. All this is written down before the film is opened.
+# refuses when the wall does not fit. Then, and only then, one more way is open: the camera from the size of the car alone, looked for within 3 m of that place,
+# with the same check of the speed. If that refuses too, there is no sealed test. All this is written down before the film is opened.
 #
 # WHO SAT IN THE CAR. `told` also reads the kind, the size, the sex and the seat of the dummies, because the engine has to carry their weight: two Hybrid III of the
 # 5th percentile, female, in both front seats. The two of the deck are switched off with its makers' own switches, and a load brings the car to its 1212 kg. These
@@ -460,6 +461,31 @@ source = "as above, against the largest crush in the record"
 #
 # OPENED SINCE THE FILE WAS FROZEN, all on 28 December 2026 through `told`: the four fields about the dummies in the record 6069, at 17:58, and the name of the
 # laboratory, at 18:08. It is the one of test 5677, so "the largest crush in the record" should mean there what it means here.
+
+# WHAT A FITTED FACTOR STANDS FOR, found on 28 December 2026 without the film, before any course with another steel was computed. Square tubes were folded in the engine at
+# the mesh of the car, 1.8 elements for half a fold, and finely meshed. Whatever the reading of the deck, the coarse ones fold 35 to 70 % harder. So the
+# factor of `[fit]` makes up for the mesh as much as for the steel, and that is said wherever a course B is shown. The rule of `[fit]` and its bounds stay.
+#
+# WHAT THE ENGINE BOOKS WRONGLY, found on the same day. Where sheets press on each other and only tremble it adds work to its contact energy that was never done, more with a
+# longer step. `run/energy_off_share` holds that against a course, and its limit stays. Beside it stands a number that does not ask the book: what the car
+# has lost to contact and friction may grow and never fall, because nothing else can give it back.
+
+# WHAT COUNTS AS A COURSE, decided by the lead on 28 December 2026 at 21:35, before a cure was known. Where folds of a sheet are pressed together the contact of the
+# engine can make energy, and one run was lost to it. `run/made_share`, below, says how much a run has made: under 1 % it is a course like any other, from 1 to 2 %
+# it counts and the number is told with it, and above 2 % it is no course. Then there are numbers and no verdict, and nothing sealed is opened for it.
+#
+# WHICH ONE IS COURSE A, decided by the lead on the same day before 21:43. The cards of the deck can be read in three ways by this engine: (a) with its own habits, (b) as
+# LS-DYNA would, (c) as (b) with a sheet element that keeps its energy when a warped sheet turns. Course A is read as (c). The rule was written before (c) had ended
+# and asks for energy and for the makers' own run, neither for the film nor for a channel. By then (a) and (b) had been scored on the film, numbers 1 to 4 of the list.
+#   The course A that computes since the afternoon has the contact that can make energy. If a cure is in the engine before it has ended, course A is the one with the
+# cure, read the same way, and the older one keeps a number of its own in the list, "with the first contact". Without a cure the older one is course A.
+
+[made]
+told_from = 0.01
+no_course_above = 0.02
+
+[beside_b]
+says = "the factor stands for the mesh as much as for the steel: at the mesh of this car tubes fold 35 to 70 % harder in the engine than finely meshed ones"
 
 [admitted]
 kmh = 39.8
@@ -469,3 +495,8 @@ off_share = 0.017
 metrics = ["film/scale_sigma_share"]
 how = "how sure the camera is of the lengths that it reads, 1 sigma. It is part of the sigma of every number that is read off the film"
 source = "whoever reads the sigmas should see it by itself"
+
+[[told]]
+metrics = ["run/made_share", "run/impulse_off_share"]
+how = "by how much the energy that went into contact and friction falls at most from an earlier value, over the kinetic energy at the start; and by how much the force on the wall, summed over `pulse_s`, is off the mass of the car times what the cabin has lost in speed"
+source = "whether energy was made, and not only booked; and whether the force on the wall is the one that stopped the car. The makers' run has 0.04 for the second"
