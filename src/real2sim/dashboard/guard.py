@@ -31,6 +31,12 @@ from . import Trouble, kept
 NAMES = {"127.0.0.1", "localhost", "::1"}
 TOKEN = "x-real2sim-token"
 CHANGES_NOTHING = {"GET", "HEAD"}
+KINDS = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".mp4": "video/mp4",
+    ".json": "application/json",
+}  # all others are only data
 OWN = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 HEADERS = {
     "x-content-type-options": "nosniff",
@@ -98,7 +104,7 @@ def file(path: Path) -> Response:
     ours = (runs(), default_root(), kept())
     if not real.is_file() or not any(real.is_relative_to(folder.resolve()) for folder in ours):
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
-    return FileResponse(real)
+    return FileResponse(real, media_type=KINDS.get(real.suffix, "application/octet-stream"))
 
 
 async def received(request: Request, target: Path, most_bytes: int) -> None:

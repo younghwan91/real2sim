@@ -15,7 +15,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import Trouble, app, export, guard
+from real2sim.dashboard import Trouble, app, export, guard, kept
 
 
 @pytest.mark.parametrize("host", ["evil.example", "127.0.0.1.evil.example:8800", "192.0.2.1:8800", ""])
@@ -52,6 +52,35 @@ def test_the_page_runs_no_script_but_its_own(page: TestClient) -> None:
 )
 def test_no_way_leads_out_of_a_scene(page: TestClient, name: str) -> None:
     assert page.get(f"/api/scenes/{SCENE}/{name}").status_code in (404, 501)
+
+
+@pytest.mark.parametrize("family", ["texture", "model", "mesh", "room"])
+def test_an_absolute_path_leads_nowhere_either(page: TestClient, tmp_path: Path, family: str) -> None:
+    """Joined to a folder it takes the folder's place."""
+    for ending in ("txt", "bin", "jpg", "html"):
+        (secret := tmp_path / f"secret.{ending}").write_text("very secret")
+        for name in (
+            f"{family}/{secret}",
+            f"{family}//{secret}",
+            f"{family}/{str(secret)[1:]}",
+            f"{family}/{secret.with_suffix('')}",
+        ):
+            answer = page.get(f"/api/scenes/{SCENE}/{name}")
+            assert answer.status_code == 404 and "very secret" not in answer.text, name
+    assert not [path for path in kept().rglob("*") if path.is_file() and b"very secret" in path.read_bytes()]
+
+
+def test_what_is_handed_out_is_no_page_and_no_script(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, kind in (
+        ("a.html", "application/octet-stream"),
+        ("a.js", "application/octet-stream"),
+        ("a.jpg", "image/jpeg"),
+    ):
+        (runs / SCENE / name).write_text("<script>alert(1)</script>")
+        monkeypatch.setattr(export, "file", lambda parts, _, path=runs / SCENE / name: path)
+        assert page.get(f"/api/scenes/{SCENE}/anything").headers["content-type"] == kind
 
 
 @pytest.mark.parametrize("scene", ["..", "%2e%2e", "../runs/" + SCENE, "stage", ""])
