@@ -185,3 +185,32 @@ def test_a_sensor_that_is_full_takes_no_more_light():
     assert Appearance(camera=CameraProfile(limit=[1.0, 0.0, 1.0])).check() == [
         "camera.limit is one positive number for each colour, not [1.0, 0.0, 1.0]"
     ]
+
+
+def test_a_full_sensor_is_softened_and_not_a_soft_picture_cut():
+    """The edge of a bright thing has half the light at which the sensor was full, in every colour; a cut after the blur would leave all of it."""
+    bright, seen = np.zeros((9, 40, 3), np.float32), np.zeros((9, 40), np.float32)
+    bright[:, 20:], seen[:, 20:] = 5.0, 1.0
+    nothing = np.zeros((9, 40, 3), np.float32)
+    camera = CameraProfile(limit=[0.4, 0.8, 0.8], psf_px=1.5)
+    dark = Appearance(camera=camera, plate=nothing, plate_count=np.ones((9, 40), int))
+    lamp = Appearance(camera=camera, plate=bright, plate_count=np.ones((9, 40), int))
+    over = look.Layers(bright, seen, nothing, nothing, nothing, nothing)
+    edge = geom.srgb_to_linear(look.finish(over, dark, 0)[4, 19:21]).mean(0)
+    np.testing.assert_allclose(edge, [0.2, 0.4, 0.4], rtol=0.02)
+    before = look.Layers(
+        nothing, 1 - seen, nothing, nothing, nothing, nothing
+    )  # a dark thing before a bright place of the plate
+    edge = geom.srgb_to_linear(look.finish(before, lamp, 0)[4, 20:22])
+    assert (edge[0] < [0.36, 0.72, 0.72]).all() and (edge[1] < camera.limit).all()
+
+
+def test_what_stands_before_the_car_is_over_it():
+    front = np.zeros((4, 4, 4), np.float32)
+    front[1, 1] = [0.1, 0.1, 0.1, 0.5]  # half covered by something dark
+    plate, seen = np.full((4, 4, 3), 0.2, np.float32), np.ones((4, 4), np.float32)
+    made = Appearance(plate=plate, plate_count=np.ones((4, 4), int), front=front)
+    nothing = np.zeros((4, 4, 3), np.float32)
+    drawn = geom.srgb_to_linear(look.finish(look.Layers(4 * plate, seen, nothing, nothing, nothing, nothing), made, 0))
+    np.testing.assert_allclose(drawn[1, 1], 0.5, rtol=1e-3)
+    np.testing.assert_allclose(drawn[0, 0], 0.8, rtol=1e-3)

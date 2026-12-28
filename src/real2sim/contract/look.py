@@ -65,8 +65,13 @@ def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None
     """
     p = look.camera
     cover = blur(layers.alpha, p.psf_px)[..., None]
-    things = sharpen(blur(layers.color * lens(p, layers.alpha.shape), p.psf_px), p.sharpen)
-    light = behind(layers, look) * (1 - cover) + things
+    seen, plate = layers.color * lens(p, layers.alpha.shape), behind(layers, look)
+    if p.limit:  # the picture is softened after the sensor was full
+        seen, plate = (np.minimum(x, a * np.float32(p.limit)) for x, a in ((seen, layers.alpha[..., None]), (plate, 1)))
+    things = sharpen(blur(seen, p.psf_px), p.sharpen)
+    light = plate * (1 - cover) + things
+    if look.front is not None:
+        light = light * (1 - look.front[..., 3:]) + look.front[..., :3]
     if p.gain_t:
         if frame is None:
             raise ValueError("the exposure of this camera moves: say which frame of the clip is drawn")
