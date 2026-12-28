@@ -7,13 +7,14 @@ import { Outline } from "./outline3d.js";
 import { unpack } from "./pack.js";
 import { Shade } from "./shade3d.js";
 import { CHANGE, DEPTH, ROOM, THING } from "./shaders.js";
-import { drawn, encoded, mirrored, projection, solid, token } from "./shapes3d.js";
+import { drawn, encoded, mirrored, projection, solid, table, token } from "./shapes3d.js";
 
 const CHANGE_PX = 640; // width of the picture that tells how the things change the light on the room
 const FLIP = new THREE.Matrix4().makeScale(1, -1, -1); // the film's cameras look along +z with y down
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1);
 const HIT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // never drawn
 const PLAIN = { color: [0.62, 0.6, 0.55], roughness: 0.6, ior: 1.5 }; // what somebody put in: it is not from the film, and looks it
+const STILL = 1e-7; // m and quaternion: less than this nobody sees
 const SMOOTH = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter };
 
 /** @typedef {import("./model.js").Body} Body */
@@ -77,17 +78,17 @@ export class Scene3D {
     this.eye = new THREE.PerspectiveCamera();
     this.behind = new THREE.PerspectiveCamera(); // the eye below the table that sees what the table mirrors
     for (const one of [this.eye, this.behind]) one.matrixAutoUpdate = one.matrixWorldAutoUpdate = false;
-    this.look(this.film);
-
     this.things = new THREE.Scene();
     this.room = new THREE.Scene();
     this.its = /** @type {Record<string, Its>} */ ({});
+    this.stale = true; // something has changed since the last picture
     this.pointer = new THREE.Raycaster();
     this.outline = new Outline();
-    this.marked = { chosen: /** @type {string | null} */ (null), pointed: /** @type {string | null} */ (null) };
+    this.marked = { chosen: "", pointed: "" };
 
     this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
     this.solids = /** @type {THREE.Mesh[]} */ ([]); // of the room: things can stand on them
+    this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
   }
@@ -97,7 +98,11 @@ export class Scene3D {
   /** The table, and what stands around it. @param {Record<string, any>} meshes */
   furnish(meshes) {
     const { room } = this.world;
-    this.stand("support", new THREE.PlaneGeometry(6, 6), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
+    const walls = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
+      normal: new THREE.Vector3(...chart[0]).cross(new THREE.Vector3(...chart[1])).normalize(),
+      point: new THREE.Vector3().fromArray(meshes[id].arrays.position),
+    }));
+    this.stand("support", table(this.middle, walls.filter((/** @type {any} */ { normal }) => Math.abs(normal.z) < 0.2)), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
     for (const its of room.things) {
       const geometry = drawn(meshes[its.id]);
       this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
@@ -129,10 +134,10 @@ export class Scene3D {
       plain: { value: new THREE.Vector3(...plain) },
     };
     // Tape on a lid lies in it as often as on it: what the room is made of gives way by half a millimetre
-    const surface = { glslVersion: THREE.GLSL3, uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
-    const look = new THREE.RawShaderMaterial({ ...ROOM, ...surface });
+    const surface = { uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
+    const look = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...ROOM, ...surface });
     const mesh = new THREE.Mesh(geometry, look);
-    this.surfaces.push({ mesh, look, change: new THREE.RawShaderMaterial({ ...CHANGE, ...surface }) });
+    this.surfaces.push({ mesh, look, change: this.shade.lit({ ...CHANGE, ...surface }) });
     this.room.add(mesh);
   }
 
@@ -151,6 +156,7 @@ export class Scene3D {
       }
       its.wide = its.reach * scale;
     }
+    this.stale = true;
   }
 
   /** @param {string} id */
@@ -201,12 +207,17 @@ export class Scene3D {
       f0: { value: mirrored(ior) },
       glow: { value: new THREE.Vector3(...this.world.room.glow) },
     };
-    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...THING, uniforms, side: THREE.DoubleSide });
+    return this.shade.lit({ ...THING, uniforms, side: THREE.DoubleSide });
   }
 
   /** @param {string} id @param {ArrayLike<number>} poses @param {number} at where its seven numbers begin */
   place(id, poses, at) {
     const { thing, casts, solid } = this.its[id];
+    const { position, quaternion } = thing;
+    const off = Math.abs(poses[at] - position.x) + Math.abs(poses[at + 1] - position.y) + Math.abs(poses[at + 2] - position.z);
+    const turned = Math.abs(poses[at + 4] - quaternion.x) + Math.abs(poses[at + 5] - quaternion.y) + Math.abs(poses[at + 6] - quaternion.z);
+    if (off + turned < STILL) return;
+    this.stale = true;
     for (const one of [thing, casts, solid]) {
       one.position.set(poses[at], poses[at + 1], poses[at + 2]);
       one.quaternion.set(poses[at + 4], poses[at + 5], poses[at + 6], poses[at + 3]);
@@ -248,6 +259,14 @@ export class Scene3D {
     return Math.max(0, first?.point.z ?? 0);
   }
 
+  /** Places on the table that one sees now, from the middle of the stage outwards. */
+  seenPlaces() {
+    const shares = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+    const sights = shares.flatMap((y) => shares.map((x) => ({ x, y: 0.25 + 0.7 * y }))).map(({ x, y }) => this.sight(x, y).clone());
+    const places = sights.filter(({ direction }) => direction.z < -0.05).map(({ origin, direction }) => origin.addScaledVector(direction, -origin.z / direction.z));
+    return places.filter(({ x, y }) => this.ground(x, y) === 0).map(({ x, y }) => ({ x, y }));
+  }
+
   /** The part of the stage that a thing takes up. @param {string} id */
   frame(id) {
     const { thing } = this.its[id];
@@ -263,6 +282,12 @@ export class Scene3D {
 
   // --- every picture ---
 
+  /** @param {string | null} chosen @param {string | null} pointed */
+  point(chosen, pointed) {
+    this.marked = { chosen: chosen ?? "", pointed: pointed ?? "" };
+    this.stale = true;
+  }
+
   /** Where the eye stands. @param {THREE.Matrix4} pose world from eye; `film` itself is the film's camera */
   look(pose) {
     this.tells.apart.value = pose === this.film ? 0 : 1;
@@ -270,6 +295,7 @@ export class Scene3D {
     this.eye.matrixWorldInverse.copy(pose).invert();
     this.eye.projectionMatrix.copy(this.lens);
     this.eye.projectionMatrixInverse.copy(this.lens).invert();
+    this.stale = true;
   }
 
   /** @param {number} width css px @param {number} height @param {number} ratio device px per css px */
@@ -282,9 +308,13 @@ export class Scene3D {
     this.mirror.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
     const share = Math.min(1, CHANGE_PX / size.x);
     this.change.setSize(Math.ceil(size.x * share), Math.ceil(size.y * share));
+    this.stale = true;
   }
 
+  /** Draws when something has changed. @returns {boolean} whether it did */
   draw() {
+    if (!this.stale) return false;
+    this.stale = false;
     const { renderer, eye, behind, tells, its, marked } = this;
     renderer.info.reset();
     this.shade.aim(Object.values(its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ at: thing.position, reach: wide })));
@@ -312,7 +342,8 @@ export class Scene3D {
     renderer.clear();
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
-    this.outline.draw(renderer, this.things, eye, its[marked.chosen ?? ""]?.thing, its[marked.pointed ?? ""]?.thing);
+    this.outline.draw(renderer, this.things, eye, its[marked.chosen]?.thing, its[marked.pointed]?.thing);
+    return true;
   }
 
   close() {

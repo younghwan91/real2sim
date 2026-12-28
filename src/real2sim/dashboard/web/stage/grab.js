@@ -37,6 +37,7 @@ export class Grab {
     this.orbit = orbit;
     this.pointed = signal(/** @type {string | null} */ (null));
     this.chosen = signal(/** @type {string | null} */ (null));
+    this.asked = signal(false); // it was pressed, not pulled: somebody wants to know more about it
     this.held = signal(/** @type {Way | null} */ (null));
     this.carried = /** @type {Carried | null} */ (null);
     this.fingers = /** @type {Map<number, Finger>} */ (new Map());
@@ -129,7 +130,13 @@ export class Grab {
     if (!finger) return;
     clearTimeout(finger.resting);
     if (finger.does === "take") this.letGo();
-    else if (finger.does === "nothing" && Math.hypot(event.clientX - finger.from.x, event.clientY - finger.from.y) < SURE_PX) this.chosen.value = finger.hit?.id ?? null;
+    else if (finger.does === "nothing" && Math.hypot(event.clientX - finger.from.x, event.clientY - finger.from.y) < SURE_PX) this.choose(finger.hit?.id ?? null);
+  }
+
+  /** @param {string | null} id */
+  choose(id) {
+    this.chosen.value = id;
+    this.asked.value = id !== null;
   }
 
   /** The page took the finger for scrolling. @param {PointerEvent} event */
@@ -191,6 +198,7 @@ export class Grab {
     const low = lowest(thing, quat);
     const lift = Math.max(HOVER, pos.z + low - this.picture.ground(pos.x, pos.y) + HOVER);
     this.carried = { id, way, pos, quat, point: (point ?? pos).clone().sub(pos), low, lift, x: 0, been: [] };
+    if (id !== this.chosen.peek()) this.asked.value = false;
     this.chosen.value = id;
     this.held.value = way;
     this.settle();

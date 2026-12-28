@@ -7,7 +7,7 @@ import { NOTHING } from "./model.js";
 const LONGEST = 1 / 15; // s; after a longer wait the scene goes on slower instead of jumping
 const EVEN = [1 / 60, 1 / 120, 1 / 90, 1 / 75, 1 / 144]; // s; a wait near one of these is one of these: the browser's clock trembles, screens do not
 
-/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
+/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, moves: boolean, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
 /** @typedef {import("./model.js").Changes} Changes */
 /** @typedef {import("../ui/transport.js").Player} Player */
 
@@ -27,6 +27,7 @@ export class Live {
     this.changes = signal(NOTHING);
     this.undoable = signal(0);
     this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
+    this.moves = false; // whether there is anything to compute
     this.last = 0;
     this.busy = false;
 
@@ -46,6 +47,7 @@ export class Live {
   /** @param {Now} now */
   hear(now) {
     this.at.value = Math.min(this.seconds, now.seconds);
+    this.moves = now.moves;
     this.playing.value = now.plays;
     this.begun.value = now.begun;
     this.touched.value = now.touched;
@@ -66,7 +68,7 @@ export class Live {
   tick(at) {
     const passed = (at - this.last) / 1000;
     this.last = at;
-    if (this.busy) return;
+    if (this.busy || !(this.moves || this.aim)) return;
     this.busy = true;
     if (this.aim) this.ask("hold", this.aim.id, this.aim.pos, this.aim.quat);
     this.ask("advance", Math.min(even(passed), LONGEST) * this.speed.peek()).finally(() => (this.busy = false));
