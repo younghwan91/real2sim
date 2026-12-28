@@ -45,8 +45,8 @@ def at_rest(parts: list[Seen], members: list[Member], folded: dict[str, np.ndarr
     for m in members:
         cloth[f"belt {m.name} shoulder"] = to_the_ring(m.shoulder.x, m.shoulder, here)
         cloth[f"belt {m.name} lap"] = m.lap.x
-        for number, corner in enumerate((0, 4), 1):
-            cloth[f"tape {m.name} {number}"] = np.linspace(m.roof, m.shoulder.x[5 * m.cell + corner], TAPE_CELLS + 1)
+        for number, corner in enumerate(m.ends(), 1):
+            cloth[f"tape {m.name} {number}"] = np.linspace(m.roof, m.shoulder.x[corner], TAPE_CELLS + 1)
         cloth[f"bag {m.name}"] = behind(geom.transform(m.bag_place, folded[m.name]), m.bag_place, 0.0, 1.0)
     cabin = {part.piece: here for part in parts if isinstance(part, Fixed)}
     return _drawn(parts, members, {m.name: m.at for m in members}, cloth, cabin)

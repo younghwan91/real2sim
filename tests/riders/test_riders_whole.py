@@ -1,0 +1,85 @@
+"""From a car and its course to a deck, and from the nodes of that back to what one sees, with a cabin of plates and no engine."""
+
+import re
+
+import numpy as np
+import pytest
+import riders_toys as toys
+
+from real2sim.contract import Refused, geom
+from real2sim.riders import outcome, seen
+from real2sim.riders.compose import compose
+from real2sim.riders.crew import crew, steering_wheel
+from real2sim.riders.numbers import Numbers
+
+
+@pytest.fixture(scope="module")
+def all_of_it():
+    car, told = toys.cabin(), toys.impact()
+    course, numbers = toys.course(car, told), Numbers()
+    members = crew(car, toys.SEATED, numbers)
+    folded = {
+        m.name: m.bag.x * [0.4, 0.4, 0.3] for m in members
+    }  # any small shape will do for a bag that is not looked at
+    made = compose(members, folded, car, course, told, numbers)
+    return car, told, course, members, folded, made
+
+
+def _start(text: str) -> np.ndarray:
+    table = text.split("/NODE\n")[1].split("\n/")[0]
+    return np.array([[float(line[10 + 20 * k : 30 + 20 * k]) for k in range(3)] for line in table.split("\n")])
+
+
+def test_the_wheel_is_found(all_of_it):
+    wheel = steering_wheel(all_of_it[0])
+    assert np.allclose(wheel.centre, toys.HUB, atol=1e-3) and wheel.radius == pytest.approx(0.171, abs=0.013)
+
+
+def test_the_cabin_is_stiff_and_the_bags_fire_by_the_rule(all_of_it):
+    made = all_of_it[-1]
+    assert max(made.off.values()) < 3e-4
+    assert made.fire == pytest.approx(np.sqrt(2 * 0.1778 / toys.SLOWS) - 0.030, abs=5e-4)
+    assert made.gas == pytest.approx(made.fire + 0.0036)
+
+
+def test_riders_whose_nodes_go_with_the_car_stay_in_their_seats(all_of_it):
+    """The deck's nodes on the way of a stiff car: then everything that one sees goes that way too."""
+    car, told, course, members, folded, made = all_of_it
+    start, clock = _start(made.text), np.array([0.0, 0.002, 0.004])
+    own = geom.transform(geom.invert(made.turn), start)
+    went = outcome.Went(clock, np.stack([toys.moved(own, told, t) for t in clock]) - told.T_world_car[:3, 3])
+    parts = seen.parts(members, steering_wheel(car))
+    rest = outcome.at_rest(parts, members, folded)
+    riders = seen.structure(parts, rest, members, {})
+    assert riders.check() == []
+    ride = outcome.outcome(parts, riders.nodes.astype(float), members, made, went, told, course, 0.1)
+    ride.engine = "mock@1"
+    assert ride.check() == [] and ride.t[-1] == pytest.approx(0.004) and np.isinf(ride.gone).all()
+    for t in (-0.002, 0.0, 0.002, 0.004):
+        off = np.linalg.norm(ride.nodes(t) - toys.moved(riders.nodes.astype(float), told, t), axis=1)
+        assert off.max() < 1.5e-3 and np.median(off) < 3e-4, (t, off.max())
+
+
+def test_who_is_never_thrown_ahead_needs_no_bag(all_of_it):
+    car, told, _, members, folded, _ = all_of_it
+    still = toys.course(car, told)
+    still.move = still.move * 0 + np.arange(len(still.t), dtype=np.int16)[:, None, None] * np.array(
+        [150, 0, 0], np.int16
+    )
+    with pytest.raises(Refused, match="too_soft"):
+        compose(members, folded, car, still, told, Numbers())
+
+
+def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
+    made = all_of_it[-1]
+    titles = re.findall(r"^/INTER/TYPE\d+/\d+\n(.*)\n", made.text, re.MULTILINE)
+    for name in ("driver", "passenger"):
+        assert {
+            f"{name} on the seat",
+            f"{name} knees",
+            f"{name} feet",
+            f"{name} arms",
+            f"{name} head",
+            f"{name} in the bag",
+        } <= set(titles)
+        assert len(made.handles.bodies[name]) == 17

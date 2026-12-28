@@ -88,11 +88,8 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
     shoulder, lap = (strip.moved(turned) for strip in (member.shoulder, member.lap))
     pillar, rails = nearest(pieces, "pillars", shoulder.line[0]), nearest(pieces, f"rails {side}", shoulder.line[-1])
     model.belt(rider, shoulder, lap, pillar.name, rails.name)
-    roof, edges = (
-        geom.transform(turned, member.roof),
-        model.handles.cloth[f"belt {rider.name} shoulder"][5 * member.cell :],
-    )
-    for number, corner in enumerate((edges[0], edges[4]), 1):
+    roof, cloth = geom.transform(turned, member.roof), model.handles.cloth[f"belt {rider.name} shoulder"]
+    for number, corner in enumerate(cloth[member.ends()], 1):
         model.tape(f"{rider.name} {number}", roof, int(corner), nearest(pieces, "pillars", roof).name)
     nodes = model.skins[rider.name][1]
 

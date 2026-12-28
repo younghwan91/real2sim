@@ -87,9 +87,11 @@ def _arm(placed: Placed, side: str, sign: float, hold: np.ndarray | None) -> dic
         wrist = elbow + lower * _unit([np.cos(np.radians(14)), -sign * 0.10, -np.sin(np.radians(14))])
         hand = _frame(-_unit([0.95, -sign * 0.05, -0.32]), np.array([0.0, -sign, -0.35]))
     else:
-        hand = _frame(-_unit([0.85, sign * 0.12, -0.50]), np.array([0.10, -sign, -0.40]))
+        hand = _frame(
+            -_unit([0.97, sign * 0.05, -0.12]), np.array([0.10, -sign, -0.10])
+        )  # the fingers level around the rim
         wrist = hold - hand @ GRIP + hand @ wrist_own
-        elbow = _bent(shoulder, wrist, upper, lower, _unit([-0.1, sign * 0.55, -1.0]))
+        elbow = _bent(shoulder, wrist, upper, lower, np.array([-0.1, sign * 1.5, -0.95]))
     along = _unit(wrist - elbow)
     return {
         f"arm_{side}": _frame(_unit(shoulder - elbow), along),

@@ -26,7 +26,7 @@ class Outfit:
     curl: float  # degrees, of the fingers
 
 
-DRIVER = Outfit((0.80, 0.55, 0.13), (0.60, 0.35, 0.27), {"crown": YELLOW, "cheeks": BLUE}, 30.0)
+DRIVER = Outfit((0.80, 0.55, 0.13), (0.60, 0.35, 0.27), {"crown": YELLOW, "cheeks": BLUE}, 48.0)
 PASSENGER = Outfit((0.10, 0.27, 0.62), (0.72, 0.44, 0.28), {"cap": YELLOW, "crown": BLUE, "strip": YELLOW}, 22.0)
 
 

@@ -14,12 +14,12 @@ from . import belt
 from .bag import Sewn
 from .crew import Member, Wheel
 from .dressed import BLACK, STICKER, Piece, dressed
-from .model import TAPE_CELLS
+from .model import CELL_LONG, CELL_RADIUS, TAPE_CELLS
 
 GREY, WHITE, PINK = (0.45, 0.45, 0.43), (0.86, 0.86, 0.84), (0.87, 0.76, 0.74)
 RED, GREEN, DARK, CREAM = (0.72, 0.12, 0.12), (0.25, 0.45, 0.30), (0.03, 0.03, 0.03), (0.84, 0.82, 0.72)
 STEEL = (0.52, 0.50, 0.47)
-CELL_RADIUS, CELL_LONG, TAPE_WIDE = 0.0135, 0.050, 0.012  # m
+TAPE_WIDE = 0.012  # m
 KG_M3 = {"vinyl": 1200.0, "cloth": 300.0, "rubber": 1100.0, "bare": 2700.0, "belt": 1064.0, "bag": 638.0}
 THICK = {"vinyl": 0.005, "cloth": 0.001, "rubber": 0.005, "bare": 0.005, "belt": belt.THICK, "bag": 0.00029}  # m
 SENSED = ("head", "chest", "pelvis")  # the bodies whose speed is kept, as a laboratory does
@@ -85,33 +85,26 @@ def parts(members: list[Member], wheel: Wheel) -> list[Seen]:
 
 
 def _load_cell(m: Member, around: int = 16) -> Sheet:
-    """A cylinder across the shoulder belt, that rides on three of its corners."""
-    corners = 5 * (m.cell + 1) + np.array(
-        [0, 4, 10]
-    )  # one row later than in the deck: the drawn belt begins at the ring
-    a, b, c = np.concatenate([np.zeros((5, 3)), m.shoulder.x])[corners]
-    out = np.cross(b - a, c - a)
-    up = np.sign(out @ (a - m.at["chest"][1])) * CELL_RADIUS
-    wide, long = np.linalg.norm(b - a), np.linalg.norm(c - a)
+    """A cylinder that rides on three corners of the shoulder belt."""
+    front, back = m.cell
+    axis = (front - back) / CELL_LONG
+    across = np.cross(axis, [0, 0, 1.0])
+    across /= np.linalg.norm(across)
     turn = 2 * np.pi * np.arange(around) / around
-    rows = [(end, radius) for end in (-0.5, 0.5) for radius in ((0.0, 1.0) if end < 0 else (1.0, 0.0))]
-    s = np.concatenate([np.full(around, 0.5 + end * CELL_LONG / wide) for end, _ in rows])
-    t = np.concatenate([0.5 + radius * CELL_RADIUS / long * np.cos(turn) for _, radius in rows])
-    off = np.concatenate([up * (1 + radius * np.sin(turn)) for _, radius in rows])
-    k, j = (v.ravel() for v in np.meshgrid(np.arange(len(rows) - 1), np.arange(around), indexing="ij"))
+    ring = CELL_RADIUS * (np.cos(turn)[:, None] * across + np.sin(turn)[:, None] * np.cross(across, axis))
+    x = np.concatenate([end + share * ring for end, share in ((back, 0), (back, 1), (front, 1), (front, 0))])
+    row = int(np.linalg.norm(m.shoulder.x[2::5] - m.cell.mean(0), axis=1).argmin())
+    corners = 5 * row + np.array([0, 4, 10])
+    a, b, c = m.shoulder.x[corners]
+    out = np.cross(b - a, c - a)
+    s, t, off = np.linalg.solve(np.stack([b - a, c - a, out / np.linalg.norm(out)], 1), (x - a).T)
+    k, j = (v.ravel() for v in np.meshgrid(np.arange(3), np.arange(around), indexing="ij"))
     n = (j + 1) % around
     faces = np.stack([k * around + j, k * around + n, (k + 1) * around + n, (k + 1) * around + j], 1)
-    share = np.stack([1 - s - t, s, t], 1)
+    drawn = np.tile(corners + 5, (len(x), 1))  # the drawn belt has one row more, at the ring
     return Sheet(
-        f"{m.name} load cell",
-        "bare",
-        STEEL,
-        f"belt {m.name} shoulder",
-        np.tile(corners, (len(s), 1)),
-        share,
-        faces,
-        off,
-    )
+        f"{m.name} load cell", "bare", STEEL, f"belt {m.name} shoulder", drawn, np.stack([1 - s - t, s, t], 1), faces, off
+    )  # fmt: skip
 
 
 def _plain(name: str, look: str, color: tuple, cloth: str, faces: np.ndarray) -> Sheet:

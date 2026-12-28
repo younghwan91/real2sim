@@ -31,19 +31,23 @@ class Member:
     bag: Sewn
     bag_place: np.ndarray  # (4, 4) from the bag's own frame to the car's
     bag_piece: str  # what of the cabin holds it
-    cell: int  # the row of the shoulder belt on which its load cell sits
-    roof: np.ndarray  # (3,) m, where the tape that holds up the load cell sticks to the roof
+    cell: np.ndarray  # (2, 3) m, both ends of the load cell that sits on the shoulder belt
+    roof: np.ndarray  # (3,) m, where the tape that holds it up sticks to the roof
+
+    def ends(self) -> np.ndarray:
+        """(2,) the corners of the shoulder belt nearest to both ends of its load cell."""
+        return np.linalg.norm(self.shoulder.x[:, None] - self.cell, axis=2).argmin(0)
 
 
 def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Member]:
-    """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands, and of the shoulder belt's load cell `cell`, m from the ring
-    along the belt, and `roof`, (3,) m, where the tape sticks that holds it up."""
+    """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands; and of the load cell on the shoulder belt `cell`, m from the
+    ring along the belt, `axis`, (3,) towards its front end, and `roof`, (3,) m, where the tape sticks that holds it up."""
     wheel = steering_wheel(car)
     members = []
     for name, side, outfit in (("driver", 1, DRIVER), ("passenger", -1, PASSENGER)):
         hands = tuple(wheel.on_rim(side_ * RIM) for side_ in (-1, 1)) if name == "driver" else None
         its = seated[name]
-        at = posture(Seated(**{k: v for k, v in its.items() if k not in ("cell", "roof")}, hands=hands))
+        at = posture(Seated(**{k: v for k, v in its.items() if k not in ("cell", "axis", "roof")}, hands=hands))
         hip = np.array(its["hip"])
         chest_turn, chest = at["chest"]
         solid = model.body_solid(at)
@@ -58,7 +62,11 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
         )
         belts = belt.strip(solid, shoulder, model.LIES, REEL), belt.strip(solid, lap, model.LIES)
         middles = belts[0].x.reshape(-1, 5, 3).mean(1)
-        cell = int(np.argmin(np.abs(np.linalg.norm(middles - ring, axis=1) - its["cell"])))
+        row = int(np.argmin(np.abs(np.linalg.norm(middles - ring, axis=1) - its["cell"])))
+        axis = np.array(its["axis"], float) / np.linalg.norm(its["axis"])
+        cell = (
+            middles[row] + model.CELL_RADIUS * _up(belts[0], row, chest) + np.outer([0.5, -0.5], model.CELL_LONG * axis)
+        )
         members.append(Member(name, side, at, outfit, *belts, *bag, place, cell, np.array(its["roof"], float)))
     return members
 
@@ -121,6 +129,13 @@ def _in_dash(car: Structure, numbers: Numbers) -> tuple[Sewn, np.ndarray]:
     place[:3, :3] = np.diag([-1.0, -1.0, 1.0])
     place[:3, 3] = [middle[0], middle[1], max(near[:, 2].max(), lid[:, 2].max()) + 0.004]
     return passenger_bag(numbers.passenger_width, STEP), place
+
+
+def _up(strip: belt.Strip, row: int, inside: np.ndarray) -> np.ndarray:
+    """The way off the belt that leads away from a place inside of the body."""
+    corners = strip.x.reshape(-1, 5, 3)
+    out = np.cross(corners[row, 4] - corners[row, 0], corners[row + 1, 2] - corners[row, 2])
+    return out * np.sign(out @ (corners[row, 2] - inside)) / np.linalg.norm(out)
 
 
 def _named(car: Structure, pattern: str) -> np.ndarray:

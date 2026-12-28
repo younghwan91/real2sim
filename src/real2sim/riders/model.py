@@ -22,6 +22,7 @@ from .solid import Solid, bone, melt, placed, skin, slope
 SPARE = " " * 20
 LIES = 0.003  # m from the shirt to the belt
 TAPE_CELLS = 12
+CELL_RADIUS, CELL_LONG = 0.0135, 0.050  # m, of the load cell of a belt
 TRUNK = ("chest", "abdomen", "pelvis")
 
 
