@@ -65,8 +65,7 @@ export default {
     more: "Show {n} more",
     starting: "Starting",
     progress: "How far it is",
-    failed: "This one was not made",
-    why: "See why",
+    failed: "Could not be made. See why",
   },
   scene: {
     places: "Views of this scene",

@@ -65,8 +65,7 @@ export default {
     more: "{n}개 더 보기",
     starting: "시작하는 중",
     progress: "진행 정도",
-    failed: "만들지 못했습니다",
-    why: "이유 보기",
+    failed: "만들지 못했습니다. 이유 보기",
   },
   scene: {
     places: "이 장면 보기",

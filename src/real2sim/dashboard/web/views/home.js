@@ -25,17 +25,17 @@ export function Home() {
   const [all, showAll] = useState(false);
   const ours = cards?.some((card) => card.known);
   const known = (cards ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
-  const more = (cards?.length ?? 0) - known.length;
-  const list = useLooking(known);
+  const films = known.filter((card) => card.state !== "failed");
+  const list = useLooking(films);
   return html`
     <h1>${t("home.title")}</h1>
     <div class="home-drop"><${Drop} onVideo=${begin} /></div>
-    <${Begun} />
+    <${Begun} failed=${known.filter((card) => card.state === "failed")} />
     <ul class="home-cards" ref=${list}>
-      ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
+      ${films.map((card) => html`<li key=${card.id} data-id=${card.id}><${card.state === "ready" ? Ready : Running} card=${card} /></li>`)}
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
     </ul>
-    ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
+    <p class="home-more"><${More} n=${(cards?.length ?? 0) - known.length} onPress=${() => showAll(true)} /></p>
   `;
 }
 
@@ -44,25 +44,36 @@ const LOOKING_S = 3;
 const BEGUN = { looking: "home.looking", open: "home.open", ready: "home.ready" };
 /** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
 
-/** Videos that somebody has begun with and left: each leads back to where they were. */
-function Begun() {
+/** What somebody has begun and is not there yet: videos with questions left, and scenes that could not be made. Each leads back to where they were.
+ * @param {{failed: Card[]}} props */
+function Begun({ failed }) {
   const { value } = useAnswer("drafts", (/** @type {{drafts: Draft[]}} */ its) => (its.drafts.some((one) => one.state === "looking") ? LOOKING_S : null));
-  const drafts = [...(value?.drafts ?? [])].sort((a, b) => b.made.localeCompare(a.made)).slice(0, MOST_BEGUN);
-  if (!drafts.length) return null;
+  const [all, showAll] = useState(false);
+  const drafts = /** @type {Draft[]} */ (value?.drafts ?? []);
+  const begun = [
+    ...drafts.map((one) => ({ ...one, to: `/new/${one.id}`, word: t(BEGUN[one.state]) })),
+    ...failed.map((card) => ({ ...card, picture: null, to: `/job/${card.job}`, word: t("home.failed") })),
+  ].sort((a, b) => b.made.localeCompare(a.made));
+  const shown = all ? begun : begun.slice(0, MOST_BEGUN);
+  if (!begun.length) return null;
   return html`
     <section class="home-begun">
       <h2>${t("home.go_on")}</h2>
-      ${drafts.map((one) => html`
-        <${Link} key=${one.id} to=${`/new/${one.id}`} class="home-draft">
-          ${one.picture ? html`<img src=${one.picture} alt="" />` : html`<${Icon} name="film" />`}
-          <span><strong>${say(one.title)}</strong><small>${t(BEGUN[one.state])}</small></span>
+      ${shown.map(({ to, title, state, picture, word }) => html`
+        <${Link} key=${to} to=${to} class="home-draft">
+          ${picture ? html`<img src=${picture} alt="" />` : html`<${Icon} name=${state === "failed" ? "alert" : "film"} />`}
+          <span><strong>${say(title)}</strong><small>${word}</small></span>
         <//>
       `)}
+      <${More} n=${begun.length - shown.length} onPress=${() => showAll(true)} />
     </section>
   `;
 }
 
-const ORDER = { running: 0, failed: 1, ready: 2 };
+/** @param {{n: number, onPress: () => void}} props */
+const More = ({ n, onPress }) => (n > 0 ? html`<${Button} kind="quiet" icon="down" onPress=${onPress}>${t("home.more", { n })}<//>` : null);
+
+const ORDER = { running: 0, ready: 1, failed: 2 };
 
 /** What is being made comes first, then recordings, then what we drew ourselves; the newest first. @param {Card} a @param {Card} b */
 const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
@@ -176,15 +187,3 @@ function Running({ card }) {
     <//>
   `;
 }
-
-/** One that came to nothing. @param {{card: Card}} props */
-function Failed({ card }) {
-  return html`
-    <${Link} to=${`/job/${card.job}`} class="home-card">
-      <div class="stage home-film home-failed"><p><strong>${t("home.failed")}</strong><span>${t("home.why")}</span></p></div>
-      <strong>${say(card.title)}</strong>
-    <//>
-  `;
-}
-
-const KINDS = { ready: Ready, running: Running, failed: Failed };
