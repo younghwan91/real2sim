@@ -1,7 +1,7 @@
 """A computed crash as films beside the real ones, drawn by many free runners at once. `.github/workflows/film.yml` calls the parts:
 
-crash_film.py given OUT [FROM]       what the others need. FROM holds `structure`, `impact` and `course`, and `skin` and `ride` of the riders when somebody
-                                     sits in the car, and `haze`, the smoke of the airbags; without it the made-up crash
+crash_film.py given OUT [FROM]       what the others need. FROM, one folder or more, holds `course`, and `skin` and `ride` of the riders when somebody sits in
+                                     the car, and `haze`, the smoke of the airbags; without it the made-up crash
 crash_film.py dress GIVEN NAME=LOOK  the car's skin with the breaks of this course, how its door mirrors fold, and the `appearance` in LOOK for the camera
                                      NAME, one or more.
                                      A camera without one shows the car in plain colours
@@ -59,8 +59,7 @@ SHEET = [10, 30, 50, 70, 90, 110, 130, 150, 198, 250, 302, 342]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 ABOUT = [
     "One run of OpenCourant from the first touch on; nothing in its motion comes from the film.",
-    "The car as its makers published it, at their stance and at the test's speed; one of three readings of the model, chosen without the film; "
-    + "nothing fitted.",
+    "The car as its makers published it, loaded as in the test and standing on its springs; nothing fitted.",
 ]
 SECOND_RUN = "Dummies, belts and airbags were computed in a second run inside the moving cabin."
 IN_ITS_SKIN, WITH_THEM = (
@@ -89,13 +88,8 @@ def given(out: Path, made: list[Path]) -> None:
     measured = Impact.load(Path("work") / "impact")
     measured.save(out / "impact")
     if made:
-        first = {
-            name: next(place / name for place in made if (place / name).exists())
-            for name in ("structure", "impact", "course")
-        }
-        shutil.copytree(first["structure"], out / "structure")
-        course = Course.load(first["course"])
-        course = course if course.told else replace(course, told=Impact.load(first["impact"]).plain())
+        read_car(out)
+        course = Course.load(next(place / "course" for place in made if (place / "course").exists()))
         if measured.since(0.0) - EXPOSURE < course.t[0]:  # an engine may begin at the touch
             before = np.arange(-0.03, course.t[0], 1 / RATE)
             course = course.with_run_up(Structure.load(out / "structure"), course.impact, before)
@@ -108,12 +102,17 @@ def given(out: Path, made: list[Path]) -> None:
         if smoke := next((place / "haze" for place in made if (place / "haze").exists()), None):
             shutil.copytree(smoke, out / "haze")
         return
-    from real2sim.car.modules import read
     from real2sim.crash.modules import mock
+
+    read_car(out)
+    call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
+
+
+def read_car(out: Path) -> None:
+    from real2sim.car.modules import read
 
     Archive(fetched(MODEL)[0]).save(out / "deck")
     call(read, {"deck": out / "deck"}, out)
-    call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
 
 
 def opened(course: Course, structure: Structure, t: float) -> Course:

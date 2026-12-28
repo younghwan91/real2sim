@@ -3,11 +3,10 @@ name: crash film
 #   git push origin HEAD:film/mock         the made-up crash
 #   git push origin HEAD:film/mock-short   every tenth picture of it, on four runners, to rehearse; `-short` behind a run id does the same, `-few` draws
 #                                          every thirtieth on one runner
-#   git push origin HEAD:film/<run id>     the crash that this run left as its artifact `course`: folders structure, impact and course
-#   git push origin HEAD:film/<id>-<id>    the course of the first run, and what it lacks from the second; a run of the riders among them left its
-#                                          artifact `riders`, and they are drawn in the car
-# `cut/<run id>` puts the pictures of a film that is drawn together once more (cut.yml).
-# The film is the artifact `film`. Until evaluate/gates-crash.toml is there nobody starts the second one with a computed course.
+#   git push origin HEAD:film/<run id>     the crash whose course this run has left
+#   git push origin HEAD:film/<id>-<id>    the same with those who ride in the car, from a run that left them as its artifact `riders`; a third run may
+#                                          have left the smoke of the airbags as its artifact `haze`
+# `cut/<run id>` puts the pictures of a film that is drawn together once more (cut.yml). The film is the artifact `film`.
 permissions:
   contents: read
   actions: read
@@ -37,7 +36,12 @@ jobs:
       - if: ${{ !startsWith(github.ref_name, 'film/mock') }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ids=${GITHUB_REF_NAME#film/}; ids=${ids%-short}; ids=${ids%-few}; for id in ${ids//-/ }; do gh run download "$id" -n course -D "made/$id" || gh run download "$id" -n riders -D "made/$id" || gh run download "$id" -n haze -D "made/$id" || gh run download "$id" -n first -D "made/$id"; echo "made/$id" >> made/order; done
+        run: | # an engine that computes in parts leaves one artifact for each, and the last one has the whole course
+          ids=${GITHUB_REF_NAME#film/}; ids=${ids%-short}; ids=${ids%-few}
+          for id in ${ids//-/ }; do
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | test("^(course|riders|haze|first|(first|second)-[0-9]+)$"))] | max_by(.created_at).name')
+            gh run download "$id" -n "$last" -D "made/$id"; echo "made/$id" >> made/order
+          done
       - run: uv run python scripts/dev/crash_film.py given given $([ -d made ] && cat made/order)
       # What hall, lamps and paint look like does not depend on the course: `work/looks` names the run whose artifact `given` has them. Without it they
       # are made here, in about eight minutes. When neither works the car is drawn in plain colours
