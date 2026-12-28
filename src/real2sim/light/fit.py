@@ -39,6 +39,7 @@ from .search import LEVEL, search
 
 SMALL = 2  # what need not be sharp is drawn on 1 / SMALL of the clip's grid
 POINTS = 1500  # places on the support that the search looks at
+SHADES = 150  # of them at least where the light has changed, if there are so many
 MARGIN = 2  # px next to an edge that show a mixture
 SAMPLES = 64
 DISTANCE = 1.5  # m from the things to a lamp. A shadow tells a lamp's direction and angular size, hardly its distance
@@ -62,7 +63,8 @@ class Bench:
     camera: Camera
     assets: Assets
     poses: Poses
-    windows: list[tuple[int, int]]  # frames in which only the driver moves, before and after the event
+    # Frames in which only the driver moves, before and after the event; first come those that show the things
+    windows: list[tuple[int, int]]
     stills: list[Still]  # one per window, the second as bright as the first
     exposure: float  # of the second window, the first one is 1
     target: np.ndarray  # (3,) m, where the lamps point: the middle of the things
@@ -92,6 +94,11 @@ class Bench:
         """What each pixel of a picture of this size sees."""
         return rays.look(self.camera, size, things, self.ids, self.assets.support)
 
+    def brightness(self, frame: int) -> float:
+        """Of a frame: that of the second window from there on, or up to there when it is the earlier one."""
+        (one, _), (begin, end) = self.windows
+        return self.exposure if (frame >= begin if begin > one else frame < end) else 1.0
+
     def spent(self, on: str, began: float) -> None:
         self.seconds[on] = round(self.seconds.get(on, 0) + time.perf_counter() - began, 1)
 
@@ -99,10 +106,19 @@ class Bench:
 def bench(clip, masks, camera, assets, poses, look: Appearance, windows: Sequence[Sequence[int]]) -> Bench:
     windows = [tuple(w) for w in windows]
     stills = [measure.still(clip, masks, w, look.camera, clip.size) for w in windows]
+    there = [
+        any(np.isfinite(poses.at(a.id, float(clip.t[s.frame]))[0]).all() for a in assets.items if a.role == "dynamic")
+        for s in stills
+    ]
+    if there == [False, True]:  # nothing has come in yet: the empty table is the other picture
+        windows, stills = windows[::-1], stills[::-1]
     standing = rays.placed(assets, poses, float(clip.t[stills[0].frame]))
     seen = rays.look(camera, clip.size, standing, [a.id for a in assets.items], assets.support)
     fixed = [n for n, a in enumerate(assets.items) if a.role == "background"]
-    still = np.isin(seen.owner, [rays.NOTHING, *fixed]) & ~stills[0].covered & ~stills[1].covered
+    shown = ~stills[0].covered & ~stills[1].covered
+    still = np.isin(seen.owner, [rays.NOTHING, *fixed]) & shown
+    if still.sum() < 100:  # the table fills the picture: most of it lies in no shadow, and the median goes by most
+        still = shown
     if still.sum() < 100:
         raise Refused("no_scenery", "no part of the picture stays untouched, so a drift of the exposure cannot be told")
     before, after = (s.picture[still].mean(1) for s in stills)
@@ -110,7 +126,7 @@ def bench(clip, masks, camera, assets, poses, look: Appearance, windows: Sequenc
     stills[1] = replace(stills[1], picture=stills[1].picture / np.float32(drift))
     middles = [poses.at(a.id, float(clip.t[stills[0].frame]))[0] for a in assets.items if a.role == "dynamic"]
     if not np.isfinite(middles).any():
-        raise Refused("no_pose", "nobody measured where the things stand in the first window")
+        raise Refused("no_pose", "nobody measured where the things stand in either window")
     b = Bench(clip, masks, camera, assets, poses, windows, stills, drift, np.nanmean(middles, axis=0) * [1, 1, 0])
     off = {f"{name}, frame {s.frame}": px for n, s in enumerate(stills) for name, px in _off(b, n).items() if px > OFF}
     if off:
@@ -179,10 +195,16 @@ def first(b: Bench, look: Appearance) -> tuple[Appearance, dict[str, Any]]:
     table = np.flatnonzero(table)
     if len(table) < 200:
         raise Refused("support_not_seen", "too little of the support is free in both windows to tell the lamps from it")
-    table = table[:: max(1, len(table) // POINTS)]
+    pictures = [np.maximum(cv2.blur(s.picture, (9, 9)).reshape(-1, 3), 1e-3) for s in b.stills]
+    changed = np.abs(np.log(pictures[0][table] / pictures[1][table])).mean(1) > solve.CHANGED
+    some = np.arange(0, len(table), max(1, len(table) // POINTS))
+    if changed[some].sum() < SHADES:  # small things have small shadows
+        shades = np.flatnonzero(changed)
+        some = np.union1d(some, shades[:: max(1, len(shades) // SHADES)])
+    table = table[some]
     points = seen[0].point.reshape(-1, 3)[table]
     walls = _walls(b, look)
-    pictures = [cv2.blur(s.picture, (9, 9)).reshape(-1, 3)[table] for s in b.stills]
+    pictures = [p[table] for p in pictures]
     fixed = {a.id for a in b.of("background", "static")}
     scenery = [x for name in fixed for x in things[0].get(name, ())]
     movers = [[x for name, bodies in t.items() if name not in fixed for x in bodies] for t in things]
@@ -498,7 +520,7 @@ def _delight(b: Bench, look: Appearance, a: Asset, folder: Path) -> tuple[Appear
     for frame in frames:
         t = float(b.clip.t[frame])
         real = cv2.resize(b.clip.read(frame, frame + 1)[0], b.small, interpolation=cv2.INTER_AREA) / 255
-        real = look.camera.to_linear(real) / np.float32(b.exposure if frame >= b.windows[1][0] else 1)
+        real = look.camera.to_linear(real) / np.float32(b.brightness(frame))
         shown = {}
         for lit in names:  # one group at a time shows its picture, the others are black
             made = {n: whole if n == lit else dark for n in names}
@@ -546,7 +568,7 @@ def scrub(b: Bench, look: Appearance, count: int) -> tuple[Appearance, dict[str,
             hidden = np.logical_or.reduce([now.alpha > 0.01, *(m[rows[n]] for m in covered)])
             real = look.camera.to_linear(b.clip.read(n, n + 1)[0] / 255)
             yield (
-                real / np.float32(b.exposure if n >= b.windows[1][0] else 1),
+                real / np.float32(b.brightness(n)),
                 measure.grown(hidden, measure.GROWN),
                 now,
             )

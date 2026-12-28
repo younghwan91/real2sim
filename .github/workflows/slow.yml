@@ -7,7 +7,8 @@ permissions:
   contents: read
 on:
   push:
-    branches: ["slow/**", "!slow/engine*", "!slow/zozo*"] # those are engine.yml's and zozo.yml's
+    # Those behind a ! belong to workflows of their own: engine.yml, zozo.yml, and crash.yml of the crash
+    branches: ["slow/**", "!slow/engine*", "!slow/zozo*", "!slow/crash*", "!slow/courant*", "!slow/riders*"]
   workflow_dispatch:
 
 concurrency:

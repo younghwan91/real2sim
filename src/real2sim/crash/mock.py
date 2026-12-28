@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..contract import Course, Impact, Structure, geom
+from ..contract import Course, Impact, Structure, geom, mesh
 
 REBOUND = 2.5  # m/s
 PULSE = 0.08  # s, from the first touch to the last, for the car as it is
@@ -40,6 +40,8 @@ def course(car: Structure, impact: Impact, t: np.ndarray, t_strain: np.ndarray) 
         gone=crash.gone(t_strain, strain),
         signals=crash.signals(t[-1]),
         engine="mock@1",
+        car=car.digest(),
+        told=impact.plain(),
         settings={"pulse_s": round(crash.pulse, 4), "crush_m": round(float(crash.travel(crash.pulse)), 4)},
     )
 
@@ -72,7 +74,7 @@ class Crash:
             self.along[nodes], self.hit[nodes], self.bends[nodes] = x[nodes].mean(), self.hit[nodes].mean(), 0.0
         self.hood = car.nodes_of([row for row, its in enumerate(car.parts) if its.name in ("hood", "hoodinner")])
         self.bends[self.hood] = 0.0
-        self.normal = _normals(car)
+        self.normal = mesh.across(car.nodes, car.shells)
 
     def _stiff(self) -> list[np.ndarray]:
         """Rows of the nodes of every thing that keeps its shape: the engine, and each wheel."""
@@ -119,10 +121,9 @@ class Crash:
     def _rolls(self, t: float) -> list[float]:
         """rad, how far each axle has turned: a wheel stops when the obstacle blocks it."""
         angles = []
-        for axle in self.car.axles:
-            radius = axle.place[2]
-            free = self.front - axle.place[0] - radius
-            angles.append((min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t) / radius)
+        for axle, per_m in zip(self.car.axles, self.impact.rolled(self.car, 1.0), strict=True):
+            free = self.front - axle.place[0] - axle.place[2]
+            angles.append(per_m * (min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t))
         return angles
 
     def _fold_hood(self, x: np.ndarray, crush: float) -> None:
@@ -197,11 +198,3 @@ class Crash:
 def _step(x: np.ndarray) -> np.ndarray:
     """0 far below 0 and 1 far above it."""
     return 1 / (1 + np.exp(-np.clip(x, -50, 50)))
-
-
-def _normals(car: Structure) -> np.ndarray:
-    """(N, 3) across the sheets at every node."""
-    corners = car.nodes[car.shells].astype(np.float64)
-    across = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
-    total = np.stack([np.bincount(car.shells.ravel(), np.repeat(across[:, k], 4), len(car.nodes)) for k in range(3)], 1)
-    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)

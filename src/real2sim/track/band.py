@@ -11,7 +11,7 @@ smear that. And the two outer edges of the band stand against the background, wh
 layer and one to the far one, so they also move against each other when the thing turns, by what its poses say. The two errors have
 nothing to do with each other, so both ways count, and a reading in which they contradict each other is worth less.
 
-Every row is measured where the thing was when that row was read, and an edge is the middle of its step (`hanging.halfway`),
+Every row is measured where the thing was when that row was read, and an edge is the middle of its step (`outline.halfway`),
 which blur leaves in its place.
 """
 
@@ -27,7 +27,7 @@ from scipy.signal import find_peaks
 from ..contract import Assets, Camera, Poses, Pull, Refused, geom, mesh
 from ..register.fit import Lines
 from ..scene import hang
-from .hanging import Film, halfway
+from .outline import Film, halfway
 
 Known = Sequence[float]  # a number and its 1-sigma
 
