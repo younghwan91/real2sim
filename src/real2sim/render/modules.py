@@ -199,6 +199,7 @@ def png(picture: np.ndarray) -> bytes:
         "frames": None,  # as of `render.frames`
         "pick": None,
         "samples": 128,  # rays per pixel
+        "quick": False,  # with a denoiser in a hurry, for a computer without a graphics card
     },
     runtime=Runtime(where="modal", cpu=1, timeout_s=3600),
     items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=16, timeout_s=1800),
@@ -224,8 +225,9 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     began = time.perf_counter()
     skin, course, impact, camera, look = (job.load(name) for name in job.module.inputs)
     worn, pictures = Worn(skin, course), []
+    want = {name: job.params[name] for name in ("samples", "quick")}
     for n in numbers:
-        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), samples=job.params["samples"])
+        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
     return answer(pictures, began, course.origin)
 

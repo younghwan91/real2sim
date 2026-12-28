@@ -458,9 +458,8 @@ def _pictured(data, path: str) -> None:
 
 def draw(
     out: str,
-    layers: list,
+    samples: dict,
     crop: list,
-    samples: int,
     seed: int,
     poses: dict,
     bends: dict,
@@ -468,14 +467,14 @@ def draw(
     pinhole: bool = False,
     quick: bool = False,
 ) -> dict:
-    """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
+    """`samples` {view layer: rays per pixel}. `poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
     `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. `moves` {part: file}, see `_move`, for what
     goes straight while the shutter is open. What is in none of them is not drawn.
     `pinhole`: without the blur of the lens. `quick`: the denoiser takes a third of its time and is about one level off, and no single ray
     may be so bright that it leaves a speck. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
     began = time.perf_counter()
     scene = bpy.context.scene
-    scene.cycles.samples, scene.cycles.seed = samples, seed
+    scene.cycles.samples, scene.cycles.seed = max(samples.values()), seed
     scene.cycles.denoising_quality, scene.cycles.denoising_prefilter = (
         ("FAST", "FAST") if quick else ("HIGH", "ACCURATE")
     )
@@ -490,7 +489,8 @@ def draw(
         elif not item.hide_render:
             _place(item, *poses[item["body"]])
     for layer in scene.view_layers:
-        layer.use = layer.name in layers
+        layer.use = layer.name in samples
+        layer.samples = samples.get(layer.name, 0)
     render = scene.render
     width, height = render.resolution_x, render.resolution_y
     render.use_border = render.use_crop_to_border = True

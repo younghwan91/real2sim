@@ -17,13 +17,14 @@ import numpy as np
 
 from ..contract import Appearance, Camera, Impact, Obstacle, Refused, geom, mesh
 from ..contract.look import Layers, lens
-from .layers import Moment, Scene, _crop, _ground, _material, bend, drawn, lamp, optics_of, resized
+from .layers import Effort, Moment, Scene, _crop, _ground, _material, bend, drawn, lamp, optics_of, resized
 from .parts import Part
 
 if TYPE_CHECKING:
     from ..car.look import Worn
 
 REACH = 1.5  # m of floor around the car where its shadow and mirror image still count
+SMOOTH = 4  # the light on floor and wall gets so many times fewer rays than the car
 CAR = "car"
 
 
@@ -35,11 +36,13 @@ def crash_layers(
     t: float,
     *,
     samples: int = 64,
+    quick: bool = False,
     size: tuple[int, int] | None = None,
     per_light: bool = False,
     things_only: bool = False,
 ) -> Layers | list[Layers]:
-    """The picture `t` s after the first touch. `samples`, `size`, `per_light` and `things_only` as in `layers`. Runs in the image `render`."""
+    """The picture `t` s after the first touch. `samples`, `size`, `per_light` and `things_only` as in `layers`. `quick`: with a denoiser in a
+    hurry. Runs in the image `render`."""
     skin, eye = worn.skin, camera if size is None else resized(camera, size)
     materials = [_look_of(f"{CAR}/{group}", look) for group in skin.groups]
     surfaces = {"obstacle": (_solid(impact.obstacle), np.asarray(impact.obstacle.T_world, float))}
@@ -57,7 +60,8 @@ def crash_layers(
     moves = {CAR: _moved(worn, t, p.shutter_s)}
     crop = _crop(scene, {}, moves=moves, margin=REACH)
     # One seed for all pictures: the light that stands still on floor and wall must not boil
-    return drawn(scene, Moment(scene.still, moves=moves), crop, samples, 0, per_light, things_only)
+    effort = Effort(samples, max(samples // SMOOTH, 8), quick)
+    return drawn(scene, Moment(scene.still, moves=moves), crop, effort, 0, per_light, things_only)
 
 
 def through_the_floor(camera: Camera) -> bool:
