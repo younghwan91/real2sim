@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ...car.build import areas, volumes
-from ...contract import Refused, Stance, Structure
+from ...contract import Refused, Stance, Structure, geom
 from . import native
 from .deck import OWN, Car, Going
 from .files import Histories
@@ -48,28 +48,28 @@ TIMES = Times()
 
 @dataclass(frozen=True)
 class Pose:
-    """How the body stands against its deck: turned about y by `pitch` around a point of the deck, which goes to `sink` below its place."""
+    """How the body stands against its deck: leaning by `roll` about x and turned by `pitch` about y around a point of the deck, which goes to
+    `sink` below its place."""
 
     pivot: np.ndarray  # (3,) mm
     sink: float  # mm
     pitch: float  # rad, positive: nose down
+    roll: float  # rad, positive: its left side is higher
 
     def of(self, x: np.ndarray) -> np.ndarray:
         """(..., 3) mm of the deck -> in the stance."""
-        c, s, d = np.cos(self.pitch), np.sin(self.pitch), x - self.pivot
-        return self.pivot + np.stack(
-            [c * d[..., 0] + s * d[..., 2], d[..., 1], c * d[..., 2] - s * d[..., 0] - self.sink], -1
-        )
+        turn = geom.quat_to_mat(geom.rotvec_to_quat(np.array([self.roll, self.pitch, 0.0])))
+        return self.pivot + (x - self.pivot) @ turn.T - [0.0, 0.0, self.sink]
 
 
-def pose(structure: Structure, stance: Stance, pivot: np.ndarray) -> Pose:
-    """Through what the body sank at each axle."""
+def pose(structure: Structure, stance: Stance, pivot: np.ndarray, roll: float) -> Pose:
+    """Through what the body sank at the middle of each axle."""
     if len(structure.axles) != 2:
         raise Refused("axles", f"the stance of a car with {len(structure.axles)} axles")
     ahead = np.array([1e3 * axle.place[0] for axle in structure.axles])
     sink = np.array([1e3 * q.value for q in stance.sink])
     slope = (sink[1] - sink[0]) / (ahead[1] - ahead[0])  # mm lower per mm ahead
-    return Pose(pivot, float(sink[0] + slope * (pivot[0] - ahead[0])), float(np.arctan(slope)))
+    return Pose(pivot, float(sink[0] + slope * (pivot[0] - ahead[0])), float(np.arctan(slope)), roll)
 
 
 def held(car: Car, structure: Structure) -> np.ndarray:
@@ -134,6 +134,7 @@ def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, going:
         "X": [(0, going.ahead), (1, going.ahead)],
         "Y": [(0, going.left), (1, going.left)],
         "Z": softly(-stands.sink, times.lower),
+        "XX": softly(stands.roll, times.lower),
         "YY": softly(stands.pitch, times.lower),
     }
     text = (

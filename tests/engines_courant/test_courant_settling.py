@@ -25,10 +25,17 @@ def car() -> Structure:
 
 def test_the_body_sinks_at_each_axle_by_what_was_filmed():
     stance = Stance([metres(0.014), metres(0.043)], [metres(0.015), metres(0.011)])
-    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]))
+    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]), roll=0.0)
     axles = np.array([[-1000.0, 0.0, 600.0], [-3500.0, 0.0, 600.0]])
     np.testing.assert_allclose(axles[:, 2] - stands.of(axles)[:, 2], [14.0, 43.0], atol=0.01)
     assert stands.pitch < 0  # the nose is up
+
+
+def test_a_car_that_leans_to_its_left_is_lower_there():
+    stance = Stance([metres(0.02), metres(0.02)], [metres(0.015), metres(0.011)])
+    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]), roll=-0.008)
+    left, right = stands.of(np.array([[-2000.0, 800.0, 600.0], [-2000.0, -800.0, 600.0]]))
+    np.testing.assert_allclose([600 - left[2], 600 - right[2]], [20 + 6.4, 20 - 6.4], atol=0.01)
 
 
 def test_the_centre_is_that_of_all_that_the_deck_puts_on_a_plate():
