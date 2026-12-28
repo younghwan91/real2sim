@@ -100,6 +100,9 @@ class Library(Artifact):
     open: np.ndarray = _array(default=None)  # (2, V) uint8, see light.py; in the order of `drawn.drawn`
     moves: dict[str, np.ndarray] = _arrays()  # run -> (M, K, 4) int16, its knots at the rows of its digest
     tables: dict[str, np.ndarray] = _arrays()  # "<run>/t", "/way", "/cabin" by its rows, and its curves
+    gone: dict[str, np.ndarray] = (
+        _arrays()
+    )  # "<run>/face": rows of `Drawn.faces`, "<run>/way": m at which each broke away, growing
     # name, setting, stop, how far the patches are from the engine in m, engine, terms
     runs: list[dict] = field(default_factory=list)
     errors: dict = field(default_factory=dict)  # see score.py

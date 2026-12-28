@@ -46,7 +46,7 @@ function turned({ head, arrays }, rows) {
       for (let row = 0; row < rows; row++) made[4 * (row * knots + knot) + axis] = lines[line + row];
     }
   }
-  return { rows: made, step: head.step_m, value: head.step_m / head.value_m };
+  return { rows: made, step: head.step_m, value: head.step_m / head.value_m, gone: arrays.gone, way: arrays.gone_way };
 }
 
 /** The car as it is at this moment of this crash. */
@@ -54,10 +54,14 @@ export function show() {
   const [stage, now, when] = [open.peek(), crash.value, at.value];
   if (!stage || !now) return;
   const since = Math.max(0, when);
-  const terms = now.terms(since);
-  for (const piece of stage.pieces) piece.mix(terms);
+  const [terms, { way }] = [now.terms(since), now.where(since)];
+  const nearest = now.last.reduce((best, one) => (one.weight > best.weight ? one : best)).i;
+  for (const piece of stage.pieces) {
+    piece.mix(terms);
+    piece.tear(nearest, way);
+  }
   const cabin = now.cabin(since);
   const { speed_mps, askew } = now.setting;
   if (when < 0) [cabin[3], cabin[7]] = [cabin[3] + when * speed_mps * Math.cos(askew), cabin[7] + when * speed_mps * Math.sin(askew)]; // still on its way
-  stage.move(cabin, now.where(since).way);
+  stage.move(cabin, way);
 }

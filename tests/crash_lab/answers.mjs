@@ -32,4 +32,5 @@ const { head, arrays: mesh } = await file(lab.pieces[0].file);
 const { arrays: moves } = await file(`run-${lab.runs[0].name}-${lab.pieces[0].name}.bin`);
 const rest = summed(mesh.rest, head.vertices);
 const knots = summed(moves.knots, lab.runs[0].rows);
-console.log(JSON.stringify({ answers, rest: [...rest.slice(0, 5)], knots: [...knots.slice(0, 2 * lab.runs[0].rows)], vertices: head.vertices, faces: head.faces }));
+const gone = { faces: [...moves.gone], ways: [...moves.gone_way] };
+console.log(JSON.stringify({ answers, gone, rest: [...rest.slice(0, 5)], knots: [...knots.slice(0, 2 * lab.runs[0].rows)], vertices: head.vertices, faces: head.faces }));

@@ -92,6 +92,9 @@ def test_the_page_says_what_python_says(folder, library, runs):
             assert max(abs(terms.get(key, 0) - mine.get(key, 0)) for key in both) < 3e-3
             assert decel == pytest.approx(crash.value("decel", t), rel=5e-3, abs=0.5)
     assert [its["computed"] for its in said["answers"]] == ["film", None, None, None]
+    broke = runs["film"].gone  # one element, of the hood
+    assert broke["face"].tolist() == [0] and said["gone"]["ways"] == pytest.approx(broke["way"].tolist())
+    assert len(said["gone"]["faces"]) == 1 and said["gone"]["faces"][0] < said["faces"]
     first = library.moves["film"][:, :2, 0].T.ravel()
     assert said["knots"] == first.tolist()
     assert said["vertices"] == int(library.count[library.piece == 0].sum())

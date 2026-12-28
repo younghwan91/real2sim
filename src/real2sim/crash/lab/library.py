@@ -50,6 +50,7 @@ def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ())
             for name, its in runs.items()
             for key, values in _tables(its).items()
         },
+        gone={f"{name}/{key}": values for name, its in runs.items() for key, values in _gone(seen, its).items()},
         runs=[_about(name, its, made, knots[way.rows[name]], way) for name, its in runs.items()],
         errors=errors,
     )
@@ -104,6 +105,16 @@ class _Ways:
 
 def _tables(its: Digest) -> dict[str, np.ndarray]:
     return {"t": its.t, "way": its.way, "cabin": its.cabin[:, :3], **its.curves}
+
+
+def _gone(seen: Drawn, its: Digest) -> dict[str, np.ndarray]:
+    way = np.full(
+        max(seen.shell.max(), its.gone["face"].max(initial=0)) + 2, np.inf
+    )  # the last one is that of the sides of solids
+    way[its.gone["face"]] = its.gone["way"]
+    faces = np.flatnonzero(np.isfinite(way[seen.shell]))
+    faces = faces[np.argsort(way[seen.shell[faces]], kind="stable")]
+    return {"face": faces.astype(np.int32), "way": way[seen.shell[faces]].astype(np.float32)}
 
 
 def _about(name: str, its: Digest, made: patches.Patches, knots: np.ndarray, way: _Ways) -> dict:

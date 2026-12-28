@@ -42,7 +42,7 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
     )
     data = folder / "data"
     data.mkdir(exist_ok=True)
-    sizes = _meshes(data, car, library) | _moves(data, library)
+    sizes = _meshes(data, car, library)
     sizes["runs.bin"] = pack.write(data / "runs.bin", {}, **library.tables)
     deep = depths(car)
     x, y, _ = car.nodes.T
@@ -73,7 +73,7 @@ def _nose(x: np.ndarray, y: np.ndarray) -> list[list[float]]:
 
 
 def _meshes(folder: Path, car: Structure, library: Library) -> dict[str, int]:
-    """One file per piece. Its vertices are counted from its first one, and its faces lie part by part."""
+    """One file per piece, and one per piece and run. Its vertices are counted from its first one, and its faces lie part by part."""
     seen, made = drawn(car), _patches(library)
     place = np.empty(len(made.rows), np.int32)
     place[made.rows] = np.arange(len(made.rows))
@@ -103,18 +103,17 @@ def _meshes(folder: Path, car: Structure, library: Library) -> dict[str, int]:
             face=_near(corners[mine] - first),
             open=library.open[:, made.rows[first:end]],
         )
-    return sizes
-
-
-def _moves(folder: Path, library: Library) -> dict[str, int]:
-    made, sizes = _patches(library), {}
-    for run, knots in library.moves.items():
-        for number, name in enumerate(PIECES):
-            its = np.flatnonzero(library.piece == number)
-            mine = knots[:, made.first_knot[its[0]] : made.first_knot[its[-1] + 1]]
+        among = np.cumsum(mine) - 1  # row of a face -> its row in this piece
+        for run, knots in library.moves.items():
+            gone = library.gone[f"{run}/face"]
+            here = mine[gone]
             path = folder / f"run-{run}-{name}.bin"
             sizes[path.name] = pack.write(
-                path, {"step_m": STEP_M, "value_m": VALUE_M}, knots=pack.steps(mine.transpose(2, 1, 0))
+                path,
+                {"step_m": STEP_M, "value_m": VALUE_M},
+                knots=pack.steps(knots[:, made.first_knot[its[0]] : made.first_knot[its[-1] + 1]].transpose(2, 1, 0)),
+                gone=among[gone[here]].astype(np.uint32),
+                gone_way=library.gone[f"{run}/way"][here],
             )
     return sizes
 

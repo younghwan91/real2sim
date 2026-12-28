@@ -10,7 +10,8 @@ const RIGID = 4;
 const BENDS = 12;
 
 /** How the knots of a piece go in one run: row after row, four numbers for each. `step` is m in one of the first three, `value` what one of the fourth stands
- * for. @typedef {{rows: Int16Array, step: number, value: number}} Moves */
+ * for. `gone`: the faces that broke away, and at which `way` of the cabin each did.
+ * @typedef {{rows: Int16Array, step: number, value: number, gone: Uint32Array, way: Float32Array}} Moves */
 
 /** @param {any} data @param {number} count of texels @param {THREE.PixelFormat} format @param {THREE.TextureDataType} type @param {any} name */
 function table(data, count, format, type, name) {
@@ -58,12 +59,16 @@ export class Piece {
     this.now = new Float32Array(room(this.count, 4));
     this.knots = table(this.now, this.count, THREE.RGBAFormat, THREE.FloatType, "RGBA32F");
     const corners = joined(arrays.face, faces);
+    this.corners = corners;
+    this.starts = new Uint32Array(faces); // where the triangles of a face begin, among those of the panes or of all others
+    this.panes = new Uint8Array(faces);
+    this.torn = { run: 0, count: 0 };
     this.around = table(ring(corners, vertices), vertices, THREE.RGBAIntegerFormat, THREE.UnsignedIntType, "RGBA32UI");
     this.places = target(vertices);
     this.normals = target(vertices);
     this.first_pass = pass(PLACES, { rigid, bends, knots: this.knots });
     this.second_pass = pass(NORMALS, { places: this.places.texture, around: this.around });
-    const [solid, clear, ghost] = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, glass);
+    const { solid, clear, ghost } = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, glass);
     this.solid = solid;
     this.clear = clear; // panes
     this.ghost = ghost; // the outlines of what has been taken away
@@ -114,16 +119,20 @@ export class Piece {
       for (let face = start; face < start + count; face++) {
         const [a, b, c, d] = corners.subarray(4 * face, 4 * face + 4);
         part[a] = part[b] = part[c] = part[d] = which;
+        this.starts[face] = into.length;
+        this.panes[face] = glass[which];
         into.push(a, b, c);
         if (d !== c) into.push(a, c, d);
       }
     }
     const its = { position: new THREE.BufferAttribute(rest, 4, true), part: new THREE.BufferAttribute(part, 1), open: new THREE.BufferAttribute(light, 4, true) };
     const uniforms = { ...shared, places: { value: this.places.texture }, normals: { value: this.normals.texture }, low: { value: box[0] }, high: { value: box[1] } };
-    const mesh = (/** @type {number[]} */ index, /** @type {string} */ fragmentShader, /** @type {any} */ how, /** @type {number} */ order) => {
+    const [body, panes] = [solid, clear].map((index) => {
       const geometry = new THREE.BufferGeometry();
       for (const [name, attribute] of Object.entries(its)) geometry.setAttribute(name, attribute);
-      geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
+      return geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
+    });
+    const mesh = (/** @type {THREE.BufferGeometry} */ geometry, /** @type {string} */ fragmentShader, /** @type {any} */ how, /** @type {number} */ order) => {
       const material = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: CAR_VERTEX, fragmentShader, uniforms, side: THREE.DoubleSide, ...how });
       const made = new THREE.Mesh(geometry, material);
       made.frustumCulled = false;
@@ -131,11 +140,12 @@ export class Piece {
       return made;
     };
     const over = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor };
-    return [
-      mesh(solid, CAR_FRAGMENT, { defines: { GONE: "0.0" } }, 1),
-      mesh(clear, GLASS_FRAGMENT, { defines: { GONE: "0.0" }, ...over, blendDst: THREE.OneMinusSrcAlphaFactor }, 4),
-      mesh([...solid, ...clear], GHOST_FRAGMENT, { defines: { GONE: "-1.0" }, ...over, blendDst: THREE.OneFactor }, 5),
-    ];
+    const outlines = (/** @type {THREE.BufferGeometry} */ geometry) => mesh(geometry, GHOST_FRAGMENT, { defines: { GONE: "-1.0" }, ...over, blendDst: THREE.OneFactor }, 5);
+    return {
+      solid: mesh(body, CAR_FRAGMENT, { defines: { GONE: "0.0" } }, 1),
+      clear: mesh(panes, GLASS_FRAGMENT, { defines: { GONE: "0.0" }, ...over, blendDst: THREE.OneMinusSrcAlphaFactor }, 4),
+      ghost: new THREE.Group().add(outlines(body), outlines(panes)),
+    };
   }
 
   /** The knots as a sum of rows of the runs. @param {import("./model.js").Term[]} terms */
@@ -155,6 +165,27 @@ export class Piece {
       }
     }
     this.knots.needsUpdate = true;
+  }
+
+  /** Takes out the faces that this run has lost by then, and puts back all others. @param {number} run @param {number} way m */
+  tear(run, way) {
+    const [{ torn }, its] = [this, this.moves[run]];
+    let count = 0;
+    while (count < its.gone.length && its.way[count] <= way) count++;
+    const kept = torn.run === run ? Math.min(torn.count, count) : 0;
+    for (const face of this.moves[torn.run].gone.subarray(kept, torn.count)) this.cover(face, true);
+    for (const face of its.gone.subarray(kept, count)) this.cover(face, false);
+    this.torn = { run, count };
+  }
+
+  /** @param {number} face @param {boolean} there without it all its corners are one */
+  cover(face, there) {
+    const [a, b, c, d] = this.corners.subarray(4 * face, 4 * face + 4);
+    const triangles = d === c ? [a, b, c] : [a, b, c, a, c, d];
+    const index = /** @type {THREE.BufferAttribute} */ ((this.panes[face] ? this.clear : this.solid).geometry.index);
+    triangles.forEach((corner, k) => (index.array[this.starts[face] + k] = there ? corner : a));
+    index.addUpdateRange(this.starts[face], triangles.length);
+    index.needsUpdate = true;
   }
 }
 

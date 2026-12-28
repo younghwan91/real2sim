@@ -158,6 +158,28 @@ def test_far_from_all_runs_it_does_not_know(opened):
     assert page.locator(".lab-numbers dd b").all_inner_texts() == ["?"] * 4
 
 
+CORNERS = """import('./state.js').then(({ open }) => {
+  const [piece] = open.value.pieces;
+  const start = piece.starts[piece.moves[0].gone[0]];
+  return new Set(piece.solid.geometry.index.array.slice(start, start + 3)).size;
+})"""
+
+
+def test_an_element_that_broke_away_is_gone_from_then_on(opened, digested, served):
+    page = opened(at=served({"film": digested(15.0)}))  # it breaks after 20 ms
+    seen = {}
+    for t in (0.05, 0.0, 0.03):
+        stand_at(page, t)
+        seen[t] = page.evaluate(CORNERS)
+    assert seen == {0.05: 1, 0.0: 3, 0.03: 1}
+
+
+def test_the_car_is_seen_coming(opened):
+    page = opened()
+    stand_at(page, -0.01)
+    assert red(car_of(page)) > 0.005
+
+
 def test_one_crash_alone_does_not_answer_for_another_speed(opened, digested, served):
     page = opened(at=served({"film": digested(15.0)}))
     speed = page.get_by_role("slider", name="Speed")
