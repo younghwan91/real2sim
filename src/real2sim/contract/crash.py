@@ -35,6 +35,7 @@ from .artifacts import (
     _plain,
     _shape,
 )
+from .module import Refused
 
 # What a part looks like to somebody who has to paint it without a photograph of it. The last four are those of a test dummy and what holds it
 Look = Literal[
@@ -42,6 +43,7 @@ Look = Literal[
 ]  # fmt: skip
 LOOKS: tuple[str, ...] = get_args(Look)
 STEP = 1e-4  # m, the unit of `Course.move`
+AT_TOUCH = 0.05  # m between a thing and its obstacle that nobody calls a touch any more
 CHANGE = re.compile(r"(thickness|yield):(.+)")  # of every part of a group, as in "yield:front rails"
 # N on the obstacle, along its axes; m/s^2 of a sensor, along its own, which turn with the car; J; share of the whole mass
 SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_ID}|added_mass")
@@ -365,6 +367,8 @@ class Course(Artifact):
     @property
     def impact(self) -> Impact:
         """What its engine was told."""
+        if not self.told:
+            raise ValueError("the course does not say what its engine was told")
         its = {name: Impact._restore(name, value) for name, value in self.told.items()}
         return Impact(**its | {"T_world_car": np.array(its["T_world_car"])})
 
@@ -419,20 +423,27 @@ class Course(Artifact):
             move[k] = np.clip(row + shift, -32767, 32767)
         return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
-    def into(self, told: Impact, meant: Impact, within: Course | None = None) -> Course:
-        """The same course in the world of another impact than the one that its engine was `told`, for a camera that is measured once more.
+    def into(self, meant: Impact, within: Course | None = None) -> Course:
+        """The same course in the world of another impact than the one that its engine was told, for a camera that is measured once more.
 
         It stays upright and on the floor: it is turned about the vertical into the way of the other and shifted beside its car, and along the
         way it is where it reaches the obstacle at the first touch. How its car stands on its springs stays as the engine has it. Who rides in
         the car reaches nothing: `within`, the course of the car, says how far to go."""
+        told, touch = self.impact, (within or self).nodes(0.0)
+        if not abs(gap := told.obstacle.depth(touch).max()) < AT_TOUCH:
+            raise Refused(
+                "not_at_touch", f"at its first touch it is {abs(1e2 * gap):.0f} cm from the obstacle of its engine"
+            )
         was, way = told.ahead(), meant.ahead()
         c, s = was[:2] @ way[:2], was[0] * way[1] - was[1] * way[0]
         turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
         here = [np.asarray(its.T_world_car)[:3, 3] * [1.0, 1.0, 0.0] for its in (told, meant)]
-        shift, touch = here[1] - turn @ here[0], (within or self).nodes(0.0) @ turn.T
+        shift, touch = here[1] - turn @ here[0], touch @ turn.T
         into = way @ np.asarray(meant.obstacle.T_world)[:3, 0]  # share of the way that leads into the obstacle
         for _ in range(3):  # a round one is reached elsewhere when the car has moved
-            shift = shift - meant.obstacle.depth(touch + shift).max() / into * way
+            if (gap := meant.obstacle.depth(touch + shift).max()) == -np.inf:
+                raise Refused("passes_by", "in that world it passes beside the obstacle")
+            shift = shift - gap / into * way
         move = np.stack([np.clip(np.rint(row @ turn.T), -32767, 32767).astype(np.int16) for row in self.move])
         return replace(self, x0=(self.x0 @ turn.T + shift).astype(np.float32), move=move)
 

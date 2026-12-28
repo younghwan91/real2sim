@@ -27,7 +27,7 @@ def placed(
     for code, other, why in _differences(told, impact):
         if other:
             raise Refused(code, why)
-    moved = course.into(told, impact, within)
+    moved = course.into(impact, within)
     off = np.linalg.norm(moved.nodes(0.0) - impact.before(car, 0.0), axis=1)
     fit = {
         "speed_told": told.speed.value, "speed_here": impact.speed.value, "at_touch_off_mm_median": 1e3 * float(np.median(off)),

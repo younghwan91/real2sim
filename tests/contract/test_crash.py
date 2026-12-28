@@ -17,6 +17,7 @@ from real2sim.contract import (
     Obstacle,
     Part,
     Quantity,
+    Refused,
     Skin,
     Stance,
     Structure,
@@ -69,7 +70,7 @@ def crash(**change: object) -> Course:
         t=t, x0=x[0].astype(np.float32), move=Course.way(x, x[0]), strain=np.array([[0, 0, 0, 0], [255, 51, 0, 0]], np.uint8),
         t_strain=np.array([0.0, 0.02]), gone=np.array([np.inf, 0.015, np.inf, np.inf], np.float32),
         signals={"wall_force_x": np.array([[0, 1e-4], [0, 5e4]], np.float32), "accel:middle:x": np.zeros((2, 3), np.float32) + [0, 1, 2]},
-        engine="mock@1", settings={"dt": 5e-7},
+        engine="mock@1", settings={"dt": 5e-7}, told=told().plain(),
     )  # fmt: skip
     return replace(course, **change)
 
@@ -268,8 +269,8 @@ def elsewhere() -> tuple[np.ndarray, Impact]:
 
 def test_a_course_moves_into_the_world_of_another_camera() -> None:
     """It is turned and shifted, and stays upright and on the floor."""
-    course, told_, (way, meant) = crash(), told(), elsewhere()
-    moved = course.into(told_, meant)
+    course, (way, meant) = crash(), elsewhere()
+    moved = course.into(meant)
     assert np.abs(meant.obstacle.depth(moved.nodes(0.0)).max()) < 1e-4, "it reaches the wall at the first touch"
     turned = [way @ x for x in (course.nodes(0.0) - course.nodes(0.0)[0])]
     np.testing.assert_allclose(moved.nodes(0.0) - moved.nodes(0.0)[0], turned, atol=2e-4)
@@ -280,16 +281,28 @@ def test_a_course_moves_into_the_world_of_another_camera() -> None:
     np.testing.assert_allclose(
         moved.nodes(0.0) @ way[:, 1], course.nodes(0.0)[:, 1], atol=2e-4
     )  # where the filmed car drives
-    same = course.into(told_, told_)
-    np.testing.assert_allclose(same.nodes(0.013), course.nodes(0.013), atol=2e-4)
+    np.testing.assert_allclose(course.into(told()).nodes(0.013), course.nodes(0.013), atol=2e-4)
+
+
+@pytest.mark.parametrize(("off", "said"), [([0.3, 0, 0], "30 cm"), ([0, 9.0, 0], "inf cm")])
+def test_a_course_that_does_not_reach_its_own_obstacle_is_refused(off: list[float], said: str) -> None:
+    """Its engine was told another impact than it says, and nobody knows where it belongs."""
+    at = told(obstacle=wall(T_world=geom.pose_to_mat([off[0], 6.0 + off[1], 0.0], [1, 0, 0, 0]).tolist()))
+    with pytest.raises(Refused, match=f"not_at_touch: .* {said}"):
+        crash(told=at.plain()).into(told())
+    aside = told(obstacle=wall(T_world=geom.pose_to_mat([0, 15.0, 0], [1, 0, 0, 0]).tolist()))
+    with pytest.raises(Refused, match="passes_by"):
+        crash().into(aside)
+    with pytest.raises(ValueError, match="does not say what its engine was told"):
+        crash(told={}).into(told())
 
 
 def test_who_rides_in_the_car_moves_as_it_does() -> None:
     """Somebody in it has a course of its own, and the wall is far ahead of that."""
-    car, told_, (_, meant) = crash(), told(), elsewhere()
+    car, (_, meant) = crash(), elsewhere()
     ride = replace(car, x0=car.x0[12:16], move=car.move[:, 12:16])
-    moved = ride.into(told_, meant, within=car)
-    np.testing.assert_allclose(moved.nodes(0.013), car.into(told_, meant).nodes(0.013)[12:16], atol=1e-6)
+    moved = ride.into(meant, within=car)
+    np.testing.assert_allclose(moved.nodes(0.013), car.into(meant).nodes(0.013)[12:16], atol=1e-6)
 
 
 def test_how_deep_a_point_is_in_an_obstacle() -> None:
