@@ -63,9 +63,11 @@ export function Begin() {
         </div>
       </div>
       <section class="make-rules">
-        <h2>${t("make.works")}</h2>
-        <${Sketch} />
-        <ul>${value?.takes.map((/** @type {Say} */ rule) => html`<li><${Icon} name="check" />${say(rule)}</li>`)}</ul>
+        ${value && html`
+          <h2>${t("make.works")}</h2>
+          <${Sketch} />
+          <ul>${value.takes.map((/** @type {Say} */ rule) => html`<li><${Icon} name="check" />${say(rule)}</li>`)}</ul>
+        `}
         <p><small>${t("make.stays")}</small></p>
       </section>
     </div>
