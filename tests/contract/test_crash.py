@@ -206,6 +206,35 @@ def test_motion_is_stored_as_what_changes_from_step_to_step(tmp_path: Path) -> N
     np.testing.assert_array_equal(Course.load(tmp_path / "course").move, move)
 
 
+def test_an_engine_that_begins_shortly_before_the_touch_gets_a_run_up() -> None:
+    """Its car stands a little otherwise than the filmed one. The rows before its first one join it without a jump, and the wheels turn about
+    where it has them."""
+    car, impact, t = cart(), told(), np.array([-0.001, 0.0, 0.02])
+    sits = car.nodes + [0, 6, 0]
+    sits[8:16] += [0.004, 0, 0.011]
+    x = np.stack([sits + [15 * min(now, 0.005), 0, 0] for now in t])
+    began = replace(crash(), t=t, x0=x[0].astype(np.float32), move=Course.way(x, x[0]))
+    around = 2 * np.pi * 0.3 / 15
+    whole = began.with_run_up(car, impact, np.array([-0.001 - around, -0.0011]))
+    np.testing.assert_allclose(whole.t, [-0.001 - around, -0.0011, *t])
+    np.testing.assert_allclose(whole.nodes(whole.t[2:]), began.nodes(t), atol=1.1e-4)
+    np.testing.assert_allclose(whole.nodes(whole.t[0]), x[0] - [2 * np.pi * 0.3, 0, 0], atol=1.1e-4)  # one turn earlier
+    step = whole.nodes(-0.001) - whole.nodes(-0.0011)
+    np.testing.assert_allclose(step[[0, 9, 11]], [[0.0015, 0, 0], [0.003, 0, 0], [0, 0, 0]], atol=1.1e-4)
+    assert whole.problems() == [] and whole.signals is began.signals
+
+
+def test_a_course_moves_into_the_world_of_another_camera() -> None:
+    course, told_ = crash(), told()
+    turned = geom.pose_to_mat([3.0, -1.0, 0.0], geom.rotvec_to_quat([0, 0, 0.3]))
+    meant = told(obstacle=wall(T_world=(turned @ told_.obstacle.T_world).tolist()))
+    for t in (-0.02, 0.013):
+        np.testing.assert_allclose(
+            course.into(told_, meant).nodes(t), geom.transform(turned, course.nodes(t)), atol=2e-4
+        )
+    assert course.into(told_, told_).move is course.move
+
+
 def test_what_flies_far_stays_at_the_end_of_the_scale() -> None:
     assert Course.way(np.array([[9.0, -9.0, 0.00012]]), np.zeros((1, 3))).tolist() == [[32767, -32767, 1]]
 
