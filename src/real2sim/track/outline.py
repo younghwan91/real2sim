@@ -39,7 +39,10 @@ MASK_REACH = 10.0  # px: a mask has one edge only, so it may be far away
 # px: an edge of the picture is looked for so far from the mask's outline, and then again from where it was found
 BESIDE_MASK = 3.0, 2.0
 FAINT = 4.0  # px of smear across it, beyond which a crease is not trusted
-ROUND = 1.0  # rad, by which an outline turns over the length of its smear: what turns by more is a corner
+ROUND = (
+    4.0  # radii: in a smear longer than this no place at the side of something round is covered for half of the time
+)
+CORNER = 2.0  # px of smear along it, beyond which a corner is not trusted
 # Share of the step from one side to the other that lies within 1 px of an edge. Shade that runs out has 0.4, and is taken for an edge 0.7 px too
 # far in
 SHARP = 0.55
@@ -350,9 +353,8 @@ def _in_time(
     film: Film, lines: Lines, pose: Pose, speed: np.ndarray, change: np.ndarray | None
 ) -> tuple[Lines, np.ndarray]:
     """The samples where they are seen: each at the time at which its row was read, and halfway through its smear. What is straight has its
-    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower. What bends more sharply
-    than its smear is long, like the corner of a box, is hardly found in it, nor is a crease among the pattern beside it: those come second,
-    (N,) bool."""
+    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower. A corner is hardly found
+    in a smear, nor is a crease among the pattern beside it: those come second, (N,) bool."""
     if not len(lines) or not (np.any(speed) or change is not None):
         return lines, np.zeros(len(lines), bool)
     flow = _flow(film, lines.local, pose, speed)
@@ -362,13 +364,14 @@ def _in_time(
         late = film.late(pixel)[:, None]
         pixel = lines.pixel + flow * late + bow * late**2 / 2
     across = (flow * lines.normal).sum(1)
-    along = np.maximum((flow**2).sum(1) - across**2, 0)
-    exposure = film.clip.exposure_s or 0.0
-    corner = np.abs(lines.bend) * np.sqrt(along) * exposure > ROUND
-    bend, faint = np.where(corner, 0, lines.bend), lines.crease & (np.abs(across) * exposure > FAINT)
+    along = np.sqrt(np.maximum((flow**2).sum(1) - across**2, 0))
+    exposure, corner = film.clip.exposure_s or 0.0, np.isinf(lines.bend)
+    bend = np.where(corner, 0, lines.bend)
+    lost = np.where(corner, along * exposure > CORNER, np.abs(bend) * along * exposure > ROUND)
     open_ = np.linspace(-0.5, 0.5, 9) * exposure
-    rim = across[:, None] * open_ - (bend * along)[:, None] * open_**2 / 2
-    return replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal), corner | faint
+    rim = across[:, None] * open_ - np.where(lost, 0, bend * along**2)[:, None] * open_**2 / 2
+    faint = lines.crease & (np.abs(across) * exposure > FAINT)
+    return replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal), lost | faint
 
 
 def _covered(film: Film, i: str, f: int, lines: Lines, by: By) -> np.ndarray:

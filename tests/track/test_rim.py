@@ -6,7 +6,8 @@ import pytest
 from drawn_weight import BALL, camera, weight
 
 from real2sim.contract import geom, mesh
-from real2sim.track.rim import Form, form_of, rim, through
+from real2sim.register.fit import box
+from real2sim.track.rim import Block, Form, form_of, rim, through
 
 EYE = camera(1)
 POSE = np.array([-0.05, 0.95, 0.25]), geom.rotvec_to_quat(np.radians([4.0, -5.0, 20.0]))
@@ -33,6 +34,12 @@ def test_the_outline_of_a_ball_bends_like_a_circle():
     lines = rim(form_of(mesh.sphere(BALL, 6000)), EYE, *POSE).lines
     radius = np.linalg.norm(lines.pixel - EYE.project(POSE[0][None])[0], axis=1).mean()
     assert np.median(lines.bend) == pytest.approx(1 / radius, rel=0.05) and (lines.bend > 0).all()
+
+
+def test_the_outline_of_a_box_bends_at_its_corners_alone():
+    lines = Block(box([0.08, 0.06, 0.05], 0.01)).lines(EYE, POSE[0], geom.rotvec_to_quat([0, 0, 0.5]))
+    corner = np.isinf(lines.bend)
+    assert corner.any() and not corner[lines.crease].any() and (lines.bend[~corner] == 0).all()
 
 
 def test_layers_and_holes_are_those_of_the_drawn_triangles(form):

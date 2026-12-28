@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import geom
-from real2sim.track.outline import Film, Seen, fit, look
+from real2sim.track.outline import Film, Pose, Seen, fit, look
 from real2sim.track.rim import look_of
 
 FALL = np.r_[0, 0, -geom.GRAVITY, 0, 0, 0]
@@ -20,13 +20,18 @@ def film(truth_slide_bounce) -> Film:
     return Film(clip, masks, camera, poses.readout_s, last=len(clip) - 1, soft=False)
 
 
-def _found(film: Film, truth, i: str, f: int, **more) -> Seen:
-    """Thing i in frame f, from beside its true place and with its true speed."""
+def _state(film: Film, truth, i: str, f: int) -> tuple[Pose, np.ndarray]:
+    """The true pose and speed of thing i in frame f."""
     poses, rollout, t = truth.load("poses"), truth.load("rollout"), film.clip.t[f] + np.array([-1e-3, 1e-3])
     pos, quat = rollout.at(i, t)
     speed = np.r_[pos[1] - pos[0], geom.quat_to_rotvec(geom.quat_mul(quat[1], geom.quat_conj(quat[0])))] / 2e-3
-    begin = poses.pos[i][f] + BESIDE, poses.quat[i][f]
-    return fit(film, i, look_of(truth.load("assets"), i), f, begin, speed, **{"by": "both"} | more)
+    return (poses.pos[i][f], poses.quat[i][f]), speed
+
+
+def _found(film: Film, truth, i: str, f: int, **more) -> Seen:
+    """Thing i in frame f, from beside its true place and with its true speed."""
+    (pos, quat), speed = _state(film, truth, i, f)
+    return fit(film, i, look_of(truth.load("assets"), i), f, (pos + BESIDE, quat), speed, **{"by": "both"} | more)
 
 
 def _off(film: Film, truth, i: str, f: int, seen: Seen) -> tuple[np.ndarray, float]:
@@ -47,12 +52,20 @@ def test_a_ball_that_falls_is_found_where_it_is(film, truth_slide_bounce, frame)
     assert np.abs(pixel).max() < 0.2 and abs(far) < 0.025
 
 
-def test_a_round_thing_leaves_a_smear_that_is_narrower_than_itself(film, truth_slide_bounce):
-    """Who does not know how long the shutter was open takes the ball for one that is smaller, or further away."""
+@pytest.mark.parametrize(("frame", "narrower"), [(3, 0.25), (4, 0.43), (5, 0.66)])
+def test_a_round_thing_leaves_a_smear_that_is_narrower_than_itself(film, truth_slide_bounce, frame, narrower):
+    """By L²/32R px on each side, L the length of the smear and R the radius. In the last two frames the smear is longer than the radius. Who
+    does not know how long the shutter was open sees the sides of the ball too far in, and takes it for a smaller one or one further away."""
     unknown = dataclasses.replace(film, clip=dataclasses.replace(film.clip, exposure_s=None))
-    seen = (_found(one, truth_slide_bounce, "ball", 5, change=FALL, free=PLACE) for one in (film, unknown))
-    known, blind = (_off(film, truth_slide_bounce, "ball", 5, one)[1] for one in seen)
-    assert abs(known) < 0.02 and blind > known + 0.02
+    known, blind = (_sides(one, truth_slide_bounce, frame) for one in (film, unknown))
+    assert abs(known) < 0.25 and known - blind > narrower / 3
+
+
+def _sides(film: Film, truth, f: int) -> float:
+    """px, by how much the light shows the sides of the falling ball further out than they are drawn at its true pose."""
+    (pose, speed), shape = _state(film, truth, "ball", f), look_of(truth.load("assets"), "ball")
+    seen = look(film, "ball", shape, f, pose, speed, 2.5, change=FALL)
+    return float(np.nanmean(seen.found.offset[np.abs(seen.lines.normal[:, 1]) < 0.35]))
 
 
 def test_what_falls_goes_faster_while_the_picture_is_read(film, truth_slide_bounce):

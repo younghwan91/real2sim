@@ -23,7 +23,7 @@ PIECE = 24.0  # px of outline that are wrong together, so they count as one line
 
 
 class Look(Protocol):
-    """A thing as a camera sees it."""
+    """A thing as a camera sees it. Where two straight pieces of its outline meet, its `bend` is infinite."""
 
     def lines(self, camera: Camera, pos: np.ndarray, quat: np.ndarray) -> Lines: ...
 
@@ -35,7 +35,8 @@ class Block:
     solid: Solid
 
     def lines(self, camera: Camera, pos: np.ndarray, quat: np.ndarray) -> Lines:
-        return draw(self.solid, camera, pos, quat)
+        lines = draw(self.solid, camera, pos, quat)
+        return replace(lines, bend=np.where(lines.bend > 0, np.inf, 0.0))
 
 
 @dataclass(frozen=True)
