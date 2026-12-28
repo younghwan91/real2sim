@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from functools import cache
 from itertools import pairwise
 from typing import Any, Literal
 
 import cv2
 import numpy as np
+from scipy.special import ndtr
 
 from ..contract import Camera, Clip, Masks, Refused, geom
 from ..register.fit import LINE_SIGMA, Found, Lines, Picture, moved, pose_rows, search, slopes, solve, weights
@@ -27,6 +29,8 @@ By = Literal["picture", "mask", "both"]
 LINEAR = geom.srgb_to_linear(np.arange(256) / 255).astype(np.float32)
 STILL = 1e-5  # m, rad: a fit that moves less is done
 AWAY = 4.0  # px: masks are right within this
+CLOSE = 2.5  # px between the outline of a mask and another mask that touches it
+HIDDEN = 1.0  # px, by which a thing has to be hidden to be seen as such
 CLEAR = 8.0  # px along the outline: what is this close to something hidden may be the edge of what hides it
 DOWN = -0.3  # z of the outward normal below which a side is an underside, which sinks into a soft thing first
 SOFTEN = 0.7  # px, blur of the picture before lines are searched
@@ -36,16 +40,17 @@ SIZE = 0.0035  # relative error of the thing's size: moves it along the ray, wha
 FORM = np.r_[np.full(3, 2e-4), np.full(3, np.radians(0.3))]  # m, rad: what a wrong form of the mesh may do to a pose
 MASK_SIGMA = 1.5  # px: how far a whole piece of a mask's outline may be off
 MASK_REACH = 10.0  # px: a mask has one edge only, so it may be far away
+BEYOND = 2.0  # px from the outline of the mask: a step in the light that is further away belongs to something else
 # px: an edge of the picture is looked for so far from the mask's outline, and then again from where it was found
 BESIDE_MASK = 3.0, 2.0
 FAINT = 4.0  # px of smear across it, beyond which a crease is not trusted
-ROUND = (
-    4.0  # radii: in a smear longer than this no place at the side of something round is covered for half of the time
-)
+ROUND = 4.0  # radii: in a longer smear no place at the side of something round is covered for half of the time
 CORNER = 2.0  # px of smear along it, beyond which a corner is not trusted
-# Share of the step from one side to the other that lies within 1 px of an edge. Shade that runs out has 0.4, and is taken for an edge 0.7 px too
-# far in
-SHARP = 0.55
+RAMP = 3.0  # px: beside a step the light may change evenly over so much on both sides
+SPREADS = 0.7 * 1.12 ** np.arange(10)  # px, sigmas of a step in a picture that is blurred by `SOFTEN` and by its lens
+SMEARS = np.array([0, 1.5])  # px, by which it is blurred besides, the nearer of the two; in a longer smear it is lost
+FINE = 0.25  # px between the places at which a step is tried
+STEP_SIGMA = 0.3  # px: how far a clear step may be off, because paint ends before the edge does
 
 
 @dataclass(frozen=True)
@@ -226,14 +231,18 @@ def look(
     change: np.ndarray | None = None,
 ) -> Sight:
     """Where the lines of thing i are in frame f, within `reach` px of where they are drawn for this pose."""
-    lines, vague = _in_time(film, shape.lines(film.camera, *pose), pose, speed, change)
+    lines, smear, vague = _in_time(film, shape.lines(film.camera, *pose), pose, speed, change)
     # Only the light alone takes a crease beside the outline for the outline
     alone = (lines.room > 1.5 * reach) | (~lines.crease & (by != "picture"))
     shown = ~_covered(film, i, f, lines, by) & alone
-    lines, vague = lines[shown], vague[shown]
+    lines, smear, vague = lines[shown], smear[shown], vague[shown]
     if not len(lines):
         return Sight(lines, Found(np.zeros(0), np.zeros(0), np.zeros((0, 3)), np.zeros(0)), np.zeros(0), np.nan, None)
-    found = _edges(film, i, f, lines, reach, by)
+    found = _edges(film, i, f, lines, smear, reach, by)
+    if by != "picture":
+        seen = ~_behind(film, i, f, lines, found)
+        lines, vague = lines[seen], vague[seen]
+        found = Found(*(getattr(found, name)[seen] for name in Found.__dataclass_fields__))
     found.doubt = np.maximum(found.doubt, MASK_SIGMA * vague)
     own, certain = pose_rows(film.camera, lines, *pose), weights(lines, found)
     certain = certain * _fair(_left_over(own, found.offset, certain) if by == "both" else found.offset)
@@ -248,13 +257,13 @@ def look(
     return Sight(lines, found, certain, left, tuple(np.concatenate(table) for table in (rows, residual, weight)))
 
 
-def _edges(film: Film, i: str, f: int, lines: Lines, reach: float, by: By) -> Found:
+def _edges(film: Film, i: str, f: int, lines: Lines, smear: np.ndarray, reach: float, by: By) -> Found:
     """Where frame f shows each sample: a crease where the light changes most, an outline as `by` says."""
     light = lambda some: film.picture(f, _around(some, reach))
     outline = {
         "picture": lambda some: halfway(light(some), some, reach),
         "mask": lambda some: halfway(film.outline(i, f), some, reach),
-        "both": lambda some: _beside_mask(film, i, f, some, reach),
+        "both": lambda some: _beside_mask(film, i, f, some, smear[~lines.crease], reach),
     }[by]
     kinds = ((~lines.crease, outline), (lines.crease, lambda some: search(light(some), some, reach)))
     parts = [(np.flatnonzero(those), way(lines[those])) for those, way in kinds if those.any()]
@@ -269,21 +278,57 @@ def _around(lines: Lines, reach: float) -> np.ndarray:
     return np.r_[np.floor(lines.pixel.min(0) - reach - 8), np.ceil(lines.pixel.max(0) + reach + 8)].astype(int)
 
 
-def _beside_mask(film: Film, i: str, f: int, lines: Lines, reach: float) -> Found:
-    """`halfway` in the light, but only close to the outline of the mask, so that no edge of something else is taken for it. Where the light
-    shows no sharp edge there, in the shade under a thing or in a smear, the mask has the word."""
+def _beside_mask(film: Film, i: str, f: int, lines: Lines, smear: np.ndarray, reach: float) -> Found:
+    """`step` in the light, but only close to the outline of the mask, so that no edge of something else is taken for it. The better the light
+    shows its place, the less has the mask to say."""
     rough = _either(*(halfway(film.outline(i, f), lines, far) for far in (reach, MASK_REACH)))
-    away = np.nan_to_num(rough.offset)
+    away, doubt = np.nan_to_num(rough.offset), np.full(len(lines), np.inf)
     for near in BESIDE_MASK:
         there = replace(lines, pixel=lines.pixel + away[:, None] * lines.normal)
-        picture = film.picture(f, _around(there, near))
-        fine = halfway(picture, there, near)
-        away = away + np.nan_to_num(fine.offset)
-    edge = lines.pixel + away[:, None] * lines.normal
-    slope = ((picture.at(edge + lines.normal) - picture.at(edge - lines.normal)) * fine.change).sum(1)
-    sure = fine.ok & (slope > SHARP * (fine.change**2).sum(1)) & (np.abs(away - rough.offset) < MASK_SIGMA)
-    offset = np.where(sure, away, rough.offset)
-    return Found(np.where(rough.ok, offset, np.nan), rough.confidence, rough.change, np.where(sure, 0.0, MASK_SIGMA))
+        further, doubt = step(film.picture(f, _around(there, near + 2)), there, smear, near)
+        away = away + further
+    trust = MASK_SIGMA**2 / (MASK_SIGMA**2 + doubt**2) * (np.abs(away - rough.offset) < BEYOND)
+    offset = np.where(rough.ok, rough.offset + trust * (away - rough.offset), np.nan)
+    return Found(offset, rough.confidence, rough.change, MASK_SIGMA * np.sqrt(1 - trust))
+
+
+def step(picture: Picture, lines: Lines, smear: np.ndarray, reach: float) -> tuple[np.ndarray, np.ndarray]:
+    """(N,) px, where the light steps from one side of an outline to the other, within `reach` of every sample, and how far that may be off:
+    infinite, and 0 px, where there is none. The light may change evenly on both sides besides, as it does towards the rim of a ball and in the
+    shadow under it. `smear`: (N,) px, how far the outline goes across itself while the shutter is open."""
+    offset, doubt = np.zeros(len(lines)), np.full(len(lines), np.inf)
+    kind = np.where(smear < SMEARS[-1] + 1, np.abs(smear[:, None] - SMEARS).argmin(1), -1)
+    for k in set(kind.tolist()) - {-1}:
+        some, (across, places, columns) = np.flatnonzero(kind == k), _steps(float(SMEARS[k]), reach)
+        light = picture.at(lines.pixel[some, None] + across[None, :, None] * lines.normal[some, None]).astype(float)
+        seen = np.isfinite(light).all((1, 2))
+        light = np.where(seen[:, None, None], light - light[:, :1], 0)
+        like = lambda light, columns: (np.tensordot(light, columns, axes=(1, -2)) ** 2).sum((1, -1))
+        sharp = like(light[::3], columns).max(2).sum(0).argmax()  # one lens has drawn them all
+        left = (light**2).sum((1, 2))[:, None] - like(light, columns[sharp])
+        best, row = np.clip(left.argmin(1), 1, len(places) - 2), np.arange(len(some))
+        low, least, high = (np.maximum(left[row, best + d], 1e-9) for d in (-1, 0, 1))
+        bend = np.maximum(low - 2 * least + high, 1e-12)
+        spare = 3 * np.ptp(across) / (2 * SPREADS[0]) - 5  # independent numbers that the step leaves over
+        found = seen & (least <= np.minimum(low, high))
+        offset[some] = np.where(found, places[best] + FINE * (low - high) / (2 * bend), 0.0)
+        doubt[some] = np.where(found, np.hypot(FINE * np.sqrt(2 * least / spare / bend), STEP_SIGMA), np.inf)
+    return offset, doubt
+
+
+@cache
+def _steps(smear: float, reach: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """px across an outline (K,), the places (C,) at which it may be, and for every sharpness and place (S, C, K, 4) the orthonormal columns of
+    whatever two ramps look like that meet in such a step there."""
+    half = round((max(RAMP, reach + 1) + smear / 2) / FINE)
+    across, places = np.arange(-half, half + 1) * FINE, np.arange(-round(reach / FINE), round(reach / FINE) + 1) * FINE
+    away = across - places[:, None]
+    open_, spread = np.linspace(-0.5, 0.5, 2 * int(smear) + 1) * smear, SPREADS[:, None, None, None]
+    beyond = (away[..., None] - open_) / spread
+    outer = ndtr(beyond)
+    rises = spread * (beyond * outer + np.exp(-(beyond**2) / 2) / np.sqrt(2 * np.pi))  # a ramp that begins at the step
+    outer, rises = outer.mean(-1), rises.mean(-1)
+    return across, places, np.linalg.qr(np.stack([1 - outer, away - rises, outer, rises], -1))[0]
 
 
 def _either(one: Found, other: Found) -> Found:
@@ -351,12 +396,12 @@ def _flow(film: Film, local: np.ndarray, pose: Pose, speed: np.ndarray) -> np.nd
 
 def _in_time(
     film: Film, lines: Lines, pose: Pose, speed: np.ndarray, change: np.ndarray | None
-) -> tuple[Lines, np.ndarray]:
+) -> tuple[Lines, np.ndarray, np.ndarray]:
     """The samples where they are seen: each at the time at which its row was read, and halfway through its smear. What is straight has its
-    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower. A corner is hardly found
-    in a smear, nor is a crease among the pattern beside it: those come second, (N,) bool."""
+    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower. Second (N,) px, how far
+    each goes across itself. A corner is hardly found in a smear, nor is a crease among the pattern beside it: those come third, (N,) bool."""
     if not len(lines) or not (np.any(speed) or change is not None):
-        return lines, np.zeros(len(lines), bool)
+        return lines, np.zeros(len(lines)), np.zeros(len(lines), bool)
     flow = _flow(film, lines.local, pose, speed)
     bow = 0.0 if change is None else _flow(film, lines.local, pose, change)
     pixel = lines.pixel
@@ -371,7 +416,16 @@ def _in_time(
     open_ = np.linspace(-0.5, 0.5, 9) * exposure
     rim = across[:, None] * open_ - np.where(lost, 0, bend * along**2)[:, None] * open_**2 / 2
     faint = lines.crease & (np.abs(across) * exposure > FAINT)
-    return replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal), lost | faint
+    seen = replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal)
+    return seen, np.abs(across) * exposure, lost | faint
+
+
+def _behind(film: Film, i: str, f: int, lines: Lines, found: Found) -> np.ndarray:
+    """(N,) bool: the mask ends before the thing does, right where another one begins. A thing that stands in front of it hides so little there that
+    `_covered` does not see it."""
+    short = np.nan_to_num(found.offset) < -HIDDEN
+    next_to = lines.pixel + (np.nan_to_num(found.offset) + CLOSE)[:, None] * lines.normal
+    return short & np.any([film.shows(o.id, f, next_to) for o in film.masks.objects if o.id != i] or [False], 0)
 
 
 def _covered(film: Film, i: str, f: int, lines: Lines, by: By) -> np.ndarray:
