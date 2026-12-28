@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import real2sim
+from real2sim import cli
 from real2sim.cli import main
 from real2sim.contract import REGISTRY
 from real2sim.core import PROJECT, discover, stage
@@ -55,6 +56,21 @@ def test_run_and_show(toy: list[str], tmp_path: Path, capsys) -> None:
 
     assert main(["run", *toy, "--local", "--set", "make.x=1", "--from-scratch", "--until", "make"]) == 0
     assert "make  done" in capsys.readouterr().out
+
+
+def test_a_recipe_goes_by_its_name_and_a_run_ends_with_the_path_of_its_film(
+    write: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "PROJECT", tmp_path)
+    (tmp_path / "recipes").mkdir()
+    write('[steps.pair]\nuse = "toy.show"\n[results]\ncompare = "pair"\n', "recipes/short.toml")
+    assert main(["check", "short"]) == 0
+    assert "pair  toy.show" in capsys.readouterr().out
+    assert main(["run", "short"]) == 0
+    (folder,) = (tmp_path / "runs").iterdir()
+    assert capsys.readouterr().out.splitlines()[-1] == str(folder / "show.mp4")
+    assert main(["run", "shirt"]) == 2
+    assert "shirt is no file, and no recipe has that name; there are short" in capsys.readouterr().err
 
 
 def test_the_exit_status_says_what_happened(write: Callable[..., Path], capsys) -> None:

@@ -1,9 +1,0 @@
-# The domino with the first guess of the physics instead of the fit: a picture and a score even when the fit refuses.
-
-extends = "domino.toml"
-
-[steps.roll]
-inputs = { params = "prior" }
-
-[steps.physics]
-inputs = { params = false } # frictions x 1.5 are a control for a fit

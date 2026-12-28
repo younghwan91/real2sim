@@ -22,6 +22,7 @@ clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─►
 | `assets` | collision shapes, visual mesh, volume, inertia per kg, surface name; of a soft thing its nodes and cells | `register`, `shapes` |
 | `poses` | measured motion with full information per frame, NaN where not seen | `register`, `track` |
 | `tracks` | places on surfaces, followed through the pictures, with a sigma: how a thing without a pose moves | `points` |
+| `pull` | what one rope carries, read off its width: readings with their frames and sigmas; its stretch and length before the first contact | `track.band` |
 | `robot` | model, base pose, joint angles, commands (planned) | `robot` |
 | `params` | physical numbers with sigma, bounds, provenance | `sysid` |
 | `scene` | MJCF geometry, first state, driver motion; soft bodies and ropes | `scene` |
@@ -35,6 +36,7 @@ clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─►
 1. **Physics runs free.** `scene` holds the state at `t0` and the motion of `driver` objects only. A driver is moved by
    something outside the scene (the motor that turns the stick) and is not affected by it, but for a hand that lays something
    down (`/drivers/<id>:leads`). No other pose measured after `t0` may reach the engine. No weld, no replay, no switched-off gravity.
+   `pull` has seen the whole clip; `scene.build` takes two numbers from it, and these rest on the frames before the first contact alone.
 2. **The fit may look at the whole fit clip**, but its result is one constant set of numbers.
 3. **Held-out data.** A clip marked `holdout` may pass through `ingest`, `segment`, `register.place` and `track` with the
    camera, sizes and settings of the main clip. `scene.build` gets its start from `register.place`, which reads only the frames
@@ -184,6 +186,13 @@ every clip. Every other module copies the role from `masks`.
   the last frame that the scene may look at. An engine asks `Rope.next` where the upper end goes. The rope pulls and never pushes, and nothing else holds the thing. It holds a rigid thing at a `point`
   of that thing's frame, a soft one by a `patch` of nodes. How a hand does this belongs to one take: `/ropes/<id>:let_go` and `:stretch`
   replace the scene's values and do not go to another take.
+- **What a rope carries in the film** is a `Pull`. A rubber band that is let go gets wider, as its length to the power −0.48, so its width says
+  how long it is and its length how hard it pulls. No picture shows a mass, so all of it is in shares of the body's weight: `share` is the rope's,
+  `rest` what something else holds, which is more than what is missing while the body slows down. As long as nothing touches the body the rope
+  carries everything; these `free` frames are the zero and say how far it is `stretch`ed. A reading rests on its own `frames` and on the free ones,
+  on no others, so that a reader who may not look beyond a frame leaves out the readings that end later. Three of them read it: `scene.build`
+  takes `stretch` and `length`; `sysid.soft` takes `rest` as a scale, in newtons by the mass in its parameters, and `lag`, what rubber keeps to itself
+  while it gets shorter; `sysid.priors` takes the last `share` for `/ropes/<id>:let_go`, for by then the hand has come to a stop.
 - A fit may move a thing as a `driver` along the way that was measured, to ask what a soft thing pushes back with:
   `Rollout.driver_force` is the sum of the contact forces on it. That is a question to the material, never a result: in what is judged,
   the thing is `dynamic`.

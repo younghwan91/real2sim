@@ -1,32 +1,40 @@
 # Build page: the domino and the pillow
 
-Goal: `r2s run recipes/domino.toml` turns one real video into `compare.mp4` (real and simulated side by side), a report with
-picture, physics and speed numbers, and a scene that can be run again. `recipes/pillow.toml` does the same for a thing that bends. Most of this page was
-written for the domino, the first clip; what holds for the pillow says so. Formats: `docs/contract.md`.
+Goal: `r2s run domino` turns one real video into `show.mp4`, a film for people that shows the recording and the simulation side by side and then in one picture, and into
+a scene that can be run again. `r2s run pillow` does the same for a thing that bends. Most of this page was written for the domino, the first clip; what holds for
+the pillow says so. Formats: `docs/contract.md`.
 
 Words used here. A **take** is one recording; the scene was filmed twice. The **driver** is a thing moved from outside, here the stick. The **plate**
 is the picture of the empty scene. The **stage** is the folder `runs/stage/` with stored results. A **gate** is a limit a result has to keep. The
 **exam** is the scoring of take 2. The **pick** is the technology chosen for a function.
 
+## Recipes
+
+`r2s run WHAT` takes the name of a recipe, its file, or a video. It fetches the clips that the recipe names, and its last line is the path of the film. What is done
+with a clip and what the clip is are two files; `recipes/toy.toml` explains the format.
+
+- **A chain** in `recipes/chains/` holds the steps and asks in words for what they have to be told: `rigid.toml` for things on a table that a turning stick tips over,
+  `soft.toml` for a weight let down on something soft.
+- **The recipe of a clip** extends a chain, brings the things and the video, and answers each question once.
+- **The scores** are a recipe on top of the clip's: they ask the engine up to ten times more, and nobody needs them for the film.
+
+| Recipe | What it is | Needs beside a clone |
+|---|---|---|
+| `offline` | the drawn domino in 20 seconds, with stand-ins for everything slow; every test run does it | nothing |
+| `synthetic-soft` | a weight let down on a drawn pillow, moved by MuJoCo | a small file: `uv run r2s fetch mock-pillow` |
+| `domino`, `domino-score` | the first clip; its scores, and take 2 predicted from its first 81 frames | a Modal account |
+| `pillow`, `pillow-score` | the second clip; its scores | the account, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
+| `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
+| `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
+| `pillow-drop-score` | a sealed prediction beside its film | the account |
+| `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
+
+`.github/workflows/first.yml` tries this on every push to a release branch. The other recipes read results from the stage, which is not in the repository.
+
 ## Areas and modules
 
 One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. † marks what is not in the
 repository yet. What is there has not all been proven: see "Merged, not proven".
-
-**What a fresh clone can do** (tried by `.github/workflows/first.yml` on every push to a release branch):
-
-| Recipe | Lacks |
-|---|---|
-| `offline.toml` | nothing |
-| `synthetic-soft.toml`, a weight let down on a drawn pillow | a small file: `uv run python scripts/dev/fetch_clip.py mock-pillow` |
-| `synthetic.toml`; `bench.toml`, with the recordings that `uv run python -m real2sim.bench.fetch` brings | a Modal account |
-| `domino.toml`, `domino-prior.toml`, `segment.toml` | the account and the clip, `fetch_clip.py --held-out physiq-block-domino`. They start a prediction from the first 81 frames of take 2; without `--held-out` take 2 stays away, as the exam of the clip |
-| `pillow.toml` | the account, `fetch_clip.py physiq-weight-on-pillow`, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
-| `mock-pillow.toml`, the same steps on the drawn pillow | the account, `fetch_clip.py mock-pillow` and the weights of Memor |
-| `pillow-drop-score.toml` | the account and `fetch_clip.py physiq-ball-and-block-fall` |
-
-`r2s check` accepts all of these as soon as the files are there. `toy.toml` only explains the format. `pillow-drop.toml` reads a table of numbers from the stage, and all other
-recipes try one area on results there; the stage is not in the repository.
 
 | Area | Modules (inputs → outputs) |
 |---|---|
@@ -35,7 +43,7 @@ recipes try one area on results there; the stage is not in the repository.
 | `strong` | models whose makers give out the weights by hand. `strong.sam31.track`: `clip` → `masks`, in the place of `segment.track`, also by words; `strong.sam3d.whole`: `clip`, `masks`, `camera` → `assets`, `poses` of one thing, its back imagined; `strong.memor` for `geometry.start`. `python -m real2sim.strong.probe` says which of them your account may use, `python -m real2sim.strong.fetch` brings the weights once |
 | `geometry` | a first camera for scenes with few boxes or none. `geometry.start` (Memor; `geometry.start_pi4` asks pi4): `clip`, optional `masks` → `camera`, a guess with its point map and sigmas. `geometry.refine`: `clip`, `camera`, optional `masks` → `camera` after the straight lines and round rims of the picture, or a refusal |
 | `register` | `register.solve`: `clip`, `masks`, optional `first` → `camera`, `assets` (blocks, stick; `wall` and `disc` as background), `poses`. `first` is a camera to start from; it counts only while the blocks, asked without it, agree within 3 sigmas; `register.place`: held-out `clip`, `masks` + `camera`, `assets`, `poses` of the main take → `poses` (blocks and stick, frames 0–80 only) |
-| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things |
+| `track` | `track.poses`: `clip`, `masks`, `camera`, `assets`, `poses` of `register` → `poses` of every frame. Exposure and readout have to be given. For a scene in which something hangs: `track.place`: `clip`, `masks`, `camera`, `assets`, `poses` of the lying things → `poses` up to the frame `last`, none after it is read; `track.hanging`: the same → the hanging thing in all frames, for the fit and the score, never for the start; `track.tie`: `tracks`, `camera`, `assets`, `poses` → `tracks` tied to the nodes of the soft things; `track.band`: `clip`, `masks`, `camera`, `assets`, `poses` of `track.hanging` → `pull`: what the rubber band above the thing carries, read off its width |
 | `points` | `points.track`: `clip`, `masks` → `tracks`: marked places on the surface of things, in every frame with a sigma of its own. `points.robotracker` and `points.lucas_kanade` do the same with other trackers |
 | `scene`, `engines/mujoco` | `scene.build`: `camera`, `assets`, `poses` → `scene`; `engines.mujoco.rollout`: `scene`, `params` → `rollout`, with soft solids and ropes as well |
 | `softshape` | pillows, the weight above them and the room around them. `softshape.build`: `clip`, `masks`, `camera` → `camera`, `assets`, `poses`, from one still picture and a few frames before the contact; the recipe says from how large panels a pillow was sewn. `softshape.fill`: `assets` → `assets` with the filling cut anew |
@@ -44,14 +52,14 @@ recipes try one area on results there; the stage is not in the repository.
 | `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
-| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
+| `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. With the optional `pull`, `sysid.priors` knows the share at which the hand stops and `sysid.soft` has a scale in newtons; `scene.build` takes the band's stretch and length from it. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
 | `render` | `render.skin`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `appearance`: what moves is painted with pictures of it from before the event; `render.frames`: `assets`, `camera`, `appearance`, `rollout` → `frames`; `mode = "full"` draws table and wall as well, without a pixel of the video; public `layers()`, `fit_paint()` |
 | `plate` | `plate.build`: `clip`, `masks` → `appearance` (plate, camera profile). Behind things that lie in the picture to the end the wall is taken as bright as when nothing shades it; `leave_out` names boxes in which something has no mask; `plate.regain`: held-out `clip`, `masks`, `appearance` → `appearance` (three colour gains, nothing else) |
 | `light` | `light.fit`: `clip`, `masks`, `camera`, `assets`, `poses`, `appearance` → `assets`, `appearance`. With two still windows, before and after the event, or with one, for a clip whose things never leave the picture: then something rigid has to throw a shadow on the scenery behind it, or it refuses (`no_shadow`) |
 | `evaluate` | `evaluate.physics`, `evaluate.look`, `evaluate.speed`, `evaluate.compare`, `evaluate.audit`, `evaluate.summary` → `report`; `evaluate.bends`: `rollout`, `clip`, `masks`, `poses`, `camera`, `assets`, and `tracks`, `scene`, `params` when they are there → `report`: a thing that bends beside the film; `evaluate.cloth`: `frames`, `rollout`, `clip`, `masks`, `camera`, `assets`, `poses`, and `scene` when it is there → `report`: how it looks beside the film; `evaluate.film`: `frames`, `clip` → `clip`, so that masks and tracks can be made of a render |
 | `judge` | `judge.sheets`: `clip`, `masks`, `frames` of one or two takes → picture pairs for ten judges and a sealed `key`; `judge.read`: pairs, `key`, answers → `report`; `judge.viewer_video`: ten numbered pairs in two minutes, for a person; the steps between them: `recipes/judge.toml` |
 | `shapes` | `shapes.dress`: `clip`, `masks`, `camera`, `assets`, `poses` of `track` → `assets` (`visual` and `texture` of one stick that turns on a disc, with the tape that the recipe describes); later `shapes.generate` †: objects that are no simple shape → `assets` |
-| `intake` | `r2s new VIDEO`: a bare video → recipe draft, facts, picture sheet, or a refusal that says what to film instead. `known_sizes.toml`: sizes of common things with their sources, to copy from; the agent's page `docs/new-clip.md` † |
+| `intake` | `r2s new VIDEO`: a bare video → a draft of its recipe on `chains/rigid.toml`, facts, picture sheet, and a list of what nobody can tell without looking at the pictures; or a refusal that says what to film instead. `r2s run VIDEO` begins with it. `known_sizes.toml`: sizes of common things with their sources, to copy from |
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds. `python -m real2sim.bench.soft ENGINE SCENE` does the same for soft things: MuJoCo here, SuperDex, Newton and ZOZO's solver in containers |
 | `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
@@ -60,22 +68,23 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
 
 ## Wiring
 
-`recipes/domino.toml` is the reference; this is what is easy to get wrong.
+`recipes/chains/rigid.toml` is the reference; this is what is easy to get wrong.
 
-- **Assets are made three times**: `register` → `shapes.dress` → `light`. The later two change `visual`, `texture` and mesh files only; frame,
+- **Assets are made three times**: `register` → `shapes.dress`, a step that the domino adds for its stick → `light`. The later two change `visual`, `texture` and mesh files only; frame,
   collision, volume, inertia and surface stay as `register` made them. `render` reads the last ones, everything else (`track`, `scene`, `sysid`,
   engines, `evaluate.physics`) reads `register`'s, so a new look never reruns the physics.
 - **Poses**: `scene` reads `register`'s in take 1 and `register.place`'s in take 2, so both takes start from the same estimator. `track` feeds the
   fit, the look and the evaluation, never the start.
-- **Take 2 is cut before anything else sees it**: `start2` = `ingest.clip` of take 2, frames 0–80 only → `masks2` → `place2` → `scene2`, and
-  `plate.regain`. The whole take appears only in the exam recipe, so by ancestry no later frame reaches the engine. The scene still lasts 8 s: its
-  clock is the camera of take 1.
+- **Take 2 is cut before anything else sees it**: `start2` = `ingest.clip` of take 2, frames 0–80 only → `masks2` → `place2` → `scene2` in
+  `domino-score.toml`, and `plate.regain`. The whole take appears only in the exam recipe, so by ancestry no later frame reaches the engine. The scene still lasts
+  8 s: its clock is the camera of take 1.
 - **Params**: `rollout` of take 1 reads `fit.params`, of take 2 `fit.shared`.
 - **Take 2 will be scored by a recipe of its own**, `recipes/domino-exam.toml`, which is not in the repository yet: frames, comparison, physics, look, audit
-  and summary of take 2. `domino.toml` ends for take 2 at the rollout and `evaluate.preflight`, which refuses a broken prediction (the driver touches
+  and summary of take 2. `domino-score.toml` ends for take 2 at the rollout and `evaluate.preflight`, which refuses a broken prediction (the driver touches
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
 - **The gates' sha256** goes into `evaluate` as a param, so that a changed gate never reuses an old verdict.
-- Frame numbers that belong to this clip (0–80, 4–80, 160–239, 215–239) are params in the recipe, never defaults in code.
+- **Frame numbers belong to a clip** (0–80, 4–80, 160–239): they are facts in its recipe, never defaults in code. Some steps count [first, last], others
+  [first, stop); the words under `[asks]` say which. One window serves both where a frame more or less does no harm.
 - **Three licences reach the results.** What comes out of `points.track` (CoWTracker2), `geometry.start` (Memor) and `geometry.start_pi4`, and whatever is
   fitted or filmed with it, is for noncommercial research only. `r2s run` says so in its last lines. For a free chain change two steps: `points.robotracker`
   follows the places, and the camera comes from boxes of known size (`register.solve`) or is made by hand. No module here reads it off a single
@@ -122,9 +131,9 @@ track, and a look put together by a script. It was not drawn again.
   real clip, and only its shadows are tested against a known truth.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
-  `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps that ask SuperDex again for the
-  scores, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 4 minutes in five containers
-  with a graphics card for the pictures, and more than an hour for the scores. The fine folds of the cloth are no part of it: `bench/soft` presses them
+  `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps of `pillow-score.toml` that ask SuperDex
+  again, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine and 4 minutes in five containers
+  with a graphics card for the pictures; the scores take more than an hour. The fine folds of the cloth are no part of it: `bench/soft` presses them
   afterwards, 5 minutes on a graphics card.
 - `fall.predict` made the sealed runs below with an earlier adapter of SuperDex. With the one that is here it has run on a small drawn pillow only: with even steps its loop
   gives the adapter's own run back, to 0.01 mm (`tests/engines_superdex/test_superdex_fall.py`).
@@ -298,13 +307,14 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 | `register.fit`: residuals and solver for a known body in a picture | register | track |
 | `track.rim`: `form_of(mesh)`, `rim(form, camera, pos, quat)`: the visible outline of any closed mesh and the pixels it covers; `through(form, camera, pos, quat, pixel)`: the place of its surface that a pixel shows | track | whoever measures an outline |
 | `track.hanging`: `Film`, `fit`, `halfway`; `track.tie`: `tie`, `wanders` | track | — |
+| `scene.hang`: `body`: which rope holds which thing; `held`: the bar it lies around | scene | track |
 | `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
 
 ## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
 
 The `source` lines of `gates.toml` name working papers that are not published. The file stays as it was written, because its sha256 shows that no
-limit moved: `sha256sum src/real2sim/evaluate/gates.toml` and the number in `recipes/domino.toml` are the same.
+limit moved: `sha256sum src/real2sim/evaluate/gates.toml` and the number in `recipes/domino-score.toml` are the same.
 
 Take 1 is reported as fitted. **The test is take 2**, predicted with the numbers fitted on take 1. Timing alone proves
 nothing (15–35 % of random physics passes it), so the resting picture counts too.
@@ -325,7 +335,7 @@ over the moving frames next to real against real (about 11–13 px rms) and to a
 the unfitted first guess and of the fit with both frictions × 1.5, render time per frame, the whole time from video to result, how many
 numbers were fitted. Every score on take 2 is counted; at most three.
 
-`evaluate.audit` checks for short cuts, in `domino.toml` and `pillow.toml`. It runs the engine again and compares every sample; it tracks the rendered frames and
+`evaluate.audit` checks for short cuts, in `domino-score.toml` and `pillow-score.toml`. It runs the engine again and compares every sample; it tracks the rendered frames and
 compares them with the rollout; it renders with all things hidden and finds no block; it refits the driver on frames 4–80; it
 sends real frames through the same picture path and gets them back unchanged.
 
@@ -389,8 +399,7 @@ had 11 and 15.
   before, and the engine takes the same share every time. This film cannot tell what is missing: that a faster press loses more, or that the first press does.
 - The rest of this take has been seen now and cannot be a test again. Take 2 has not been opened.
 
-`recipes/pillow-drop.toml` makes such a file, and `recipes/pillow-drop-score.toml` holds the sealed one against the film; both come with
-`fetch_clip.py physiq-ball-and-block-fall`. What was known, what was assumed and what might go wrong stood in it before the score.
+`recipes/pillow-drop.toml` makes such a file, and `recipes/pillow-drop-score.toml` holds the sealed one against the film and fetches both. What was known, what was assumed and what might go wrong stood in it before the score.
 
 ## When a pick has lost
 

@@ -3,7 +3,7 @@
 The pillow stays what it is, cloth that gathers but hardly stretches, stuffed, heavy, on a table (`sewn.Cushion`). What one picture
 shows of it pulls like weak springs: the seam onto the line of the piping, the rim of the shape onto the outline of the mask, the visible cloth towards
 the point map. What the picture does not show follows from the cloth and its filling. Pillows that lie beside each other press on each
-other; nothing goes through the table, the wall or another thing.
+other; nothing goes through the table or another thing.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ class Evidence:
         default_factory=dict
     )  # 0 front left, 1 front right: where that corner is seen
     points: np.ndarray | None = None  # (H, W, 3) m, world: the point map on the working grid, NaN where it says nothing
-    wall: float = np.inf  # m: nothing lies further ahead (world y) than this
     touched: np.ndarray | None = (
         None  # (3,) m, world: a place on top of the cloth, known because something touched it there
     )
@@ -239,7 +238,6 @@ def _terms(shape: Sewn, see: Evidence, camera: Camera, pull: Pull, reach: float,
         terms.append(_held_at(shape, see.touched, pull.touched))
     if see.wished is not None:
         terms.append(_wished(see.wished, pull.wished))
-    terms.append(_before(see.wall, pull.hard))
     terms += [_outside(x, body, pull.hard) for body in see.beside]
     return terms
 
@@ -289,15 +287,6 @@ def _wished(wished: tuple[np.ndarray, np.ndarray, np.ndarray], weight: float) ->
         off = ((x[i] - place) * normal).sum(1)
         grad[i] += (weight * off)[:, None] * normal
         return float(0.5 * weight * (off**2).sum())
-
-    return term
-
-
-def _before(wall: float, hard: float) -> Term:
-    def term(x: np.ndarray, grad: np.ndarray) -> float:
-        off = np.maximum(x[:, 1] - wall, 0)
-        grad[:, 1] += hard * off
-        return float(0.5 * hard * (off**2).sum())
 
     return term
 
