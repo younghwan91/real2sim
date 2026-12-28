@@ -34,7 +34,9 @@ def pretend(runs: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[f
 
     def last(seconds: float) -> None:
         monkeypatch.setattr(
-            jobs, "_command", lambda recipe, name: [sys.executable, str(PRETENDED), str(runs / name), str(seconds)]
+            jobs,
+            "_command",
+            lambda recipe, name, more: [sys.executable, str(PRETENDED), str(runs / name), str(seconds)],
         )
 
     yield last
@@ -179,7 +181,9 @@ def test_a_run_that_never_began_says_so(
     page: TestClient, runs: Path, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pretend(0)
-    monkeypatch.setattr(jobs, "_command", lambda recipe, name: [sys.executable, "-c", "raise SystemExit('no network')"])
+    monkeypatch.setattr(
+        jobs, "_command", lambda recipe, name, more: [sys.executable, "-c", "raise SystemExit('no network')"]
+    )
     job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
     until(lambda: jobs.running(runs) is None)
     [state] = [

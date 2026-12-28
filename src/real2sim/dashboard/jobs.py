@@ -22,7 +22,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -48,13 +48,21 @@ def start(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
     return {"id": job}
 
 
-def begin(runs: Path, recipe: Path, most: float | None, draft: str | None = None) -> str:
-    """The run of any recipe, one at a time in each folder of runs. `most` is what was `agreed`."""
+def first(runs: Path) -> str:
+    """The scene of somebody who has none: the drawn film that needs nothing and costs nothing. Larger than for the tests, because here the
+    film is what counts, and only as far as the film."""
+    return begin(
+        runs, PROJECT / "recipes" / "offline.toml", None, more=("--set", "truth.size=[960, 540]", "--until", "compare")
+    )
+
+
+def begin(runs: Path, recipe: Path, most: float | None, draft: str | None = None, more: Sequence[str] = ()) -> str:
+    """The run of any recipe, one at a time in each folder of runs. `most` is what was `agreed`, `more` what `r2s run` is told besides."""
     now = datetime.datetime.now(datetime.UTC)
     job = f"{recipe.stem}-{now.strftime('%Y%m%dT%H%M%S.%f')[:-3]}Z"
     about = {"recipe": recipe.stem, "draft": draft, "at_most_usd": most, "started": now.isoformat(timespec="seconds")}
     with _asking, _lock(runs) as lock:
-        process = _begin(runs, job, recipe, most, lock.fileno())
+        process = _begin(runs, job, _command(recipe, job, more), most, lock.fileno())
         _write(runs / job / "job.json", about | {"pid": process.pid})
         lock.truncate(0)
         lock.write(job)
@@ -78,14 +86,14 @@ def _lock(runs: Path) -> Iterator[TextIO]:
         yield lock
 
 
-def _begin(runs: Path, job: str, recipe: Path, most: float | None, lock: int) -> subprocess.Popen:
+def _begin(runs: Path, job: str, command: list[str], most: float | None, lock: int) -> subprocess.Popen:
     """The run, behind everything else on this computer and in a session of its own, for Ctrl-C on the server is not meant for it. It takes
     the open file of the lock along."""
     (runs / job).mkdir()
     with open(runs / job / "output.log", "wb") as output:
         streams = {"stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
         its = {"cwd": PROJECT, "env": surroundings(runs, job, most), "start_new_session": True, "pass_fds": [lock]}
-        return subprocess.Popen(["nice", *_command(recipe, job)], **streams, **its)
+        return subprocess.Popen(["nice", *command], **streams, **its)
 
 
 def running(runs: Path) -> str | None:
@@ -152,9 +160,9 @@ def surroundings(runs: Path, job: str, most: float | None) -> dict[str, str]:
     return os.environ | {"R2S_RUNS": str(runs.resolve()), "R2S_SPEND": job, "R2S_SPEND_AT_MOST": str(most or 0)}
 
 
-def _command(recipe: Path, job: str) -> list[str]:
+def _command(recipe: Path, job: str, more: Sequence[str]) -> list[str]:
     r2s = "import sys; from real2sim.cli import main; sys.exit(main())"
-    return [sys.executable, "-c", r2s, "run", str(recipe), "--into", job]
+    return [sys.executable, "-c", r2s, "run", str(recipe), "--into", job, *more]
 
 
 def _recipe(body: dict[str, Any]) -> Path:

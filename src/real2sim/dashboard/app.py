@@ -90,10 +90,10 @@ async def _fetch_libraries(app: Starlette) -> None:
 
 
 async def first_scene() -> None:
-    """Who starts for the first time finds a scene on its way: the one that costs nothing and needs nothing."""
+    """Who starts for the first time finds a scene on its way."""
     if not await asyncio.to_thread(scenes.listed, runs()):
         with contextlib.suppress(Trouble):  # somebody else has just started one
-            await asyncio.to_thread(jobs.start, runs(), {"scene": "offline"})
+            await asyncio.to_thread(jobs.first, runs())
 
 
 async def _make_films() -> None:
