@@ -1,0 +1,116 @@
+// While a scene is made: the newest picture on the stage, the steps in plain words beside it, how long it still takes and what it has cost. Whoever leaves
+// finds it again as it is then.
+
+import { html } from "htm/preact";
+import { useEffect, useState } from "preact/hooks";
+import { listen, send } from "../../api.js";
+import { go, say, t, useAnswer } from "../../state.js";
+import { Button, Dialog, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
+import { dollars } from "../../ui/spend.js";
+import { Steps } from "./draft.js";
+
+/** @typedef {import("../../api.js").Say} Say */
+/** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
+ *   picture: boolean, expected_s: number}} Step */
+/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null,
+ *   trouble: {code: string, step: string | null, say: Say, next: Say, ask: string | null, detail: string} | null, steps: Step[]}} Told */
+
+const SIGNS = /** @type {Record<string, import("../../ui/icon.js").IconName>} */ ({ done: "check", kept: "check", refused: "alert", failed: "alert" });
+
+/** @param {{id: string}} props */
+export function JobView({ id }) {
+  const [its, setIts] = useState(/** @type {Told | null} */ (null));
+  const [silent, setSilent] = useState(false);
+  const [looked, setLooked] = useState(/** @type {string | null} */ (null)); // the step whose picture somebody has asked for
+  const { trouble } = useAnswer(`jobs/${id}`);
+  useEffect(() => listen(`jobs/${id}/events`, setIts, setSilent), [id]);
+  if (trouble) return html`<${Lost} trouble=${trouble}><${Button} to="/">${t("common.home")}<//><//>`;
+  if (!its) return html`<${Waiting} what=${t("make.asking_run")} />`;
+
+  const pictured = its.steps.filter((step) => step.picture);
+  const shown = pictured.find((step) => step.step === looked) ?? pictured.at(-1);
+  const running = its.steps.filter((step) => step.state === "running");
+  return html`
+    <${Steps} here="make" />
+    <div class="make-draft">
+      <div class="stage make-stage">
+        ${its.scene
+          ? html`<video src=${`/api/scenes/${its.scene}/preview.mp4`} autoplay muted loop playsinline aria-label=${t("make.finished")}></video>`
+          : shown
+            ? html`<img key=${shown.step} src=${`/api/jobs/${id}/${shown.step}.jpg`} alt=${say(shown.say)} /><span class="stage-tag">${say(shown.say)}</span>`
+            : html`<${Waiting} what=${t("make.first_step")} />`}
+      </div>
+      <aside class="make-beside">
+        ${its.state === "running" && html`<${Going} id=${id} its=${its} running=${running} silent=${silent} />`}
+        ${its.state === "done" && html`
+          <section class="make-open"><h2>${t("make.finished")}</h2><p>${t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) })}</p>
+            <div class="acts"><${Button} kind="main" to=${`/scene/${its.scene}/compare`}>${t("make.look_at_it")}<//></div>
+          </section>
+        `}
+        ${its.trouble && html`<${Ended} its=${its} />`}
+        <ol class="make-run">
+          ${its.steps.map((step) => html`<li key=${step.step} class=${step.state}><${Row} step=${step} here=${shown?.step === step.step && !its.scene} onLook=${() => setLooked(step.step)} /></li>`)}
+        </ol>
+      </aside>
+    </div>
+  `;
+}
+
+/** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, running: Step[], silent: boolean}} props */
+function Going({ id, its, running, silent }) {
+  const [asked, ask] = useState(false);
+  const left = its.left_s ?? 0;
+  const stop = () => {
+    ask(false);
+    send(`jobs/${id}/stop`);
+  };
+  return html`
+    <section class="make-open">
+      <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("make.starting")}</h2>
+      <progress aria-label=${t("make.how_far")} max="1" value=${its.seconds / Math.max(its.seconds + left, 1)}></progress>
+      ${running.map((step) => html`<p key=${step.step}>${say(step.now)}</p>`)}
+      ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}
+      <p><small>${its.usd > 0 ? t("make.spent", { usd: dollars(its.usd) }) : ""} ${t("make.leave")}</small></p>
+      <div class="acts"><${Button} icon="stop" onPress=${() => ask(true)}>${t("make.stop")}<//></div>
+      ${asked && html`
+        <${Dialog} title=${t("make.stop_title")} onClose=${() => ask(false)}
+          actions=${html`<${Button} onPress=${() => ask(false)}>${t("make.go_on")}<//><${Button} kind="main" onPress=${stop}>${t("make.stop")}<//>`}>
+          <p>${t("make.stop_what")}</p>
+        <//>
+      `}
+    </section>
+  `;
+}
+
+/** It ended without a scene: why, and the way back to the answer that can change it, or on from where it stopped. @param {{its: Told}} props */
+function Ended({ its }) {
+  const { trouble, draft } = its;
+  if (!trouble) return null;
+  const film = trouble.ask === "video";
+  return html`
+    <${Note} kind="bad">
+      <p><strong>${say(trouble.say)}</strong></p>
+      <p>${say(trouble.next)}</p>
+    <//>
+    <div class="acts">
+      ${draft && trouble.ask && !film && html`<${Button} kind="main" to=${`/new/${draft}?ask=${trouble.ask}`}>${t("make.to_answer")}<//>`}
+      ${draft && !trouble.ask && html`<${Button} kind="main" onPress=${() => go(`/new/${draft}?ask=make`)}>${t("make.go_on")}<//>`}
+      ${film && html`<${Button} kind="main" to="/new">${t("make.another_video")}<//>`}
+      ${draft && film && html`<${Button} to=${`/new/${draft}`}>${t("make.answers")}<//>`}
+    </div>
+    ${trouble.detail && html`<details class="make-exact"><summary>${t("make.exactly")}</summary><p lang="en">${trouble.detail}</p></details>`}
+  `;
+}
+
+/** One step. With a picture it can be pressed. @param {{step: Step, here: boolean, onLook: () => void}} props */
+function Row({ step, here, onLook }) {
+  const sign = step.state === "running" ? html`<span class="spin"></span>` : SIGNS[step.state] ? html`<${Icon} name=${SIGNS[step.state]} />` : html`<i></i>`;
+  const time = step.state === "done" ? timeOf(step.seconds) : step.state === "kept" ? t("make.kept") : "";
+  const inside = html`${sign}<span>${say(step.say)}</span><small>${time}</small>`;
+  return step.picture
+    ? html`<button type="button" aria-pressed=${here} onClick=${onLook}>${inside}</button>`
+    : html`<div>${inside}</div>`;
+}
+
+/** @param {number} seconds */
+const timeOf = (seconds) => (seconds < 60 ? t("unit.s", { n: Math.max(1, Math.round(seconds)) }) : t("unit.min", { n: Math.round(seconds / 60) }));

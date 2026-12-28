@@ -32,16 +32,16 @@ PICTURES = 240  # of a clip that is not here yet
 CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
 
 EMPTY: dict[str, Any] = {
-    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "trouble": None, "steps": []
+    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "trouble": None, "steps": []
 }  # fmt: skip
 
 
 def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dict[str, Any]:
     """Everything the page shows about the run in this folder."""
-    record = _read(folder / "run.json")
+    record, draft = _read(folder / "run.json"), (_read(folder / "job.json") or {}).get("draft")
     if record is None:
         trouble = None if alive else says.ended("never_began", _last_words(folder))
-        return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble}
+        return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble, "draft": draft}
     began = datetime.datetime.fromisoformat(record["started"])
     passed = ((now or datetime.datetime.now(datetime.UTC)) - began).total_seconds()
     pictures_of_clip, needs = _length(folder), _needs(record)
@@ -62,6 +62,7 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
         "seconds": round(passed if alive else record.get("seconds", 0.0), 1),
         "left_s": _left(needs, steps) if alive else None,
         "scene": folder.name if state == "done" else None,
+        "draft": draft,
         "trouble": trouble and {key: value for key, value in trouble.items() if key != "state"},
         "steps": steps,
     }

@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .. import names
 from . import recipes, says, takes
 from .answers import Answers
 
@@ -144,7 +145,8 @@ def _thing(folder: Path, answers: Answers, thing: Found) -> Found:
             "comes_later",
         )
     }
-    return its | {"say": answers.label(thing["id"]), "picture": _picture(folder, thing)}
+    called = names.thing(thing["colour"])  # before anybody has said what it is
+    return its | {"say": answers.label(thing["id"]), "called": called, "picture": _picture(folder, thing)}
 
 
 def _piece(folder: Path, piece: Found) -> Found:

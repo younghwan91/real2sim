@@ -134,17 +134,29 @@ class Answers:
     # --- the questions --------------------------------------------------------------------------------
 
     def questions(self) -> list[dict[str, Any]]:
-        """In the order in which they are asked."""
+        """In the order in which they are asked, each with its answer, or the guess, in one line."""
         if self.refused:
             return []
-        made = [_question("things", self.said.get("things", {}).get("right", False))]
+        count, pushed = len(self.things), [thing for thing in self.things if thing["role"] == "driver"]
+        right = self.said.get("things", {}).get("right", False)
+        made = [_question("things", right, {"en": f"{count} things", "ko": f"물건 {count}개"})]
         for head in dict.fromkeys(self.like.values()):
             made += self._of_a_kind(head)
-        if any(thing["role"] == "driver" for thing in self.things):
-            made.append(_question("starter", "starter" in self.said, answer=self.starter))
-        made.append(_question("ground", "ground" in self.said, answer=self.ground))
+        if pushed:
+            its = self.starter
+            line = _line_of(common.PUSHERS[its["kind"]], common.of_material(its["material"]))
+            made.append(_question("starter", "starter" in self.said, line, answer=its))
+        ground = self.ground
+        behind = [{"en": "with a wall behind", "ko": "뒤에 벽 있음"}] if ground["wall"] else []
+        line = _line_of(common.of_material(ground["material"]), *behind)
+        made.append(_question("ground", "ground" in self.said, line, answer=ground))
         if self.found["rest"] is None or self.found["still"] is None:
-            made.append(_question("when", "when" in self.said, answer=self.when))
+            times = [frame / self.found["fps"] for frame in self.when.values() if frame is not None]
+            line = {
+                "en": " and ".join(f"{time:.1f} s" for time in times),
+                "ko": ", ".join(f"{time:.1f}초" for time in times),
+            }
+            made.append(_question("when", "when" in self.said, line, answer=self.when))
         return made
 
     def _of_a_kind(self, head: str) -> list[dict[str, Any]]:
@@ -152,9 +164,18 @@ class Answers:
         named = self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
         known = named and size is not None and size["by"] != "line"
+        called = _line_of(_both(what["name"]), common.of_material(what["material"]))
+        long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
         return [
-            _question(f"what.{head}", named, answer=what, names=names, **its),
-            _question(f"size.{head}", known, answer=size, sizes=common.sizes(*seen)[:SUGGESTED], **its),
+            _question(f"what.{head}", named, called, answer=what, names=names, **its),
+            _question(
+                f"size.{head}",
+                known,
+                {"en": long, "ko": long},
+                answer=size,
+                sizes=common.sizes(*seen)[:SUGGESTED],
+                **its,
+            ),
         ]
 
     def open(self) -> str | None:
@@ -182,8 +203,13 @@ class Answers:
         return Scene(made, still=(0, when["still"] or 0), rest=rest)
 
 
-def _question(name: str, answered: bool, **its: Any) -> dict[str, Any]:
-    return {"id": name, "answered": bool(answered), **its}
+def _question(name: str, answered: bool, said: dict[str, str], **its: Any) -> dict[str, Any]:
+    return {"id": name, "answered": bool(answered), "said": said, **its}
+
+
+def _line_of(*parts: dict[str, str]) -> dict[str, str]:
+    line = {language: ", ".join(part[language] for part in parts) for language in ("en", "ko")}
+    return line | {"en": line["en"][:1].upper() + line["en"][1:]}
 
 
 def _is_doubt(found: Found) -> bool:

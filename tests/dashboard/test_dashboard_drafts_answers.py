@@ -82,6 +82,20 @@ def test_one_question_after_the_other_is_settled(found: dict[str, Any]) -> None:
     assert opened == ["things", "what.purple", "size.purple", "starter", "ground", None]
 
 
+def test_each_answer_can_be_said_in_one_line(found: dict[str, Any]) -> None:
+    lines = {
+        q["id"]: q["said"] for q in said(found | {"rest": None}, *ALL, {"when": {"still": 81, "rest": 156}}).questions()
+    }
+    assert lines == {
+        "things": {"en": "7 things", "ko": "물건 7개"},
+        "what.purple": {"en": "Wooden block, painted wood", "ko": "나무 블록, 칠한 나무"},
+        "size.purple": {"en": "7.5 × 2.5 × 1.5 cm", "ko": "7.5 × 2.5 × 1.5 cm"},
+        "starter": {"en": "Stick on a turntable, bare wood", "ko": "회전판 위의 막대, 칠하지 않은 나무"},
+        "ground": {"en": "Smooth coated board, with a wall behind", "ko": "매끈하게 코팅된 판, 뒤에 벽 있음"},
+        "when": {"en": "2.7 s and 5.2 s", "ko": "2.7초, 5.2초"},
+    }
+
+
 def test_an_answer_can_be_changed_and_taken_back(found: dict[str, Any]) -> None:
     its = said(found, *ALL, {"ground": {"material": "glass", "wall": False}})
     assert its.ground == {"material": "glass", "wall": False}
