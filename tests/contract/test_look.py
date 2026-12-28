@@ -224,3 +224,14 @@ def test_a_floor_mirrors_only_where_it_shines():
     nothing, one = np.zeros((4, 8, 3), np.float32), np.ones((4, 8, 3), np.float32)
     now = look.Layers(nothing, np.zeros((4, 8), np.float32), one, one, 0.2 * one, 0.05 * one)
     np.testing.assert_allclose(look.behind(now, made)[0, [0, 7], 0], [0.35, 0.5], rtol=1e-5)
+
+
+def test_light_from_below_a_glass_floor_knows_no_shadow():
+    """The lamps of a pit stay where they are while a car passes over them; beside them the floor gets its shadow."""
+    plate, own = np.full((4, 8, 3), 0.5, np.float32), np.zeros((4, 8), np.float32)
+    own[:, :4], own[:, 4:6] = 1.0, 0.5
+    made = Appearance(plate=plate, plate_count=np.ones((4, 8), int), own=own)
+    nothing, one = np.zeros((4, 8, 3), np.float32), np.ones((4, 8, 3), np.float32)
+    now = look.Layers(nothing, np.zeros((4, 8), np.float32), 0.2 * one, one, 0.1 * one, nothing)
+    np.testing.assert_allclose(look.behind(now, made)[0, [0, 4, 7], 0], [0.5, 0.25 + 0.2 * 0.15, 0.2 * 0.4], rtol=1e-5)
+    assert Appearance(plate=plate, plate_count=np.ones((4, 8), int), own=2 * own).check() == ["own is a share, 0 to 1"]
