@@ -1,7 +1,7 @@
 // What the whole page shares: where one is, the language, the theme, and what the server answered.
 
 import { effect, signal } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { get, Trouble } from "./api.js";
 import en from "./words/en.js";
 import ko from "./words/ko.js";
@@ -10,7 +10,7 @@ import ko from "./words/ko.js";
 
 /** @typedef {{view: "home"} | {view: "scene", id: string, tab: Tab} | {view: "make", id: string | null} | {view: "job", id: string} | {view: "nowhere"}} Place */
 /** @typedef {"compare" | "move" | "lab"} Tab */
-export const TABS = /** @type {Tab[]} */ (["compare", "move", "lab"]);
+const TABS = /** @type {Tab[]} */ (["compare", "move", "lab"]);
 
 /** @param {string} path @returns {Place} */
 export function read(path) {
@@ -26,24 +26,68 @@ export const place = signal(read(location.pathname));
 /** What a view keeps in the address, such as `?t=1.25`. */
 export const query = signal(new URLSearchParams(location.search));
 
-/** Go to an address of the page. `replace` leaves no step for Back. @param {string} to @param {{replace?: boolean}} [how] */
+/** The address as the page last set it. */
+let address = location.href;
+
+/** Go to an address of the page. `replace` leaves no step for Back. What lies over the view is closed. @param {string} to @param {{replace?: boolean}} [how] */
 export function go(to, { replace = false } = {}) {
-  history[replace ? "replaceState" : "pushState"](null, "", to);
+  const over = layers.splice(0);
+  over.forEach((layer) => layer.close());
+  history[replace || over.length ? "replaceState" : "pushState"](null, "", to);
   arrive();
 }
 
 /** Keep something in the address without a step for Back; null takes it out. @param {Record<string, string | number | null>} values */
 export function keep(values) {
-  const now = new URLSearchParams(location.search);
-  for (const [name, value] of Object.entries(values)) value === null ? now.delete(name) : now.set(name, String(value));
-  go(`${location.pathname}${now.size ? `?${now}` : ""}`, { replace: true });
+  const now = new URL(location.href);
+  for (const [name, value] of Object.entries(values)) value === null ? now.searchParams.delete(name) : now.searchParams.set(name, String(value));
+  history.replaceState(history.state, "", now);
+  arrive();
 }
 
 function arrive() {
+  address = location.href;
   if (JSON.stringify(read(location.pathname)) !== JSON.stringify(place.peek())) place.value = read(location.pathname);
-  query.value = new URLSearchParams(location.search);
+  if (location.search !== `?${query.peek()}`) query.value = new URLSearchParams(location.search);
 }
-addEventListener("popstate", arrive);
+
+// --- what lies over the view, such as a menu or a dialog: each one is a step for Back, which closes the top one and nothing else ---
+
+/** @type {{number: number, close: () => void}[]} the open ones, the top one last */
+const layers = [];
+const top = () => layers.at(-1)?.number ?? 0;
+let leaving = false;
+
+/** While `shown`, Back calls `close` and the view stays; closed in another way, the layer takes its step for Back along.
+ * @param {boolean} shown @param {() => void} close */
+export function useLayer(shown, close) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!shown) return;
+    const layer = { number: top() + 1, close: () => latest.current() };
+    layers.push(layer);
+    history.pushState({ layer: layer.number }, "");
+    return () => {
+      if (!layers.includes(layer)) return;
+      layers.splice(layers.indexOf(layer), 1);
+      leaving = history.state?.layer === layer.number;
+      if (leaving) history.back();
+    };
+  }, [shown]);
+}
+
+addEventListener("popstate", () => {
+  const number = history.state?.layer ?? 0;
+  if (number > top()) return history.back(); // the step of a layer that is no longer there
+  const over = layers.filter((layer) => layer.number > number);
+  layers.length -= over.length;
+  over.reverse().forEach((layer) => layer.close());
+  if (leaving || over.length) history.replaceState(history.state, "", address);
+  leaving = false;
+  arrive();
+});
+if (history.state?.layer) history.back(); // loaded anew while a layer was open
 
 // --- language and theme: what the person chose last, else what the browser prefers ---
 
