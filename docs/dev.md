@@ -35,6 +35,10 @@ none yet.
   laws and runs the tests that need it (`.github/workflows/engine.yml`), `slow/zozo` does the same with ZOZO's solver, without a graphics card
   (`.github/workflows/zozo.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
+- **Whole recipes.** `git push origin HEAD:whole/all` runs both drawn clips and the first real one from the video to the film and its scores
+  (`.github/workflows/whole.yml`), with Blender and SuperDex on the processor and stand-ins for what needs a graphics card; `whole/synthetic`, `whole/pillow` or
+  `whole/domino` only that one. Each run hands out its folder, without the store, for five days: `gh run download <id> -n synthetic`. Look at `sheet.png` in
+  it before you believe the numbers. A branch that is pushed again goes on from its finished steps, a new name (`whole/domino-2`) begins with an empty store.
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
   the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
@@ -61,6 +65,8 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers. `r2s run --local` runs such a step on
   this computer, as long as it takes.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+  `R2S_SPEND_AT_MOST=0.5 uv run r2s run ...` cannot cost more than 0.50 USD: no step gets more time than what is left can pay for if everything it rents
+  runs until its limit. A step that would get less than 30 s is not started. The first build of an image and storage are not counted.
   When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
   same command goes on from them.
 - **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.

@@ -8,6 +8,8 @@ import os
 import pickle
 import re
 import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -137,6 +139,128 @@ def test_nothing_starts_when_the_money_is_spent(run: Callable[..., dict], contai
     record = run('[steps.bulk]\nuse = "toy.bulk"\n')
     assert record["steps"]["bulk"]["error"] == "RuntimeError: not started: STOP: pipeline-run is at its cap"
     assert not container["step"].asked
+
+
+# --- `$R2S_SPEND_AT_MOST`: what all calls of a run together may cost, whatever happens ---
+
+BULK = 0.5 * 0.0000131 + 1.0 * 0.00000222  # USD a second of `toy.bulk`, by the prices of spend.py
+
+
+def lasts(seconds: float) -> float:
+    """USD that a container of `toy.bulk` can cost at most when its module may take so many seconds."""
+    return BULK * (seconds + remote.AROUND + remote.SPARE_CAPPED)
+
+
+@pytest.fixture
+def cap(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """cap(0.5): from now on this process has 0.50 USD, and has spent nothing."""
+    monkeypatch.setattr(remote, "_booked", [])
+    return lambda usd: monkeypatch.setenv(remote.CAP, repr(usd))
+
+
+def test_a_step_gets_no_more_time_than_the_cap_pays_for(
+    run: Callable[..., dict], container: dict, cap: Callable
+) -> None:
+    cap(lasts(77.5))
+    assert states(run('[steps.bulk]\nuse = "toy.bulk"\n')) == {"bulk": "done"}
+    assert container["step"].asked[0]["timeout"] == 77 + remote.SPARE_CAPPED
+
+    cap(lasts(500))
+    run('seed = 2\n[steps.bulk]\nuse = "toy.bulk"\n')
+    assert container["step"].asked[1]["timeout"] == 120 + remote.SPARE_CAPPED, "its own limit is shorter"
+
+
+def test_a_step_that_the_cap_does_not_pay_for_is_not_started(
+    run: Callable[..., dict], container: dict, cap: Callable
+) -> None:
+    for usd in (0, lasts(remote.LEAST - 1)):
+        cap(usd)
+        error = run('[steps.bulk]\nuse = "toy.bulk"\n')["steps"]["bulk"]["error"]
+        assert error.startswith("RuntimeError: not started: STOP: ")
+    assert not container["step"].asked and not container["item"].asked
+
+
+TASK = {
+    "module": "toy.bulk",
+    "runtime": vars(REGISTRY["toy.bulk"].runtime),
+    "items": vars(REGISTRY["toy.bulk"].runtime),
+}
+
+
+def test_what_is_spent_is_gone_from_the_cap(run: Callable[..., dict], container: dict, cap: Callable) -> None:
+    cap(0.0021 + lasts(60.5))
+    run('[steps.bulk]\nuse = "toy.bulk"\n')  # 0.0021 USD, says the log of these tests
+    with remote._within_the_cap(TASK) as call:
+        assert call["runtime"]["timeout_s"] == 60
+
+
+def test_a_call_that_was_lost_may_have_cost_all_it_could(
+    run: Callable[..., dict], container: dict, cap: Callable
+) -> None:
+    def lose(*_: Any) -> None:
+        raise ConnectionError("gone")
+
+    cap(lasts(120) + lasts(60.5))
+    container["step"].body = lose
+    assert states(run('[steps.bulk]\nuse = "toy.bulk"\n')) == {"bulk": "failed"}
+    with remote._within_the_cap(TASK) as call:
+        assert call["runtime"]["timeout_s"] == 60
+
+
+def test_steps_side_by_side_share_the_cap(container: dict, cap: Callable) -> None:
+    """What the others can still cost is gone already. A step that would get less time because of them waits for one to end."""
+    cap(2 * lasts(120.5))
+    given: Future = Future()
+
+    def third() -> None:
+        with remote._within_the_cap(TASK) as call:
+            given.set_result(call["runtime"]["timeout_s"])
+
+    with remote._within_the_cap(TASK) as first:
+        with remote._within_the_cap(TASK) as second:
+            assert first["runtime"]["timeout_s"] == second["runtime"]["timeout_s"] == 120
+            waiting = threading.Thread(target=third)
+            waiting.start()
+            with pytest.raises(TimeoutError):
+                given.result(0.2)
+            second["cost_usd"] = 0.0
+        assert given.result(5) == 120
+    waiting.join()
+    assert not remote._promised
+
+
+def test_the_containers_of_items_are_counted_and_no_others_are_rented(
+    run: Callable[..., dict], spread_out: Callable[..., tuple], container: dict, cap: Callable
+) -> None:
+    cap(10)
+    split = REGISTRY["toy.split"]
+    with remote._within_the_cap(TASK | {"runtime": vars(split.runtime), "items": vars(split.items)}) as call:
+        (most,) = remote._promised.values()
+        rate = remote.price(vars(split.runtime)) + 4 * remote.price(vars(split.items))
+        assert most == pytest.approx(rate * (120 + remote.AROUND + remote.SPARE_CAPPED))
+        remote._sized(container["item"], split.items, call["capped"])
+    (asked,) = container["item"].asked
+    assert asked["max_containers"] == 4 and asked["timeout"] == 60 + remote.SPARE_CAPPED
+
+    text = '[steps.make]\nuse = "toy.make"\n[steps.spread]\nuse = "toy.spread"\ninputs.rollout = "make"\n'
+    alone = run(text)["steps"]["spread"]  # it names no containers for its items, so nobody has counted any
+    assert alone["status"] == "done" and alone["notes"]["places"] == 1 and len(container["item"].asked) == 1
+
+
+def test_the_log_of_spending_knows_what_somebody_has_allowed(tmp_path: Path) -> None:
+    """Without it a run that may cost a dollar would end at the cap that every name has by itself."""
+    copy = tmp_path / "scripts" / "research" / "spend.py"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(remote.SPEND.read_bytes())
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "spend-billed.json").write_text("{}")
+    for allowed, stops in ((None, 3), ("1.0", 0), ("0.5", 3)):
+        env = {name: value for name, value in os.environ.items() if name != remote.CAP} | (
+            {remote.CAP: allowed} if allowed else {}
+        )
+        asked = [sys.executable, "-I", str(copy), "check", "--spike", "mine", "--usd", "0.7"]
+        done = subprocess.run(asked, env=env, capture_output=True, text=True, check=False)
+        assert done.returncode == stops and done.stdout.startswith("STOP: " if stops else "")
 
 
 def test_a_run_says_first_which_gpus_it_rents(run: Callable[..., dict], container: dict, video: Path) -> None:

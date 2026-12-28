@@ -57,7 +57,7 @@ def _scene(folder: Path, size: tuple[int, int] = (320, 180)) -> Table:
 def _drawer(sun: np.ndarray, power: float, sky: float, folds: float = 0.0):
     """A renderer: light = sky + power x cosine to the sun, less in dark folds that the mesh does not have."""
 
-    def layers(assets, camera, look, motion, t, samples=0, hide=()) -> Layers:
+    def layers(assets, camera, look, motion, t, samples=0, hide=(), things_only=False) -> Layers:
         width, height = camera.size
         placed = motion.surface(assets, "cloth", np.asarray(t))
         (part,) = parts.read(assets.visual_path("cloth")).values()
@@ -84,7 +84,7 @@ def _drawer(sun: np.ndarray, power: float, sky: float, folds: float = 0.0):
         out, cover = np.zeros((square**2, 3), np.float32), np.zeros(square**2, np.float32)
         out[w.which], cover[w.which] = color * bright[:, None] + own, 1
         out, cover = (x.reshape(square, square, -1)[:height, :width] for x in (out, cover))
-        one = np.ones((height, width, 3), np.float32)
+        one = np.full((height, width, 3), not things_only, np.float32)
         return Layers(out, cover[..., 0], one, one, 0 * one, 0 * one)
 
     return layers
@@ -270,9 +270,9 @@ def test_a_rigid_thing_is_photographed_without_the_wall_behind_it(tmp_path, monk
     clip.read = lambda start, stop, size: films[start][size[0]][None]
     masks = Masks([ObjectInfo("panel", "panel", "dynamic", "owner", "test")], table.size, np.arange(2), {"panel": Masks.pack(np.stack([shot[0][1] for shot in shots]))})  # fmt: skip
 
-    def layers(assets, camera, look, motion, t, samples=0, hide=()) -> Layers:
+    def layers(assets, camera, look, motion, t, samples=0, hide=(), things_only=False) -> Layers:
         color, cover = picture(camera, lambda uv: np.full((len(uv), 3), skin.WHITE, np.float32), float(t))
-        one = np.ones_like(color)
+        one = np.ones_like(color) * (not things_only)
         return Layers(np.where(cover[..., None], color, 0), cover.astype(np.float32), one, one, 0 * one, 0 * one)
 
     monkeypatch.setattr(real2sim.render, "layers", layers)

@@ -191,7 +191,7 @@ def _saved(job: Job, assets: Assets, bench: Bench, surface: Surface, texture: np
     write_obj(folder / look, Surface(placed, surface.texture))
     media.write_image(folder / picture, np.clip(np.round(texture), 0, 255).astype(np.uint8))
     items = [replace(a, visual=look, texture=picture) if a.id == thing else a for a in assets.items]
-    some = np.linspace(0, len(off) - 1, 7).astype(int)
+    some = [list(off)[i] for i in np.linspace(0, len(off) - 1, 7).astype(int)]
     job.note(faces=len(surface.triangles()[0]), texture_px=list(surface.texture),
-             poses_off_px={f"frame_{bench.film.frames[i]}": round(float(off[i]), 1) for i in some})  # fmt: skip
+             poses_off_px={f"frame_{f}": round(off[f], 1) for f in some})  # fmt: skip
     return replace(assets, items=items, meshes=folder)

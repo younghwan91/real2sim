@@ -230,7 +230,8 @@ def watched(
 
 
 def led(scene: Scene, poses: Poses, weight: str, first: int, last: int) -> Scene:
-    """The scene from `first` to `last` with the weight as a driver on its measured way, and nothing that holds it."""
+    """The scene from `first` to `last` with the weight as a driver on its measured way, nothing that holds it, and one shape of the soft
+    thing for each frame: no more are looked at, and an engine takes its steps by them."""
     rows = np.flatnonzero((poses.frames >= first - 2) & (poses.frames <= last + 2))
     pos, quat = poses.pos[weight][rows], poses.quat[weight][rows]
     if not (np.isfinite(pos).all() and np.isfinite(quat).all()):
@@ -239,10 +240,12 @@ def led(scene: Scene, poses: Poses, weight: str, first: int, last: int) -> Scene
         k: {i: v for i, v in getattr(scene, k).items() if i != weight} for k in ("pos0", "quat0", "linvel0", "angvel0")
     }
     t = {int(f): float(s) for f, s in zip(poses.frames, poses.t)}
+    fps = (last - first) / (t[last] - t[first])
     return dataclasses.replace(
         scene, roles=scene.roles | {weight: "driver"}, ropes=[r for r in scene.ropes if r.body != weight],
         driver_t=scene.driver_t | {weight: poses.t[rows]}, driver_pos=scene.driver_pos | {weight: pos},
-        driver_quat=scene.driver_quat | {weight: quat}, t0=t[first], duration=t[last] - t[first], **without,
+        driver_quat=scene.driver_quat | {weight: quat}, t0=t[first], duration=t[last] - t[first],
+        soft_hz=fps, record_hz=16 * fps, **without,
     )  # fmt: skip
 
 

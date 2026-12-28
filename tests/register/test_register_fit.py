@@ -49,26 +49,36 @@ def test_rows_say_how_the_lines_move():
         np.testing.assert_allclose(rows[:, k], ((there - back) * lines.normal).sum(1) / 2e-6, rtol=1e-3, atol=1e-2)
 
 
+def outline(x: float, count: int = 12) -> fit.Lines:
+    """An upright line at `x` in a picture 60 px high."""
+    zero = np.zeros(count)
+    pixel = np.stack([np.full(count, x), np.linspace(15, 45, count)], -1)
+    return fit.Lines(np.zeros((count, 3)), np.zeros((count, 3)), pixel, np.tile([1.0, 0], (count, 1)), zero + 1,
+                     np.zeros(count, int), np.zeros(count, bool), zero, zero + np.inf, zero)  # fmt: skip
+
+
 def test_the_edge_of_a_shadow_is_not_taken_for_the_outline():
     """A white side face, its lower part in shadow, on wood: the shadow is the stronger change, but its hue is the same."""
     image = np.empty((60, 200, 3))
     image[:, :96], image[:, 96:100], image[:, 100:] = 0.8, 0.12, drawn.WOOD
-    count = 12
-    pixel = np.stack([np.full(count, 97.0), np.linspace(15, 45, count)], -1)
-    zero = np.zeros(count)
-    lines = fit.Lines(np.zeros((count, 3)), np.zeros((count, 3)), pixel, np.tile([1.0, 0], (count, 1)), zero + 1,
-                      np.zeros(count, int), np.zeros(count, bool), zero, zero + np.inf, zero)  # fmt: skip
-    found = fit.search(fit.Picture(image, (200, 60), blur=0.7), lines, 6.0)
+    found = fit.search(fit.Picture(image, (200, 60), blur=0.7), outline(97.0), 6.0)
     np.testing.assert_allclose(found.offset, 3.0, atol=0.3)
 
 
+@pytest.mark.parametrize("smear", [0, 2])
+def test_a_bright_thing_is_no_wider_before_black(smear):
+    """A colour keeps its hue until it is nearly dark, but the edge lies where the colour changes most, on both of its sides."""
+    image = np.full((60, 200, 3), drawn.BLACK)
+    image[:, 50:100] = [0.55, 0.38, 0.20]
+    picture = fit.Picture(cv2.blur(image, (smear + 1, 1)), (200, 60))
+    for left, right in ((99.3, 100.0), (50.6, 50.0)):
+        found = fit.search(picture, outline(left), 3.0, beside=2 * picture.spread)
+        np.testing.assert_allclose(left + found.offset, right, atol=0.3)
+
+
 def test_a_line_that_changes_in_brightness_only_counts_less():
-    image = np.full((60, 200, 3), 0.8)
+    image, lines = np.full((60, 200, 3), 0.8), outline(99.0)
     image[:, 100:] = 0.3
-    count = 12
-    pixel, zero = np.stack([np.full(count, 99.0), np.linspace(15, 45, count)], -1), np.zeros(count)
-    lines = fit.Lines(np.zeros((count, 3)), np.zeros((count, 3)), pixel, np.tile([1.0, 0], (count, 1)), zero + 1,
-                      np.zeros(count, int), np.zeros(count, bool), zero, zero + np.inf, zero)  # fmt: skip
     grey = fit.search(fit.Picture(image, (200, 60)), lines, 3.0)
     image[:, 100:] = drawn.COLORS[1]
     blue = fit.search(fit.Picture(image, (200, 60)), lines, 3.0)
