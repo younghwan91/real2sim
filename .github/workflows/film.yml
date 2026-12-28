@@ -37,7 +37,7 @@ jobs:
       - if: ${{ !startsWith(github.ref_name, 'film/mock') }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ids=${GITHUB_REF_NAME#film/}; ids=${ids%-short}; ids=${ids%-few}; for id in ${ids//-/ }; do gh run download "$id" -n course -D "made/$id" || gh run download "$id" -n riders -D "made/$id"; echo "made/$id" >> made/order; done
+        run: ids=${GITHUB_REF_NAME#film/}; ids=${ids%-short}; ids=${ids%-few}; for id in ${ids//-/ }; do gh run download "$id" -n course -D "made/$id" || gh run download "$id" -n riders -D "made/$id" || gh run download "$id" -n haze -D "made/$id"; echo "made/$id" >> made/order; done
       - run: uv run python scripts/dev/crash_film.py given given $([ -d made ] && cat made/order)
       # What hall, lamps and paint look like does not depend on the course: `work/looks` names the run whose artifact `given` has them. Without it they
       # are made here, in about eight minutes. When neither works the car is drawn in plain colours
