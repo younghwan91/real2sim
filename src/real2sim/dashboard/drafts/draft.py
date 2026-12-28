@@ -95,7 +95,7 @@ def _at(folder: Path, name: str) -> str:
 
 def _film(folder: Path, found: Found) -> Found:
     first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
-    chosen = first is not None and found["seconds"] > LEAST_CHOICE_S
+    chosen = first is not None and found.get("seconds", 0) > LEAST_CHOICE_S
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),

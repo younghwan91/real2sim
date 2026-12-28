@@ -61,7 +61,8 @@ export function DraftView({ id }) {
       },
     );
 
-  if (!its) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("common.loading")} />`;
+  if (trouble && its?.state !== "open" && its?.state !== "ready") return html`<${Lost} trouble=${trouble} again=${ask} />`; // what is still looked at would seem to be so for ever
+  if (!its) return html`<${Waiting} what=${t("common.loading")} />`;
   const shape = its.film.size ? `--film: ${its.film.size[0] / its.film.size[1]}` : `--film: ${16 / 9}`;
   return html`<div class="scene" style=${shape}>${its.questions.length === 0 ? html`<${Arriving} its=${its} tell=${tell} />` : html`<${Asking} its=${its} at=${at} tell=${tell} wrong=${wrong} />`}</div>`;
 }

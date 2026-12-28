@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import filmed
 import made_up_draft
@@ -43,6 +44,35 @@ def test_a_video_is_looked_at_in_a_process_of_its_own(page: TestClient, video: P
     assert page.get(its["film"]["first"]).headers["content-type"] == "image/jpeg"
     [card] = page.get("/api/drafts").json()["drafts"]
     assert card["id"] == its["id"] and card["state"] == "open"
+
+
+def test_the_page_can_ask_at_any_moment_of_the_first_look(page: TestClient, video: Path, monkeypatch) -> None:
+    answers = []
+
+    def looked_at(folder: Path) -> None:
+        monkeypatch.setitem(drafts._looks, folder.name, SimpleNamespace(poll=lambda: None))
+        for module, name in (
+            (look, "write"),
+            (look.film, "first_picture"),
+            (look.media, "write_image"),
+            (look, "find_event"),
+        ):
+            monkeypatch.setattr(module, name, then_ask(getattr(module, name), folder.name))
+        look.look(folder)
+
+    def then_ask(does, draft_id: str):
+        def done(*args, **more):
+            made = does(*args, **more)
+            answers.append(page.get(f"/api/drafts/{draft_id}"))
+            return made
+
+        return done
+
+    monkeypatch.setattr(drafts, "_look", looked_at)
+    filmed.upload(page, video)
+    assert len(answers) > 8 and {answer.status_code for answer in answers} == {200}
+    good = [sum(check["state"] == "good" for check in answer.json()["checks"]) for answer in answers]
+    assert good == sorted(good) and good[0] == 0 and good[-1] >= 4
 
 
 @pytest.mark.usefixtures("at_once")
