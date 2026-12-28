@@ -155,7 +155,7 @@ export default {
     guessed_more: "The video alone does not tell this number. It is partly from tables.",
     alike: "Like the others",
     alike_more: "As heavy for its size as the things of the video.",
-    whole_kind: "Slipperiness and bounce hold for all things of this kind.",
+    whole_kind: "Grip and bounce hold for all things of this kind.",
     changed: "You have changed the scene: the moments of the video no longer fit.",
     stand: "Stand it up",
     take_away: "Take away",

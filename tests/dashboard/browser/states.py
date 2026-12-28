@@ -44,7 +44,7 @@ def card(name: str, **changes: Any) -> dict[str, Any]:
 
 
 FITTING = {
-    "say": {"en": "Fitting friction and weight to the film", "ko": "미끄러움과 무게를 영상에 맞추는 중"},
+    "say": {"en": "Fitting friction and weight to the film", "ko": "마찰과 무게를 영상에 맞추는 중"},
     "share": 0.4,
     "seconds_left": 250,
 }
@@ -57,7 +57,7 @@ BUSY = [
 ]
 
 FRICTION = {
-    "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Slipperiness", "ko": "미끄러움"},
+    "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Grip", "ko": "마찰"},
     "of": {"en": "block on the table", "ko": "블록과 탁자 사이"}, "unit": "", "value": 0.18, "low": 0.06, "high": 0.54, "least": 0, "most": 5,
     "ends": [{"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}],
     "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True, "met": True,

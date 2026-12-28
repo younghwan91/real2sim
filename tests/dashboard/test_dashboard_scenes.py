@@ -259,7 +259,7 @@ def test_the_numbers_are_those_that_somebody_can_vary(page: TestClient) -> None:
     numbers = {number["name"]: number for number in page.get(f"/api/scenes/{SCENE}").json()["numbers"]}
     friction = numbers["/pairs/block__support:friction"]
     assert friction["low"] < friction["value"] < friction["high"] and friction["provenance"] == "truth"
-    assert friction["say"]["ko"] == "미끄러움"
+    assert friction["say"]["ko"] == "마찰"
 
 
 def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> None:

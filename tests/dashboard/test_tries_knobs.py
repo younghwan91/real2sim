@@ -11,7 +11,7 @@ import pytest
 from real2sim.dashboard import Trouble
 from real2sim.dashboard.tries.asked import plain
 from real2sim.dashboard.tries.changes import Case, changed, places, settled
-from real2sim.dashboard.tries.knobs import knobs, met_in
+from real2sim.dashboard.tries.knobs import KINDS, knobs, met_in
 from real2sim.dashboard.tries.measures import farthest, nearest
 from real2sim.dashboard.tries.turned import spread, told, value_of, varied
 from real2sim.synth.truth import Truth
@@ -93,6 +93,20 @@ def test_every_knob_says_what_it_is(case: Case, hanging: Case) -> None:
             assert text is None or set(text) == {"en", "ko"} and all(text.values())
     on_table = by_name(case)[ON_TABLE]
     assert on_table["of"] == {"en": "block on the table", "ko": "블록과 탁자 사이"}
+
+
+def test_the_high_end_is_the_one_that_the_name_promises(case: Case, bounce: Case) -> None:
+    """More of it is to the right. A name that is the word for the left end sends everybody the wrong way."""
+    promised = {
+        "friction": ("Grip", "grippy"), "weight": ("Weight", "heavy"), "gap": ("Gap", "far apart"), "speed": ("Speed", "fast"),
+        "height": ("Height", "high"), "bounce": ("Bounce", "bouncy"), "rolling": ("Drag when rolling", "soon stops"),
+        "gravity": ("Gravity", "strong"),
+    }  # fmt: skip
+    found = {knob["kind"]: (knob["say"]["en"], knob["ends"][1]["en"]) for knob in [*knobs(case), *knobs(bounce)]}
+    assert found == promised
+    for name, *ends in KINDS.values():
+        for language in ("en", "ko"):
+            assert name[language] != ends[0][language], "the name is that of the low end"
 
 
 def test_the_band_is_what_the_fit_is_sure_of(case: Case) -> None:
@@ -337,7 +351,7 @@ def test_a_change_in_words(case: Case) -> None:
     }
     lines = told(plain(raw, case), case)
     assert [line["en"] for line in lines] == [
-        "Slipperiness, block on the table: 0.251 → 0.5",
+        "Grip, block on the table: 0.251 → 0.5",
         "The blue moved by 200 mm",
         "Weight of the blue: 21.1 g → 50 g",
         "Without the red",
