@@ -19,9 +19,7 @@ from .passing import Passing, lamplight
 # In logarithms: a place `sure` so far from what lies behind it is dirty, and so are those around it that are `likely` so far. First only the
 # worst, because what hides a place of the car for half of the time is in the first picture of it, and makes clean glass beside it look bright
 DIRTY = (0.6, 0.4), (0.4, 0.25), (0.2, 0.12), (0.2, 0.12)
-RUST = (
-    1.7  # times its weakest colour is the most that own light has of another: before a full sensor there is no telling
-)
+RUST = 1.7  # times its weakest colour: own light has no more of another one, because behind a full sensor there is no telling
 LEAST = 0.02  # scene light that is added before a logarithm is taken
 OFTEN = 2 / 3  # of the pictures up to the touch: in so many the car has to be behind a place
 STILL = 0.2  # of the usual change over time: what changes less has nothing behind it that shows

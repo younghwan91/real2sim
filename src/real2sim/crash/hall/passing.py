@@ -37,7 +37,7 @@ class Passing:
     hull: Hull
     light: Mapping[
         int, np.ndarray
-    ]  # scene light (H, W, 3) of some pictures of the film: five or more up to the first touch, and later ones
+    ]  # scene light (H, W, 3) of five or more pictures up to the first touch, and of later ones
 
     def __post_init__(self) -> None:
         way = {f: self.impact.speed.value * float(self.impact.since(self.camera.t[f])) for f in sorted(self.light)}
@@ -58,13 +58,11 @@ class Passing:
         self.wide = replace(self.camera, size=(width + 2 * self.margin, height), K=self.camera.K + shift)
         self.places, _ = self._places(self.wide, self.middle, self.hull.faces)
         nose = (self._nodes(self.middle) @ self.impact.ahead()).max()
-        self.whole = (
-            self.places @ self.impact.ahead() < nose - WHOLE
-        )  # (H, W + 2 margin): what stays in one piece of the car's picture
-        self.onto, self.back = (
-            {},
-            {},
-        )  # px: where each pixel of a picture is on the car, and where each place of the car is in a picture
+        # (H, W + 2 margin) the places in the car's picture that stay in one piece
+        self.whole = self.places @ self.impact.ahead() < nose - WHOLE
+        # For every picture, px: where each of its pixels is on the car, and where each place of the car is in it
+        self.onto: dict[int, np.ndarray] = {}
+        self.back: dict[int, np.ndarray] = {}
         for f in self.gone:
             self._lay(f, self.hull.faces)
         self._follow([f for f in way if way[f] > 0])
