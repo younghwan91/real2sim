@@ -4,7 +4,9 @@ import { html } from "htm/preact";
 import { useRef } from "preact/hooks";
 import { say, t, useAnswer } from "../../state.js";
 import { amount, Icon } from "../../ui/parts.js";
+import { exactly } from "../../ui/timeline.js";
 import { apart } from "./chart.js";
+import { filmed } from "./film.js";
 import { about, isBefore, other } from "./runs.js";
 import { called } from "./stage.js";
 
@@ -57,7 +59,8 @@ function Table({ id, beside, facts, others }) {
 }
 
 /** @param {number | null} value @param {string} unit */
-const written = (value, unit) => (value === null ? "\u2013" : unit === "s" ? t("unit.s", { n: value.toFixed(2) }) : amount(value, unit));
+const written = (value, unit) =>
+  value === null ? "\u2013" : unit === "s" ? t("unit.s", { n: exactly(value, filmed.value?.film.fps ?? 0) }) : amount(value, unit);
 
 /** What else may be the reason for a small difference. */
 function Doubts() {

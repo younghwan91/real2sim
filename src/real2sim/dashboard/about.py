@@ -16,8 +16,9 @@ from ..contract import Asset, Assets, Camera, Clip, Frames, Masks, Params, Poses
 from ..core import clips
 from . import media, names
 from .tries.changes import Case
+from .tries.happens import BY_THE_ENGINE, IN_FILM_AND_RUN
 from .tries.knobs import knobs
-from .tries.measures import BY_THE_ENGINE, IN_FILM_AND_RUN, Ruler
+from .tries.measures import Ruler
 
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
@@ -90,7 +91,7 @@ def _moments(happens: Mapping[str, Record], begun: float) -> list[Record]:
     times = {name: fact for name, fact in happens.items() if fact["unit"] == "s" and fact["value"] is not None}
     if "touches" in times or times.get("moves", {"value": begun})["value"] < begun:
         times.pop("moves", None)  # that is what the touch does, or everything moves from the start
-    if "first_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
+    if "last_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
         del times["last_falls"]
     made = [{"id": name, "t": round(fact["value"], 5), "say": fact["say"]} for name, fact in times.items()]
     return sorted(made, key=lambda moment: moment["t"])
@@ -103,6 +104,8 @@ def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, 
         _fact("way", WAY, far.get("way"), "m", ACROSS),
         _fact("rest", REST, far.get("rest"), "m", ACROSS),
         happens.get("height"),
+        *(fact for name, fact in happens.items() if name.startswith(("bounces:", "travels:"))),
+        happens.get("on_top"),
         happens.get("rests"),
         _fact("overlap", OVERLAP, float(run.overlap.max()), "m", BY_THE_ENGINE),
         _fact("plate", PLATE, 100 * frames.plate_share or None, "%", BY_THE_RENDERER),

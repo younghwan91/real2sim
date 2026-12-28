@@ -65,7 +65,8 @@ def test_against_the_scene_as_it_was(ruler: Ruler, run: Rollout, case: Case) -> 
     other = shifted(
         run, np.array([0.0, 0.02, 0.0])
     )  # away from the camera: the film hardly shows it, the engine knows it
-    nothing = {"way": 0, "rest": 0, "things": dict.fromkeys(run.pos.keys() - {"stick"}, 0)}
+    each = dict.fromkeys(run.pos.keys() - {"stick"}, 0)
+    nothing = {"way": 0, "rest": 0, "ways": each, "things": each}
     assert ruler.apart(run, case, run) == nothing
     assert ruler.apart(other, case, run)["rest"] == pytest.approx(0.02, abs=1e-4)
 

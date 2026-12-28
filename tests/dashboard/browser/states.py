@@ -60,11 +60,12 @@ FRICTION = {
     "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Slipperiness", "ko": "미끄러움"},
     "of": {"en": "block on the table", "ko": "블록과 탁자 사이"}, "unit": "", "value": 0.18, "low": 0.06, "high": 0.54, "least": 0, "most": 5,
     "ends": [{"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}],
-    "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True,
+    "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True, "met": True,
+    "under": [{"id": "block", "say": {"en": "block", "ko": "블록"}, "one": {"en": "on the table", "ko": "탁자에서"}}],
 }  # fmt: skip
 
 
-def _range(states: str, **changes: Any) -> dict[str, Any]:
+def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     """A range that is made up: `states` has one letter for each run, d for done, r running, w waiting, f failed, s stopped."""
     names = {"d": "done", "r": "running", "w": "waiting", "f": "failed", "s": "stopped"}
     why = {
@@ -198,13 +199,13 @@ STATES = [
         "lab-going",
         ANSWER,
         ".lab-verdict progress",
-        answers={"tries/sweep/*": _range("dddrrwww"), "tries/0*/*": SILENCE},
+        answers={"tries/sweep/*": made_up_range("dddrrwww"), "tries/0*/*": SILENCE},
     ),
     State(
         "lab-broken",
         ANSWER,
         ".lab-verdict",
-        answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
+        answers={"tries/sweep/*": made_up_range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
     ),
     State(
         "lab-paid",
