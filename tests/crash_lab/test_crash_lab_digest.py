@@ -110,6 +110,17 @@ def test_a_course_that_ends_too_early_is_refused(car, crash, digested):
             digest(car, course, impact)
 
 
+def test_a_car_that_slides_past_its_obstacle_goes_on(car, crash, digested):
+    """A pole beside the rail does not stop it: the course is whole, and there is no standstill in it."""
+    its = digested(15.0, 0.4, slips=0.15)
+    assert its.goes_on and its.stop == len(its.t) - 1 and its.t[-1] == pytest.approx(0.16, abs=1e-3)
+    assert np.diff(its.way).min() > 0 and np.diff(its.way).max() < 1.02 * STEP_M
+    assert not digested(15.0).goes_on
+    impact, course = crash(15.0, 0.4, slips=0.15, end=0.012)  # still held as hard as at first
+    with pytest.raises(Refused, match="too_short"):
+        digest(car, course, impact)
+
+
 def test_a_change_without_a_slider_is_refused(car, crash):
     impact, course = crash(15.0)
     with pytest.raises(Refused, match="unknown_change"):

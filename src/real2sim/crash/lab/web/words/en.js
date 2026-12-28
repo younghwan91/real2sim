@@ -26,6 +26,7 @@ export default {
   feet: "room for the feet",
   feet_of: "of {n} cm",
   stands_after: "until it stands",
+  goes_on: "still going at",
   go_there: "Show this moment",
   computed: "Computed",
   computed_more: "piece by piece, this very crash",

@@ -69,10 +69,16 @@ Crash = Callable[..., tuple[Impact, Course]]
 
 @pytest.fixture(scope="session")
 def crash(car: Structure) -> Crash:
-    """A crash by speed in m/s, share of the front from the left, steel of the rails and weight."""
+    """A crash by speed in m/s, share of the front from the left, steel of the rails and weight. `slips`: m of the way after which the obstacle has
+    slid off the car's side and hardly holds it."""
 
     def made(
-        speed: float, overlap: float = 1.0, steel: float = 1.0, kg: float = KG, end: float = 0.16
+        speed: float,
+        overlap: float = 1.0,
+        steel: float = 1.0,
+        kg: float = KG,
+        end: float = 0.16,
+        slips: float = np.inf,
     ) -> tuple[Impact, Course]:
         width = float(np.ptp(car.nodes[:, 1]))
         face, size = np.eye(4), [0.5, 4.0 if overlap == 1 else 2.0, 1.5]
@@ -86,12 +92,14 @@ def crash(car: Structure) -> Crash:
         way, force, now, k = np.zeros(len(fine)), np.zeros(len(fine)), speed, 0
         while now > 0 and k + 1 < len(fine):
             k += 1
-            force[k] = KG * (120 + 500 * way[k - 1]) * (0.4 + 0.6 * overlap) * steel
+            holds = 1 / (1 + np.exp((way[k - 1] - slips) / 0.01))
+            force[k] = KG * (120 + 500 * way[k - 1]) * (0.4 + 0.6 * overlap) * steel * (0.05 + 0.95 * holds)
             now -= force[k] / kg * 1e-5
             way[k] = way[k - 1] + now * 1e-5
-        after = fine[k:] - fine[k]
-        way[k:] = way[k] - 0.03 * (1 - np.exp(-after / 0.02))
-        force[k:] = force[k] * np.exp(-after / 0.004)
+        if now <= 0:
+            after = fine[k:] - fine[k]
+            way[k:] = way[k] - 0.03 * (1 - np.exp(-after / 0.02))
+            force[k:] = force[k] * np.exp(-after / 0.004)
         deepest = np.maximum.accumulate(way)
         t = np.round(np.arange(-0.01, end + 5e-4, 1e-3), 6)
         x = [

@@ -11,7 +11,7 @@ weights are those of kriging over the settings of the page, for something that c
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -23,12 +23,14 @@ BEYOND_M = 0.01  # so much farther than the farthest run it may go, and the shap
 GROWS = {"ahead": 1, "pushed": 1, "decel": -1}  # power of the time that a heavier car takes longer, by curve
 ALIKE_S = 1e-3  # runs that end so near each other know the same
 AFTER_S = 0.1  # after the standstill until it has sprung back and is looked at, or as long as the runs know
+LATE_S = 0.005  # before the end, over which the speed of a car that goes on is taken
 FAMILY = {"wall": "wall", "block": "wall", "pole": "pole"}  # a wall is a block that all of the front hits
 # How far a run tells something about others
 REACH = {"speed_mps": 14.0, "overlap": 0.35, "thickness": 0.6, "askew": 0.35}
 AXES = tuple(REACH)
 EVEN = 100.0  # how freely something may grow evenly with a setting: enough that the runs' speeds, weighted, are the speed asked for
 SAME = 0.05  # of their reach: runs that differ by less differ by chance
+FEW = 0.1  # of all weights: so little does not decide whether the car stops
 
 
 class Run:
@@ -36,7 +38,7 @@ class Run:
 
     def __init__(self, its: Digest) -> None:
         self.its, self.setting = its, its.setting
-        self.top, self.stopped = float(its.way[its.stop]), float(its.t[its.stop])
+        self.top, self.stopped, self.goes_on = float(its.way[its.stop]), float(its.t[its.stop]), its.goes_on
 
     def row_at(self, way: float) -> float:
         """In which the cabin had gone so far."""
@@ -157,9 +159,18 @@ class Crash:
             Share(i, small.runs[i], weight, float(np.sqrt(setting.kg / small.runs[i].setting.kg)))
             for i, weight in zip(first.runs, first.weights)
         ]
+        on = sum(abs(its.weight) for its in self.all if its.run.goes_on) / sum(abs(its.weight) for its in self.all)
+        self.goes_on = on > 1 - FEW
+        self.split = FEW <= on <= 1 - FEW  # some of the runs that count stop and some do not: nobody knows
+        if not self.split:
+            self.all = [its for its in self.all if its.run.goes_on == self.goes_on]
+            whole = sum(its.weight for its in self.all)
+            self.all = [replace(its, weight=its.weight / whole) for its in self.all]
         most = max(its.knows for its in self.all) - ALIKE_S
         self.longest = max((its for its in self.all if its.knows > most), key=lambda its: its.weight)
-        self.stopped = float(sum(its.weight * its.longer * its.run.stopped for its in self.all))
+        # Its standstill, or, if it goes on, the moment until which all of them were computed
+        ends = [its.longer * its.run.stopped for its in self.all]
+        self.stopped = min(ends) if self.goes_on else float(sum(its.weight * end for its, end in zip(self.all, ends)))
         self.clock = np.r_[np.arange(0, self.stopped, 1 / HZ), self.stopped]
         self.ahead = np.maximum.accumulate(self.value("ahead", self.clock))
         self.top = float(self.ahead[-1])
@@ -172,8 +183,8 @@ class Crash:
         """What `read(share, the run's own time)` gives, weighted. A run that has ended goes on as the one does that knows longest."""
 
         def at(its: Share, t: np.ndarray | float) -> np.ndarray:
-            until = np.minimum(t, self.stopped)  # both clocks begin alike and meet at the standstill
-            shift = (its.longer * its.run.stopped - self.stopped) * (until / self.stopped) ** 2
+            until = np.minimum(t, self.stopped)  # both clocks begin alike and meet at the standstill, if there is one
+            shift = 0 if self.goes_on else (its.longer * its.run.stopped - self.stopped) * (until / self.stopped) ** 2
             return read(its, (t + shift) / its.longer)
 
         made = sum(its.weight * at(its, t) for its in self.all)
@@ -236,14 +247,15 @@ class Crash:
         return {key: weight for key, weight in made.items() if abs(weight) > LEAST}
 
     def numbers(self) -> dict[str, float]:
-        """What the page says about a crash."""
+        """What the page says about a crash: when it stands still, or how fast it still goes at the end."""
         until = np.arange(0, self.stopped + 0.01, 1 / HZ)
+        late = self.stopped - LATE_S
+        gone = float(self.value("ahead", self.stopped) - self.value("ahead", late))
         return {
             "pushed": float(self.value("pushed", self.rests)),
             "hardest": float(np.max(self.value("decel", until))),
             "feet": float(self.value("feet", self.rests)),
-            "stopped": self.stopped,
-        }
+        } | ({"speed": gone / LATE_S} if self.goes_on else {"stopped": self.stopped})
 
 
 def _alike(a: np.ndarray, b: np.ndarray) -> np.ndarray:

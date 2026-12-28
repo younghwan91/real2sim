@@ -105,9 +105,9 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
         if between(truth.setting, known) or (name in checks and kin(known, truth.setting)):
             asked[name] = off(car, truth, others)
     beside = [its for its in asked.values() if its["far"] < BESIDE]
-    away = {name: its for name, its in asked.items() if its["far"] >= BESIDE}
+    away = {name: its for name, its in asked.items() if its["far"] >= BESIDE and not its["split"]}
     away = [its for name, its in away.items() if name in checks] or list(away.values())
-    names = ("pushed", "hardest", "feet", "stopped", "car") if away else ()  # chance alone says nothing of the distance
+    names = sorted(set().union(*(its["numbers"] for its in away)))  # chance alone says nothing of the distance
     return {
         "left_out": asked,
         "off": {name: _grows(name, beside, away) for name in names},
@@ -117,6 +117,7 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
 
 def _grows(name: str, beside: list[dict], away: list[dict]) -> list[float]:
     """[a, b] of an error that is the root of a^2 + (b far)^2: a from the runs that stand beside another one, b from those that do not."""
+    beside, away = ([its for its in some if name in its["numbers"]] for some in (beside, away))
     chance = float(np.mean([its["numbers"][name] ** 2 for its in beside])) if beside else 0.0
     grown = np.mean([max(its["numbers"][name] ** 2 - chance, 0.0) / its["far"] ** 2 for its in away])
     return [round(float(np.sqrt(value)), 5) for value in (chance, grown)]
@@ -137,12 +138,13 @@ def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nod
         made[kind] = {
             place: [round(float(np.median(row[a:b])), 1) for row in far] for place, a, b in zip(at, ends, ends[1:])
         }
-    numbers = {key: abs(value - itself[key]) for key, value in crash.numbers().items()}
+    numbers = {key: abs(value - itself[key]) for key, value in crash.numbers().items() if key in itself}
     last = min(len(times) - 1, int(np.searchsorted(times, crash.stopped)))
     numbers["car"] = float(np.median([rows[last] for rows in made["small model"].values()])) / 1e3
     return {
         "setting": asdict(truth.setting),
         "far": round(crash.far, 3),
+        "split": crash.split,
         "ways_mm": made,
         "numbers": {key: round(value, 4) for key, value in numbers.items()},
     }

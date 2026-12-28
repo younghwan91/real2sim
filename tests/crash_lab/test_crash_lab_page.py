@@ -114,6 +114,23 @@ def test_the_page_says_what_python_says(car, folder, library, runs):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_car_that_slides_past_goes_on_in_the_page_too(car, digested, written):
+    runs = {
+        "film": digested(15.0),
+        "half": digested(15.0, 0.7),
+        "past": digested(15.0, 0.4, slips=0.15),
+        "past-fast": digested(18.0, 0.4, slips=0.15),
+    }
+    asked = [Setting(speed, share, "block", 1.0, KG) for speed, share in ((15.0, 0.4), (16.0, 0.4), (15.0, 0.55))]
+    said, small = answers(written(build(car, runs)), asked)["answers"], Small(list(runs.values()))
+    for setting, its in zip(asked, said, strict=True):
+        assert its["numbers"] == pytest.approx(small.at(setting).numbers(), rel=2e-3, abs=2e-4)
+        assert its["split"] == small.at(setting).split
+    assert ["speed" in its["numbers"] for its in said[:2]] == [True, True]
+    assert [its["split"] for its in said] == [False, False, True]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_one_crash_is_no_answer_for_another_speed(car, runs, written):
     asked = [Setting(15.0, 1.0, "wall", 1.0, KG), Setting(11.0, 1.0, "wall", 1.0, KG)]
     said = answers(written(build(car, {"film": runs["film"]})), asked)["answers"]

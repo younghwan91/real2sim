@@ -18,7 +18,7 @@ export function Time() {
   const now = known() === "unknown" ? null : crash.value;
   const [begins, ends] = [-BEFORE_S, over()];
   const says = t("moment", { n: String(Math.round(at.value * 1000)).replace("-", "\u2212") });
-  const moments = now ? [{ t: 0, say: "touches" }, { t: now.hardest().t, say: "hardest_moment" }, { t: now.stopped, say: "stands" }] : [];
+  const moments = now ? [{ t: 0, say: "touches" }, { t: now.hardest().t, say: "hardest_moment" }, ...(now.goesOn ? [] : [{ t: now.stopped, say: "stands" }])] : [];
   const seek = (/** @type {number} */ to) => {
     playing.value = false;
     at.value = to;

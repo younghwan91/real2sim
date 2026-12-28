@@ -34,7 +34,10 @@ SLIDER, STEEL_OR_POLE = 6, 3  # how much more a setting counts that one slider r
 CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> the question that follows
 
 POLE_M, BLOCK_M = (0.254, 1.5), (0.5, 2.0, 1.5)  # diameter and height; depth, width and height
-STANDSTILL_S = 0.07, 0.105  # that all of the front hits, and the narrowest part of it
+# Until the car stands still: against all of its front; against the narrowest part of it, or a pole in the middle; and against a pole as far to the side as
+# the rail or farther, about which it turns, in NHTSA's test 7144 most of all after 0.15 s
+ALL_S, NARROW_S, TURNS_S = 0.07, 0.105, 0.165
+RAIL = 0.5  # of the way from the middle of the car to its side
 BACK_S = 0.035  # after the standstill until the car has sprung back
 # Of the crash. The first two courses took 11.4 core-hours for 0.13 s, on four cores; on 32 rented ones that is 0.7 to 0.9 USD by the engine's pace
 USD_PER_MS, CORE_HOURS_PER_MS = 0.0062, 0.088
@@ -184,8 +187,11 @@ def _obstacle(car: Structure, told: Impact, setting: Setting) -> Obstacle:
 
 
 def _planned(name: str, setting: Setting, use: str, why: str, unknown: float, **more: str) -> Planned:
-    share = {"wall": 1.0, "pole": 0.0}.get(setting.obstacle, (setting.overlap - NARROWEST) / (1 - NARROWEST))
-    end_ms = 1000 * (STANDSTILL_S[1] + (STANDSTILL_S[0] - STANDSTILL_S[1]) * share + BACK_S)
+    if setting.obstacle == "pole":
+        still = NARROW_S + (TURNS_S - NARROW_S) * min(1.0, setting.overlap / RAIL)
+    else:
+        still = ALL_S + (NARROW_S - ALL_S) * (1 - setting.overlap) / (1 - NARROWEST)
+    end_ms = 1000 * (still + BACK_S)
     costs = {"usd": round(end_ms * USD_PER_MS, 2), "core_hours": round(end_ms * CORE_HOURS_PER_MS, 1)}
     return Planned(name, setting, use, why, round(end_ms / 1000, 3), unknown=round(unknown, 3), **costs, **more)
 

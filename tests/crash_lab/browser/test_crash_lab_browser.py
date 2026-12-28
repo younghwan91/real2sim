@@ -210,6 +210,13 @@ def test_an_element_that_broke_away_is_gone_from_then_on(opened, digested, serve
     assert seen == {0.05: 1, 0.0: 3, 0.03: 1}
 
 
+def test_a_car_that_nothing_stops_says_how_fast_it_still_goes(opened, digested, served):
+    page = opened(at=served({"film": digested(15.0, 0.4, slips=0.15)}), asked="?overlap=40")
+    last = page.locator(".lab-numbers dl > div").last.inner_text().split()
+    assert last[:3] == ["still", "going", "at"] and 20 < float(last[3]) < 54 and last[4] == "km/h"
+    assert page.locator(".lab-line ol li").all_inner_texts() == ["First touch", "Hardest moment"]
+
+
 def test_the_car_is_seen_coming(opened):
     page = opened()
     stand_at(page, -0.01)

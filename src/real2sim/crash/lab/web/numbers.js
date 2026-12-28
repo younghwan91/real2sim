@@ -15,7 +15,9 @@ export function Numbers() {
     { say: "pushed", value: its.pushed * 100, unit: "cm", name: "pushed", scale: 100, go: now.rests },
     { say: "hardest", value: its.hardest / GRAVITY, unit: "g", name: "hardest", scale: 1 / GRAVITY, go: most.t },
     { say: "feet", value: its.feet * 100, unit: "cm", name: "feet", scale: 100, go: now.rests, more: t("feet_of", { n: cm(now.value("feet", 0)) }) },
-    { say: "stands_after", value: its.stopped * 1000, unit: "ms", name: "stopped", scale: 1000, go: now.stopped },
+    its.speed === undefined
+      ? { say: "stands_after", value: now.stopped * 1000, unit: "ms", name: "stopped", scale: 1000, go: now.stopped }
+      : { say: "goes_on", value: its.speed * 3.6, unit: "km/h", name: "speed", scale: 3.6, go: now.stopped },
   ];
   const how = known();
   return html`

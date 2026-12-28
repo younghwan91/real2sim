@@ -26,6 +26,7 @@ export default {
   feet: "발밑 공간",
   feet_of: "원래 {n}cm",
   stands_after: "멈추기까지",
+  goes_on: "남은 속도",
   go_there: "이 순간 보기",
   computed: "직접 계산",
   computed_more: "바로 이 충돌을 부품 하나하나 계산했습니다",

@@ -97,6 +97,26 @@ def test_a_run_that_ends_early_springs_back_as_the_others_do(digested):
     assert crash.cabin(crash.rests)[0, 3] == pytest.approx(alone.cabin(crash.rests)[0, 3], abs=0.01)
 
 
+def test_a_car_that_goes_on_has_a_speed_and_no_standstill(digested):
+    its = digested(15.0, 0.4, slips=0.15)
+    crash = Small([its]).at(its.setting)
+    said = crash.numbers()
+    assert crash.goes_on and "stopped" not in said and crash.rests == crash.stopped == its.t[-1]
+    assert said["speed"] == pytest.approx(np.gradient(its.way, its.t)[-1], rel=0.02) and said["speed"] > 5
+    assert np.allclose(crash.cabin(its.t[9]), its.cabin[9], atol=1e-4)
+
+
+def test_between_a_car_that_stops_and_one_that_goes_on_nobody_knows(car, digested):
+    stops, half, on = digested(15.0), digested(15.0, 0.7), digested(15.0, 0.4, slips=0.15)
+    small = Small([stops, half, on])
+    assert small.at(Setting(15.0, 0.55, "block", 1.0, KG)).split
+    for overlap, goes_on in ((1.0, False), (0.4, True)):
+        crash = small.at(Setting(15.0, overlap, "block", 1.0, KG))
+        assert not crash.split and crash.goes_on == goes_on
+    said = errors(car, {"stops": stops, "half": half, "on": on, "fast": digested(22.0)}, ("half",))
+    assert said["left_out"]["half"]["split"] and "stopped" not in said["off"]
+
+
 def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, digested, runs):
     beside = runs | {"beside": digested(15.02)}
     alone, both = (

@@ -15,37 +15,17 @@ from ...contract import Course, Impact, Refused, Structure, geom
 from . import measure
 from .types import Digest, Setting
 
-STEP_M, STEP_S = (
-    0.02,
-    0.0025,
-)  # between two rows at most: of the cabin's way, and of time, for near the standstill it hardly moves
-# Rows after the standstill, s
-AFTER_S = (
-    0.003,
-    0.006,
-    0.01,
-    0.015,
-    0.02,
-    0.026,
-    0.033,
-    0.041,
-    0.05,
-    0.06,
-    0.075,
-    0.09,
-    0.11,
-    0.13,
-    0.155,
-    0.18,
-    0.21,
-    0.24,
-)
+STEP_M = 0.02  # of the cabin's way between two rows, at most
+STEP_S = 0.0025  # and of time, for near the standstill it hardly moves
+# Rows after the standstill
+AFTER_S = 1e-3 * np.array([3, 6, 10, 15, 20, 26, 33, 41, 50, 60, 75, 90, 110, 130, 155, 180, 210, 240])
 HZ = 2000  # of the curves
 CABIN_M = -2.9, -1.9  # along the car, from the rear bench to the front seats: here its way is measured
 RAILS = "thickness:front rails"  # the one change of the car itself that the page offers
 
-
 LEAST_S = 0.02  # after the standstill: before that the front has not sprung back
+# Nothing stops the car any more if its speed at the end is such a share of the first one and would last so long as it is braked there
+LEFT, LASTS_S = 0.1, 0.1
 OFF_M = 0.05  # that a course may stand beside its own impact at the first touch
 OFF_SPEED = 0.15  # of the speed: by so much may the sensors in the cabin tell another change of it than its nodes
 
@@ -98,11 +78,11 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
     clock = np.arange(round(course.t[-1] * HZ) + 1) / HZ
     way, speed = seen.way(clock)
     top = int(np.argmax(way))
-    if clock[-1] - clock[top] < LEAST_S:
+    if clock[-1] - clock[top] < LEAST_S and not _goes_on(speed):
         raise Refused("too_short", f"it ends at {clock[-1]:.3f} s, and the cabin goes ahead until {clock[top]:.3f} s")
     paces = np.maximum(np.diff(way[: top + 1]) / STEP_M, 1 / HZ / STEP_S)
     steps = np.linspace(0, paces.sum(), int(np.ceil(paces.sum())) + 1)
-    after = clock[top] + np.array(AFTER_S)
+    after = clock[top] + AFTER_S
     t = np.r_[np.interp(steps, np.r_[0, np.cumsum(paces)], clock[: top + 1]), after[after < clock[-1]]]
     faces, _ = car.faces()
     rows = np.unique(faces).astype(np.int32)
@@ -126,6 +106,12 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
         engine=course.engine,
         terms=course.terms,
     )
+
+
+def _goes_on(speed: np.ndarray) -> bool:
+    """Whether the car has slid past its obstacle, as from a pole beside the rail, and rolls on."""
+    braked = (speed[-1 - round(LEAST_S * HZ)] - speed[-1]) / LEAST_S if len(speed) > LEAST_S * HZ else np.inf
+    return bool(speed[-1] > max(LEFT * speed[0], LASTS_S * braked))
 
 
 class Seen:

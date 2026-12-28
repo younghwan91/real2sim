@@ -11,6 +11,8 @@ const AFTER_S = 0.1; // after the standstill until it has sprung back and is loo
 const EVEN = 100; // how freely something may grow evenly with a setting
 export const SAME = 0.05; // of their reach: runs that differ by less differ by chance
 const HAIR = 1e-3; // of their reach: nobody means a difference that small
+const FEW = 0.1; // of all weights: so little does not decide whether the car stops
+const LATE_S = 0.005; // before the end, over which the speed of a car that goes on is taken
 
 /** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number, askew: number}} Setting */
 /** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, decel: Float32Array, pushed: Float32Array, feet: Float32Array}} Table */
@@ -28,6 +30,7 @@ export class Run {
     this.hz = hz;
     this.top = table.way[its.stop];
     this.stopped = table.t[its.stop];
+    this.goesOn = its.stop === table.t.length - 1; // it slid past the obstacle, and nothing stopped it
   }
 
   /** In which the cabin had gone so far. @param {number} way */
@@ -183,9 +186,22 @@ export class Crash {
       const longer = Math.sqrt(setting.kg / one.run.setting.kg);
       return { ...one, longer, knows: longer * (one.run.table.t[one.run.table.t.length - 1] - one.run.stopped) };
     });
+    const heavy = (/** @type {Share[]} */ some) => some.reduce((sum, { weight }) => sum + Math.abs(weight), 0);
+    const on = heavy(this.all.filter(({ run }) => run.goesOn)) / heavy(this.all);
+    this.goesOn = on > 1 - FEW;
+    /** Some of the runs that count stop and some do not: nobody knows. */
+    this.split = on >= FEW && on <= 1 - FEW;
+    if (!this.split) {
+      const alike = this.all.filter(({ run }) => run.goesOn === this.goesOn);
+      const whole = alike.reduce((sum, { weight }) => sum + weight, 0);
+      this.all = alike.map((one) => ({ ...one, weight: one.weight / whole }));
+    }
     const enough = Math.max(...this.all.map(({ knows }) => knows)) - ALIKE_S;
     this.longest = this.all.filter(({ knows }) => knows > enough).reduce((best, one) => (one.weight > best.weight ? one : best));
-    this.stopped = this.all.reduce((sum, { run, weight, longer }) => sum + weight * longer * run.stopped, 0);
+    /** Its standstill, or, if it goes on, the moment until which all of them were computed. */
+    this.stopped = this.goesOn
+      ? Math.min(...this.all.map(({ run, longer }) => longer * run.stopped))
+      : this.all.reduce((sum, { run, weight, longer }) => sum + weight * longer * run.stopped, 0);
     this.rests = this.stopped + Math.min(AFTER_S, this.longest.knows); // sprung back, or as far as anybody knows it
     const { hz } = this.all[0].run;
     this.clock = [...Array.from({ length: Math.ceil(this.stopped * hz) }, (_, k) => k / hz), this.stopped];
@@ -199,15 +215,15 @@ export class Crash {
 
   /** How well it is known, from 1 at a computed crash down to 0, where the page says that it does not know. @param {number} unknown `far` there */
   sure(unknown) {
-    return this.blind || this.beyond ? 0 : Math.max(0, 1 - this.far / unknown);
+    return this.blind || this.beyond || this.split ? 0 : Math.max(0, 1 - this.far / unknown);
   }
 
-  /** What `read` gives of the runs at their own times, weighted. Their clocks begin alike and meet at the standstill, and a run that has ended goes on as the
-   * one does that knows longest. @param {(one: Share, own: number) => number} read @param {number} t */
+  /** What `read` gives of the runs at their own times, weighted. Their clocks begin alike and meet at the standstill, if there is one, and a run that has
+   * ended goes on as the one does that knows longest. @param {(one: Share, own: number) => number} read @param {number} t */
   mixed(read, t) {
     const at = (/** @type {Share} */ one, /** @type {number} */ t) => {
       const until = Math.min(t, this.stopped) / this.stopped;
-      return read(one, (t + (one.longer * one.run.stopped - this.stopped) * until ** 2) / one.longer);
+      return read(one, (t + (this.goesOn ? 0 : one.longer * one.run.stopped - this.stopped) * until ** 2) / one.longer);
     };
     let sum = 0;
     for (const one of this.all) {
@@ -266,9 +282,11 @@ export class Crash {
     return this.most;
   }
 
-  /** What the page says about a crash. */
+  /** What the page says about a crash: when it stands still, or how fast it still goes at the end.
+   * @returns {{pushed: number, hardest: number, feet: number, stopped?: number, speed?: number}} */
   numbers() {
-    return { pushed: this.value("pushed", this.rests), hardest: this.hardest().decel, feet: this.value("feet", this.rests), stopped: this.stopped };
+    const speed = (this.value("ahead", this.stopped) - this.value("ahead", this.stopped - LATE_S)) / LATE_S;
+    return { pushed: this.value("pushed", this.rests), hardest: this.hardest().decel, feet: this.value("feet", this.rests), ...(this.goesOn ? { speed } : { stopped: this.stopped }) };
   }
 
   /** The place of the cabin: 12 numbers, three rows of four. @param {number} t */

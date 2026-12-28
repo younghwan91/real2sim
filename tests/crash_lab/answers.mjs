@@ -21,6 +21,7 @@ const answers = JSON.parse(asked).map((/** @type {any} */ setting) => {
     beyond: crash.beyond,
     computed: crash.computed?.name ?? null,
     blind: crash.blind,
+    split: crash.split,
     numbers: crash.numbers(),
     terms: times.map((t) => Object.fromEntries(crash.terms(t).map(({ run, row, weight }) => [`${run},${row}`, weight]))),
     decel: times.map((t) => crash.value("decel", t)),

@@ -35,6 +35,13 @@ def test_more_money_makes_the_same_list_longer(car, planned):
     assert sum(run.usd for run in planned.runs) <= 15.0 < sum(run.usd for run in longer.runs) <= 25.0
 
 
+def test_a_pole_beside_the_middle_is_watched_for_longer(planned):
+    """The car turns about it, and an engine that stops before the car does has been paid for nothing."""
+    ends = {run.setting.overlap: run.end_s for run in planned.runs if run.setting.obstacle == "pole"}
+    assert ends.pop(0.0) == pytest.approx(0.14) and len(ends) > 1
+    assert all(end == pytest.approx(0.2) for place, end in ends.items() if place >= 0.5)
+
+
 def test_the_block_just_misses_the_second_rail_and_just_hits_it(car):
     missed, hit = beside_the_rail(car)
     width, left = np.ptp(car.nodes[:, 1]), car.nodes[:, 1].max()

@@ -62,10 +62,15 @@ class Digest(Artifact):
     strain: np.ndarray = _array(default=None)  # (M, V) uint8, 255 is 1.0
     curves: dict[str, np.ndarray] = _arrays()  # see `measure.curves`; (T,) float32 at `digest.HZ` from the touch on
     gone: dict[str, np.ndarray] = _arrays()  # "face": rows of `Structure.shells`, "way": m at which each broke away
-    stop: int = 0  # the row in which the cabin stands still
+    stop: int = 0  # the row in which the cabin stands still, or the last one
     setting: Setting | None = None
     engine: str = ""
     terms: str = ""
+
+    @property
+    def goes_on(self) -> bool:
+        """It slid past the obstacle, and nothing stopped it."""
+        return self.stop == len(self.t) - 1
 
     @property
     def made_up(self) -> bool:
