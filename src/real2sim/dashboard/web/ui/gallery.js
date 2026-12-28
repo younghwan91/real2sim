@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { html, render } from "htm/preact";
 import { useState } from "preact/hooks";
 import { language, say, theme } from "../state.js";
-import { amount, Button, Chips, Dialog, Lost, Menu, Nothing, Panel, Segmented, Slider, Spend, Tabs, toast, Transport, Waiting } from "./parts.js";
+import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, Panel, Segmented, Slider, Spend, Tabs, toast, Transport, Waiting } from "./parts.js";
 
 /** @param {string} en @param {string} ko */
 const both = (en, ko) => say({ en, ko });
@@ -125,6 +125,12 @@ function Gallery() {
             <p>${both("It stays in the list below the chart.", "그래프 아래 목록에 남습니다.")}</p>
           <//>
         `}
+      </section>
+      <section>
+        <h2>${both("Sentences that stand out", "눈에 띄어야 하는 말")}</h2>
+        <${Note}>${both("The pictures are from Physics-IQ, CC BY 4.0.", "영상 출처는 Physics-IQ, CC BY 4.0입니다.")}<//>
+        <${Note} kind="warn">${both("The camera moves a little. The first second is still.", "카메라가 조금 흔들립니다. 처음 1초는 괜찮습니다.")}<//>
+        <${Note} kind="bad">${both("The film is longer than 30 s.", "영상이 30초보다 깁니다.")}<//>
       </section>
       <section>
         <h2>${both("Nothing, waiting, lost", "없음, 기다림, 끊김")}</h2>

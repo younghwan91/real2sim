@@ -10,8 +10,8 @@ const SHOWN = /** @type {Record<string, [string, number][]>} */ ({
   Pa: [["MPa", 1e6], ["kPa", 1e3], ["Pa", 1]],
 });
 
-/** Units that are words, and differ from one language to the other. */
-const WORDS = new Set(["s", "min", "px", "frames", "deg", "times"]);
+/** Units that differ from one language to the other. */
+const WORDS = /** @type {Record<string, string>} */ ({ s: "unit.s", min: "unit.min", px: "unit.px", frames: "unit.frames" });
 
 /** The unit in which a number of about this size reads best. @param {string} unit @param {number} typical @returns {{unit: string, factor: number}} */
 export function readable(unit, typical) {
@@ -30,7 +30,7 @@ export function amount(value, unit = "") {
 }
 
 /** @param {string} number @param {string} unit as `readable` names it */
-export const withUnit = (number, unit) => (WORDS.has(unit) ? t(`unit.${unit}`, { n: number }) : unit ? `${number}\u00a0${unit}` : number);
+export const withUnit = (number, unit) => (WORDS[unit] ? t(WORDS[unit], { n: number }) : unit ? `${number}\u00a0${unit}` : number);
 
 /** What stands behind a field that holds the number itself. @param {string} unit */
 export const unitAlone = (unit) => withUnit("", unit).trim();
