@@ -107,7 +107,7 @@ def export(job: Job) -> None:
     from . import film, page
 
     want, folder = job.params, job.scratch / "page"
-    (folder / "data").mkdir(parents=True)
+    (folder / "data").mkdir(parents=True, exist_ok=True)
     about = {"tests": want["tests"], "credit": want["credit"], "pole": want["pole"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
