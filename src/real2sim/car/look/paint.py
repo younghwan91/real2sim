@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 TEXEL = 0.0015  # m, of a sticker's picture
 SPRAY = 0.002  # m, of the picture of the car from below
 DIM = 0.12  # share of the usual light below which a place in a cavity does not tell its colour
+FAINT = 0.35  # share below which the computed light is not believed: it is taken for so much, and the colour gets rather too dark
 VEIL = 0.3  # share of the light that a pane may take before what lies behind it is not read
 SMALL = 0.004  # m^2 that a material must show there to get a picture
 WHEELS = 1024  # texels along the picture of the four wheels
@@ -229,13 +230,14 @@ def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[
         )
         / TRIALS["chalk"].base_color[0]
     )
-    lit = white.mean(-1) > DIM * np.median(white[known].mean(-1))
+    usual = np.median(white[known].mean(-1))
+    lit = white.mean(-1) > DIM * usual
     whole = _filled(light / np.maximum(count, 1)[..., None], known)
     texel, pixel = SPRAY, float(np.median(depth) / camera.K[0, 0])
     kernels = film.blur_of(studio.impact.speed.value * p.shutter_s / texel, p.psf_px * pixel / texel, pixel / texel)
     share = _paper(
         film.sharpened(whole, *kernels, most=1.15 * whole.max((0, 1))),
-        np.maximum(_filled(white, known), 0.05),
+        np.maximum(_filled(white, known), FAINT * usual),
         _held(look),
     )
     owner = np.full((height, width), -1)
