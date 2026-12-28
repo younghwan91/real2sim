@@ -48,7 +48,7 @@ export function Stage({ scene }) {
     </div>
     ${trouble ? html`<${Nothing} title=${trouble} />` : !open.value && html`<${Waiting} what=${t("move.opening")} />`}
     ${!trouble && html`<${Tag} is=${both.value && which.value === "exact" ? "exact" : scene.kind === "soft" ? "live" : "here"} />`}
-    ${held && html`<span class="stage-tag move-held">${t(matchMedia("(pointer: coarse)").matches ? "move.holding_finger" : "move.holding")}</span>`}
+    ${grab && !both.value && html`<${Hint} scene=${scene} held=${Boolean(held)} />`}
     ${away.value && html`<div class="move-back"><${Button} kind="film" icon="film" onPress=${() => orbit?.back()}>${t("move.film_view")}<//></div>`}
   `;
 }
@@ -77,7 +77,7 @@ export function Under({ scene }) {
       ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
       <div class="move-add"><${Menu} icon="plus" items=${things}>${t("move.add")}<//></div>
     <//>
-    <p class="move-foot">${hint(scene)}</p>
+    <p class="move-foot">${hint(scene) ?? chosen() ?? first()}</p>
   `;
 }
 
@@ -95,14 +95,28 @@ function Twice() {
   `;
 }
 
-/** One sentence about what one can do now. @param {import("../api.js").Scene} scene */
+/** On the stage, below left: what letting go does, and before that what one can do here. On a phone only the first: there is no room for more.
+ * @param {{scene: import("../api.js").Scene, held: boolean}} props */
+function Hint({ scene, held }) {
+  const said = held ? t(finger() ? "move.holding_finger" : "move.holding") : hint(scene);
+  return said && html`<span class="stage-tag move-hint ${held ? "held" : ""}">${said}</span>`;
+}
+
+const finger = () => matchMedia("(pointer: coarse)").matches;
+const first = () => t(finger() ? "move.hint_finger" : "move.hint");
+
+/** What one can do now, as long as somebody may not know it. @param {import("../api.js").Scene} scene */
 function hint(scene) {
   const { grab, live } = /** @type {import("./move/open.js").Open} */ (open.value);
-  const finger = matchMedia("(pointer: coarse)").matches;
-  if (grab.chosen.value && grab.free(grab.chosen.value)) return t(finger ? "move.chosen_finger" : "move.chosen");
+  if (!live.touched.value && !grab.chosen.value) return first();
   const driver = scene.things.find(({ role }) => role === "driver");
-  if (live.touched.value && !live.begun.value && !grab.held.value && driver) return t("move.play_starts", { thing: say(driver.label) });
-  return t(finger ? "move.hint_finger" : "move.hint");
+  return live.touched.value && !live.begun.value && driver ? t("move.play_starts", { thing: say(driver.label) }) : null;
+}
+
+/** What one can do with the thing that is chosen. */
+function chosen() {
+  const { grab } = /** @type {import("./move/open.js").Open} */ (open.value);
+  return grab.chosen.value && grab.free(grab.chosen.value) ? t(finger() ? "move.chosen_finger" : "move.chosen") : null;
 }
 
 /** Next to the stage. @param {Props} props */

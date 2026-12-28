@@ -57,6 +57,25 @@ def test_a_mouse_takes_a_thing_and_undo_puts_it_back(page: Page, live: Callable[
     assert not touched(page)
 
 
+def test_what_one_can_do_stands_in_sight_until_somebody_has_done_it(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    page.set_viewport_size({"width": 1440, "height": 790})  # what a laptop's browser leaves of 900
+    stage = live(page)
+    hint = page.locator(".move-hint")
+    assert "Take a thing with the mouse" in hint.inner_text()
+    for part in (hint, page.locator(".transport")):
+        box = part.bounding_box()
+        assert box["y"] + box["height"] <= 790
+    page.mouse.move(*at(stage, *GREEN))
+    page.mouse.down()
+    page.mouse.move(*at(stage, GREEN[0], 0.75), steps=5)
+    page.get_by_text("Let go and it falls").wait_for()
+    page.mouse.up()
+    page.get_by_role("button", name="As in the video").wait_for()
+    assert not page.get_by_text("Take a thing with the mouse").locator("visible=true").count()
+
+
 def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Page], Locator]) -> None:
     live(page)
     page.get_by_role("button", name="Red wooden block").press("Enter")

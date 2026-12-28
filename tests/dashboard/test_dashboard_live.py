@@ -18,7 +18,7 @@ from made_up_run import SCENE
 from starlette.testclient import TestClient
 
 from real2sim.contract import Params, Rollout, Scene, load_engine
-from real2sim.dashboard import export, libraries
+from real2sim.dashboard import export, libraries, scenes
 from real2sim.engines.mujoco import Simulator
 from real2sim.synth.truth import Truth
 
@@ -108,6 +108,22 @@ def test_a_scene_that_no_browser_can_compute_is_drawn_all_the_same(
     assert all(page.get(f"{files}/{name}").status_code == 200 for name in ("plate.png", "mesh/pillow.bin"))
     refused = page.get(f"{files}/engine.json")
     assert refused.status_code == 501 and refused.json()["code"] == "bends"
+
+
+def test_what_is_drawn_first_is_there_before_somebody_asks(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export.prepare(scenes.parts(runs, SCENE))
+    for table in ("MAKERS", "FAMILIES"):
+        monkeypatch.setattr(
+            export, table, dict.fromkeys(getattr(export, table), lambda *_: pytest.fail("it was there"))
+        )
+    world = page.get(f"{FILES}/world.json").json()
+    around = world["room"]["things"]
+    names = ["engine.json", "model/drivers.json", world["room"]["plate"], world["room"]["table"]["picture"]]
+    names += [f"mesh/{its['id']}.bin" for its in [*world["things"], *around]]
+    names += [its["picture"] for its in around if "picture" in its]
+    assert {page.get(f"{FILES}/{name}").status_code for name in names} == {200}
 
 
 @pytest.mark.parametrize("name", ["mesh/nobody.bin", "room/nobody.jpg", "model/../../../run.json", "world.xml"])

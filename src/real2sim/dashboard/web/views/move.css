@@ -67,7 +67,7 @@
   right: var(--s-3);
 }
 
-.move-held {
+.move-hint {
   top: auto;
   bottom: var(--s-3);
 }
@@ -77,9 +77,21 @@
   margin-left: auto;
 }
 
+/* In a low window it would be cut off, so there it stands on the stage. On a phone the stage has no room for it */
 .move-foot {
-  margin-top: var(--s-2);
-  color: var(--ink-quiet);
+  display: none;
+}
+
+@media (width < 900px) {
+  .move-foot {
+    display: block;
+    margin-top: var(--s-2);
+    color: var(--ink-quiet);
+  }
+
+  .move-hint:not(.held) {
+    display: none;
+  }
 }
 
 .move-note {
