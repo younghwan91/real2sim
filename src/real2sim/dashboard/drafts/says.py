@@ -9,7 +9,7 @@ from typing import Any
 Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
-STEPS, REFUSED, ENDED = _TABLE["steps"], _TABLE["refused"], _TABLE["ended"]
+STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
 QUESTIONS = ("video", "things", "what", "size", "starter", "ground", "when")  # what somebody can be asked again
 
 
@@ -35,6 +35,16 @@ def refusal(code: str, detail: str) -> dict[str, Any]:
 def ended(how: str, detail: str = "") -> dict[str, Any]:
     """The run ended without a refusal; `how` is a name under `[ended]`."""
     return _trouble(ENDED[how]) | {"code": how, "detail": detail}
+
+
+def rule(code: str) -> Say:
+    """A condition of a chain, for somebody who is about to film."""
+    return _both(TAKES[code], "rule_")
+
+
+def obstacle(code: str) -> dict[str, Any]:
+    """A condition of a chain that a scene breaks."""
+    return _trouble(TAKES[code]) | {"code": code}
 
 
 def _trouble(its: dict[str, str]) -> dict[str, Any]:
