@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from real2sim.contract import geom
-from real2sim.synth.physics import simulate
+from real2sim.synth import scenes
+from real2sim.synth.physics import simulate, write_scene
 from real2sim.synth.scenes import BLOCKS
 
 
@@ -99,15 +100,32 @@ def test_the_pusher_moves_and_turns_the_bracket_and_the_can_rides_along(truth_st
     assert model.body("bracket").geomnum[0] == 3 and model.geom("bracket_0").type == mujoco.mjtGeom.mjGEOM_MESH
 
 
+def test_a_ball_rolls_in_and_pushes_a_cup(tmp_path):
+    stage = scenes.build("roll_into", 0, 0)
+    rollout = simulate(write_scene(stage, tmp_path, stage.seconds), stage.params("test"))
+    hit = next(c["t"] for c in rollout.contacts if {c["a"], c["b"]} == {"ball", "cup"})
+    way, rolls = rollout.pos["ball"][:, 0], geom.quat_angle(rollout.quat["ball"][:-1], rollout.quat["ball"][1:])
+    free = rollout.t[1:] < hit
+    radius = stage.bodies[0].shapes[0].size[0]
+    assert (radius * rolls[free]).sum() == pytest.approx(way[1:][free][-1] - way[0], rel=0.01), "it does not slip"
+    assert 0.01 < rollout.pos["cup"][-1][0] - rollout.pos["cup"][0][0] < 0.05
+
+
+def test_a_box_that_is_dropped_on_its_edge_falls_flat(tmp_path):
+    stage = scenes.build("edge_drop", 0, 0)
+    rollout = simulate(write_scene(stage, tmp_path, stage.seconds), stage.params("test"))
+    up = np.abs(geom.quat_to_mat(rollout.quat["box"])[:, 2])
+    assert up[0].max() < 0.96 and up[-1].max() > 0.9999
+    assert {"box", "support"} in [{c["a"], c["b"]} for c in rollout.contacts]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("take", [0, 1])
 @pytest.mark.parametrize("seed", range(6))
 def test_every_seed_gives_a_good_scene(seed, take, tmp_path):
-    from real2sim.synth import physics, scenes
-
     for name in scenes.SCENES:
         stage = scenes.build(name, seed, take)
-        rollout = simulate(physics.write_scene(stage, tmp_path / name, stage.seconds), stage.params("test"))
+        rollout = simulate(write_scene(stage, tmp_path / name, stage.seconds), stage.params("test"))
         moving = [b.id for b in stage.bodies if b.role == "dynamic"]
         for i in moving if name != "stack_push" else ():  # there the pusher never stops
             assert np.ptp(rollout.pos[i][rollout.t > rollout.t[-1] - 0.05], axis=0).max() < 1e-3, (name, i)
@@ -118,6 +136,6 @@ def test_every_seed_gives_a_good_scene(seed, take, tmp_path):
             assert fallen == sorted(fallen) and fallen[0] > 0
         else:  # in the domino the last block may leave the picture, as in the real clip
             camera = stage.views["main"].camera((384, 216), rollout.t, np.zeros(5))
-            for i in moving:
-                pixels = camera.project(rollout.pos[i])[0]
+            for i in moving:  # some come in from outside
+                pixels = camera.project(rollout.pos[i][rollout.t > 0.15])[0]
                 assert np.all((pixels > 4) & (pixels < np.array(camera.size) - 4)), (name, i)
