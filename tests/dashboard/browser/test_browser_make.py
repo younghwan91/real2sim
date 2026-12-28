@@ -307,9 +307,19 @@ def test_the_moments_are_found_in_the_video(page: Page, dashboard: Dashboard) ->
     page.keyboard.press("PageDown")
     page.get_by_role("button", name="Here").last.click()
     page.locator(".make-open .button.main").click()
+    page.get_by_text(
+        "The things begin to move at once"
+    ).wait_for()  # three pictures are too few, and nothing is asked behind that
+    assert page.locator(".spend").count() == 0
+    rail.focus()
+    page.keyboard.press("Home")
+    for _ in range(7):
+        page.keyboard.press("ArrowRight")
+    page.get_by_role("button", name="Here").first.click()
+    page.locator(".make-open .button.main").click()
     page.locator(".spend").wait_for()
     when = said(dashboard, "later-0003")["when"]
-    assert when["still"] == 3 and 45 < when["rest"] < 60
+    assert when["still"] == 7 and 45 < when["rest"] < 60
 
 
 def _press_stop(page: Page, dashboard: Dashboard) -> None:

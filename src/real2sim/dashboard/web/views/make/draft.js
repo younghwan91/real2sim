@@ -154,7 +154,7 @@ function Asking({ its, at, tell, wrong }) {
   return html`
     <div class="stage make-stage">${at === VIDEO && its.film.film ? html`<${Played} its=${its} />` : stageFor(its, question, mode, setMode)}</div>
     <aside class="scene-beside make-beside" ref=${list}>
-      ${at === VIDEO ? html`<${FilmChecks} its=${its} tell=${tell} onDone=${its.open === VIDEO ? undefined : () => goTo(its.open ?? MAKE)} />` : html`<${Answered} said=${its.checks[0].more} title=${t("common.video")} icon="down" onOpen=${() => goTo(VIDEO)} />`}
+      ${at === VIDEO ? html`<${FilmChecks} its=${its} tell=${tell} onDone=${() => goTo(its.open ?? MAKE)} />` : html`<${Answered} said=${its.checks[0].more} title=${t("common.video")} icon="down" onOpen=${() => goTo(VIDEO)} />`}
       <ol class="make-questions">
         ${its.questions.filter((one) => one.id === at || (one.answered ? !one.quiet : !isOver(its) || one.id === its.open)).map((one) => html`
           <li key=${one.id}>

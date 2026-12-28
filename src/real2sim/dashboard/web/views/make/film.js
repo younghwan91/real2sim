@@ -11,8 +11,10 @@ import { Ways } from "./questions.js";
 const SIGNS = /** @type {const} */ ({ good: "check", doubt: "alert", bad: "alert" });
 const LEAST_S = 2;
 
-/** All checks, each with its answer as soon as there is one. @param {{its: Draft, tell: import("./draft.js").Tell, onDone?: () => void}} props */
+/** All checks, each with its answer as soon as there is one, and what stands in the way that has to do with the video as a whole.
+ * @param {{its: Draft, tell: import("./draft.js").Tell, onDone?: () => void}} props */
 export function FilmChecks({ its, tell, onDone }) {
+  const ways = its.obstacles.filter((one) => one.ask === "video");
   const looking = its.state === "looking";
   const now = its.checks.findIndex((check) => check.state === "waiting"); // of those that are still to come only the first is being made
   return html`
@@ -26,9 +28,9 @@ export function FilmChecks({ its, tell, onDone }) {
           </li>
         `)}
       </ul>
-      <${Ways} ways=${its.obstacles.filter((one) => one.ask === "video")} />
+      <${Ways} ways=${ways} />
       ${its.film.strip && !looking && html`<${Part} film=${its.film} tell=${tell} />`}
-      ${onDone && html`<div class="acts"><${Button} kind="main" onPress=${onDone}>${t("make.next")}<//><${Button} kind="quiet" to="/new">${t("make.another_video")}<//></div>`}
+      ${onDone && html`<div class="acts"><${Button} kind="main" off=${ways.length > 0} onPress=${onDone}>${t("make.next")}<//><${Button} kind="quiet" to="/new">${t("make.another_video")}<//></div>`}
     </section>
   `;
 }
