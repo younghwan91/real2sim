@@ -190,18 +190,19 @@ def test_what_is_no_thing_goes_and_comes_back(page: Page, dashboard: Dashboard) 
     ].items()
 
 
-@pytest.mark.parametrize("how", ["mouse", "finger", "keys"])
+@pytest.mark.parametrize("how", ["at once", "mouse", "finger", "keys"])
 def test_a_box_is_drawn_around_a_thing(how: str, page: Page, phone: Page, dashboard: Dashboard) -> None:
     page = phone if how == "finger" else page
     page.goto("/new/box-0008")
     page.locator(".make-add").wait_for()
     before = page.locator(".make-things:not(.small) > button").count()
-    page.locator(".make-add").click()
+    if how != "at once":  # a mouse need not say first that it is about to draw
+        page.locator(".make-add").click()
     board = page.locator(".make-picture > svg").bounding_box()
     corner, other = (
         (board["x"] + x * board["width"], board["y"] + y * board["height"]) for x, y in ((0.2, 0.5), (0.4, 0.8))
     )
-    if how == "mouse":
+    if how in ("mouse", "at once"):
         page.mouse.move(*corner)
         page.mouse.down()
         page.mouse.move(*other, steps=4)
@@ -217,7 +218,7 @@ def test_a_box_is_drawn_around_a_thing(how: str, page: Page, phone: Page, dashbo
     page.get_by_role("heading", name="What does it do?").wait_for()
     drawn = said(dashboard, "box-0008")["things"]["list"][-1]
     assert drawn["id"].startswith("own_") and drawn["picture"].endswith(".png")
-    if how == "mouse":
+    if how in ("mouse", "at once"):
         assert drawn["box"] == pytest.approx([77, 108, 154, 173], abs=2)  # of 384 x 216
 
 
@@ -319,3 +320,36 @@ def test_a_video_goes_in_and_pulls_nobody_away(page: Page, name: str) -> None:
         coming.pop().fulfill(status=201, json={"id": "fresh-0001"})
         page.wait_for_timeout(300)
         assert page.url.endswith("/" if leaves else "/new/fresh-0001")
+
+
+def test_where_nothing_was_found_one_begins_to_draw(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/hand-0005")
+    page.get_by_role("button", name="Mark the things myself").click()
+    page.get_by_role("heading", name="Draw a box around it").wait_for()
+    assert page.locator(".make-drawn").count() == 1
+
+
+def test_a_refused_video_can_be_played(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/dark-0004")
+    page.locator(".make-played").wait_for()
+    look.until(page, "document.querySelector('.make-played').readyState >= 1", seconds=20)
+    assert page.locator(".make-played").evaluate("(video) => video.duration") == pytest.approx(2, abs=0.1)
+
+
+def test_the_example_runs_to_its_end_by_itself(page: Page, dashboard: Dashboard) -> None:
+    drawn = json.loads(page.request.get("api/drafts/ready-0002").body()) | {"id": "example-00aa", "example": True}
+    asked: list[dict[str, Any]] = []
+
+    def begin(route: Route) -> None:
+        asked.append(route.request.post_data_json)
+        route.fulfill(status=201, json={"id": dashboard.done})
+
+    page.route("**/api/drafts/example-00aa", lambda route: route.fulfill(json=drawn))
+    page.route("**/api/jobs", begin)
+    page.goto("/new/example-00aa")
+    page.wait_for_url(f"**/job/{dashboard.done}")
+    page.get_by_role("link", name="Look at it").wait_for()
+    assert asked == [{"draft": "example-00aa", "at_most_usd": 0}]
+    page.goto("/new/example-00aa?ask=size")  # and whoever comes back to its answers starts nothing
+    page.get_by_role("heading", name="How large is one of them?").wait_for()
+    assert len(asked) == 1

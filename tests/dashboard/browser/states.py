@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from made_up_run import SLOW
 
+from real2sim.dashboard.drafts import takes
+
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
@@ -44,7 +46,7 @@ def card(name: str, **changes: Any) -> dict[str, Any]:
 
 
 FITTING = {
-    "say": {"en": "Fitting friction and weight to the film", "ko": "미끄러움과 무게를 영상에 맞추는 중"},
+    "say": {"en": "Fitting friction and weight to the film", "ko": "마찰과 무게를 영상에 맞추는 중"},
     "share": 0.4,
     "seconds_left": 250,
 }
@@ -57,14 +59,15 @@ BUSY = [
 ]
 
 FRICTION = {
-    "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Slipperiness", "ko": "미끄러움"},
+    "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Grip", "ko": "마찰"},
     "of": {"en": "block on the table", "ko": "블록과 탁자 사이"}, "unit": "", "value": 0.18, "low": 0.06, "high": 0.54, "least": 0, "most": 5,
     "ends": [{"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}],
-    "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True,
+    "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True, "met": True,
+    "under": [{"id": "block", "say": {"en": "block", "ko": "블록"}, "one": {"en": "on the table", "ko": "탁자에서"}}],
 }  # fmt: skip
 
 
-def _range(states: str, **changes: Any) -> dict[str, Any]:
+def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     """A range that is made up: `states` has one letter for each run, d for done, r running, w waiting, f failed, s stopped."""
     names = {"d": "done", "r": "running", "w": "waiting", "f": "failed", "s": "stopped"}
     why = {
@@ -101,7 +104,7 @@ def _range(states: str, **changes: Any) -> dict[str, Any]:
 HERE = {"version": "1.0", "libraries": "ready", "language": "en"}
 ELSEWHERE = {
     "scene": "", "engine": {"name": "SuperDex", "version": "1.0"}, "price": {"usd": 0.02, "at_most_usd": 0.033, "minutes": 16}, "at_once": 2,
-    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "drift": None, "engine_changed": True,
+    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "engine_changed": True,
     "luck": {"way": 0.001, "rest": 0.002}, "luck_to_come": False, "measured_from": "video", "knobs": [FRICTION], "kept": [],
 }  # fmt: skip
 # The run that a made-up answer names is nowhere, so it cannot be shown
@@ -154,18 +157,21 @@ BEGUN = [
     {"id": f"fall-{state}", "title": says, "state": state, "made": f"2026-12-28T0{hour}:02:03.456Z", "picture": picture}
     for hour, (state, picture, says) in enumerate(
         [
-            ("ready", "/web/icon.svg", {"en": "fall", "ko": "떨어지는 공"}),
-            ("open", "/web/icon.svg", {"en": "IMG_2041", "ko": "IMG_2041"}),
+            ("ready", "web/icon.svg", {"en": "fall", "ko": "떨어지는 공"}),
+            ("open", "web/icon.svg", {"en": "IMG_2041", "ko": "IMG_2041"}),
             ("looking", None, {"en": "A video with a long name from a phone", "ko": "휴대폰에서 온 이름이 긴 영상"}),
             ("open", None, {"en": "The oldest", "ko": "가장 오래된 것"}),
         ][::-1]
     )
 ]
+BEGUN[2] |= {"job": "one", "ended": "failed"}
 
 STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
-    State("home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN}}),
+    State(
+        "home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN, "works": takes.works()}}
+    ),
     State(
         "home-libraries",
         "/",
@@ -175,6 +181,7 @@ STATES = [
     ),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
+    State("parts", "/ui", ".timeline button"),
     State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
     State("compare-beside", "/scene/{scene}/compare?t=1.2&look=beside", FILM_IS_THERE),
     State("compare-difference", "/scene/{scene}/compare?t=1.2&look=difference", FILM_IS_THERE),
@@ -198,13 +205,13 @@ STATES = [
         "lab-going",
         ANSWER,
         ".lab-verdict progress",
-        answers={"tries/sweep/*": _range("dddrrwww"), "tries/0*/*": SILENCE},
+        answers={"tries/sweep/*": made_up_range("dddrrwww"), "tries/0*/*": SILENCE},
     ),
     State(
         "lab-broken",
         ANSWER,
         ".lab-verdict",
-        answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
+        answers={"tries/sweep/*": made_up_range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
     ),
     State(
         "lab-paid",

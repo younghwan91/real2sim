@@ -14,7 +14,7 @@ from real2sim.core import PROJECT, runner
 from real2sim.core.discover import discover
 from real2sim.core.recipe import load
 from real2sim.core.store import Store
-from real2sim.crash import modules
+from real2sim.crash import canvas, modules
 from real2sim.ingest.modules import clip as ingest
 from real2sim.synth.against import against
 
@@ -59,7 +59,8 @@ def test_a_picture_shows_every_thing_where_the_camera_sees_it(film: Path) -> Non
         near = grey[np.abs(grey - pixels.mean(0)).max(1) < 18]
         middle = (pixels.min(0) + pixels.max(0)) / 2
         np.testing.assert_allclose((near.min(0) + near.max(0)) / 2, middle, atol=0.6)
-        np.testing.assert_allclose(np.ptp(near, axis=0) + 1, np.ptp(pixels, axis=0), atol=1.5)
+        seen = np.ptp(pixels, axis=0) - 2 * canvas.GAP  # its rim is dark
+        np.testing.assert_allclose(np.ptp(near, axis=0) + 1, seen, atol=1.5)
 
 
 def test_what_broke_away_is_not_drawn(film: Path) -> None:

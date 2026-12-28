@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -50,13 +50,16 @@ class Motion:
     """The measured motion from its first moment to rest."""
 
     def __init__(self, scene: Scene, poses: Poses, camera: Camera, assets: Assets) -> None:
+        poses = _since(poses, scene.t0)
         self.camera, self.scale = camera, WIDTH / camera.size[0]
         self.ids = [i for i in scene.pos0 if i in poses.pos]
         self.step = float(np.median(np.diff(poses.t)))
         tracks = {i: (poses.pos[i], _followed(poses.quat[i], assets.get(i), scene.quat0[i])) for i in self.ids}
         self.points = {i: points(assets.get(i), assets) for i in self.ids}
         pictures = {i: self.project(self.points[i], *tracks[i], poses.frames) for i in self.ids}
-        self.first = {i: _leaves(p) for i, p in pictures.items()}  # row of `poses`, None: never moves
+        moves = {i for i in self.ids if scene.linvel0[i].any() or scene.angvel0[i].any()}
+        # row of `poses`, 0 for what sets out with a speed, None: never moves
+        self.first = {i: 0 if i in moves else _leaves(p) for i, p in pictures.items()}
         self.last = {i: _arrives(p) for i, p in pictures.items()}  # None: never seen at rest
         moving = {i: n for i, n in self.first.items() if n is not None}
         if not moving:
@@ -215,6 +218,13 @@ class Motion:
             seen = [(b.rows >= a) & (b.rows < z) & ~b.gone for a, z in parts]
             found[b.id] = [error[:, rows].mean((0, 1, 2)).round(1).tolist() if rows.any() else None for rows in seen]
         return found
+
+
+def _since(poses: Poses, t0: float) -> Poses:
+    """Without the frames before the simulation begins: things may still be held then, or not be in the picture."""
+    rows = poses.t > t0 - 0.5 * np.median(np.diff(poses.t))
+    tables = {k: {i: x[rows] for i, x in getattr(poses, k).items()} for k in ("pos", "quat", "info", "state")}
+    return replace(poses, frames=poses.frames[rows], t=poses.t[rows], **tables)
 
 
 def softened(r: np.ndarray, square: np.ndarray) -> np.ndarray:

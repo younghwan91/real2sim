@@ -116,10 +116,10 @@ def _scene(true: Scene, made: Scene, whole: dict, _: float) -> Metrics:
         volume = [s.soft[i].volumes(s.soft0[i], s.cells[i]).sum() for s in (true, made)]
         out[f"{i}/volume_off_percent"] = 100 * (volume[1] / volume[0] - 1)
     for i in sorted(set(true.pos0) & set(made.pos0)) if "assets" in whole else []:
-        out[f"{i}/surface_off_mm"] = _apart(
-            *(_posed(a, i, s.pos0[i], s.quat0[i]) for a, s in zip(whole["assets"], (true, made)))
-        )
-        out[f"{i}/leans_off_deg"] = np.degrees(np.subtract(*(_lean(s.quat0[i]) for s in (made, true))))
+        its = whole["rollout"][0].at(i, made.t0) if "rollout" in whole else (true.pos0[i], true.quat0[i])
+        states = its, (made.pos0[i], made.quat0[i])
+        out[f"{i}/surface_off_mm"] = _apart(*(_posed(a, i, *state) for a, state in zip(whole["assets"], states)))
+        out[f"{i}/leans_off_deg"] = np.degrees(_lean(states[1][1]) - _lean(states[0][1]))
     ropes = {r.id: r for r in true.ropes}
     for hand in made.ropes:
         if hand.id in ropes:
@@ -162,6 +162,15 @@ def _rollout(true: Rollout, made: Rollout, whole: dict, _: float) -> Metrics:
             f"{i}/sinks_off_mm_worst": off[np.abs(off).argmax()],
         }
         out[f"{i}/leans_off_deg_end"] = np.degrees(np.subtract(*(_lean(r.at(i, t[-1])[1]) for r in (made, true))))
+        placed = [[_posed(a, i, *r.at(i, x)) for a, r in zip(whole["assets"], (true, made))] for x in t[::-20]]
+        off = [_apart(*surfaces) for surfaces in placed]
+        out |= {f"{i}/surface_off_mm_end": off[0], f"{i}/surface_off_mm_worst": max(off)}
+        if "camera" in whole:  # each through its own: how far beside the film a thing is seen
+            seen = np.array(
+                [[c.project(s.mean(0)[None])[0][0] for c, s in zip(whole["camera"], two)] for two in placed]
+            )
+            off = np.linalg.norm(seen[:, 1] - seen[:, 0], axis=1)
+            out |= {f"{i}/off_px_end": off[0], f"{i}/off_px_worst": max(off)}
     for i in sorted(set(true.soft) & set(made.soft)):
         off = [
             _apart(*(r.surface(a, i, x) for a, r in zip(whole["assets"], (true, made)))) for x in t[:: len(t) // TIMES]

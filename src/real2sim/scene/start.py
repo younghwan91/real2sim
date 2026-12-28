@@ -74,6 +74,7 @@ def _moving(asset: Asset, t0: float, t: np.ndarray, pos: np.ndarray, quat: np.nd
     if n < 4:
         raise Refused("too_few_frames", f"{asset.id} moves at the start and has only {n} poses in the first 0.2 s")
     off, tau = _offsets(pos[:n], quat[:n], (pos[0], quat[0])), t[:n] - t0
+    off[:, 3:] = _rounds(off[:, 3:])
     powers = np.stack([np.ones(n), tau, tau**2 / 2], -1)
     weight = np.linalg.inv(np.linalg.inv(info[:n] + np.diag(1e-3 / FLOOR**2)) + np.diag(FLOOR**2))
     normal = np.einsum("na,nb,nij->aibj", powers, powers, weight).reshape(18, 18)
@@ -81,6 +82,17 @@ def _moving(asset: Asset, t0: float, t: np.ndarray, pos: np.ndarray, quat: np.nd
     right = np.einsum("na,nij,nj->ai", powers, weight, off).reshape(18)
     place, speed, _ = np.linalg.solve(normal, right).reshape(3, 6)
     return State(*_moved(pos[0], quat[0], place), speed[:3], speed[3:], n)
+
+
+def _rounds(turn: np.ndarray) -> np.ndarray:
+    """Rotation vectors that go on where the ones before would: a ball that rolls may turn by more than half a round in all."""
+    out = turn.copy()
+    for k in range(2, len(turn)):
+        angle = np.linalg.norm(turn[k])
+        if angle > 1e-6:
+            ahead = (2 * out[k - 1] - out[k - 2]) @ turn[k] / angle
+            out[k] *= 1 + 2 * np.pi * np.round((ahead - angle) / (2 * np.pi)) / angle
+    return out
 
 
 # --- on the table ----------------------------------------------------------------------------------
