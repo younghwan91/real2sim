@@ -105,7 +105,9 @@ def test_a_touch_that_is_not_known_well_enough_decides_nothing_about_the_clock(i
     assert said["film/rise_off_share"] == said["lab/force_peak_off_share"] == "kept"
 
 
-def test_nobody_scores_without_a_touch_or_without_the_limits(crash, tmp_path: Path) -> None:
+def test_nobody_scores_the_course_of_another_mesh_or_without_a_touch_or_the_limits(crash, tmp_path: Path) -> None:
+    with pytest.raises(Refused, match="other_car"):
+        scored(crash, replace(crash.course, car="0" * 64), tmp_path)
     replace(crash.impact, touch_s=None).save(tmp_path / "impact")
     inputs = crash.inputs | {"impact": tmp_path / "impact"}
     with pytest.raises(Refused, match="no_touch"):

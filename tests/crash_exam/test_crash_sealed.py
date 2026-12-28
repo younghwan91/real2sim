@@ -77,14 +77,18 @@ def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Pat
 @pytest.fixture(scope="module")
 def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict[str, Path], dict]:
     """A course that was scored on the first test, and what its score on the second one gets: here both are the same drawn film."""
-    folder, course = tmp_path_factory.mktemp("ready"), replace(crash.course, engine="courant@test")
+    settings = {"step_us": 0.5, "mass_kg": 1270.6}
+    folder, course = tmp_path_factory.mktemp("ready"), replace(crash.course, engine="courant@test", settings=settings)
     course.save(folder / "course")
     replace(crash.camera, t=crash.camera.t[:19]).save(folder / "camera")
     inputs = crash.inputs | {"course": folder / "course"}
     report = call(score, inputs, folder / "score", {"sha256": SHA, "gates": ["run"]}).outputs["report"]
+    course = replace(course, settings=settings | {"mass_kg": 1212.0})  # the car of the other test is lighter
+    course.save(folder / "sealed")
     inputs = {name: path for name, path in inputs.items() if name not in ("channels", "appearance")} | {
         "camera": folder / "camera",
         "before": report,
+        "course": folder / "sealed",
     }
     return course, inputs, {"sha256": SHA, "course": "A", "trigger_picture": 21, "most_m": 0.5}
 
