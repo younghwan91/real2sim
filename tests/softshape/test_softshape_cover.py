@@ -71,8 +71,8 @@ def test_a_stretched_cover_is_eased(cloth):
 def test_the_drawn_mesh_goes_with_the_cover_and_the_cord_keeps_its_thickness(cloth, drawn):
     cord, _ = skin._tube(drawn.cord, 0.002)
     seen = np.concatenate([drawn.shape.vertices, cord.vertices])
-    which, shares = drawn.ties(cord.vertices)
-    assert which.shape == shares.shape == (len(seen), 24)
+    which, shares, hanging = drawn.ties(cord.vertices)
+    assert which.shape == shares.shape == (len(seen), 24) and np.abs(hanging - cord.vertices).max() < 1e-9
     assert np.abs(mesh.carry(cloth.vertices, which, shares) - seen).max() < 1e-9
     turn = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0.3, -0.5, 0.8])))
     moved = mesh.carry(cloth.vertices @ turn.T + [0.1, 0.2, 0.3], which, shares)
@@ -85,10 +85,25 @@ def test_the_drawn_mesh_goes_with_the_cover_and_the_cord_keeps_its_thickness(clo
     assert beside.max() < 1e-9
 
 
+@pytest.mark.parametrize("bow", [0, 0.01, 0.1])  # 1/m
+def test_the_cord_hangs_on_a_corner_that_lies_flat(cloth, bow):
+    """Both panels on nearly one plane, as in an ear with nothing in it: no share of their nodes leads far out of it."""
+    x, corner = cloth.vertices.copy(), cloth.table(1)[-1, -1]
+    far = np.linalg.norm(cloth.cut - cloth.cut[corner], axis=1)
+    empty = far < 0.15
+    x[empty, 2] = 0.02 + bow * far[empty] ** 2
+    drawn = cover.hung(cloth.at(x), *method.lines_for(cloth, None))
+    cord, _ = skin._tube(drawn.cord, 0.002)
+    which, shares, hanging = drawn.ties(cord.vertices)
+    assert np.abs(shares.sum(1) - 1).max() < 1e-9 and np.abs(shares).max() < 5
+    assert np.array_equal(mesh.carry(x, which, shares)[-len(hanging) :], hanging)
+    assert np.linalg.norm(hanging - cord.vertices, axis=1).max() < 0.0021  # flat at worst, and nowhere farther off
+
+
 def test_the_drawn_seam_runs_along_the_piping(cloth):
     eye = camera()
     seen = look(eye, {"pillow": cloth})
-    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points, np.inf)
+    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points)
     beside = cloth.vertices.copy()
     beside[cloth.front, 2] += 0.004  # about 6 px
     bent = method.Bent(cloth.at(beside), 0.036, see)
