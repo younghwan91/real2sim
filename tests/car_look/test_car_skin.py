@@ -140,3 +140,19 @@ def test_the_sheet_that_holds_shows_the_cracks_of_the_one_in_front(tmp_path):
     out = made(car, tmp_path)
     pane = out.element[np.isin(out.group, [k for k, g in enumerate(out.groups) if g in ("window_front", "frit")])]
     assert (car.shell_part[pane] == 1).all() and len(np.unique(pane)) == (car.shell_part == 1).sum()
+
+
+def test_a_side_window_is_one_even_bend(tmp_path):
+    """The nodes along the edge of a pane were pulled to its frame; the drawn pane goes on as its middle does, and turns with the door."""
+    flat, faces = sheet(lambda x, y: 0.3 * x * x, across=31, along=21)
+    pulled = flat.copy()
+    pulled[flat[:, 0] < 0.02, 2] += 0.0015
+    x = np.stack([pulled[:, 0], -0.7 - pulled[:, 2], pulled[:, 1]], 1).astype(np.float32)
+    car = Structure(nodes=x, node_ids=np.arange(len(x)), shells=faces.astype(np.int32), shell_part=np.zeros(len(faces), np.int32),
+                    solids=np.zeros((0, 8), np.int32), solid_part=np.zeros(0, np.int32), source={"title": "a pane"},
+                    parts=[Part(1, "doorrearwindowR", "glass", True, 0.0034, 2500.0, None, 1.0)])  # fmt: skip
+    out = made(car, tmp_path)
+    assert np.abs(out.rest[:, 1] + 0.7 + 0.3 * out.rest[:, 0] ** 2).max() < 2e-4
+    turn = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    now = np.einsum("vk,vkj->vj", out.shares, (car.nodes @ turn.T + 1)[out.on])
+    assert np.abs(now - (out.rest @ turn.T + 1)).max() < 1e-5

@@ -1,0 +1,307 @@
+"""What the car is painted with, read off the film before the first touch.
+
+The paint is a mirror as well: a picture of it, laid on the car, would freeze the lamps in it. So the car is drawn as it rolls past the
+camera, under the lamps of the hall, in trial materials, one time all of white chalk, one time black under clear coat, one time of rough
+white metal. The light that the film shows on the paint is the coat's plus some share of the other two times the colour of the paint.
+Stickers and wheels get pictures: what the film shows of them, joined from all pictures, over the light that fell on the white car.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import replace
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ...contract import Appearance, Camera, Impact, Light, Material, Refused, geom
+from ...contract.look import blur, lens
+from . import film
+from .worn import Worn
+
+TEXEL = 0.0015  # m, of a sticker's picture
+WHEELS = 1024  # texels along the picture of the four wheels
+PAPER = 0.85  # what white paper sends back
+FULL = 0.80  # share of the most that a channel can hold from which on it may have been more
+METAL = 0.48  # roughness of the metallic share of the paint: of 0.28 to 0.6 the one that explains the doors of the first film best
+SHARES = np.linspace(0, 1, 11)  # metallic shares that are tried
+PLAIN = ("black", "plate", "silver")  # one even colour each, taken from the film when it shows enough of them
+FEW = 150  # pixels
+SQUARE = 0.8  # cosine of the angle at which the paint is seen; beyond it the hall behind the camera is mirrored more than its colour shows
+TRIALS = {
+    "chalk": Material([0.5, 0.5, 0.5], roughness=1.0, ior=1.0),
+    "coat": Material([0.0, 0.0, 0.0], roughness=1.0, ior=1.0, coat=1.0, coat_roughness=0.02),
+    "metal": Material([1.0, 1.0, 1.0], roughness=METAL, metallic=1.0),
+}
+Draw = Callable[
+    [Appearance, float], tuple[np.ndarray, np.ndarray]
+]  # look, s after the touch -> light (H, W, 3), cover (H, W)
+
+
+class Studio:
+    """The car on its way past the camera before the touch: what the film shows, and what the renderer makes of trial materials."""
+
+    def __init__(
+        self,
+        worn: Worn,
+        impact: Impact,
+        camera: Camera,
+        look: Appearance,
+        numbers: np.ndarray,
+        pictures: np.ndarray,
+        samples: int,
+    ) -> None:
+        """`pictures` (N, H, W, 3) uint8: these `numbers` (N,) of the film, all from before the touch."""
+        self.worn, self.impact, self.camera, self.look, self.samples = worn, impact, camera, look, samples
+        self.times = impact.since(camera.t[numbers])
+        gains = (
+            np.asarray(look.camera.gain_t, np.float32)[numbers]
+            if look.camera.gain_t
+            else np.ones((len(numbers), 3), np.float32)
+        )
+        shown = (
+            look.camera.to_linear(p.astype(np.float32) / 255) / gain for p, gain in zip(pictures, gains, strict=True)
+        )
+        self.pictures = [np.maximum(light, 0) for light in shown]
+        self.places = [worn.surface(float(t)) for t in self.times]
+
+    def draw(self, look: Appearance, t: float) -> np.ndarray:
+        """(H, W, 3) light of the car alone, as sharp as the film."""
+        from ...render import crash_layers
+
+        half = tuple(s // 2 for s in self.camera.size)
+        now = crash_layers(
+            self.worn, self.impact, self.camera, look, t, samples=self.samples, size=half, things_only=True
+        )
+        p = self.look.camera
+        light = blur(now.color * lens(p, now.alpha.shape), p.psf_px / 2)
+        return cv2.resize(light, self.camera.size, interpolation=cv2.INTER_LINEAR)
+
+    def trial(self, name: str, t: float) -> np.ndarray:
+        """The car with everything that one sees from outside in one trial material; what lies behind glass stays as it is."""
+        its = {
+            key: m if m.clear or key.removeprefix("car/") in INSIDE else TRIALS[name]
+            for key, m in self.look.materials.items()
+        }
+        light = self.draw(replace(self.look, materials=its), t)
+        return light / TRIALS[name].base_color[0] if name == "chalk" else light
+
+    def square(self, t: float) -> np.ndarray:
+        """(H, W) the cosine of the angle at which the camera sees each place: how bright chalk is under a sun behind the camera."""
+        turn = geom.mat_to_quat(
+            self.camera.T()[:3, :3] @ np.diag([1.0, -1.0, -1.0])
+        )  # a sun shines along its -z, a camera looks along +z
+        sun = Light("sun", [1 / (np.pi * np.sin(0.005) ** 2) * np.pi] * 3, quat=turn.tolist(), size=[0.01, 0.0])
+        chalk = {key: TRIALS["chalk"] for key in self.look.materials}
+        return self.draw(replace(self.look, materials=chalk, lights=[sun]), t).mean(-1) / TRIALS["chalk"].base_color[0]
+
+    def names(self, t: float) -> np.ndarray:
+        """(H, W) the row of the material in `Skin.groups` that a pixel and all around it show, -1 where there are several or none."""
+        groups = self.worn.skin.groups
+        codes = np.stack(np.unravel_index(np.arange(len(groups)) + 1, (4, 4, 4)), 1) / 3.0
+        dark = {key: Material([0.0, 0.0, 0.0], roughness=1.0, ior=1.0) for key in self.look.materials}
+        dark |= {
+            f"car/{g}": Material([0.0, 0.0, 0.0], roughness=1.0, ior=1.0, glow=c.tolist())
+            for g, c in zip(groups, codes)
+        }
+        light = self.draw(
+            replace(self.look, materials=dark, lights=[], camera=replace(self.look.camera, psf_px=0.0)), t
+        )
+        off = np.linalg.norm(light[..., None, :] - codes, axis=-1)
+        name = np.where(off.min(-1) < 0.03, off.argmin(-1), -1).astype(np.int16)
+        around = np.ones((5, 5), np.uint8)
+        same = cv2.erode(name, around) == cv2.dilate(name, around)
+        return np.where(same, name, -1)
+
+
+INSIDE = ("seat", "dash", "trim_light", "headliner", "paint_inner", "steel", "engine", "floor", "suspension", "subframe", "black_plastic",
+          "lamp_body", "lamp_rear", "brake", "support", "obstacle")  # fmt: skip
+
+
+def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
+    """Better materials for the look of the studio, their pictures in `folder`, and what is to be noted. `when`: the pictures that are
+    compared with trial drawings."""
+    groups, look = studio.worn.skin.groups, studio.look
+    drawn = [{name: studio.trial(name, float(studio.times[n])) for name in TRIALS} | {"name": studio.names(float(studio.times[n])),
+             "square": studio.square(float(studio.times[n])), "film": studio.pictures[n]} for n in when]  # fmt: skip
+    found, notes = {}, {}
+
+    def of(group: str, which: Callable[[dict], np.ndarray] = lambda d: True) -> dict[str, np.ndarray]:
+        """The light of all pixels of a material, (P, 3) each."""
+        rows = [(d["name"] == groups.index(group)) & which(d) for d in drawn] if group in groups else []
+        return {
+            k: np.concatenate([d[k][r] for d, r in zip(drawn, rows)] or [np.zeros((0, 3))]) for k in ("film", *TRIALS)
+        }
+
+    held = _held(look)
+    its = of("paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE))
+    if len(its["film"]) < FEW:
+        raise Refused("no_paint", "the film shows too little of the paint without a lamp in it")
+    color, share, off = mixed(its["film"], its["chalk"], its["coat"], its["metal"])
+    found["car/paint"] = replace(look.materials["car/paint"], base_color=color.tolist(), metallic=float(share))
+    notes |= {"paint": color.round(4).tolist(), "metallic": round(float(share), 2), "paint_off": round(off, 3)}
+    for group in PLAIN:
+        its = of(group)
+        if len(its["film"]) > FEW:
+            ratio = np.median(its["film"] / np.maximum(its["chalk"], 0.05), 0)
+            found[f"car/{group}"] = replace(
+                look.materials[f"car/{group}"], base_color=np.clip(ratio, 0.001, PAPER).tolist()
+            )
+    chalk = np.mean([d["chalk"] for d in drawn], 0)
+    for group in groups:
+        if group.startswith("sticker_"):
+            _save(folder / f"{group}.png", sticker(studio, group, drawn, list(when), held))
+            found[f"car/{group}"] = replace(look.materials[f"car/{group}"], base_color_texture=f"{group}.png")
+    if {"rim", "tyre"} <= set(groups):
+        _save(folder / "wheels.png", wheels(studio, chalk))
+        found |= {
+            f"car/{g}": replace(look.materials[f"car/{g}"], base_color_texture="wheels.png") for g in ("rim", "tyre")
+        }
+    return found, notes
+
+
+def mixed(shown: np.ndarray, chalk: np.ndarray, coat: np.ndarray, metal: np.ndarray) -> tuple[np.ndarray, float, float]:
+    """The colour (3,) of a paint and its metallic share, from the light (P, 3) that the film shows and that of the trials: the coat's light plus
+    colour x ((1 - share) x chalk + share x metal). And how far off that is, as a share of the light. Places that differ much, because a
+    lamp is mirrored a little beside where it is in the film, count little."""
+    best = None
+    for share in SHARES:
+        base, rest = (1 - share) * chalk + share * metal, shown - coat
+        weight = np.ones_like(rest)
+        for _ in range(8):
+            color = (weight * base * rest).sum(0) / np.maximum((weight * base**2).sum(0), 1e-12)
+            wrong = rest - base * color
+            spread = 1.48 * np.median(np.abs(wrong), 0) + 1e-6
+            weight = 1 / (1 + (wrong / (2 * spread)) ** 2)
+        off = float(spread.sum() / np.median(shown, 0).sum())
+        if best is None or off < best[2]:
+            best = np.clip(color, 0.0005, PAPER), float(share), off
+    return best
+
+
+def sticker(
+    studio: Studio, group: str, drawn: list[dict], when: list[int], held: Callable[[np.ndarray], np.ndarray]
+) -> np.ndarray:
+    """(H, W, 3) the picture of a sticker: all that the film shows with this picture, joined, the blur undone, over the light on it."""
+    skin, camera, p = studio.worn.skin, studio.camera, studio.look.camera
+    metres = _per_picture(skin, group)
+    shape = tuple(int(np.clip(round(m / TEXEL), 16, 4000)) for m in metres[::-1])
+    inner = np.s_[film.MARGIN : -film.MARGIN, film.MARGIN : -film.MARGIN]
+    views, lights = [], []
+    for rows in film.stickers(skin, group):
+        seen = [n for n, places in enumerate(studio.places) if _in_view(camera, places[rows])]
+        if len(seen) >= 5 and _facing(studio, group, rows, seen[0]):
+            views.append(
+                film.joined(
+                    film.laid_flat(
+                        skin, rows, shape, [studio.places[n] for n in seen], camera, [studio.pictures[n] for n in seen]
+                    )
+                )
+            )
+            near = [(d, n) for d, n in zip(drawn, when) if n in seen] or [(drawn[0], when[0])]
+            lights.append(
+                np.mean(
+                    [film.laid_flat(skin, rows, shape, [studio.places[n]], camera, [d["chalk"]])[0] for d, n in near], 0
+                )
+            )
+    if not views:
+        return np.full((*shape, 3), 0.5, np.float32)
+    texel = np.array(metres) / shape[::-1]
+    pixel = _metres_per_pixel(studio, group)
+    kernels = film.blur_of(
+        studio.impact.speed.value * p.shutter_s / texel[0], p.psf_px * pixel / texel.mean(), pixel / texel.mean()
+    )
+    sharp = [film.sharpened(view, *kernels, most=1.15 * view.max((0, 1))) for view in views]
+    # Lamps that are mirrored in one of them are not in the others: the middle one of all
+    shown = np.median([_paper(s[inner], np.maximum(light[inner], 0.05), held) for s, light in zip(sharp, lights)], 0)
+    return np.clip(shown, 0.001, PAPER)
+
+
+def wheels(studio: Studio, chalk: np.ndarray) -> np.ndarray:
+    """(WHEELS, WHEELS, 3) tyres and rims, turned back in every picture. Lamps glide over them and are left out: of all pictures the darker
+    ones count. A wheel that the film does not show looks like the one before it on the other side."""
+    skin = studio.worn.skin
+    shown = film.chart(skin, ["rim", "tyre"], (WHEELS, WHEELS))
+    on = shown.triangle >= 0
+    normal = _normals(studio.places[0][skin.faces[shown.triangle[on]]])
+    toward = studio.camera.T()[:3, 3] - studio.places[0][skin.faces[shown.triangle[on]][:, 0]]
+    faces = (normal * toward).sum(1) > 0
+    views = np.stack(
+        [
+            film.seen(shown, skin, places, studio.camera, picture)
+            for places, picture in zip(studio.places, studio.pictures)
+        ]
+    )
+    light = film.seen(
+        shown, skin, studio.places[len(studio.places) // 2], studio.camera, cv2.GaussianBlur(chalk, (0, 0), 6)
+    )
+    color = np.percentile(views, 35, axis=0) / np.maximum(light, 0.2)
+    out = np.zeros((WHEELS, WHEELS, 3), np.float32)
+    out[on] = np.where(faces[:, None], np.clip(color, 0.0005, PAPER), 0)
+    half = WHEELS // 2
+    for row, column in (
+        (slice(half, None), slice(0, half)),
+        (slice(half, None), slice(half, None)),
+    ):  # front and rear, the film's side below
+        out[:half][:, column] = out[row, column]
+    return np.where(out > 0, out, 0.002)
+
+
+def _paper(light: np.ndarray, white: np.ndarray, held: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """The share of the light that comes back. A channel that was full may have been more: the nearer it is to the most that it can hold, the
+    more it goes with the best of the three."""
+    share = light / white
+    full = np.clip((held(light) - FULL) / (1 - FULL), 0, 1)
+    best = np.minimum(np.where(full.min(-1, keepdims=True) > 0.5, PAPER, share.max(-1, keepdims=True)), PAPER)
+    return share + full * np.maximum(best - share, 0)
+
+
+def _held(look: Appearance) -> Callable[[np.ndarray], np.ndarray]:
+    """What a light takes of the most that each channel of the camera can hold."""
+    limit = np.asarray(look.camera.limit or [1.0, 1.0, 1.0], np.float32)
+    return lambda light: look.camera.recorded(light.astype(np.float32)) / limit
+
+
+def _dull(shown: np.ndarray, coat: np.ndarray) -> np.ndarray:
+    """(H, W) bool: no lamp is mirrored here or beside it, neither in the film nor in the drawing."""
+    lit = (shown.min(-1) > 0.12) | (coat.max(-1) > 0.05)
+    return cv2.dilate(lit.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0
+
+
+def _per_picture(skin, group: str) -> tuple[float, float]:
+    """m that the picture of a sticker covers, along and up."""
+    rows = np.unique(skin.faces[skin.group == skin.groups.index(group)])
+    its = film.stickers(skin, group)[0] if len(rows) else rows
+    along, up, _ = np.linalg.lstsq(np.c_[skin.uv[its], np.ones(len(its))], skin.rest[its], rcond=None)[0]
+    return float(np.linalg.norm(along)), float(np.linalg.norm(up))
+
+
+def _metres_per_pixel(studio: Studio, group: str) -> float:
+    skin = studio.worn.skin
+    rows = film.stickers(skin, group)[0]
+    _, depth = studio.camera.project(studio.places[0][rows].astype(np.float64))
+    return float(depth.mean() / studio.camera.K[0, 0])
+
+
+def _in_view(camera: Camera, places: np.ndarray) -> bool:
+    at, depth = camera.project(places.astype(np.float64))
+    return bool((depth > 0.1).all() and (at > 2).all() and (at < np.array(camera.size) - 2).all())
+
+
+def _facing(studio: Studio, group: str, rows: np.ndarray, picture: int) -> bool:
+    """Whether the camera sees these stickers from their front and at no small angle."""
+    skin, places = studio.worn.skin, studio.places[picture].astype(np.float64)
+    faces = skin.faces[skin.group == skin.groups.index(group)]
+    faces = faces[np.isin(faces[:, 0], rows)]
+    normal, toward = _normals(places[faces]).sum(0), studio.camera.T()[:3, 3] - places[rows].mean(0)
+    return bool(normal @ toward > 0.5 * np.linalg.norm(normal) * np.linalg.norm(toward))
+
+
+def _normals(corners: np.ndarray) -> np.ndarray:
+    return np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+
+
+def _save(path: Path, picture: np.ndarray) -> None:
+    levels = np.round(255 * np.clip(geom.linear_to_srgb(picture), 0, 1)).astype(np.uint8)
+    cv2.imwrite(str(path), levels[..., ::-1])

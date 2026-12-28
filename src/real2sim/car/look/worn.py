@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 from scipy import sparse
 
-from ...contract import Course, Skin
+from ...contract import Course, Impact, Skin, Structure
 
 # Plastic strain at which the first cracks show in the paint, and at which it has come off
 CRACKS, BARE = 0.10, 0.45
@@ -35,6 +35,15 @@ class Worn:
         each = np.repeat(np.arange(len(skin.faces)), 3)
         self.around = sparse.csr_matrix((np.ones(len(corners), np.float32), (corners, each)), (many, len(skin.faces)))
         self.around = sparse.diags(1 / np.maximum(np.asarray(self.around.sum(1)).ravel(), 1)) @ self.around
+
+    @classmethod
+    def rolling(cls, skin: Skin, structure: Structure, impact: Impact, times: np.ndarray) -> Worn:
+        """The skin at times before the first touch, s, of which nothing but the way of the car needs to be known."""
+        places = np.stack([impact.before(structure, float(t)) for t in times]).astype(np.float32)
+        shells = len(structure.shells)
+        return cls(skin, Course(t=np.asarray(times, float), x0=places[0], move=np.stack([Course.way(x, places[0]) for x in places]),
+                                strain=np.zeros((1, shells), np.uint8), t_strain=np.zeros(1), gone=np.full(shells, np.inf, np.float32),
+                                engine="rolling@1"))  # fmt: skip
 
     def _pieces(self) -> list[np.ndarray]:
         stiff = self.skin.stiff
