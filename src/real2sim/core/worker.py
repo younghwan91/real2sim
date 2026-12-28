@@ -17,6 +17,7 @@ import resource
 import signal
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,8 @@ def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
     paths = [str(folder / "code"), *filter(None, sys.path)]
     env = {"MUJOCO_GL": "egl"} | os.environ | {"PYTHONPATH": os.pathsep.join(paths), "R2S_PROJECT": str(PROJECT)}
     env |= {f"{library}_NUM_THREADS": threads for library in ("OMP", "OPENBLAS", "MKL", "NUMEXPR")}
+    if limit:  # what is left of an amount may have made it shorter than the module's own
+        env["R2S_ENDS_AT"] = str(time.time() + limit)
     command = [sys.executable, "-u", "-P", "-X", "faulthandler", "-m", "real2sim.core.worker", str(folder)]
     streams = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT}
     with open(log, "wb") as output:

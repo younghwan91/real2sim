@@ -26,7 +26,7 @@ from real2sim.contract import media
 from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
 from real2sim.core.store import digest
-from real2sim.dashboard import drafts
+from real2sim.dashboard import drafts, jobs
 from real2sim.dashboard.drafts import draft, film, look, looking
 from real2sim.intake.event import Event
 from real2sim.synth.truth import Truth
@@ -257,6 +257,22 @@ def test_a_film_that_was_converted_reaches_the_run_as_it_was_measured(
 
 
 @pytest.mark.usefixtures("at_once")
+def test_no_look_writes_over_the_clip_of_an_earlier_one(
+    page: TestClient, video: Path, tmp_path: Path, runs: Path
+) -> None:
+    its = filmed.upload(page, filmed.in_hdr(video, tmp_path / "IMG_2041.MOV"))
+    folder = runs / "drafts" / its["id"]
+    clips = [{file.name for file in folder.glob("clip-*.mp4")}]
+    for part in ([0.0, 1.8], [0.2, 1.9]):
+        filmed.told(page, its["id"], part=part)
+        clips.append({file.name for file in folder.glob("clip-*.mp4")})
+        a_run_of(runs, its["id"], f"01020{len(clips)}", "incomplete")
+    first, second, third = clips
+    assert len(first) == len(second) == 1 and first != second  # nobody needs the first one any more
+    assert second < third  # a run was started with the second one
+
+
+@pytest.mark.usefixtures("at_once")
 def test_a_film_is_used_from_when_the_stick_turns(
     page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch, runs: Path
 ) -> None:
@@ -296,7 +312,9 @@ def test_a_film_is_used_from_when_the_stick_turns(
 
 
 @pytest.mark.usefixtures("at_once")
-def test_somebody_chooses_the_part_of_a_film(page: TestClient, video: Path, tmp_path: Path, monkeypatch) -> None:
+def test_somebody_chooses_the_part_of_a_film(
+    page: TestClient, video: Path, tmp_path: Path, runs: Path, monkeypatch
+) -> None:
     monkeypatch.setattr(look, "LONGEST_S", 1.0)
     monkeypatch.setattr(draft, "LEAST_CHOICE_S", 1.0)
     media.write_video(tmp_path / "long.mp4", np.array(media.read_video(video)), 29)
@@ -305,6 +323,11 @@ def test_somebody_chooses_the_part_of_a_film(page: TestClient, video: Path, tmp_
         its["refused"]["code"] == "too_long" and page.get(its["film"]["strip"]).headers["content-type"] == "image/jpeg"
     )
     pictures = {its["film"]["first"]}
+    [card] = page.get("/api/drafts").json()["drafts"]
+    assert card["id"] == its["id"] and page.get("/api/drafts").json()["refused"] == []  # its page asks for a part of it
+    os.utime(runs / "drafts" / its["id"], (0, 0))
+    filmed.upload(page, video)
+    assert (runs / "drafts" / its["id"]).exists()
     for part in ([0.0, 1.8], [0.2, 2.0]):
         its = filmed.told(page, its["id"], part=part)
         assert its["film"]["part"] == part and (its["refused"] or {}).get("code") != "too_long"
@@ -351,6 +374,48 @@ def test_a_scene_made_of_a_draft_has_its_title(page: TestClient, video: Path, tr
     for text in (json.dumps(looking.WAITING), None):  # while another part of the film is looked at
         found.write_text(text) if text else found.unlink()
         assert drafts.title(f"{its['id']}-20261228T010203.456Z") == {"en": "blocks", "ko": "blocks"}
+
+
+def a_run_of(runs: Path, draft: str, stamp: str, status: str) -> str:
+    folder, step = runs / f"{draft}-20261228T{stamp}.000Z", "done" if status == "done" else "stopped"
+    film = {
+        "module": "ingest.clip",
+        "status": step,
+        "inputs": {},
+        "outputs": {},
+        "terms": [],
+        "seconds": 1,
+        "cost_usd": 0,
+    }
+    folder.mkdir()
+    record = {"status": status, "steps": {"film": film}, "started": "2026-12-28T01:02:03+00:00"}
+    (folder / "run.json").write_text(json.dumps(record))
+    drafts.began(draft, folder.name)
+    return folder.name
+
+
+@pytest.mark.usefixtures("at_once")
+def test_a_draft_whose_run_was_stopped_can_be_gone_on_with_and_forgotten(
+    page: TestClient, video: Path, runs: Path
+) -> None:
+    its = filmed.upload(page, video)
+    job = a_run_of(runs, its["id"], "010203", "incomplete")
+    [card] = page.get("/api/drafts").json()["drafts"]
+    assert (card["id"], card["job"], card["ended"]) == (its["id"], job, "stopped")
+    assert page.delete(f"/api/drafts/{its['id']}").status_code == 200
+    assert not (runs / "drafts" / its["id"]).exists() and not (runs / job).exists()
+
+
+@pytest.mark.usefixtures("at_once")
+def test_a_draft_of_which_there_is_a_scene_stays(page: TestClient, video: Path, runs: Path, monkeypatch) -> None:
+    its = filmed.upload(page, video)
+    done, stopped = (a_run_of(runs, its["id"], *of) for of in (("010203", "done"), ("020304", "incomplete")))
+    assert page.delete(f"/api/drafts/{its['id']}").json()["code"] == "in_use"
+    assert (runs / done).exists() and (runs / stopped).exists()
+    shutil.rmtree(runs / done)
+    monkeypatch.setattr(jobs, "running", lambda _: stopped)
+    assert page.get("/api/drafts").json()["drafts"] == []  # it is being made
+    assert page.delete(f"/api/drafts/{its['id']}").json()["code"] == "in_use"
 
 
 @pytest.mark.usefixtures("at_once")

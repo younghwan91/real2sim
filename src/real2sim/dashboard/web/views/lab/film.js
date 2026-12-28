@@ -54,19 +54,19 @@ async function draw(scene, id, over) {
   const [width, height] = [SIDE, 2 * Math.round((SIDE * film.size[1]) / film.size[0] / 2)];
   const left = other.peek();
   const painter = await Painter.open(worldOf(scene.id, id), [width, height], over);
-  const [run, beside] = await Promise.all([id, left].map((one) => one && Motion.of(`/api/tries/${one}/motion.bin`, over)));
+  const [run, beside] = await Promise.all([id, left].map((one) => one && Motion.of(`api/tries/${one}/motion.bin`, over)));
   const video = Object.assign(document.createElement("video"), { muted: true, preload: "auto", src: film.both }); // the real side is its upper half
   const canvas = Object.assign(document.createElement("canvas"), { width: 2 * width, height: height + FOOT.height });
   const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d", { alpha: false }));
   const names = [left ? `${called(left)}, ${t("stage.exact")}` : calledVideo(scene.drawn), `${called(id)}, ${t("stage.exact")}`];
-  foot(g, width, height, names, [credit(scene), changed()]);
+  foot(g, width, height, names, [credit(scene), changed(film)]);
   const [pictures, begin] = [/** @type {Blob[]} */ ([]), performance.now()];
   try {
     for (let k = 0; k < film.frames; k++) {
       const at = film.t0 + k / film.fps;
       if (beside) g.drawImage(painter.draw(beside, at), 0, 0);
       else {
-        await seek(video, (k + 0.5) / film.fps, over);
+        await seek(video, (k + 0.5) / film.plays, over);
         g.drawImage(video, 0, 0, ...film.size, 0, 0, width, height);
       }
       g.drawImage(painter.draw(/** @type {Motion} */ (run), at), width, 0);
@@ -117,5 +117,9 @@ function foot(g, width, height, names, small) {
 /** @param {Scene} scene */
 const credit = ({ credit: whose, terms }) => [whose, ...terms].filter(Boolean).join(" · ");
 
-/** What was changed, in one line; in a range the names of the sides have the values. */
-const changed = () => [...(range.peek() ? [named(/** @type {any} */ (range.peek()).vary)] : (alone.peek()?.say ?? []).map(say)), "real2sim"].join(" · ");
+/** What was changed, in one line, and that one looks at it slowed down; in a range the names of the sides have the values.
+ * @param {import("../../api.js").Film} film */
+const changed = ({ fps, plays }) =>
+  [...(range.peek() ? [named(/** @type {any} */ (range.peek()).vary)] : (alone.peek()?.say ?? []).map(say)), fps > plays && t("ui.slower", { n: Math.round(fps / plays) }), "real2sim"]
+    .filter(Boolean)
+    .join(" · ");

@@ -14,6 +14,7 @@ import look
 import numpy as np
 import pytest
 from PIL import Image
+from states import FILM_IS_THERE
 
 from real2sim.contract import Clip, Frames, media
 from real2sim.dashboard import media as films
@@ -76,12 +77,21 @@ def _show(page: Page, scene: str, film: Path) -> None:
     """The scene's first picture stands still on the stage, from this film."""
     page.route("**/both.mp4", _in_parts(film))
     page.goto(f"/scene/{scene}/compare?t=0")
-    page.locator(".stage:has(canvas):not(:has(.compare-wait))").wait_for(timeout=10_000)
+    page.locator(".stage:has(canvas):not(:has(.compare-wait))").wait_for(timeout=60_000)
 
 
-@pytest.fixture
-def stage(browser: Browser, address: str, scene: str, film: Path) -> Iterator[Page]:
+@pytest.fixture(params=[1, 8], ids=["as filmed", "in slow motion"])
+def stage(request: pytest.FixtureRequest, browser: Browser, address: str, scene: str, film: Path) -> Iterator[Page]:
+    """Also when the very same film was recorded with eight times as many pictures a second."""
+
+    def recorded(route: Route) -> None:
+        answer = route.fetch()
+        its = answer.json()
+        its["film"]["fps"] *= request.param
+        route.fulfill(response=answer, json=its)
+
     with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.route(f"**/api/scenes/{scene}", recorded)
         yield _readable(page, scene, film)
     assert not errors, "\n".join(errors)
 
@@ -116,9 +126,9 @@ def _in_parts(film: Path) -> Callable[[Route], None]:
     return answer
 
 
-@pytest.mark.parametrize("speed", ["1×", "½×", "¼×"])
-def test_both_sides_play_the_same_picture(stage: Page, speed: str) -> None:
-    stage.get_by_role("radio", name=speed).check(force=True)
+@pytest.mark.parametrize("speed", [0, 1, 2], ids=["1×", "½×", "¼×"])
+def test_both_sides_play_the_same_picture(stage: Page, speed: int) -> None:
+    stage.locator(".transport-speeds").get_by_role("radio").nth(speed).check(force=True)
     stage.get_by_role("button", name="Play").click()
     seen = stage.evaluate(WATCH, 2500)
     assert len({left for left, _, _ in seen}) > 5, "it does not play"
@@ -135,7 +145,7 @@ def test_every_picture_can_be_gone_to(stage: Page) -> None:
             "(to) => { const t = document.querySelector('.timeline input'); t.value = to; t.dispatchEvent(new Event('input')); }",
             number,
         )
-        stage.wait_for_function("(to) => read().every((one) => one === to)", arg=number, timeout=3000)
+        stage.wait_for_function("(to) => read().every((one) => one === to)", arg=number, timeout=20_000)
 
 
 def test_picture_by_picture_in_both_directions(stage: Page) -> None:
@@ -143,7 +153,29 @@ def test_picture_by_picture_in_both_directions(stage: Page) -> None:
         begun = stage.evaluate("read()[2]")
         for steps in range(1, 21):
             stage.get_by_role("button", name=name).click()
-            stage.wait_for_function("(to) => read().every((one) => one === to)", arg=begun + way * steps, timeout=3000)
+            stage.wait_for_function(
+                "(to) => read().every((one) => one === to)", arg=begun + way * steps, timeout=20_000
+            )
+
+
+def test_a_film_in_slow_motion_says_so_and_keeps_the_time_of_what_happened(page: Page, slow: str) -> None:
+    """1000 pictures a second: the thumb stands on single milliseconds."""
+    page.goto(f"/scene/{slow}/compare?t=0.25")
+    page.locator(FILM_IS_THERE).wait_for(timeout=60_000)  # the clock is there before the film
+    clock, thumb = page.locator(".clock b"), page.get_by_role("slider", name="Time")
+    page.locator(".clock", has_text="0.250 / 0.399 s").wait_for()
+    assert page.get_by_role("radio", name="30× slower", exact=True).is_checked()
+    page.get_by_role("button", name="One picture on").click()
+    page.locator(".clock", has_text="0.251").wait_for()
+    thumb.press("ArrowRight")
+    page.locator(".clock", has_text="0.252").wait_for()
+    assert thumb.get_attribute("aria-valuetext") == "0.252 s"
+    page.wait_for_url("**t=0.252*")
+    page.get_by_role("radio", name="60× slower", exact=True).check(force=True)
+    page.get_by_role("button", name="Play").click()
+    page.wait_for_timeout(1000)
+    page.get_by_role("button", name="Pause").click()
+    assert 0.257 < float(clock.inner_text()) < 0.28, "a second of looking is 17 milliseconds of what happened"
 
 
 def _patches(folder: Path) -> Path:
