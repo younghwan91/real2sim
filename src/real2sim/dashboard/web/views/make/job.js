@@ -58,9 +58,9 @@ export function JobView({ id }) {
           ? html`<${Finished} scene=${its.scene} />`
           : html`<${Newest} picture=${
               shown
-                ? { src: `/api/jobs/${id}/${shown.step}.jpg`, says: say(shown.say), named: true }
+                ? { src: `api/jobs/${id}/${shown.step}.jpg`, says: say(shown.say), named: true }
                 : its.draft
-                  ? { src: `/api/drafts/${its.draft}/frame-0.jpg`, says: t("make.first_picture"), named: false }
+                  ? { src: `api/drafts/${its.draft}/frame-0.jpg`, says: t("make.first_picture"), named: false }
                   : null
             } />`}
       </div>

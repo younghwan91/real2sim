@@ -24,7 +24,7 @@ def _answer(page: Page, cards: list[dict[str, Any]]) -> None:
 @pytest.fixture
 def films(page: Page, scene: str) -> Page:
     """Three scenes with the same film, and a fourth that only its maker knows."""
-    of = {"preview": f"/api/scenes/{scene}/preview.mp4", "still": f"/api/scenes/{scene}/preview.jpg"}
+    of = {"preview": f"api/scenes/{scene}/preview.mp4", "still": f"api/scenes/{scene}/preview.jpg"}
     _answer(
         page, [card("Drawn", drawn=True, **of), card("One", **of), card("Two", **of), card("Trial", known=False, **of)]
     )
@@ -102,7 +102,7 @@ def test_language_and_theme_change_at_once_and_stay(page: Page) -> None:
 
 
 def test_on_a_phone_the_film_in_the_middle_of_the_window_plays(phone: Page, scene: str) -> None:
-    of = {"preview": f"/api/scenes/{scene}/preview.mp4", "still": f"/api/scenes/{scene}/preview.jpg"}
+    of = {"preview": f"api/scenes/{scene}/preview.mp4", "still": f"api/scenes/{scene}/preview.jpg"}
     _answer(phone, [card(name, **of) for name in ("One", "Two", "Three", "Four")])
     phone.goto("/")
     phone.locator(".home-film canvas").first.wait_for()

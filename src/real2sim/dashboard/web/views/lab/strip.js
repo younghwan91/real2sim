@@ -21,7 +21,7 @@ const PAGES = 16;
 const PAGE_MS = 110;
 const LAST_STAYS = 6; // pages: one looks longest at how it ends
 const ORDER = [PAGES - 1, ...Array(PAGES - 1).keys()]; // how it ends is drawn first
-const BEFORE_S = 0.1;
+const BEFORE_S = 0.1; // as the film is played
 const AFTER_S = 0.4;
 const VIDEO = "video"; // the name of its reel among those of the runs
 
@@ -121,7 +121,7 @@ async function draw(scene, over) {
     for (const page of ORDER) for (const { id } of done) if (!reels.peek().get(id)?.pages.has(page)) return { id, page };
   };
   if (!next() && range.peek()?.state !== "running") return;
-  const painter = await Painter.open(`/api/scenes/${scene.id}`, SMALL, over);
+  const painter = await Painter.open(`api/scenes/${scene.id}`, SMALL, over);
   const motions = /** @type {Map<string, Motion>} */ (new Map());
   const [from, to] = when(scene);
   try {
@@ -131,7 +131,7 @@ async function draw(scene, over) {
       await new Promise((done) => requestAnimationFrame(done));
       if (!wanted || (wanted.page !== PAGES - 1 && !painter.rested(computing))) continue; // how it ends is there at once
       const { id, page } = wanted;
-      if (!motions.has(id)) motions.set(id, await Motion.of(`/api/tries/${id}/motion.bin`, over));
+      if (!motions.has(id)) motions.set(id, await Motion.of(`api/tries/${id}/motion.bin`, over));
       put(id, page, painter.draw(/** @type {Motion} */ (motions.get(id)), from + ((to - from) * page) / (PAGES - 1)), SMALL);
     }
   } finally {
@@ -152,7 +152,7 @@ async function copy({ film, ...scene }, over) {
       for (const [what, event] of /** @type {const} */ ([[video, "error"], [over, "abort"]])) what.addEventListener(event, fail, { once: true });
     });
     const picture = Math.round((from + ((to - from) * page) / (PAGES - 1) - film.t0) * film.fps);
-    video.currentTime = (picture + 0.5) / film.fps;
+    video.currentTime = (picture + 0.5) / film.plays;
     await there;
     put(VIDEO, page, video, film.size);
   }
@@ -162,5 +162,6 @@ async function copy({ film, ...scene }, over) {
 function when({ film, moments }) {
   const end = film.t0 + (film.frames - 1) / film.fps;
   if (!moments.length) return [film.t0, end];
-  return [Math.max(film.t0, moments[0].t - BEFORE_S), Math.min(end, moments[moments.length - 1].t + AFTER_S)];
+  const slower = film.fps / film.plays;
+  return [Math.max(film.t0, moments[0].t - BEFORE_S / slower), Math.min(end, moments[moments.length - 1].t + AFTER_S / slower)];
 }

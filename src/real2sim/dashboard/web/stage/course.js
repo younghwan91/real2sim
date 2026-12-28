@@ -6,10 +6,12 @@ import { signal } from "@preact/signals";
 
 /** @implements {Player} */
 export class Shown {
-  /** @param {import("./exact.js").Course} course @param {number} fps of the film @param {(now: {ids: string[], poses: Float32Array}) => void} show */
-  constructor(course, fps, show) {
+  /** @param {import("./exact.js").Course} course @param {Pick<import("../api.js").Film, "fps" | "plays">} film
+   * @param {(now: {ids: string[], poses: Float32Array}) => void} show */
+  constructor(course, { fps, plays }, show) {
     this.course = course;
     this.fps = fps;
+    this.slower = fps / plays;
     this.show = show;
     this.seconds = course.step * (course.count - 1);
     this.at = signal(0);
@@ -35,7 +37,7 @@ export class Shown {
     const passed = Math.min((at - this.last) / 1000, 0.1);
     this.last = at;
     if (!this.playing.peek()) return;
-    this.seek(this.at.peek() + passed * this.speed.peek());
+    this.seek(this.at.peek() + (passed * this.speed.peek()) / this.slower);
     if (this.at.peek() >= this.seconds) this.playing.value = false;
   }
 

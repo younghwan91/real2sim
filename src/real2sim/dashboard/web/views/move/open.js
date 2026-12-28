@@ -4,6 +4,7 @@ import { effect, signal } from "@preact/signals";
 import { bring } from "../../stage/bring.js";
 import { Grab } from "../../stage/grab.js";
 import { Live } from "../../stage/live.js";
+import { withEngine } from "../../stage/model.js";
 import { Orbit } from "../../stage/orbit.js";
 import { Pace } from "../../stage/pace.js";
 import { Scene3D } from "../../stage/scene3d.js";
@@ -27,13 +28,14 @@ export const which = signal(/** @type {"live" | "exact"} */ ("live"));
 /** @param {Changes} before @param {string} id @param {import("../../stage/model.js").Change} its */
 export const withThing = (before, id, its) => ({ ...before, things: { ...before.things, [id]: { ...before.things[id], ...its } } });
 
-/** @param {HTMLElement} stage @param {HTMLElement} grips the two handles @param {string} address of the scene's files @param {number} fps
- * @param {AbortSignal} over */
-export async function begin(stage, grips, address, fps, over) {
+/** @param {HTMLElement} stage @param {HTMLElement} grips the two handles @param {string} address of the scene's files
+ * @param {import("../../api.js").Film} film @param {AbortSignal} over */
+export async function begin(stage, grips, address, film, over) {
   const read = async (/** @type {string} */ name) => (await bring(`${address}/${name}`, over)).json();
-  const [world, ways] = await Promise.all([read("world.json"), read("model/drivers.json")]);
+  const [drawn, engine, ways] = await Promise.all(["world.json", "engine.json", "model/drivers.json"].map(read));
+  const world = withEngine(drawn, engine);
   const picture = await Scene3D.open(/** @type {HTMLCanvasElement} */ (stage.querySelector("canvas")), address, world, over);
-  const live = new Live(LIBRARY, world, ways, fps, (now) => picture.show(now));
+  const live = new Live(LIBRARY, world, ways, film, (now) => picture.show(now));
   const ends = [() => live.close(), () => picture.close()];
   const close = () => ends.forEach((end) => end());
   if (over.aborted) return close();

@@ -31,7 +31,7 @@ export const player = signal(/** @type {import("../../stage/player.js").FilmPlay
 const missing = signal(/** @type {string | null} */ (""));
 
 /** The world that a try is drawn in: that of its scene, unless things were added, taken away or enlarged. @param {string} scene @param {string} id */
-export const worldOf = (scene, id) => (alone.peek()?.id === id && alone.peek()?.own_world ? `/api/tries/${id}` : `/api/scenes/${scene}`);
+export const worldOf = (scene, id) => (alone.peek()?.id === id && alone.peek()?.own_world ? `api/tries/${id}` : `api/scenes/${scene}`);
 
 /** Whether the motion of a try can be fetched. @param {string} id */
 function isDone(id) {
@@ -86,7 +86,7 @@ export function Picture({ scene }) {
       soon();
     };
 
-    const its = filmPlayer(video.current, { address: film.both, fps: film.fps, frames: film.frames }, (next) => {
+    const its = filmPlayer(video.current, { ...film, address: film.both }, (next) => {
       picture = next;
       soon();
     });
@@ -115,13 +115,13 @@ export function Picture({ scene }) {
         soon();
         if (!id || !ready.value) return;
         const gone = AbortSignal.any([over.signal, late.signal]);
-        Promise.all([Motion.of(`/api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
+        Promise.all([Motion.of(`api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
           if (gone.aborted) return;
           sides[k] = { half, motion, painter };
           if (k) missing.value = null;
           soon();
         }, (error) => {
-          if (k && half === null && !gone.aborted) missing.value = error.code === "bends" ? t("lab.bends") : error.say ? say(error.say) : t("lab.no_picture");
+          if (k && half === null && !gone.aborted) missing.value = error.say ? say(error.say) : t("lab.no_picture");
         });
         return () => late.abort();
       });

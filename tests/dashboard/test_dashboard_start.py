@@ -9,6 +9,7 @@ import json
 import re
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -47,9 +48,10 @@ def test_the_address_that_is_printed_opens_it_and_the_list_of_what_runs_does_not
     monkeypatch.setattr(serve.uvicorn.Server, "run", lambda server, sockets: served.append(server.config.app))
     served: list = []
     assert serve.serve() == 0
-    address = re.search(r"http://127\.0\.0\.1:\d+/\?key=(\S+)", capsys.readouterr().out)
-    page = TestClient(served[0], follow_redirects=True)
-    assert page.get(address[0]).status_code == 200 and page.get(address[0].partition("?")[0]).status_code == 200
+    address = re.search(r"http://127\.0\.0\.1:\d+/(\S+)/", capsys.readouterr().out)
+    page = TestClient(served[0])
+    assert page.get(address[0]).status_code == 200
+    assert page.get(address[0].replace(address[1], "")).status_code == 403 and len(address[1]) >= 22
 
     way = Path(opened[0].removeprefix("file://"))
     assert address[1] not in opened[0] and f'url={address[0]}"' in way.read_text()
@@ -118,15 +120,19 @@ def test_a_look_that_breaks_is_not_the_last_one(runs: Path, monkeypatch: pytest.
 
 
 BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;", "/torn.js": b"export"}
+BOOKS["/busy.js"] = BOOKS["/good.js"]
 ASKED: list[str] = []
 
 
 class Shelf(BaseHTTPRequestHandler):
-    """`/torn.js` breaks off in the middle."""
+    """`/torn.js` breaks off in the middle, `/mute.js` keeps one waiting, and for `/busy.js` one has to ask three times."""
 
     def do_GET(self) -> None:
         ASKED.append(self.path)
-        self.send_response(200 if self.path in BOOKS else 404)
+        if self.path == "/mute.js":
+            time.sleep(1)
+        busy = self.path == "/busy.js" and len(ASKED) < 3
+        self.send_response(503 if busy else 200 if self.path in BOOKS else 404)
         if self.path == "/torn.js":
             self.send_header("content-length", "100")
         self.end_headers()
@@ -138,8 +144,9 @@ class Shelf(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """An address that serves two files, and an empty cache."""
+    """An address that serves a few files, and an empty cache. Nobody waits between two tries."""
     monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(libraries, "PAUSES_S", (0, 0, 0))
     ASKED.clear()
     server = ThreadingHTTPServer(("127.0.0.1", 0), Shelf)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -148,9 +155,10 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
 
 def wanted(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    """One file, which lies at each of these addresses."""
     sha256 = hashlib.sha256(BOOKS["/good.js"]).hexdigest()
-    files = tuple(libraries.File(f"one-1.0/{a.rpartition('/')[2]}", a, sha256, None) for a in addresses)
-    monkeypatch.setattr(libraries, "files", lambda: files)
+    file = libraries.File(f"one-1.0/{addresses[0].rpartition('/')[2]}", addresses, sha256, None)
+    monkeypatch.setattr(libraries, "files", lambda: (file,))
 
 
 def test_a_library_is_fetched_once_and_served_without_a_network(shelf: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,6 +178,38 @@ def test_another_file_than_the_one_that_was_named_is_not_kept(shelf: str, monkey
     assert libraries.missing() and not [path for path in kept("lib").rglob("*") if path.is_file()]
 
 
+def test_a_server_that_is_busy_is_asked_again(shelf: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    wanted(monkeypatch, f"{shelf}/busy.js")
+    libraries.fetch()
+    assert ASKED == ["/busy.js"] * 3 and not libraries.missing()
+
+
+@pytest.mark.parametrize("first", ["gone.js", "changed.js", "torn.js", "mute.js"])
+def test_where_one_host_fails_another_one_has_the_same_file(
+    shelf: str, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    monkeypatch.setattr(libraries, "PATIENCE_S", 0.2)
+    wanted(monkeypatch, f"{shelf}/{first}", f"{shelf}/good.js")
+    libraries.fetch()
+    assert ASKED == [f"/{first}", "/good.js"] and not libraries.missing()
+
+
+@pytest.mark.parametrize(
+    ("name", "tries"),
+    [("torn.js", 4), ("gone.js", 1), ("mute.js", 1)],
+    ids=["breaks off", "is not there", "says nothing"],
+)
+def test_what_cannot_be_fetched_is_named_with_what_to_do(
+    shelf: str, monkeypatch: pytest.MonkeyPatch, name: str, tries: int
+) -> None:
+    monkeypatch.setattr(libraries, "PATIENCE_S", 0.2)
+    wanted(monkeypatch, f"{shelf}/{name}")
+    says = f"cannot be fetched .{shelf}/{name}: .*connected to the internet"
+    with pytest.raises(libraries.Unreachable, match=says) as gone:
+        libraries.fetch()
+    assert gone.value.hosts == "127.0.0.1" and len(ASKED) == tries
+
+
 @pytest.mark.parametrize("address", ["http://127.0.0.1:9/good.js", "/torn.js"], ids=["nobody there", "breaks off"])
 def test_without_a_network_the_page_can_say_so(
     shelf: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, address: str
@@ -177,22 +217,22 @@ def test_without_a_network_the_page_can_say_so(
     monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
     monkeypatch.setattr(app, "first_scene", lambda: asyncio.sleep(0))
     wanted(monkeypatch, urljoin(shelf, address))
-    with TestClient(app.build("key"), base_url="http://127.0.0.1:8800") as page:
-        page.get("/", params={"key": "key"})
+    with TestClient(app.build("key"), base_url="http://127.0.0.1:8800/key") as page:
         before = iter(lambda: page.get("/api/here").json()["libraries"], "failed")
         assert set(itertools.islice(before, 1000)) <= {"fetching"}
-        assert page.get("/api/here").json()["libraries"] == "failed"
+        said = page.get("/api/here").json()
+        assert (said["libraries"], said["lost"]) == ("failed", "127.0.0.1")
 
 
 def test_every_library_brings_its_licence(page: TestClient) -> None:
     said = page.get("/api/libraries").json()
-    places = {f"/lib/{file.place}" for file in libraries.files()}
+    places = {f"lib/{file.place}" for file in libraries.files()}
     assert {one["text"] for one in said} == {place for place in places if place.endswith("/LICENSE")}
-    assert {place.split("/")[2] for place in places} == {f"{one['name']}-{one['version']}" for one in said}
+    assert {place.split("/")[1] for place in places} == {f"{one['name']}-{one['version']}" for one in said}
 
 
 def test_the_types_are_those_of_the_versions_that_are_served() -> None:
     checked = json.loads((Path(__file__).parent / "types" / "package.json").read_text())["devDependencies"]
     checked = {name.removeprefix("@types/"): version for name, version in checked.items() if name != "typescript"}
-    found = [re.search(r"/npm/(.+?)@([\d.]+)/", file.address) for file in libraries.files()]
+    found = [re.search(r"/npm/(.+?)@([\d.]+)/", file.addresses[0]) for file in libraries.files()]
     assert checked == {one[1]: one[2] for one in found if one}

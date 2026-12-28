@@ -1,10 +1,10 @@
 """Who may ask, what a page may do, and what gets out.
 
-Every account of this computer reaches the port. So all but the files of the program itself is only for who has the key of this start:
-it stands in the address that the dashboard prints, and the browser that comes with it is given a cookie. A page from elsewhere can make
-that browser send requests here, and a foreign name can be made to point here: so `Host` has to be a name of this computer, and `Origin`
-the very address the page came from. What gets out are files of runs, of the store and of the dashboard's cache, and no answer names the
-home folder.
+Every account of this computer reaches the port. So everything but the files of the program itself lies below the key of this start, the
+first part of the address that the dashboard prints. It is no cookie, because a browser hands those to every port of the computer, and
+behind one of them somebody else may listen. A page from elsewhere can make the browser send requests here, and a foreign name can be made
+to point here: so `Host` has to be a name of this computer, and `Origin` the very address the page came from. What gets out are files of
+runs, of the store and of the dashboard's cache, and no answer names the home folder.
 """
 
 from __future__ import annotations
@@ -23,15 +23,14 @@ from typing import Any
 import anyio
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import FileResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..core import runs
 from ..core.store import default_root
 from . import Trouble, kept
 
-KEY = "key"  # what it is called in the address
-HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?")
+HOST = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(:\d+)?")
 OPEN = ("/web/", "/lib/")  # the program itself, the same for everybody
 KINDS = {
     ".jpg": "image/jpeg",
@@ -39,7 +38,7 @@ KINDS = {
     ".mp4": "video/mp4",
     ".json": "application/json",
 }  # all others are only data
-OWN = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+OWN = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 HEADERS = {
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "same-origin",
@@ -50,7 +49,7 @@ HEADERS = {
 
 
 def new_key() -> str:
-    return secrets.token_urlsafe(32)
+    return secrets.token_urlsafe(16)
 
 
 def fingerprint(script: str) -> str:
@@ -73,42 +72,45 @@ def guarded(app: ASGIApp, key: str, refused: Callable[[Request, Trouble], Respon
                     headers.setdefault(name, value)
             await send(message)
 
-        try:
-            reply = _let_in(Request(scope), key) if scope["type"] == "http" else None
-        except Trouble as trouble:
-            reply = refused(Request(scope), trouble)
-        await (reply or app)(scope, receive, with_headers)
+        answered = app
+        if scope["type"] == "http":
+            request = Request(scope)
+            try:
+                scope = scope | {"path": _below(request, key)}
+            except Trouble as trouble:
+                answered = refused(request, trouble)
+        await answered(scope, receive, with_headers)
 
     return ask
 
 
-def _let_in(request: Request, key: str) -> Response | None:
-    """What a browser gets that brings the key in the address: the cookie, and the same address without the key. None: `app` answers."""
-    host, origin = request.headers.get("host", ""), request.headers.get("origin")
-    if not (ours := HOST.fullmatch(host)):
+def _below(request: Request, key: str) -> str:
+    """The address without the key, for who has it."""
+    host, origin, path = request.headers.get("host", ""), request.headers.get("origin"), request.scope["path"]
+    if not HOST.fullmatch(host):
         raise Trouble(403, "foreign_host", "This page is only for this computer.", "이 컴퓨터에서만 열 수 있습니다.")
     if origin is not None and origin != f"http://{host}":
         raise Trouble(403, "foreign_origin", "Another page asked for this.", "다른 페이지가 보낸 요청입니다.")
-    cookie = f"real2sim-{ours[1]}"  # a browser gives a cookie to all ports of a computer
-    if _same(request.query_params.get(KEY, ""), key):
-        reply = RedirectResponse(request.url.remove_query_params(KEY), 303)
-        reply.set_cookie(cookie, key, httponly=True, samesite="lax")
-        return reply
-    if not request.scope["path"].startswith(OPEN) and not _same(request.cookies.get(cookie, ""), key):
-        en = (
-            "Open the address that the dashboard printed when it was started: it holds the key. "
-            "If it is gone, stop the dashboard and start it again."
-        )
-        ko = (
-            "대시보드를 시작했을 때 나온 주소로 여세요. 그 주소에 열쇠가 들어 있습니다. "
-            "주소를 잃어버렸다면 대시보드를 멈췄다가 다시 시작하세요."
-        )
-        raise Trouble(403, "locked", en, ko)
-    return None
+    if "\0" in path:
+        raise nothing_here()
+    if path.startswith(OPEN):
+        return path
+    given, _, rest = path.removeprefix("/").partition("/")
+    if secrets.compare_digest(given.encode(errors="replace"), key.encode()):
+        return f"/{rest}"
+    en = (
+        "Open the address that the dashboard printed when it was started: it holds the key. "
+        "If it is gone, stop the dashboard and start it again."
+    )
+    ko = (
+        "대시보드를 시작했을 때 나온 주소로 여세요. 그 주소에 열쇠가 들어 있습니다. "
+        "주소를 잃어버렸다면 대시보드를 멈췄다가 다시 시작하세요."
+    )
+    raise Trouble(403, "locked", en, ko)
 
 
-def _same(given: str, key: str) -> bool:
-    return secrets.compare_digest(given.encode(errors="replace"), key.encode())
+def nothing_here() -> Trouble:
+    return Trouble(404, "no_such_address", "There is nothing at this address.", "이 주소에는 아무것도 없습니다.")
 
 
 def text(value: Any) -> str:

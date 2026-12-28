@@ -1,7 +1,7 @@
 """A new video: what is checked at once, what was found in it, what somebody has answered, and the recipe that comes out.
 
-    runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it
-                     video.*       as it was given; clip.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
+    runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it last
+                     video.*       as it was given; clip-*.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
                      found.json    what `look` has found, with frame-*.jpg and a picture of every thing
                      said.json     what somebody has answered
                      <id>.toml     the recipe
@@ -27,7 +27,7 @@ from starlette.requests import Request
 from ...contract import Refused, media
 from ...core import runs
 from .. import Trouble, guard
-from . import answers, common, draft, film, looking, recipes, says, takes
+from . import answers, common, draft, film, looking, progress, recipes, says, takes
 from .look import cut_out
 from .look import read as _read
 from .look import write as _write
@@ -71,8 +71,9 @@ def _sweep() -> None:
     for folder in _folder("").glob("*"):
         with contextlib.suppress(OSError, ValueError, KeyError):
             old = now - datetime.datetime.fromtimestamp(folder.stat().st_mtime, datetime.UTC) > KEPT
-            refused = (_read(folder / "found.json", {}).get("refused") or {}).get("of") == "film"
-            if old and ID.fullmatch(folder.name) and (refused or not (folder / "about.json").exists()):
+            refused = _read(folder / "found.json", {}).get("refused") or {}
+            useless = refused.get("of") == "film" and refused["code"] not in draft.ASKS_FOR_A_PART
+            if old and ID.fullmatch(folder.name) and (useless or not (folder / "about.json").exists()):
                 shutil.rmtree(folder)
 
 
@@ -96,13 +97,28 @@ def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
 
 
 def forget(draft_id: str) -> dict[str, Any]:
-    """The draft with its video. One that a run was started with has to stay: the scene shows its video."""
+    """The draft with its video, and the runs that came to nothing. One of which there is a scene has to stay: the scene shows its video."""
     with _alone(draft_id) as folder:
-        if _read(folder / "about.json")["job"]:
+        tried = _runs_of(draft_id)
+        if any(_made(run) is not False for run in tried):
             raise Trouble(409, "in_use", "A scene is made of this video.", "이 영상으로 만든 장면이 있습니다.")
         with looking.ended(folder):
-            shutil.rmtree(folder)
+            for place in (folder, *tried):
+                shutil.rmtree(place)
     return {"id": draft_id}
+
+
+def _runs_of(draft_id: str) -> list[Path]:
+    return [folder for folder in runs().glob(f"{draft_id}-*Z") if folder.is_dir()]
+
+
+def _made(run: Path) -> bool | None:
+    """Whether a run has made a scene; None: it is still at it."""
+    from .. import jobs  # which begins a run with a draft, and so knows this package
+
+    if jobs.running(runs()) == run.name:
+        return None
+    return _read(run / "run.json", {}).get("status") == "done"
 
 
 @contextlib.contextmanager
@@ -124,16 +140,20 @@ def read(draft_id: str) -> dict[str, Any]:
 
 def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Those that can be gone on with, and the videos that cannot be used, each with the reason; the newest first. None whose scene is being made
-    or done."""
+    or done; `job` is a run of it that came to nothing, and `ended` how: stopped, refused or failed."""
     begun, useless = [], []
     for folder in _folder("").glob("*"):
         with contextlib.suppress(OSError, ValueError, KeyError, Trouble):  # a broken one costs its own line
             its = read(folder.name)
-            card = {key: its[key] for key in ("id", "title", "state", "made")} | {"picture": its["film"]["first"]}
+            card = {key: its[key] for key in ("id", "title", "state", "made", "job")} | {
+                "picture": its["film"]["first"]
+            }
             refused = its["refused"]
-            if its["job"] is not None:
-                continue
-            if refused and not refused["may_go_on"]:
+            if its["job"]:
+                if _made(runs() / its["job"]) is not False:
+                    continue
+                card["ended"] = progress.told(runs() / its["job"], alive=False)["state"]
+            if refused and not refused["may_go_on"] and refused["code"] not in draft.ASKS_FOR_A_PART:
                 useless.append(card | {"why": refused["say"]})
             else:
                 begun.append(card | ({"state": "open"} if refused else {}))

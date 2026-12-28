@@ -83,7 +83,7 @@ def test_the_side_is_drawn_anew_for_every_pair() -> None:
 
 def test_nothing_gives_the_answer_away(page: TestClient, filmed: str) -> None:
     its = begun(page, filmed)
-    assert set(its) == {"id", "pairs"} and all(set(pair) == {"kind", "fps", "frames"} for pair in its["pairs"])
+    assert set(its) == {"id", "pairs"} and all(set(pair) == {"kind", "fps", "plays", "frames"} for pair in its["pairs"])
     names = set()
     for number in range(quiz.PAIRS):
         seen = page.get(f"/api/quiz/{its['id']}/{number}")
