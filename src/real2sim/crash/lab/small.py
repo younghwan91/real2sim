@@ -11,7 +11,7 @@ weights are those of kriging over the settings of the page, for something that c
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -30,7 +30,10 @@ REACH = {"speed_mps": 14.0, "overlap": 0.35, "thickness": 0.6, "askew": 0.35}
 AXES = tuple(REACH)
 EVEN = 100.0  # how freely something may grow evenly with a setting: enough that the runs' speeds, weighted, are the speed asked for
 SAME = 0.05  # of their reach: runs that differ by less differ by chance
-FEW = 0.1  # of all weights: so little does not decide whether the car stops
+UNDECIDED = (
+    0.25,
+    0.75,
+)  # between a car that stops, 0, and one that goes on, 1: from what the runs say nobody knows which it does
 
 
 class Run:
@@ -146,6 +149,13 @@ class Crash:
     def __init__(self, small: Small, setting: Setting) -> None:
         self.small, self.setting = small, setting
         family = kin([run.setting for run in small.runs], setting)
+        on = np.array([small.runs[i].goes_on for i in family])
+        likely = float(small.weights(family, setting)[0] @ on) if on.any() else 0.0
+        self.split = UNDECIDED[0] < likely < UNDECIDED[1]
+        self.goes_on = likely > 0.5
+        family = [
+            i for i, its in zip(family, on) if its == self.goes_on
+        ]  # one that goes on says nothing of those that stop
         tops = sorted({small.runs[i].top for i in family})
         self.stretches = []
         for begin, end in zip([0.0, *tops], tops):
@@ -159,13 +169,6 @@ class Crash:
             Share(i, small.runs[i], weight, float(np.sqrt(setting.kg / small.runs[i].setting.kg)))
             for i, weight in zip(first.runs, first.weights)
         ]
-        on = sum(abs(its.weight) for its in self.all if its.run.goes_on) / sum(abs(its.weight) for its in self.all)
-        self.goes_on = on > 1 - FEW
-        self.split = FEW <= on <= 1 - FEW  # some of the runs that count stop and some do not: nobody knows
-        if not self.split:
-            self.all = [its for its in self.all if its.run.goes_on == self.goes_on]
-            whole = sum(its.weight for its in self.all)
-            self.all = [replace(its, weight=its.weight / whole) for its in self.all]
         most = max(its.knows for its in self.all) - ALIKE_S
         self.longest = max((its for its in self.all if its.knows > most), key=lambda its: its.weight)
         # Its standstill, or, if it goes on, the moment until which all of them were computed

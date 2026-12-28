@@ -117,6 +117,14 @@ def test_between_a_car_that_stops_and_one_that_goes_on_nobody_knows(car, digeste
     assert said["left_out"]["half"]["split"] and "stopped" not in said["off"]
 
 
+def test_a_car_that_goes_on_says_nothing_of_those_that_stop(digested):
+    """The page knows what it knew before somebody computed a crash at whose end the car goes on."""
+    stop = [digested(15.0), digested(15.0, 0.7), digested(22.0), digested(22.0, 0.7)]
+    asked = Setting(17.0, 0.85, "block", 1.0, KG)
+    without, among = Small(stop).at(asked), Small([*stop, digested(15.0, 0.4, slips=0.15)]).at(asked)
+    assert not among.split and among.numbers() == without.numbers() and among.far == without.far
+
+
 def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, digested, runs):
     beside = runs | {"beside": digested(15.02)}
     alone, both = (

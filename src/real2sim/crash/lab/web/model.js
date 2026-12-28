@@ -11,7 +11,7 @@ const AFTER_S = 0.1; // after the standstill until it has sprung back and is loo
 const EVEN = 100; // how freely something may grow evenly with a setting
 export const SAME = 0.05; // of their reach: runs that differ by less differ by chance
 const HAIR = 1e-3; // of their reach: nobody means a difference that small
-const FEW = 0.1; // of all weights: so little does not decide whether the car stops
+const UNDECIDED = [0.25, 0.75]; // between a car that stops, 0, and one that goes on, 1: from what the runs say nobody knows which it does
 const LATE_S = 0.005; // before the end, over which the speed of a car that goes on is taken
 
 /** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number, askew: number}} Setting */
@@ -159,7 +159,11 @@ export class Crash {
   constructor(small, setting) {
     this.small = small;
     this.setting = setting;
-    const kin = small.family(setting);
+    const family = small.family(setting);
+    const on = family.some(({ run }) => run.goesOn) ? small.weights(family, setting).weights.reduce((sum, weight, k) => sum + weight * Number(family[k].run.goesOn), 0) : 0;
+    this.split = on > UNDECIDED[0] && on < UNDECIDED[1];
+    this.goesOn = on > 0.5;
+    const kin = family.filter(({ run }) => run.goesOn === this.goesOn); // one that goes on says nothing of those that stop
     const all = kin.length ? kin : small.runs.map((run, i) => ({ run, i })); // something has to stand there
     /** Nobody knows: no run is against this kind of obstacle, or it differs from all of them in something in which they are all alike. */
     this.blind = !kin.length || AXES.some((name) => {
@@ -187,16 +191,6 @@ export class Crash {
       const longer = Math.sqrt(setting.kg / one.run.setting.kg);
       return { ...one, longer, knows: longer * (one.run.table.t[one.run.table.t.length - 1] - one.run.stopped) };
     });
-    const heavy = (/** @type {Share[]} */ some) => some.reduce((sum, { weight }) => sum + Math.abs(weight), 0);
-    const on = heavy(this.all.filter(({ run }) => run.goesOn)) / heavy(this.all);
-    this.goesOn = on > 1 - FEW;
-    /** Some of the runs that count stop and some do not: nobody knows. */
-    this.split = on >= FEW && on <= 1 - FEW;
-    if (!this.split) {
-      const alike = this.all.filter(({ run }) => run.goesOn === this.goesOn);
-      const whole = alike.reduce((sum, { weight }) => sum + weight, 0);
-      this.all = alike.map((one) => ({ ...one, weight: one.weight / whole }));
-    }
     const enough = Math.max(...this.all.map(({ knows }) => knows)) - ALIKE_S;
     this.longest = this.all.filter(({ knows }) => knows > enough).reduce((best, one) => (one.weight > best.weight ? one : best));
     /** Its standstill, or, if it goes on, the moment until which all of them were computed. */
