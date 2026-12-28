@@ -172,10 +172,10 @@ export function feet(shapes) {
 }
 
 /** The text, and what the pairs of shapes in it are to each other. @param {any} world @param {Changes} changes @param {Body[]} things as `bodies`
- * gives them @param {boolean} touched whether what stands around is solid @returns {{text: string, pairs: import("./contact.js").Pair[]}} */
-export function mjcf(world, changes, things, touched) {
+ * gives them; what stands around comes after them @returns {{text: string, pairs: import("./contact.js").Pair[]}} */
+export function mjcf(world, changes, things) {
   const { engine } = world;
-  const all = [...things, ...(touched ? room(world) : [])];
+  const all = [...things, ...room(world)];
   const part = (/** @type {Body} */ body, /** @type {Shape} */ shape, /** @type {string} */ name) => ({ body, number: all.indexOf(body) + 1, shape, name: `${body.id}/${name}`, round: shape.kind === "box" ? (shape.rounding ?? 0) : 0 });
   const parts = all.flatMap((body) => body.shapes.map((shape, k) => part(body, shape, String(k))));
   const loose = things.filter(({ role }) => role === "dynamic");

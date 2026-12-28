@@ -16,6 +16,8 @@ const TURN = { near: 30, firm: 120, fastest: 12, strongest: 3000 }; // the same 
 const ROCK = 1000; // times its own weight has whatever stands still while time is stopped
 const KEPT_S = 1 / 10; // between two moments of the way that are kept
 const MOST_UNDONE = 50;
+const AWAY = -100; // m, up: there what stands around touches nothing
+const WARM = 60; // steps
 const LONGEST_S = 20; // after the last act of a person: what still moves then may roll on for ever
 
 /** @typedef {import("./model.js").Changes} Changes */
@@ -39,6 +41,7 @@ export class Engine {
     this.changes = NOTHING;
     this.things = /** @type {import("./model.js").Body[]} */ ([]); // those that move
     this.at = /** @type {Record<string, number>} */ ({}); // number of a thing: every one has six freedoms, in this order
+    this.around = 0; // the first body that belongs to the room
     this.weights = { mass: new Float64Array(0), inertia: new Float64Array(0) };
     this.running = this.stopped = this.paused = this.asleep = this.touched = false;
     this.sample = this.part = 0; // of the clock, and the steps made since
@@ -85,19 +88,19 @@ export class Engine {
     this.act();
   }
 
-  /** Makes the model anew; every thing that was there before is where it was. What stands around is solid from the first touch on: the scene of
-   * the film was computed without it, and until then this is that very scene. @param {Changes} changes @param {boolean} touched */
+  /** Makes the model anew; every thing that was there before is where it was. @param {Changes} changes @param {boolean} touched as in `stand` */
   build(changes, touched) {
     const before = this.data ? this.places() : {};
     const all = bodies(this.world, changes);
-    const { text, pairs } = mjcf(this.world, changes, all, touched);
+    const { text, pairs } = mjcf(this.world, changes, all);
     const model = this.mujoco.MjModel.from_xml_string(text);
     this.model?.delete();
     this.data?.delete();
     this.model = model;
     this.data = new this.mujoco.MjData(model);
     this.changes = changes;
-    this.touched = touched;
+    this.around = all.length + 1;
+    this.stand(touched);
     this.things = all.filter(moves);
     this.at = Object.fromEntries(this.things.map((thing, k) => [thing.id, k]));
     this.weights = { mass: model.body_mass.slice(), inertia: model.body_inertia.slice() };
@@ -107,6 +110,22 @@ export class Engine {
       const [pose, speed, hint] = before[thing.id] ? split(before[thing.id]) : [[...thing.pos, ...thing.quat], ownSpeed(thing), undefined];
       this.put(thing.id, pose, speed, hint);
     }
+  }
+
+  /** What stands around is solid from the first touch on: the scene of the film was computed without it, and until then this is that very scene.
+   * @param {boolean} touched */
+  stand(touched) {
+    this.touched = touched;
+    for (let body = this.around; body < this.model.nbody; body++) this.model.body_pos[3 * body + 2] = touched ? 0 : AWAY;
+  }
+
+  /** Some steps that nobody sees: the browser translates what is computed often, and would be slow in the first moments that one does see. */
+  warm() {
+    const [now, way] = [this.save(), this.way];
+    this.stopped = false;
+    for (let k = 0; k < WARM; k++) this.step();
+    this.restore(now);
+    this.way = way;
   }
 
   /** @param {string} id @param {number[]} pose @param {number[]} speed @param {number[]} [hint] @param {number[]} [torque] */
@@ -136,14 +155,15 @@ export class Engine {
   /** @param {Moment} moment */
   restore({ changes, places, touched, ...rest }) {
     if (this.rock) this.harden(false);
-    if (changes !== this.changes || touched !== this.touched) this.build(changes, touched);
+    if (changes !== this.changes) this.build(changes, touched);
+    else if (touched !== this.touched) this.stand(touched);
     for (const [id, place] of Object.entries(places)) this.put(id, ...split(place));
     Object.assign(this, rest, { left: 0, calm: 0, hand: null, falling: null });
   }
 
   /** A person did something: what was remembered of the time after now no longer counts, and the course begins anew from here. */
   act() {
-    if (!this.touched) this.build(this.changes, true);
+    if (!this.touched) this.stand(true);
     this.way = this.way.filter(({ sample }) => sample <= this.sample);
     this.acted = this.sample / this.world.engine.hz;
     this.free = this.running ? this.save() : null;

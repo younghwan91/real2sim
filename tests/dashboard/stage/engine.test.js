@@ -220,6 +220,18 @@ test("what is added falls, and touches as the thing that it is like", { skip: mi
   assert.ok(engine.model.pair_friction.includes(0.25));
 });
 
+test("to take a thing asks for no new model, and what is warmed up is as before", { skip: missing }, () => {
+  const wall = [[0.1, -1, 0], [0.1, 1, 0], [0.13, -1, 0], [0.13, 1, 0], [0.1, -1, 1], [0.1, 1, 1], [0.13, -1, 1], [0.13, 1, 1]];
+  const engine = engineOf([...ROW, STICK], { room: { things: [{ id: "wall", solid: wall }] } }, WAY);
+  const [model, before] = [engine.model, engine.save()];
+  engine.warm();
+  assert.deepEqual(engine.save(), before);
+  engine.hold("a", [0, 0.1, 0.05], [1, 0, 0, 0]);
+  engine.advance(0.1);
+  assert.equal(engine.model, model);
+  assert.ok(engine.touched);
+});
+
 test("something round that somebody puts in comes to rest, also where nothing rolls", { skip: missing }, () => {
   const engine = engineOf([block("a", 0, 0)]);
   engine.change({ ...NOTHING, added: [{ id: "ball_1", kind: "ball", size_m: [0.01], pos: [0.1, 0, 0.01], quat: [1, 0, 0, 0], like: "a" }] });
@@ -260,17 +272,22 @@ test("the course from a start is the one that was seen", { skip: missing }, () =
 
 test("what stands around holds what one puts on it, but is not there before somebody touches anything", { skip: missing }, () => {
   const corners = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [0, 0.04].map((z) => [0.2 + 0.05 * x, 0.05 * y, z])));
-  const engine = engineOf([block("a", 0, 0)], { room: { things: [{ id: "stand", solid: corners }, { id: "paper", solid: null }] } });
-  assert.equal(engine.model.nbody, 2);
+  const engine = engineOf([block("a", 0.2, 0)], { room: { things: [{ id: "stand", solid: corners }, { id: "paper", solid: null }] } });
+  const high = () => placeOf(engine, "a")[2];
+  engine.play();
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.038) < 1e-6, "in the film's own scene it stands in the middle of it");
+  engine.seek(0);
   engine.hold("a", [0.2, 0, 0.04 + 0.038 + 0.004], [1, 0, 0, 0]);
   engine.advance(0.5);
   engine.release();
   engine.advance(1);
-  assert.equal(engine.model.nbody, 3);
-  assert.ok(Math.abs(placeOf(engine, "a")[2] - 0.078) < 1e-4);
+  assert.ok(Math.abs(high() - 0.078) < 1e-4);
   engine.remember();
   engine.begin(NOTHING);
-  assert.equal(engine.model.nbody, 2);
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.038) < 1e-6);
   engine.undo();
-  assert.equal(engine.model.nbody, 3);
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.078) < 1e-4);
 });

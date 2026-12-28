@@ -28,7 +28,7 @@ import numpy as np
 
 from ..contract import Appearance, Assets, Camera, Frames, Params, Rollout, Scene, geom, media, mesh, placed
 from ..contract.artifacts import Material
-from . import Trouble, kept
+from . import Trouble, backdrop, kept
 from .media import slower
 
 MOTION_HZ = 120  # samples of `motion.bin` in a second as the film is played, at most: twice as many as a screen shows
@@ -40,6 +40,7 @@ GAP = 0.004  # picture widths left out between two parts of the room: their edge
 NEAR_PX, BLURS = 4, (24, 72, 216)  # px of `room/<thing>.jpg`
 COARSE = 8  # the wide blurs are made on a picture that many times smaller
 ROOM_PX = 1024  # the longer side of `room/<thing>.jpg`
+BEHIND = "behind"  # what the picture of the room behind the table stands on, where nobody has measured a wall
 THICK = 0.03  # m; so far behind its picture something flat ends, a wall for example
 ROUND = 0.1  # share by which the hull of a thing in the room may be larger than the thing and still stand for it
 
@@ -77,7 +78,7 @@ def _nothing() -> Trouble:
 
 def _folder(parts: Parts) -> Path:
     made_from = sorted(f"{kind} {folder.resolve()}" for kind, folder in parts.items())
-    code = Path(__file__).read_bytes()
+    code = Path(__file__).read_bytes() + Path(backdrop.__file__).read_bytes()
     return kept("scenes", hashlib.sha256(repr(made_from).encode() + code).hexdigest()[:24])
 
 
@@ -287,6 +288,11 @@ def _assets(parts: Parts) -> list[Assets]:
 
 
 def _things(parts: Parts) -> dict[str, Path]:
+    behind = file(parts, f"room/{BEHIND}.obj")
+    return _measured(parts) | ({BEHIND: behind} if behind.stat().st_size else {})
+
+
+def _measured(parts: Parts) -> dict[str, Path]:
     found: dict[str, Path] = {}
     for assets in _assets(parts):
         for item in assets.items:
@@ -295,7 +301,28 @@ def _things(parts: Parts) -> dict[str, Path]:
 
 
 def _role(parts: Parts, thing: str) -> str:
-    return next(item.role for assets in _assets(parts) for item in assets.items if item.id == thing)
+    roles = (item.role for assets in _assets(parts) for item in assets.items if item.id == thing)
+    return next(roles, "background")
+
+
+def _behind(parts: Parts, _: str, target: Path) -> None:
+    """What stands at the end of the table when nobody has measured it; an empty file when somebody has."""
+    look, rollout = Appearance.load(parts["appearance"]), Rollout.load(parts["rollout"])
+    around = [mesh.read_obj(path) for i, path in _measured(parts).items() if _role(parts, i) == "background"]
+    walls = [shape for shape in around if _stands(shape)]
+    ways = [*rollout.pos.values(), *(nodes.mean(1) for nodes in rollout.soft.values())]
+    places = np.concatenate([way[:: max(1, len(way) // 50)] for way in ways])
+    made = look.plate is not None and backdrop.upright(look.plate, Camera.load(parts["camera"]), places, walls)
+    if made:
+        mesh.write_obj(target, made)
+    else:
+        target.touch()
+
+
+def _stands(shape: mesh.Mesh) -> bool:
+    """Whether it is flat and upright, as a wall is."""
+    _, sizes, axes = np.linalg.svd(shape.vertices - shape.vertices.mean(0), full_matrices=False)
+    return bool(sizes[-1] < 0.02 * sizes[0] and abs(axes[2][2]) < 0.2)
 
 
 def _mesh(parts: Parts, name: str, target: Path) -> None:
@@ -519,6 +546,7 @@ MAKERS: dict[str, Maker] = {
     "engine.json": _engine,
     "plate.png": _plate,
     "room/which.png": _which,
+    f"room/{BEHIND}.obj": _behind,
     "motion.bin": _motion,
     "model/model.xml": _model,
     "model/drivers.json": _drivers,

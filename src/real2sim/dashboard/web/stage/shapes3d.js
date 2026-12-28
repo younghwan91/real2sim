@@ -13,29 +13,57 @@ export function drawn({ head, arrays }) {
   return made;
 }
 
-/** A thing as the engine has it, all of its pieces in one: a few triangles. @param {import("./model.js").Shape[]} shapes */
+const INSIDE = 5e-5; // m, from a triangle outwards: when that is still inside of another piece, nobody sees the triangle
+
+/** A thing as the engine has it, all of its pieces in one: a few triangles. Those between two pieces are left out, or every seam would throw a
+ * shadow. @param {import("./model.js").Shape[]} shapes */
 export function solid(shapes) {
   const pieces = shapes.map((shape) => {
     const { pos, quat } = shape;
     const turn = new THREE.Quaternion(quat[1], quat[2], quat[3], quat[0]);
     return piece(shape).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...pos), turn, new THREE.Vector3(1, 1, 1)));
   });
-  const corners = (/** @type {THREE.BufferGeometry} */ its) => its.getAttribute("position");
+  const sides = shapes.length > 1 ? pieces.map(planes) : [];
   const [position, normal, index] = [[], [], []].map(() => /** @type {number[]} */ ([]));
-  for (const its of pieces) {
+  pieces.forEach((its, k) => {
     const first = position.length / 3;
     if (!its.getAttribute("normal")) its.computeVertexNormals();
-    for (const k of /** @type {THREE.BufferAttribute} */ (its.index).array) index.push(first + k);
-    for (const x of corners(its).array) position.push(x);
+    const corners = /** @type {THREE.BufferAttribute} */ (its.index).array;
+    for (let at = 0; at < corners.length; at += 3) {
+      const hidden = sides[k]?.[at / 3] && sides.some((others, i) => i !== k && within(sides[k][at / 3], others));
+      if (!hidden) index.push(first + corners[at], first + corners[at + 1], first + corners[at + 2]);
+    }
+    for (const x of its.getAttribute("position").array) position.push(x);
     for (const x of its.getAttribute("normal").array) normal.push(x);
     its.dispose();
-  }
+  });
   const made = new THREE.BufferGeometry();
   made.setAttribute("position", new THREE.BufferAttribute(new Float32Array(position), 3));
   made.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normal), 3));
   made.setAttribute("uv", new THREE.BufferAttribute(new Float32Array((2 * position.length) / 3), 2));
   made.setIndex(index);
   return made;
+}
+
+/** Of every triangle of a convex piece: its normal outwards, how far its plane is from the origin, and its middle. @param {THREE.BufferGeometry} piece */
+function planes(piece) {
+  const [places, index] = [piece.getAttribute("position"), /** @type {THREE.BufferAttribute} */ (piece.index)];
+  piece.computeBoundingBox();
+  const centre = /** @type {THREE.Box3} */ (piece.boundingBox).getCenter(new THREE.Vector3());
+  return Array.from({ length: index.count / 3 }, (_, k) => {
+    const [a, b, c] = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(places, index.getX(3 * k + i)));
+    const middle = a.clone().add(b).add(c).divideScalar(3);
+    const normal = b.sub(a).cross(c.sub(a)).normalize();
+    if (normal.dot(middle.clone().sub(centre)) < 0) normal.negate();
+    return { normal, far: normal.dot(a), middle };
+  });
+}
+
+/** Whether what lies right outside of a triangle is inside of another piece. @param {{normal: THREE.Vector3, middle: THREE.Vector3}} side
+ * @param {{normal: THREE.Vector3, far: number}[]} others */
+function within({ normal, middle }, others) {
+  const place = middle.clone().addScaledVector(normal, INSIDE);
+  return others.every((side) => side.normal.dot(place) <= side.far);
 }
 
 /** @param {import("./model.js").Shape} shape @returns {THREE.BufferGeometry} */
