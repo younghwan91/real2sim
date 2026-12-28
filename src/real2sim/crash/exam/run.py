@@ -9,6 +9,7 @@ from ...contract.crash import STEP
 from .lab import DT, SEATS, Record, published
 
 KEPT = ("internal", "contact", "hourglass")  # where the kinetic energy may go
+ENOUGH = 0.1  # s after the touch: then the wall is free
 
 
 def compare(car: Structure, course: Course, made: Record) -> dict[str, float | None]:
@@ -20,8 +21,11 @@ def compare(car: Structure, course: Course, made: Record) -> dict[str, float | N
         whole = sum(share[name] for name in ("kinetic", *KEPT)) - (
             0.0 if share["external"] is None else share["external"]
         )
+    lost = None if whole is None else (whole[0] - share["contact"][0]) - (whole - share["contact"])
     return {
         "energy_off_share": None if whole is None else _most(whole - whole[0]),
+        "made_share": None if lost is None else float((np.maximum.accumulate(lost) - lost).max()),
+        "impulse_off_share": _impulse_off(course, made),
         "hourglass_share": _most(share["hourglass"]),
         "contact_share": _most(share["contact"]),
         "added_mass_share": _most(signals["added_mass"][1]) if "added_mass" in signals else None,
@@ -30,6 +34,16 @@ def compare(car: Structure, course: Course, made: Record) -> dict[str, float | N
         "sensor_off_mm": _sensor_off(car, course, made),
         "makers_off_share": _makers_off(made),
     }
+
+
+def _impulse_off(course: Course, made: Record) -> float | None:
+    """How far the force on the wall, summed up to `ENOUGH`, is off the momentum that the car has lost, as if all of it went as the cabin does."""
+    kg, end = course.settings.get("mass_kg"), np.searchsorted(made.t, ENOUGH)
+    if kg is None or made.force is None or end >= len(made.t) or any(name not in made.speed for name in SEATS):
+        return None
+    begins = np.searchsorted(made.t, 0.0)
+    slower = np.mean([made.speed[name][begins] - made.speed[name][end] for name in SEATS])
+    return abs(float(made.force[begins:end].sum() * DT / (kg * slower)) - 1)
 
 
 def _fastest(car: Structure, course: Course) -> float:

@@ -1,0 +1,12 @@
+# crash.toml with a motion that is computed anew, by OpenCourant in a container of its own.
+#
+#     r2s run crash-engine      half an hour of 32 rented cores for the first 0.13 s after the touch
+#
+# On the four cores of a free runner these take four hours, which .github/workflows/crash.yml does in parts.
+
+extends = "crash.toml"
+
+[steps.engine]
+use = "engines.courant.run"
+inputs = { deck = "model", structure = "car", impact = "camera" }
+params = { springs = "$springs" }

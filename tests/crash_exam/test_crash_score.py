@@ -136,6 +136,7 @@ def test_every_course_that_was_scored_stays_in_the_list(softer: tuple[Report, Co
     assert [its["number"] for its in listed] == [1, 2] and [its["course"] for its in listed] == ["A", "B"]
     assert listed[1]["settings"] == {"step_us": 0.5} and listed[1]["remark"] == "fitted steel"
     assert listed[1]["told"] == {"speed": 15.6, "load_kg": 80.0, "change": {"yield:front rails": 0.7}}
+    assert any("stands for the mesh as much as for the steel" in note for note in notes)
     said = {note.split("  ")[1].split(":")[0]: note for note in notes if "  " in note and "limit" in note}
     assert said["film/cabin_rms_share"].startswith("fitted: ") and said["lab/speed_left"].startswith("follows: ")
     assert said["lab/engine_top"].startswith("checked: ")

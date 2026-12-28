@@ -12,6 +12,7 @@ from ...contract import Clip
 from . import film, lab
 from .outline import Edges
 from .places import Seen
+from .rules import beside_b
 from .score import At, Given
 from .verdict import Line, counted
 
@@ -72,11 +73,13 @@ def draw(
     clip: Clip,
     knew: Mapping[str, str],
 ) -> np.ndarray:
-    """(H, W, 3): four pictures of the film with both cars' places on them, four curves, and every line beside its limit."""
+    """(H, W, 3): four pictures of the film with both cars' places on them, four curves, and every line beside its limit. `knew`: of a course with fitted
+    steel, what the fit could know of each line."""
     panel = (WIDE - GAP * (ACROSS + 1)) // ACROSS
     tall = panel * clip.size[1] // clip.size[0]
     charts, row = 300, 26
-    top, middle = 96, 96 + tall + 56
+    top = 116 if knew else 96  # with fitted steel there is one more line to say
+    middle = top + tall + 56
     high = middle + charts + 70 + row * (len(judged) + 2)
     page = _Page(high)
     made_up = given.course.made_up
@@ -93,6 +96,8 @@ def draw(
         15,
         SOFT,
     )
+    if knew:
+        page.text(GAP, 74, f"fitted steel: {beside_b()}", 15, SOFT)
     page.legend(WIDE - GAP, 20, ["real", "computed", *records])
     for n, t in enumerate(PICTURES_S):
         if t <= here.seen.t[-1]:
