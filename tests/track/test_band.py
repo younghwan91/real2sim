@@ -152,12 +152,13 @@ def test_a_band_that_stays_as_it_is_says_nothing(tmp_path) -> None:
 
 
 @pytest.mark.slow
-def test_the_drawn_pillow_at_the_size_of_its_recipe(synth, tmp_path) -> None:
+@pytest.mark.parametrize("size", [(1280, 720), (640, 360)])
+def test_the_drawn_pillow_at_the_sizes_of_its_recipes(synth, size, tmp_path) -> None:
     """Another renderer, one layer, and a weight that bounces while it hangs free. The pull is that of an engine's run."""
     from real2sim.synth import bending
 
     camera = CameraProfile(shutter_s=0.011, readout_s=0.030, noise=[1.5e-4, 2e-6])
-    truth, about = synth("pillow", size=(1280, 720), views=(), camera=camera), bending.run()["about"]
+    truth, about = synth("pillow", size=size, views=(), camera=camera), bending.run()["about"]
     clip, rollout = truth.load("clip"), truth.load("rollout")
     told = {
         "touch": 30 * next(c["t"] for c in rollout.contacts if "kettlebell" in (c["a"], c["b"])),

@@ -51,3 +51,7 @@ def test_the_fit_reads_the_rope_as_a_scale(truth_pillow, pull: Pull, tmp_path, m
     shared = max((0.02 * weight) ** 2 - fitting.SHIFT**2, 0)  # what the fit's own shift does not hold
     np.testing.assert_allclose([row[3] for row in told["scale"]], np.hypot(0.02 * weight, shared**0.5), rtol=1e-3)
     assert told["lag"] == pytest.approx(0.1 * weight, rel=1e-3)
+    parts = [truth_pillow.load(name) for name in ("poses", "tracks", "masks", "camera", "assets")]
+    look, video = fitting.watched(*parts, "kettlebell", "pillow", told["scale"], 32.0, 47)
+    np.testing.assert_allclose(video.force, [row[2] for row in told["scale"]])
+    assert look.rows.tolist() == [[33, 38], [39, 44]]
