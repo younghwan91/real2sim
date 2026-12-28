@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import look
 import made_up_draft
+import made_up_run
 import pytest
 from made_up_draft import SAID
 
@@ -60,7 +61,8 @@ def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> 
     draft("dark-0004", refused=DARK, pieces=[])
     draft("hand-0005", refused=HAND, pieces=[], still=None, rest=None, event=None)
     draft("balls-0006", SAID | {"what": {block: BALL for block in made_up_draft.BLOCKS}})
-    draft("line-0009", {"things": {"right": True}, "what": SAID["what"]})
+    for name in ("line-0009", "guess-0012", "vain-0013"):
+        draft(name, {"things": {"right": True}, "what": SAID["what"]})
     draft("round-0011")
     for folder in (draft("round-0010"), runs / "drafts" / "round-0011"):
         found = notes.read(folder / "found.json")
@@ -69,6 +71,8 @@ def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> 
     going = run("going-000a", "roll", "running", status="running")
     refused = run("refused-000b", "register", "incomplete", status="refused", refusal=REFUSED, cost_usd=0.004)
     done = run("done-000c", None, "done")
+    camera = made_up_run.with_own(done, "register.camera") / "camera.json"
+    notes.write(camera, notes.read(camera) | {"scale_sigma": 0.1})
     with pytest.MonkeyPatch.context() as patch, made_up_draft.served(root, going.name) as address:
         patch.setattr(takes, "chains", lambda: (takes.RIGID,))  # what the others add is in test_browser_make_several.py
         yield Dashboard(address, runs, going.name, refused.name, done.name)
@@ -89,7 +93,8 @@ STATES: dict[
     "drawing": ("/new/fresh-0001", ".make-things button", press(".make-add")),
     "what": ("/new/ready-0002?ask=what", ".make-cuts", None),
     "size": ("/new/ready-0002?ask=size", ".make-edge", None),
-    "ruler": ("/new/ready-0002?ask=size", ".make-edge", press(".make-open .button.quiet >> nth=-1")),
+    "guess": ("/new/line-0009?ask=size", ".make-edge", press(".make-open .button.quiet >> nth=-1")),
+    "ruler": ("/new/line-0009?ask=ruler", ".make-corner", None),
     "starter": ("/new/ready-0002?ask=starter", ".make-cuts", None),
     "ground": ("/new/ready-0002?ask=ground", ".make-few", None),
     "when": ("/new/later-0003?ask=when", ".timeline", None),
@@ -236,9 +241,37 @@ def test_what_cannot_be_made_is_said_at_the_first_question_about_it(page: Page, 
     assert page.locator('.make-begun a[href*="round-0011"]').count() == 1  # and nowhere among those to go on with
 
 
+def test_nobody_is_stuck_who_cannot_measure(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/guess-0012")
+    page.get_by_role("heading", name="How large is one of them?").wait_for()
+    page.get_by_role("button", name="I cannot measure it").click()
+    page.get_by_text("This is a guess: as large as a Jenga block, which looks most like it.").wait_for()
+    page.locator(".make-open .button.main").click()
+    page.get_by_role("heading", name="What sets it all going?").wait_for()
+    assert page.get_by_role("button", name="7.5 × 2.5 × 1.5 cm, a guess").is_visible()
+    assert said(dashboard, "guess-0012")["size"]["purple"]["by"] == "usual"
+
+
+def test_a_scene_whose_sizes_were_guessed_says_so(page: Page, dashboard: Dashboard) -> None:
+    page.goto(f"/scene/{dashboard.done}/compare")
+    page.get_by_text("The sizes here are a guess, for nobody measured a thing in this scene.").wait_for()
+
+
+def test_who_finds_nothing_of_known_size_goes_on_with_a_guess(page: Page) -> None:
+    page.goto("/new/vain-0013")
+    page.get_by_role("button", name="I cannot measure it").click()
+    page.get_by_role("button", name="Something of known size lies beside it").click()
+    page.get_by_text("Nothing like that").click()
+    page.locator(".make-open .button.main").click()
+    page.get_by_text("This is a guess: as large as a Jenga block").wait_for()
+    page.locator(".make-open .button.main").click()
+    page.get_by_role("heading", name="What sets it all going?").wait_for()
+
+
 def test_a_line_of_known_length_fills_the_size_in(page: Page, dashboard: Dashboard) -> None:
     page.goto("/new/line-0009?ask=size")
     page.get_by_role("button", name="I cannot measure it").click()
+    page.get_by_role("button", name="Something of known size lies beside it").click()
     page.get_by_text("Bank card, long side").click()
     page.locator(".make-end").first.wait_for()  # a line, and no longer the corners of a sheet of paper
     page.locator(".make-open .button.main").click()

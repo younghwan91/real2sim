@@ -22,6 +22,7 @@ from .tries.measures import Ruler
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
 MOST = 5  # facts
+GUESSED = 0.08  # `Camera.scale_sigma` from which on nobody has measured anything: `drafts` hands a guess on with 0.1, a measured size with 0.05 at most
 AT_ONCE = 3  # pictures
 BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
 WAY = {"en": "Average distance from the video while things move", "ko": "움직이는 동안 영상과의 평균 거리"}
@@ -53,6 +54,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
     address = f"api/scenes/{scene_id}"
     things = [_thing(case, i) for i in case.scene.roles]
     return {
+        "guessed": camera.scale_sigma >= GUESSED,
         "film": {
             "both": f"{address}/both.mp4",
             "first": f"{address}/both.jpg",

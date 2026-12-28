@@ -19,7 +19,7 @@ import { QUESTIONS, stageFor } from "./questions.js";
  *   comes_later: boolean, like: string | null, say: Say, called: Say, picture: string}} Thing */
 /** @typedef {{id: string, frame: number, box: number[], outline: [number, number][][], small: boolean, picture: string}} Piece */
 /** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], lengths?: Length[], shape?: string, quiet?: boolean, tells?: boolean, below?: Record<string, string[]>,
- *   free?: boolean, by_hand?: boolean}} Question */
+ *   free?: boolean, by_hand?: boolean, usual?: {size_m: number[], like: Say | null}}} Question */
 /** @typedef {{id: string, say: Say, m: number[]}} Length something that is as large everywhere: both sides of a sheet of paper, or one length */
 /** `final`: only another video helps. @typedef {{code: string, say: Say, next: Say, ask: string, things: string[], final: boolean}} Obstacle */
 /** @typedef {{seconds: number, fps: number, size: [number, number], count: number, part: [number, number] | null, strip: string | null, first: string | null, film: string | null}} FilmFacts */
@@ -232,7 +232,7 @@ function MakeIt({ its, goTo, wrong }) {
         <${Note} key=${one.code}>
           <p>${say(one.say)}</p>
           <p>${say(one.next)}</p>
-          <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t("make.point_at_it")}<//>
+          <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t(one.ask === "ruler" ? "make.point_at_it" : "make.change")}<//>
         <//>
       `)}
       ${missing.length > 0 && html`<p>${t("make.missing", { what: missing.map((one) => kindOf(one).title(one)).join(", ") })}</p>`}

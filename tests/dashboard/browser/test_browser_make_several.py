@@ -166,6 +166,7 @@ def test_a_sheet_of_paper_gives_all_sizes(browser: Browser, address: str, runs: 
     with look.opened(browser, address, "en", 1440) as (page, errors):
         page.goto("/new/kinds-0007?ask=size.purple")
         page.get_by_role("button", name="I cannot measure it").click()
+        page.get_by_role("button", name="Something of known size lies beside it").click()
         page.locator(".make-corner").first.wait_for()
         for number, (x, y) in enumerate(PAPER + [[4, -3], [-4, 2], [3, 3], [-3, -4]]):
             _pull(page, number, x, y)
@@ -239,6 +240,7 @@ def test_every_question_brings_its_own_tools_to_the_stage(browser: Browser, addr
         page.goto("/new/kinds-0005?ask=size.purple")
         for _ in range(12):
             page.get_by_role("button", name="I cannot measure it").click()
+            page.get_by_role("button", name="Something of known size lies beside it").click()
             page.locator(".make-corner").first.wait_for(timeout=3000)
             page.get_by_role("button", name="How large is it?").click()
             page.locator(".make-edges").wait_for()

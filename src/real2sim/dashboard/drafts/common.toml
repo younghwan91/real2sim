@@ -8,6 +8,7 @@
 #   mass_kg   how heavy it is, where that is the same for all of them and no solid piece of the material weighs as much; of a can, when it is full
 #   empty_kg  the same of an empty one
 #   wall_m    how thick its wall is; without it a guess is made from its size
+#   usual_m   how large such things mostly are, a guess in the order of `size_m`, for somebody who cannot measure one whose size is not `known`
 
 [[name]]
 en = "wooden block"
@@ -28,6 +29,7 @@ many = "dominoes"
 ko = "도미노 패"
 shape = "box"
 material = "plastic"
+usual_m = [0.0075, 0.024, 0.048]
 
 [[name]]
 known = "Kapla plank"
@@ -42,18 +44,21 @@ ko = "종이 상자"
 shape = "box"
 material = "paper"
 hollow = "?"
+usual_m = [0.15, 0.20, 0.30]
 
 [[name]]
 en = "book"
 ko = "책"
 shape = "box"
 material = "paper"
+usual_m = [0.02, 0.15, 0.21]
 
 [[name]]
 en = "matchbox"
 ko = "성냥갑"
 shape = "box"
 material = "paper"
+usual_m = [0.015, 0.035, 0.05] # en.wikipedia.org/wiki/Matchbox
 
 [[name]]
 known = "Lego brick 2 x 4, without its studs (1.7 mm more)"
@@ -90,6 +95,7 @@ en = "eraser"
 ko = "지우개"
 shape = "box"
 material = "rubber"
+usual_m = [0.012, 0.022, 0.055]
 
 [[name]]
 known = "SD card"
@@ -104,6 +110,7 @@ ko = "공"
 shape = "sphere"
 material = "rubber"
 hollow = "?"
+usual_m = [0.065]
 
 [[name]]
 known = "table tennis ball"
@@ -197,6 +204,7 @@ en = "plastic cup"
 ko = "플라스틱 컵"
 shape = "cup"
 material = "plastic"
+usual_m = [0.08, 0.055, 0.10]
 
 [[name]]
 en = "disposable plastic cup"
@@ -204,6 +212,7 @@ ko = "일회용 플라스틱 컵"
 shape = "cup"
 material = "plastic"
 mass_kg = 0.008 # guess, as a paper cup
+usual_m = [0.075, 0.05, 0.085]
 
 [[name]]
 en = "paper cup"
@@ -211,6 +220,7 @@ ko = "종이컵"
 shape = "cup"
 material = "paper"
 mass_kg = 0.008 # guess: 250 g/m^2 of board, 5 to 12 g
+usual_m = [0.075, 0.05, 0.08]
 
 # The other cans are guessed to be as heavy for their surface as this one
 [[name]]

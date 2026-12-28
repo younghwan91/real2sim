@@ -47,6 +47,7 @@ class Scene:
     start: int = 0  # the picture in which the simulation begins
     falls: bool = False  # something falls off the edge of the table
     lens: bool = True  # somebody or something tells the lens of the camera
+    measured: bool = True  # not all sizes are guesses
 
     def role(self, *roles: str) -> list[Thing]:
         return [thing for thing in self.things if thing.role in roles]
@@ -114,6 +115,7 @@ CONDITIONS: dict[str, Condition] = {
     "over_the_edge": lambda scene: _unless(not scene.falls),
     "seen_through": lambda scene: _those([t for t in scene.role("dynamic", "static") if t.material == "glass"]),
     "lens": lambda scene: _unless(scene.lens),
+    "measured": lambda scene: _unless(scene.measured),
 }
 
 
@@ -147,6 +149,7 @@ RIGID = Chain(
         "starter", "one_starter", "turning_stick", "turning_at_first", "pushed", "boxes", "one_size", "there_at_first", "still_before",
         "still_after",
     ),
+    better=("measured",),
     shown=("boxes", "one_size", "turning_stick", "still_before", "still_after"),
 )  # fmt: skip
 THINGS = Chain(
@@ -156,7 +159,7 @@ THINGS = Chain(
     conditions=(
         "pushed", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "sets_out", "never_at_rest",
     ),
-    better=("lens",),
+    better=("measured", "lens"),
     shown=("shapes", "stiff", "one_known", "never_at_rest", "untouched", "over_the_edge"),
     several=True,
 )  # fmt: skip

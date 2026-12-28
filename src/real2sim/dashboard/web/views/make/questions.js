@@ -295,7 +295,16 @@ function Size({ its, question, tell, onward }) {
   const shape = question.shape ?? "box";
   const pushes = its.things.some((thing) => thing.id === question.things?.[0] && thing.role === "driver");
   const words = EDGES[shape];
-  const [edges, setEdges] = useState(/** @returns {(number | null)[]} */ () => (question.answer ? asAsked(shape, question.answer.size_m) : words.map(() => null)));
+  const usual = question.usual ? asAsked(shape, question.usual.size_m) : null;
+  const inVain = its.questions.some((one) => one.id === "ruler" && one.answer?.px.length === 0); // somebody has looked for something of known size
+  const [guessing, guess] = useState(question.answer ? question.answer.by === "usual" : inVain && !question.answered);
+  const [edges, setEdges] = useState(/** @returns {(number | null)[]} */ () =>
+    question.answer ? asAsked(shape, question.answer.size_m) : ((guessing && usual) || words.map(() => null)));
+  /** Somebody says it. @param {(number | null)[]} size */
+  const give = (size) => {
+    guess(false);
+    setEdges(size);
+  };
   const [lit, light] = useState(-1); // the edge whose field has the focus
   const whole = edges.length === words.length && edges.every((edge) => edge !== null);
   useEffect(() => {
@@ -303,7 +312,8 @@ function Size({ its, question, tell, onward }) {
   }, [JSON.stringify(question.answer)]);
   const measured = question.answered && !question.answer; // by the run
   const next = async () => {
-    const now = whole ? await tell({ size: { of: question.things?.[0], size_m: asGiven(shape, edges) } }) : its;
+    const size = guessing ? { usual: true } : { size_m: asGiven(shape, edges) };
+    const now = whole ? await tell({ size: { of: question.things?.[0], ...size } }) : its;
     if (now) onward(now);
   };
   return html`
@@ -313,22 +323,29 @@ function Size({ its, question, tell, onward }) {
       <p class="make-edge" key=${word} onFocusCapture=${() => light(i)} onBlurCapture=${() => light(-1)}>
         <span>${t(word)}</span>
         <${NumberField} label=${t(word)} value=${edges[i] && edges[i] * CM} low=${0.1} high=${LONGEST_CM} unit="cm" by=${0.1}
-          onChange=${(/** @type {number} */ cm) => setEdges(edges.map((edge, k) => (k === i ? Number((cm / CM).toPrecision(4)) : edge)))} />
+          onChange=${(/** @type {number} */ cm) => give(edges.map((edge, k) => (k === i ? Number((cm / CM).toPrecision(4)) : edge)))} />
       </p>
     `)}
     ${question.answer?.by === "known" && html`<p><small>${t("make.size_known")}</small></p>`}
     ${question.answer?.by === "same" && html`<p><small>${t("make.size_same")}</small></p>`}
     ${question.answer?.by === "example" && html`<p><small>${t("make.size_example")}</small></p>`}
     ${question.answer?.by === "line" && html`<${Note} kind="warn">${t("make.size_guessed")}<//>`}
+    ${guessing && html`
+      <${Note}>
+        <p>${question.usual?.like ? t("make.size_like", { name: say(question.usual.like) }) : t("make.size_usual")}</p>
+        <p>${t("make.size_wrong")}</p>
+      <//>
+    `}
     ${(question.sizes?.length ?? 0) > 0 && html`
       <h3>${t("make.as_large_as")}</h3>
-      <${Chips} label=${t("make.as_large_as")} value=${JSON.stringify(edges)} onChange=${(/** @type {string} */ size) => setEdges(JSON.parse(size))}
+      <${Chips} label=${t("make.as_large_as")} value=${JSON.stringify(edges)} onChange=${(/** @type {string} */ size) => give(JSON.parse(size))}
         options=${question.sizes?.slice(0, 4).map((one) => ({ value: JSON.stringify(asAsked(shape, one.size_m)), say: say(one.name) }))} />
     `}
     ${its.several && !question.answered && !pushes && html`<${Others} its=${its} question=${question} />`}
     <div class="acts">
       <${Next} off=${!whole && !measured} onNext=${next} />
-      ${!pushes && html`<${Button} kind="quiet" icon="ruler" onPress=${() => keep({ ask: "ruler" })}>${t("make.no_ruler")}<//>`}
+      ${usual && !guessing && !question.answer && !measured && html`<${Button} kind="quiet" onPress=${() => (setEdges(usual), guess(true))}>${t("make.no_ruler")}<//>`}
+      ${guessing && html`<${Button} kind="quiet" icon="ruler" onPress=${() => keep({ ask: "ruler" })}>${t("make.has_ruler")}<//>`}
     </div>
   `;
 }

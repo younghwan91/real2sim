@@ -888,7 +888,7 @@ next_en = "Film blocks, dominoes or books."
 next_ko = "블록이나 도미노 패, 책으로 찍어 주세요."
 ask = "what"
 seems_en = "This looks like a {shape}, and so far only boxes can be made."
-seems_ko = "{shape}으로 보이는데, 지금은 상자 모양만 됩니다."
+seems_ko = "{shape}처럼 보이는데, 지금은 상자 모양만 됩니다."
 final = true
 
 [takes.one_size]
@@ -1004,6 +1004,15 @@ alone_ko = "속이 비쳐 보이지 않으면 재질을 도자기로 고르세�
 final = true
 
 # one of those that need not hold
+
+[takes.measured]
+rule_en = "You know the size of one of the things."
+rule_ko = "물건 하나의 크기를 알고 있습니다."
+en = "The size is a guess. If the real thing is larger, it falls too fast in the simulation, and if it is smaller, too slowly."
+ko = "크기를 어림했습니다. 실제가 더 크면 시뮬레이션에서 너무 빨리 넘어지고, 더 작으면 너무 천천히 넘어집니다."
+next_en = "Measure one of them with a ruler, if you can."
+next_ko = "잴 수 있으면 하나를 자로 재어 주세요."
+ask = "size"
 
 [takes.lens]
 rule_en = "A sheet of A4 paper lies on the table and is seen as a whole."
