@@ -13,8 +13,8 @@ from courant_toys import MASS, Tube, rim, tube
 from real2sim.car.build import areas, volumes
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
-from real2sim.engines.courant import cards, deck, native, sheets, solve
-from real2sim.engines.courant.files import read_histories
+from real2sim.engines.courant import cards, deck, native, plan, sheets, solve
+from real2sim.engines.courant.files import read_histories, read_picture
 from real2sim.engines.courant.modules import run
 
 pytestmark = pytest.mark.skipif(
@@ -71,29 +71,35 @@ def test_it_ends_where_it_should_and_keeps_its_energy(whole):
     assert whole.notes["energy_off"] < 0.02, whole.notes
 
 
-def momentum(job: Job, t: float) -> np.ndarray:
-    """(3,) N s of all that moves, in the middle of the millisecond before `t`: every element goes with the mean of its nodes."""
-    course, car = Course.load(job.outputs["course"]), Structure.load(job.inputs["structure"])
-    speed = (course.nodes(t).astype(float) - course.nodes(t - 1e-3)) / 1e-3
-    total = np.zeros(3)
+def lost(job: Job) -> tuple[float, float]:
+    """s since the touch: the middle of the last millisecond; N s along x that all that moves has lost until then: every element goes with the
+    mean of its nodes. The places are the engine's own. A course rounds them to 0.1 mm, all nodes of the block alike, and that is up to 10 N s."""
+    impact, car = Impact.load(job.inputs["impact"]), Structure.load(job.inputs["structure"])
+    before, after = (read_picture(file) for file in solve.pictures(job.scratch)[-2:])
+    rows = np.argsort(after.node_id)[np.searchsorted(np.sort(after.node_id), car.node_ids)]
+    speed = (after.x[rows].astype(float) - before.x[rows]) / 1e3 / (after.time - before.time)
+    kept, kg = np.zeros(3), 0.0
     for corners, part, size in ((car.shells, car.shell_part, areas), (car.solids, car.solid_part, volumes)):
         thick = np.array([its.thickness_m or 1.0 for its in car.parts])[part]
-        kg = size(car.nodes[corners]) * thick * np.array([its.density for its in car.parts])[part]
-        total += kg @ speed[corners].mean(1)
-    return total
+        its_kg = size(car.nodes[corners]) * thick * np.array([its.density for its in car.parts])[part]
+        kept, kg = kept + its_kg @ speed[corners].mean(1), kg + its_kg.sum()
+    turn = plan.to_world(impact, car.nodes, np.zeros(3), 0.0)[:3, :3]
+    middle = (before.time + after.time) / 2 - job.notes["touch_after_start_ms"] / 1e3
+    return middle, float((kg * impact.speed.value * impact.ahead() - turn @ kept)[0])
 
 
 def taken_up_and_lost(job: Job) -> tuple[float, float]:
-    """N s along x: by the obstacle, and by all that moves, from before the touch until half a millisecond before the end."""
+    """N s along x until the middle of the last millisecond: by the obstacle, and by all that moves."""
     signals, impact = Course.load(job.outputs["course"]).signals, Impact.load(job.inputs["impact"])
-    t = signals["wall_force_x"][0]
+    t = signals["wall_force_x"][0].astype(float)
     push = np.asarray(impact.obstacle.T_world)[0, :3] @ np.stack([signals[f"wall_force_{axis}"][1] for axis in "xyz"])
-    until = t <= impact.end_s - 5e-4
-    return float(np.trapezoid(push[until], t[until])), float((momentum(job, 0.0) - momentum(job, impact.end_s))[0])
+    taken = np.r_[0.0, np.cumsum(np.diff(t) * (push[1:] + push[:-1]) / 2)]
+    middle, gone = lost(job)
+    return float(np.interp(middle, t, taken)), gone
 
 
 def test_the_wall_takes_up_what_the_car_loses(whole):
-    np.testing.assert_allclose(*taken_up_and_lost(whole), rtol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(whole), rtol=0.003)
 
 
 def depth(its: Obstacle, x: np.ndarray) -> np.ndarray:
@@ -127,7 +133,7 @@ def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, its):
         f"{its.kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
     )
     assert deepest < 1e-3 and job.notes["energy_off"] < 0.02
-    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.003)
 
 
 def test_a_tube_that_comes_askew_is_where_it_was_said_to_be(inputs, tmp_path):
@@ -140,7 +146,7 @@ def test_a_tube_that_comes_askew_is_where_it_was_said_to_be(inputs, tmp_path):
     beside = course.nodes(t) - its.before(car, t)
     np.testing.assert_allclose(beside - beside.mean(0), 0, atol=1e-4)
     np.testing.assert_allclose(beside.mean(0)[1:], 0, atol=1e-4)  # along its way it is put where it touches
-    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.003)
 
 
 def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
@@ -149,7 +155,7 @@ def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
     push, rub = (np.trapezoid(signals[f"wall_force_{axis}"][1], signals["wall_force_x"][0]) for axis in "xy")
     print(f"rubs with {abs(rub / push):.3f} of what it pushes")
     np.testing.assert_allclose(abs(rub / push), 0.2, atol=0.02)
-    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.003)
 
 
 # Like the front rails of the car, and meshed as coarsely as they are: not two elements for half a fold
@@ -166,36 +172,35 @@ def rails(tmp_path_factory) -> list[dict[str, Path]]:
     return [given(tmp_path_factory.mktemp("rail"), its, 12.0, 0.014) for its in dents]
 
 
-def folded(rails: list[dict[str, Path]], folder: Path, **change: float) -> float:
-    """Their mean force against the formula for folds that do not stretch, Abramowicz and Wierzbicki 1989."""
-    forces = []
-    for k, its in enumerate(rails):
-        (folder / f"{k}").mkdir()
-        other = told(its, folder / f"{k}", change={name.replace("_", ":"): by for name, by in change.items()})
-        forces.append(force(call(run, other, folder / f"{k}", RANKS)))
-    return float(np.mean(forces)) / RAIL.mean_force
+@pytest.fixture(scope="module")
+def fine(tmp_path_factory) -> dict[str, Path]:
+    return given(tmp_path_factory.mktemp("fine"), FINE, 12.0, 0.014)
 
 
-def test_a_rail_folds_as_on_a_fine_mesh_and_a_third_harder_on_the_cars(rails, tmp_path):
+@pytest.fixture(scope="module")
+def plain(fine, tmp_path_factory) -> float:
+    """N: how hard the fine one folds as it is."""
+    return force(call(run, fine, tmp_path_factory.mktemp("plain"), RANKS))
+
+
+def test_a_rail_folds_as_on_a_fine_mesh_and_a_third_harder_on_the_cars(rails, plain, tmp_path):
     """145 tubes stand behind these numbers. On 5 mm all kinds of sheet that the engine has agree, on 0.76 to 0.90 of the formula; on the car's
     mesh they are 1.4 to 1.7 times as hard, this one the least."""
-    fine = force(call(run, given(tmp_path, FINE, 12.0, 0.014), tmp_path / "fine", RANKS)) / FINE.mean_force
-    coarse = folded(rails, tmp_path)
-    print(f"mean force, share of the formula: {fine:.2f} on 5 mm, {coarse:.2f} on the car's mesh")
-    assert abs(fine - 0.84) < 0.06 and 1.2 < coarse / fine < 1.55
+    coarse = np.mean([force(call(run, its, tmp_path / f"{k}", RANKS)) for k, its in enumerate(rails)])
+    print(
+        f"mean force, share of the formula: {plain / FINE.mean_force:.2f} on 5 mm, {coarse / RAIL.mean_force:.2f} on the car's mesh"
+    )
+    assert abs(plain / FINE.mean_force - 0.84) < 0.06 and 1.2 < coarse / plain < 1.55
 
 
 @pytest.mark.parametrize(
-    ("change", "exact", "within"), [({"yield_steel": 0.8}, 0.8, 0.15), ({"thickness_steel": 1.2}, 1.2 ** (5 / 3), 0.25)]
+    ("what", "times", "exact"), [("yield:steel", 0.8, 0.8), ("thickness:steel", 1.2, 1.2 ** (5 / 3))]
 )
-def test_an_experiment_reaches_the_sheets_once(rails, tmp_path, change, exact, within):
-    """The way of these rails holds two folds, and the mean over it swings by a tenth and more around the formula. It tells a factor that acts once
-    from one that is forgotten or acts twice."""
-    for name in ("plain", "changed"):
-        (tmp_path / name).mkdir()
-    ratio = folded(rails, tmp_path / "changed", **change) / folded(rails, tmp_path / "plain")
-    print(f"{change}: {ratio:.3f} times the force, by the formula {exact:.3f}")
-    np.testing.assert_allclose(ratio, exact, rtol=within)
+def test_an_experiment_reaches_the_sheets_once(fine, plain, tmp_path, what, times, exact):
+    """By the formula. It tells a factor that acts once from one that is forgotten or acts twice."""
+    ratio = force(call(run, told(fine, tmp_path, change={what: times}), tmp_path, RANKS)) / plain
+    print(f"{what} x {times}: {ratio:.3f} times the force, by the formula {exact:.3f}")
+    np.testing.assert_allclose(ratio, exact, rtol=0.15)
 
 
 def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
