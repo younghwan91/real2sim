@@ -4,7 +4,8 @@
 #
 # The lines were frozen twice, because the first ones took the band for a stiff strap. Both stay in force, and a result shows both. `bends` asks
 # the engine for up to nine more runs, with another hand and with wrong numbers that have to break something, and `audit` for two. One after
-# the other on one core that lasts an hour and more.
+# the other on one core that lasts an hour and more. `--set bends_first.again=false --set bends.again=false` leaves those of `bends` out: the drawn
+# run then stands in for the one that is as deep as the film. bends.png shows both at four depths, the film white and blue, the run red and green.
 
 extends = "pillow.toml"
 

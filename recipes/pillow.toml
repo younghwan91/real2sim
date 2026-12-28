@@ -77,6 +77,7 @@ print = { frame = 84, box = [472, 198, 546, 236] } # "30 LB"
 table = { front = [[54.4, 700.2], [1270, 692.4]], left = [[127.4, 625], [76, 675]], right = [[1253, 650], [1279, 685]] }
 support = "wood"
 followed = ["pillow"] # the black kettlebell shows only reflections, and the right pillow gets a card that is not simulated
+squares = 1950 # of 10 px
 fluffed = ["pillow"]
 t0 = 1.5
 fit_until = 130 # what comes later is for the scores

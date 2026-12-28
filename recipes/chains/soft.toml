@@ -23,6 +23,7 @@ print = "paint on the weight that tells how far it is turned: { frame, box = [x0
 table = "two pixels on each edge of the table's top that is seen: { front = [[x, y], [x, y]], left = ..., right = ... }"
 support = "what the table is made of, such as wood: its friction is guessed from the word"
 followed = "the soft things on which places are followed"
+squares = "into how many squares the picture of each is divided, for a place or more in every one: with squares of 10 px the scores have enough"
 fluffed = "the soft things that were shaken up before the take, so that their top is loose"
 t0 = "seconds into the clip at which the simulation begins, while everything is as in the first picture"
 fit_until = "the last frame that the fit may see"
@@ -84,7 +85,7 @@ params = { print = "$print" }
 [steps.points] # places on the cloth
 use = "points.track"
 inputs = { clip = "film", masks = "masks" }
-params = { things = "$followed" }
+params = { things = "$followed", start = 0, count = "$squares" }
 
 [steps.tied]
 use = "track.tie"
