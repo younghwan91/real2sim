@@ -66,8 +66,8 @@ CONDITIONS = {
         "look",
     ),
     "lens": Condition(
-        "The lens is known. Without it all that lies into the depth is a guess: in a drawn clip the lens came out 15 % off, and in another one a "
-        "bounce that the fit was sure of was wrong by half.",
+        "The lens is known. Without it all that lies into the depth is a guess: in a drawn clip the lens came out 15 % off, and in another one the "
+        "fit was sure of a bounce of 0.14 where it was 0.25.",
         "Say which phone it was, or lay a sheet of A4 paper on the table, whole in the picture: its four corners, hit to a pixel, bring it to "
         "about 4 %. A single known length does not tell the lens.",
         "look",
