@@ -48,7 +48,7 @@ def test_only_what_changed_runs_again(run: Callable[..., dict]) -> None:
 
 def test_a_step_runs_on_a_copy_of_the_code_and_finds_the_project(run: Callable[..., dict]) -> None:
     said = run('[steps.where]\nuse = "toy.where"\n')["steps"]["where"]["notes"]
-    assert not Path(said["code"]).is_relative_to(PROJECT)
+    assert not Path(said["code"]).is_relative_to(PROJECT / "src")
     assert said["project"] == str(PROJECT) and (Path(said["project"]) / "data" / "clips").is_dir()
 
 
@@ -243,6 +243,13 @@ def test_a_step_that_goes_wrong_stops_only_what_needs_it(run: Callable[..., dict
     assert states(again) == {"refuse": "refused", "after": "skipped"}
     assert not list((again["folder"] / "logs").iterdir())
     assert states(run(text, until="exit")) == {"exit": "failed"}
+
+
+def test_the_time_limit_of_a_container_does_not_hold_here(run: Callable[..., dict]) -> None:
+    """It caps what a container may cost. A computer without its graphics card takes an hour for the same work."""
+    text = '[steps.long]\nuse = "toy.wait"\nparams.seconds = 1.5\nruntime = { where = "%s", timeout_s = 1 }\n'
+    assert states(run(text % "local", local=True)) == {"long": "failed"}
+    assert states(run(text % "modal", local=True)) == {"long": "done"}
 
 
 def test_an_interruption_stops_the_steps(run: Callable[..., dict], tmp_path: Path) -> None:

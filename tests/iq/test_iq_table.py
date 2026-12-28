@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import iq_toys
 
 from real2sim.contract import Report
-from real2sim.core import PROJECT
+from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
 from real2sim.iq import __main__ as command
 from real2sim.iq import published
@@ -135,6 +135,7 @@ def test_command_wants_a_view(capsys) -> None:
 
 def test_the_recipe_in_the_repository(tmp_path: Path) -> None:
     """Its wiring, with a drawing of ours as the film."""
+    discover.discover()
     film = iq_toys.drawing(tmp_path, range(3)).save(tmp_path / "frames")
     recipe = load(PROJECT / "recipes" / "iq.toml", clip=film)
     assert {name: step.module.name for name, step in recipe.steps.items()} == {

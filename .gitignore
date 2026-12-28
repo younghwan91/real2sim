@@ -13,7 +13,7 @@ MUJOCO_LOG.TXT
 runs/
 spikes/
 
-# media: only where it comes from is kept, scripts/dev/fetch_clip.py brings it back
+# media: only where it comes from is kept, `r2s fetch` brings it back
 data/**
 !data/clips/
 !data/clips/*/
