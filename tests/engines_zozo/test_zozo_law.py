@@ -39,9 +39,9 @@ int main() {
 """
 
 
-def energy(s: np.ndarray) -> float:
+def energy(s: np.ndarray, mu: float = MU, la: float = LA) -> float:
     log = np.where(s > END, np.log(np.maximum(s, END)), np.log(END) + (s - END) / END - ((s - END) / END) ** 2 / 2)
-    return MU / 2 * ((s**2).sum() - 3) - MU * log.sum() + LA / 2 * log.sum() ** 2
+    return mu / 2 * ((s**2).sum() - 3) - mu * log.sum() + la / 2 * log.sum() ** 2
 
 
 def slope(f, s: np.ndarray, h: float) -> np.ndarray:
@@ -49,14 +49,11 @@ def slope(f, s: np.ndarray, h: float) -> np.ndarray:
 
 
 def test_the_formula_is_the_law_of_the_known_answers() -> None:
-    young, poisson = 1200.0, 0.1
-    mu, la = truth.lame(young, poisson)
-    stress, wide = truth.squeezed(young, poisson, "log", 0.4)
-    at = np.array([wide, wide, 0.4])
-    assert MU / 2 * (np.sum(at**2) - 3) - MU * np.log(at).sum() + LA / 2 * np.log(at).sum() ** 2 == pytest.approx(
-        energy(at)
-    )
-    assert mu * (0.4 - 1 / 0.4) + la * np.log(at).sum() / 0.4 == pytest.approx(stress)
+    """Between two plates it pushes with the stress of the closed form, and with none to the free sides."""
+    mu, la = truth.lame(1200.0, 0.1)
+    stress, wide = truth.squeezed(1200.0, 0.1, "log", 0.4)
+    push = slope(lambda s: energy(s, mu, la), np.array([wide, wide, 0.4]), 1e-6)
+    assert push == pytest.approx([0, 0, stress], abs=1e-3 * abs(stress))
 
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="no C++ compiler")

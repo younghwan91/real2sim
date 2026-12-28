@@ -1,7 +1,7 @@
 name: zozo
 # ZOZO's solver with our law, built from src/real2sim/engines/zozo/Dockerfile for a computer without a graphics card, and the tests that need it.
 # Elsewhere those are skipped. By hand, or:
-#   git push origin HEAD:slow/zozo && gh run watch
+#   git push origin HEAD:slow/zozo && gh run watch -i 60
 # A branch slow/zozo-cuda builds the image that a step of a recipe gets. It cannot press anything here. What is built for the CPU is kept as long
 # as its sources stay the same.
 permissions:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: kept
         if: env.BACKEND == 'cpu'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: keep
           key: zozo-${{ hashFiles('src/real2sim/engines/zozo/Dockerfile', 'src/real2sim/engines/zozo/law.patch') }}
@@ -35,6 +35,11 @@ jobs:
           if [ -f keep/zozo.tar.zst ]; then zstd -dc keep/zozo.tar.zst | docker load; exit; fi
           docker build --progress plain --build-arg BACKEND=$BACKEND -t zozo src/real2sim/engines/zozo
           if [ $BACKEND = cpu ]; then mkdir -p keep && docker save zozo | zstd -q -T0 > keep/zozo.tar.zst; fi
+      - if: env.BACKEND == 'cpu' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4 # before the tests: when one fails, the next try has the image
+        with:
+          path: keep
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: The tests that need the solver
         run: |
           if [ $BACKEND = cpu ]; then asked="tests/engines_zozo tests/bench/test_soft_engines.py"; else asked="tests/engines_zozo -k fall_back"; fi
