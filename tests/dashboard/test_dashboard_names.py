@@ -23,6 +23,9 @@ from real2sim.dashboard import names
         ("brown", "cotton", "brown", "갈색"),  # that is what it is made of, and no name
         ("d1", "domino", "d1 domino", "d1 도미노"),
         ("steaming teapot", "", "steaming teapot", "steaming teapot"),  # half in Korean would be worse than none
+        ("printed plastic bracket", "bracket", "printed plastic bracket", "무늬 있는 플라스틱 받침대"),
+        ("black pusher on a rod", "pusher", "black pusher", "검은색 밀대"),
+        ("tennis ball", "ball", "tennis ball", "테니스 공"),
         ("파란 컵", "", "파란 컵", "파란 컵"),
         ("left_pillow", "", "left pillow", "왼쪽 베개"),
     ],
