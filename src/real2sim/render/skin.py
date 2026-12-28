@@ -478,15 +478,15 @@ class Dresser:
             raise Refused("frame_without_mask", f"{object_id} has no mask in frame {frame}")
         return self.masks.mask(object_id)[rows[0]]
 
-    def drawn(self, look: Appearance, frame: int) -> Any:
+    def drawn(self, look: Appearance, frame: int, things_only: bool = False) -> Any:
         from . import layers
 
-        t = self.time(frame)
-        return layers(self.assets, self.camera, look, self.motion, t, samples=self.samples, hide=self.hidden)
+        more = {"samples": self.samples, "hide": self.hidden, "things_only": things_only}
+        return layers(self.assets, self.camera, look, self.motion, self.time(frame), **more)
 
     def light(self, names: Sequence[str], frame: int, mine: np.ndarray) -> np.ndarray:
         """(H, W, 3) what our lamps send to these groups, on paint 1; `mine`: the pixels where the drawing shows them."""
-        now = self.drawn(with_white(self.look, names), frame)
+        now = self.drawn(with_white(self.look, names), frame, things_only=True)
         known = mine & (np.asarray(now.alpha) > 0.98)
         light = np.asarray(now.color) / np.maximum(np.asarray(now.alpha), 1e-3)[..., None] / WHITE
         return np.maximum(spread_out(light, known), 1e-4)

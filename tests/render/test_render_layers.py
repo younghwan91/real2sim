@@ -15,6 +15,7 @@ from real2sim.contract.mesh import box
 from real2sim.render import layers
 from real2sim.render.cycles import BLENDER
 from real2sim.render.denoise import clean
+from real2sim.render.layers import studio
 
 pytestmark = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 
@@ -166,6 +167,17 @@ def test_single_lamps_add_up(tmp_path) -> None:
         print(f"{name}: mean off by {mine.mean() / true.mean() - 1:+.4f}, rms {rms:.4f} of the largest value")
         assert mine.mean() == pytest.approx(true.mean(), rel=0.01)
         assert rms < 0.01
+
+
+def test_the_things_alone_are_the_same_things(tmp_path) -> None:
+    table = Table(tmp_path, {"box": (block(), slides((0.0, 0.42, 0.06), (0.5, 0, 0)))}, materials={"box": WHITE},
+                  profile=CameraProfile(shutter_s=0.015))  # fmt: skip
+    whole = layers(*table.given(), 0.0, samples=16)
+    alone = layers(*table.given(), 0.0, samples=16, things_only=True)
+    assert studio().took[-1]["layers"] == ["things"]
+    np.testing.assert_allclose(alone.color, whole.color, atol=1e-4)
+    np.testing.assert_allclose(alone.alpha, whole.alpha, atol=1e-4)
+    assert whole.lit.any() and not alone.lit.any()
 
 
 def test_a_texture_written_again_is_seen(tmp_path) -> None:

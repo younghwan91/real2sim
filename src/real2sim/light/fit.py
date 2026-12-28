@@ -165,7 +165,7 @@ def first(b: Bench, look: Appearance) -> tuple[Appearance, dict[str, Any]]:
     materials = {}
     for a in b.of("dynamic", "driver", "static"):
         color = np.median(colors[a.id], axis=0) if a.id in colors else plain
-        materials[a.id] = Material(np.clip(color / LEVEL, 0.001, solve.LIGHTEST).tolist(), roughness=0.4, ior=1.25)
+        materials[a.id] = Material(_paint(color / LEVEL), roughness=0.4, ior=1.25)
     for a in b.of("background"):
         materials[a.id] = Material([1.0] * 3)
     things = [rays.placed(b.assets, b.poses, b.time(n)) for n in range(2)]
@@ -232,7 +232,8 @@ def views(b: Bench, look: Appearance) -> list[solve.View]:
         things = rays.placed(b.assets, b.poses, b.time(n))
         seen = rays.look(b.camera, size, things, b.ids)
         painted, dark = (
-            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=SAMPLES, per_light=True) for x in (drawn, black)
+            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=SAMPLES, per_light=True, things_only=x is black)
+            for x in (drawn, black)
         )
         table = seen.owner == rays.SUPPORT
         trusted = np.where(table, ~still.covered & seen.inside(MARGIN), seen.inside(MARGIN))
@@ -297,17 +298,24 @@ def relight(b: Bench, look: Appearance, shown: Sequence[solve.View]) -> tuple[Ap
         materials[b.ids[n]] = replace(m, base_color=color, ior=ior(found.sheen, m.ior, SLANT))
     for a in scenery:
         materials[a.id] = replace(materials[a.id], base_color=found.radiance[-1].tolist())
-    support = materials["support"]
-    scattered = table[1].real - found.gloss * np.einsum("ksc,sc->kc", table[1].mirrored, found.radiance)
-    arrives = np.einsum("ksc,sc->kc", table[1].light, found.radiance)
-    color = np.clip(np.median(scattered / np.maximum(arrives, 1e-3), axis=0), 0.001, solve.LIGHTEST).tolist()
-    materials["support"] = replace(support, base_color=color, ior=ior(found.gloss, support.ior, SLANT))
+    for a in b.of("driver"):  # too thin, or of too many paints, to tell anything about the lamps
+        rod = solve.sides(shown[:2], np.array([b.ids.index(a.id)]))
+        if len(rod.real):
+            m = materials[a.id]
+            color = m.base_color * solve.paint(rod, found.radiance, found.sheen)
+            materials[a.id] = replace(m, base_color=_paint(color), ior=ior(found.sheen, m.ior, SLANT))
+    support, color = materials["support"], solve.paint(table[1], found.radiance, found.gloss)
+    materials["support"] = replace(support, base_color=_paint(color), ior=ior(found.gloss, support.ior, SLANT))
     lights = _strong(solve.relit(look.lights, found, b.target, DISTANCE), table[1], found.radiance)
     b.spent("solve", began)
     things = {b.ids[n]: levels for n, levels in errors["thing_error_levels"].items()}
     b.one_paint = {name for name, levels in things.items() if levels < ONE_PAINT}
     errors |= {"thing_error_levels": things, "gloss": round(found.gloss, 3), "sheen": round(found.sheen, 3)}
     return replace(look, materials=materials, lights=lights), errors
+
+
+def _paint(color: np.ndarray) -> list[float]:
+    return np.clip(color, 0.001, solve.LIGHTEST).tolist()
 
 
 def _strong(lights: list[Light], table: solve.Cells, radiance: np.ndarray) -> list[Light]:
@@ -435,7 +443,10 @@ def _photos(b: Bench, look: Appearance) -> list[paint.Photo]:
     for n, still in enumerate(b.stills):
         near = (still.frame, min(still.frame + 5, b.windows[n][1]))  # still pixels repeat: a few frames are enough
         real = measure.still(b.clip, b.masks, near, look.camera, _full_size(b.clip)).picture
-        painted, dark = (layers(b.assets, b.camera, x, b.poses, b.time(n), samples=2 * SAMPLES) for x in (drawn, black))
+        painted, dark = (
+            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=2 * SAMPLES, things_only=True)
+            for x in (drawn, black)
+        )
         things = rays.placed(b.assets, b.poses, b.time(n))
         seen = rays.look(b.camera, b.camera.size, things, b.ids)
         light = np.full_like(painted.color, np.nan)
@@ -489,7 +500,7 @@ def _delight(b: Bench, look: Appearance, a: Asset, folder: Path) -> tuple[Appear
         for lit in names:  # one group at a time shows its picture, the others are black
             made = {n: whole if n == lit else dark for n in names}
             shown[lit] = layers(b.assets, b.camera, replace(look, materials=look.materials | made), b.poses, t,
-                                samples=SAMPLES, size=b.small)  # fmt: skip
+                                samples=SAMPLES, size=b.small, things_only=True)  # fmt: skip
         # Only where the thing itself is seen: what it throws back at the others is lit by the photograph, too.
         inside = cv2.resize(b.mask(a.id, frame).astype(np.float32), b.small, interpolation=cv2.INTER_AREA) > 0.99
         total = sum(x.color for x in shown.values()).sum(-1)

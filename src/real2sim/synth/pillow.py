@@ -18,7 +18,8 @@ PROFILE = [
     (0.078, 0.095),
     (0.050, 0.130),
 ]  # radius, height
-HANDLE = (0.055, 0.26, 0.012)  # m: half its width, height of its underside above the foot, radius of the bar
+# m: half its width, height of its underside above the foot, where the strap of the kept run holds it, and radius of the bar
+HANDLE = (0.080, 0.2583, 0.015)
 
 
 def body(counts: tuple[int, int, int] = (13, 10, 7)) -> tuple[np.ndarray, np.ndarray]:
@@ -87,9 +88,10 @@ def weight(sides: int = 48) -> tuple[Mesh, Mesh]:
     ring = np.stack([np.cos(angle), np.sin(angle), 0 * angle], -1)
     round_body = hull(np.concatenate([r * ring + [0, 0, z] for r, z in PROFILE]))
     wide, under, radius = HANDLE
-    turn = np.linspace(0, np.pi, 33)
-    foot = PROFILE[-1][1] - 0.02  # the bar begins inside the body
-    path = np.stack([wide * np.cos(turn), 0 * turn, foot + (under + radius - foot) * np.sin(turn)], -1)
+    way = np.linspace(-1, 1, 33)
+    turn = np.pi / 2 * (1 - way * (0.6 + 0.4 * way**2))  # in shorter steps at the top, where the strap holds it
+    lean, foot = 0.55 + 1.15 * np.sin(turn), 0.10  # it begins inside the body and leans outwards
+    path = np.stack([wide * lean * np.cos(turn), 0 * turn, foot + (under + radius - foot) * np.sin(turn)], -1)
     return round_body, _tube(path, radius)
 
 

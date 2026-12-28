@@ -49,6 +49,12 @@ def _array(**kw: Any) -> Any:
     return field(metadata={"store": "array"}, **kw)
 
 
+def _motion(**kw: Any) -> Any:
+    """One ndarray of whole numbers whose rows follow each other in time. It is stored under `<field>.steps` as the second differences of
+    its rows, which take less than half the space, in the arithmetic of its own type, so that every number comes back."""
+    return field(metadata={"store": "array", "motion": True}, **kw)
+
+
 def _arrays(**kw: Any) -> Any:
     """{object id: ndarray}, stored as `<field>/<id>`."""
     return field(metadata={"store": "arrays"}, default_factory=dict, **kw)
@@ -68,6 +74,14 @@ def _later(**kw: Any) -> Any:
 def _unused(f: dataclasses.Field, value: Any) -> bool:
     default = f.default_factory() if f.default is dataclasses.MISSING and "later" in f.metadata else f.default
     return "later" in f.metadata and value == default
+
+
+def _differences(rows: np.ndarray) -> np.ndarray:
+    return np.diff(rows, axis=0, prepend=np.zeros_like(rows[:1]))
+
+
+def _sums(rows: np.ndarray) -> np.ndarray:
+    return np.cumsum(rows, axis=0, dtype=rows.dtype)
 
 
 def _plain(value: Any) -> Any:
@@ -113,7 +127,9 @@ class Artifact:
             if _unused(f, value):
                 continue
             if store == "array":
-                if value is not None:
+                if value is not None and "motion" in f.metadata:
+                    arrays[f"{f.name}.steps"] = _differences(_differences(np.asarray(value)))
+                elif value is not None:
                     arrays[f.name] = np.asarray(value)
             elif store == "arrays":
                 arrays.update({f"{f.name}/{key}": np.asarray(v) for key, v in value.items()})
@@ -153,7 +169,8 @@ class Artifact:
         for f in dataclasses.fields(cls):
             store = f.metadata.get("store")
             if store == "array":
-                kwargs[f.name] = packed.get(f.name)
+                steps = packed.pop(f"{f.name}.steps", None)
+                kwargs[f.name] = packed.get(f.name) if steps is None else _sums(_sums(steps))
             elif store == "arrays":
                 prefix = f"{f.name}/"
                 kwargs[f.name] = {k[len(prefix) :]: v for k, v in packed.items() if k.startswith(prefix)}
@@ -1609,6 +1626,8 @@ class CameraProfile:
     shutter_s: float = 0.0  # exposure time; motion blur
     readout_s: float = 0.0  # rolling shutter, first to last row; bends fast things, see `geom.row_time`
     psf_px: float = 0.0  # gaussian sigma of lens and debayering blur
+    # (3,) scene light after `gain` at which each channel of the sensor is full, taken off before `colors`; [] = none
+    limit: list[float] = _later(default_factory=list)
     chroma_px: float = 0.0  # gaussian sigma by which the file's colour is softer than its brightness, as codecs keep it
     sharpen: float = 0.0  # unsharp amount of the camera's own processing
     noise: list[float] = field(default_factory=lambda: [0.0, 0.0])  # variance = a*x + b, linear
@@ -1633,7 +1652,8 @@ class CameraProfile:
         return light @ np.linalg.inv(self.colors).T.astype(np.float32) if self.colors else light
 
     def recorded(self, linear: np.ndarray) -> np.ndarray:
-        """Linear light of the scene -> the file's own linear light, before anything is cut off."""
+        """Linear light of the scene -> the file's own linear light, before the file cuts anything off."""
+        linear = np.minimum(linear, np.asarray(self.limit, np.float32)) if self.limit else linear
         return linear @ np.asarray(self.colors, np.float32).T if self.colors else linear
 
     def to_display(self, linear: np.ndarray) -> np.ndarray:
@@ -1695,6 +1715,8 @@ class Appearance(Artifact):
             p.append("camera.colors needs 3 rows of 3 that add up to 1: white stays white")
         p += [f"painted_on[{k!r}] is no sha256" for k, v in self.painted_on.items() if not SHA256.fullmatch(v)]
         p += [f"{k}: through is a share, not {m.through}" for k, m in self.materials.items() if not 0 <= m.through <= 1]
+        if (full := self.camera.limit) and (len(full) != 3 or min(full) <= 0):
+            p.append(f"camera.limit is one positive number for each colour, not {full}")
         moving = np.asarray(self.camera.gain_t, float)
         if moving.size and _finite(p, "camera.gain_t", moving, None, 3) and moving.min() <= 0:
             p.append("camera.gain_t must be positive")

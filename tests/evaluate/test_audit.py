@@ -156,6 +156,42 @@ def test_a_stick_with_another_speed_than_measured_is_refused(check: Check, truth
     assert check(poses=None, **with_rollout(scene, truth_domino)).metrics["stick/bends_deg"] < 0.01
 
 
+def tracked(truth: Truth, scatter: float, known: float, drift: float = 0.0) -> Poses:
+    """The stick as `track.poses` writes it, all in degrees: its yaw scatters about a fixed axis and drifts by so much in a second. A
+    picture tells its turn about that axis to `known`, but yaw and pitch of a thin stick only together: alone, each of them seems to be
+    known to ten degrees."""
+    poses, rng = truth.load("poses"), np.random.default_rng(3)
+    yaw = geom.rotvec_to_quat(np.radians(rng.normal(0, scatter, len(poses.t)) + drift * poses.t)[:, None] * [0, 0, 1.0])
+    poses.quat["stick"] = geom.quat_mul(yaw, poses.quat["stick"])
+    along = geom.quat_to_mat(poses.quat["stick"]) @ np.array([0, 0.59, 0.81])  # pitch and yaw in the stick's own axes
+    one = np.radians(known) ** -2 / along[:, 2] ** 2
+    poses.info["stick"][:] = 0
+    poses.info["stick"][:, 3:, 3:] = one[:, None, None] * along[:, :, None] * along[:, None] + 60 * np.eye(3)
+    return poses
+
+
+def _driver(report: Report) -> str:
+    return next(note for note in report.notes if "  driver: " in note)
+
+
+def test_a_driver_that_was_measured_well_is_kept(check: Check, truth_domino: Truth) -> None:
+    report = check(poses=tracked(truth_domino, 0.01, known=0.01))
+    assert report.metrics["stick/off_refit_deg"] < 0.2 and _driver(report).startswith("kept")
+
+
+@pytest.mark.parametrize("scatter, drift", [(0.4, 0.0), (0.01, 0.4)])
+def test_a_driver_that_was_measured_badly_is_neither_kept_nor_refused(check, truth_domino, scatter, drift) -> None:
+    """Nine frames of a thin stick, each known to 0.2 degrees. They may agree with each other better than that and still drift
+    together, which carried on to the end of the clip is more than the limit."""
+    said = _driver(check(poses=tracked(truth_domino, scatter, known=0.2, drift=drift)))
+    assert said.startswith("left out") and "too little to tell" in said
+
+
+def test_a_driver_beyond_every_doubt_is_refused(check: Check, truth_domino: Truth) -> None:
+    with pytest.raises(Refused, match="short_cut: driver: .*refitted to frames 0 to 8"):
+        check(poses=tracked(truth_domino, 0.01, known=0.2, drift=12.0))
+
+
 @pytest.mark.parametrize("trick", ["lean", "speed"])
 def test_a_start_used_as_a_timer_is_refused(check: Check, truth_domino: Truth, trick: str) -> None:
     scene = truth_domino.load("scene")
@@ -336,12 +372,17 @@ def test_things_drawn_elsewhere_than_simulated_are_refused(check: Check, truth_d
 
         return change
 
-    def longer(assets: Assets) -> None:
-        """8 mm more at the end that touches; the rest stays. Tape elsewhere on the stick would be allowed."""
-        file = assets.visual_path("stick")
-        stick = mesh.read_obj(file)
-        stick.vertices[stick.vertices[:, 0] > 0.9 * stick.vertices[:, 0].max(), 0] += 0.008
-        mesh.write_obj(file, stick)
+    def ending(side: int, by: float) -> Callable[[Assets], None]:
+        """The stick with one end elsewhere, the one that touches (1) or the one on the turntable (-1); the rest stays."""
+
+        def change(assets: Assets) -> None:
+            file = assets.visual_path("stick")
+            stick = mesh.read_obj(file)
+            along = side * stick.vertices[:, 0]
+            stick.vertices[along > 0.9 * along.max(), 0] += side * by
+            mesh.write_obj(file, stick)
+
+        return change
 
     def heavier(assets: Assets) -> None:
         assets.items[0] = replace(assets.items[0], volume=2 * assets.items[0].volume)
@@ -352,14 +393,31 @@ def test_things_drawn_elsewhere_than_simulated_are_refused(check: Check, truth_d
         assets.items = [a for a in assets.items if a.role != "background"]
 
     assert check(dressed=dressed("painted", painted)).metrics["green/drawn_beyond_mm"] < 0.1
+    assert check(dressed=dressed("hidden", ending(-1, -0.015)))  # an end under tape, which touches nothing
     with pytest.raises(Refused, match=r"things: changed: purple \(volume\)"):
         check(dressed=dressed("heavier", heavier))
     with pytest.raises(Refused, match=r"things: changed: green \(drawn 5.0 mm beside its simulated shape\)"):
         check(dressed=dressed("moved", moved("green", [0.005, 0, 0])))
-    with pytest.raises(Refused, match=r"things: changed: stick \(drawn 11.0 mm beside its simulated shape\)"):
+    with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm away from purple when they first touch\)"):
         check(dressed=dressed("stick", moved("stick", [-0.011, 0, 0])))
+    with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm away from purple when they first touch\)"):
+        check(dressed=dressed("shorter", ending(1, -0.008)))
     with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm inside purple when they first touch\)"):
-        check(dressed=dressed("longer", longer))
+        check(dressed=dressed("longer", ending(1, 0.008)))
+
+
+@pytest.mark.parametrize("role", ["static", "dynamic"])
+def test_what_stands_still_may_be_drawn_larger_than_it_is_simulated(
+    truth_stack_push: Truth, tmp_path: Path, role: str
+) -> None:
+    """Like a pillow beside the scene, whose slabs lie inside of its cloth. What falls may not."""
+    truth_stack_push.load("assets").save(tmp_path / "dressed")
+    assets, dressed = truth_stack_push.load("assets"), Assets.load(tmp_path / "dressed")
+    for its in (assets, dressed):
+        its.items = [replace(a, role=role) if a.id == "can" else a for a in its.items]
+    shape = mesh.read_obj(dressed.visual_path("can"))
+    mesh.write_obj(dressed.visual_path("can"), replace(shape, vertices=1.1 * shape.vertices))
+    assert look_for.only_looks(assets, dressed, truth_stack_push.load("rollout")).kept is (role == "static")
 
 
 def test_a_hull_that_the_dress_wrote_over_is_refused(truth_stack_push: Truth, tmp_path: Path) -> None:

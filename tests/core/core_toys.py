@@ -14,7 +14,20 @@ import numpy as np
 
 import real2sim
 from real2sim import core
-from real2sim.contract import Assets, Camera, Clip, Frames, Job, Params, Refused, Report, Rollout, Runtime, module
+from real2sim.contract import (
+    Archive,
+    Assets,
+    Camera,
+    Clip,
+    Frames,
+    Job,
+    Params,
+    Refused,
+    Report,
+    Rollout,
+    Runtime,
+    module,
+)  # fmt: skip
 
 
 def rollout(x: float, samples: int = 4) -> Rollout:
@@ -42,6 +55,11 @@ def make(job: Job) -> None:
     print("making", job.params["x"])
     job.note(objects=[info["id"] for info in job.params["objects"]], array=np.arange(2))
     job.save("rollout", rollout(job.params["x"] + job.seed, job.params["samples"]))
+
+
+@module("toy.unpack", inputs={"archive": Archive}, outputs={"rollout": Rollout})
+def unpack(job: Job) -> None:
+    job.save("rollout", rollout(job.load("archive").file.stat().st_size))
 
 
 @module("toy.where", inputs={}, outputs={"rollout": Rollout})
