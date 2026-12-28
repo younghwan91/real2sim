@@ -9,27 +9,14 @@ from typing import Any
 import numpy as np
 
 from ..contract import Assets, Camera, Clip, Masks, Poses, Refused, geom, mesh
-from .hanging import (
-    FLAT,
-    Film,
-    Paint,
-    Pose,
-    Seen,
-    approach,
-    between,
-    common_turn,
-    first_pose,
-    fit,
-    known,
-    learn,
-    moved,
-    refine,
-)
+from .hanging import common_turn, first_pose
+from .outline import Film, Paint, Pose, Seen, approach, between, fit, known, learn, moved, refine
 from .rim import Form, form_of
 from .shot import Shutter
 
 TURNS = tuple(range(-75, 90, 15))  # degrees about the vertical from which the first pose is looked for
 ENOUGH = np.radians(0.05)  # a common turn smaller than this changes nothing
+FLAT = np.eye(6)[:, [0, 1, 5]]  # what a thing that lies there may do: x, y and the turn about the vertical
 
 
 def found(clip: Clip, masks: Masks, camera: Camera, assets: Assets, other: list, print_at: dict, shutter: Shutter,
@@ -153,7 +140,7 @@ def _lie(film: Film, i: str, form: Form, given: Poses) -> Seen:
     if not len(ok):
         raise Refused("no_place", f"nobody says where {i} lay when its shape was made")
     pose = given.pos[i][ok[0]], given.quat[i][ok[0]]
-    seen = fit(film, i, form, 0, pose, np.zeros(6), reach=(20.0, 10.0, 6.0, 4.0), free=FLAT, by_mask=True)
+    seen = fit(film, i, form, 0, pose, np.zeros(6), reach=(20.0, 10.0, 6.0, 4.0), free=FLAT, by="mask")
     if seen.coverage < 0.5 or seen.count < 50:
         raise Refused("object_not_seen", f"{i}: only {seen.coverage:.0%} of its outline is found in frame 0")
     return seen
@@ -168,7 +155,12 @@ def _write(out: Poses, film: Film, i: str, seen: dict[int, Seen], turn: float = 
         if one.count < 50 or one.coverage < 0.5:
             continue
         quat = one.pose[1] if last is None or one.pose[1] @ last >= 0 else -one.pose[1]
-        out.pos[i][f], out.quat[i][f], out.info[i][f], out.state[i][f] = one.pose[0], quat, known(film, one, turn), 0
+        out.pos[i][f], out.quat[i][f], out.info[i][f], out.state[i][f] = (
+            one.pose[0],
+            quat,
+            known(film, one.pose, one.info, turn),
+            0,
+        )
         last = quat
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import time
 import warnings
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -192,14 +194,27 @@ def test_a_guess_much_wider_than_its_range_is_drawn_evenly() -> None:
     assert np.quantile(draws[:, 0], [0.25, 0.5, 0.75]) == pytest.approx([0.25, 0.5, 0.75], abs=0.05)
 
 
-def _slow(row: dict) -> float:
-    if row["wait"] > 1:
-        time.sleep(row["wait"])
-    return row["wait"]
+def _run(row: dict) -> float:
+    """Leaves a file when it is done; without one it hangs."""
+    if not row["file"]:
+        time.sleep(600)
+    Path(row["file"]).touch()
+    return 1.0
 
 
-def test_a_run_that_hangs_does_not_cost_the_others() -> None:
-    assert soft.many(_slow, [{"wait": 0}, {"wait": 60}, {"wait": 1}], 2, 6.0) == [0, Lost("not done in time"), 1]
+def test_a_run_that_hangs_does_not_cost_the_others(tmp_path, monkeypatch) -> None:
+    """The clock waits for the others, however long a busy computer takes for them; then 2 s are left for the one that hangs."""
+    first, last = tmp_path / "first", tmp_path / "last"
+
+    def clock():
+        yield from (0.0, 0.0)
+        while not (first.exists() and last.exists()):
+            time.sleep(0.05)
+        yield from (98.0, 98.0)
+
+    monkeypatch.setattr(soft, "time", SimpleNamespace(monotonic=clock().__next__))
+    runs = [{"file": str(first)}, {"file": None}, {"file": str(last)}]
+    assert soft.many(_run, runs, 2, 100.0) == [1.0, Lost("not done in time"), 1.0]
 
 
 def test_a_run_gets_its_numbers_and_a_way_moved_along_the_line_of_sight(truth_pillow, monkeypatch) -> None:
