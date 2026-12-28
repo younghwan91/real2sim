@@ -29,6 +29,7 @@ export class Live {
     this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
     this.moves = false; // whether there is anything to compute
     this.over = false; // the clock has run and everything has come to rest
+    this.now = /** @type {Now | null} */ (null);
     this.last = 0;
     this.busy = false;
 
@@ -47,6 +48,7 @@ export class Live {
 
   /** @param {Now} now */
   hear(now) {
+    this.now = now;
     this.at.value = Math.min(this.seconds, now.seconds);
     this.moves = now.moves;
     this.over = now.over;
