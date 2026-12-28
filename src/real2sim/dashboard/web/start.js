@@ -32,4 +32,12 @@ while (state !== "ready") {
   state = await libraries();
 }
 page.replaceChildren();
-await import("./app.js");
+
+// When a network of this computer comes or goes, Chromium drops what it is loading, even from this computer. A module that got lost is loaded
+// again with the page; the address keeps the place.
+addEventListener("unhandledrejection", ({ reason }) => {
+  if (reason instanceof TypeError && reason.message.includes("module")) setTimeout(() => location.reload(), 1000);
+});
+import("./app.js");
+
+export {};
