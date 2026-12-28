@@ -232,6 +232,16 @@ def test_a_side_window_is_one_even_bend(tmp_path):
     assert np.abs(now - (out.rest @ turn.T + 1)).max() < 1e-5
 
 
+def test_a_seal_is_dark_as_deep_as_one_sees_into_a_gap(car, tmp_path):
+    """The flange 12 mm behind the door is hidden by it, but for the gap between two doors."""
+    area = {"side": "right", "material": "rubber", "points": [[-0.1, 0.45], [0.1, 0.45], [0.1, 0.55], [-0.1, 0.55]]}
+    depth = lambda out: np.unique(
+        out.rest[out.faces[out.group == out.groups.index("rubber")]][..., 1].astype(float).round(4)
+    ).tolist()
+    assert depth(made(car, tmp_path / "a", areas=[area])) == [-0.9]
+    assert depth(made(car, tmp_path / "b", areas=[area | {"deep": True}])) == [-0.9, -0.888]
+
+
 def test_a_picture_on_one_material_and_its_mirror_image_on_the_other_side(car, tmp_path):
     """The lens of a lamp takes the picture that the film shows of it; the lamp on the other side takes the same one turned round."""
     lens = {"material": "lamp_cover", "points": [[-0.1, 0.65], [0.1, 0.65], [0.1, 0.8], [-0.1, 0.8]]}
