@@ -7,11 +7,13 @@
 const STEP = 0.002; // m between two rows of the tables over the way
 const LEAST = 1e-3; // a weight below this is none
 const SHARES = 50; // parts of the way until the standstill
-const AT_A_RUN = 0.02; // nearer than this to a run it is that run
+const AFTER_S = 0.05; // after the standstill until it has sprung back and is looked at
+export const SAME = 0.05; // of their reach: runs that differ by less differ by chance
+const HAIR = 1e-3; // of their reach: nobody means a difference that small
 const [OVER_M, OVER_S] = [0.04, 0.004]; // in which what brakes the cabin goes over from the runs that have ended to the others
 
-/** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number}} Setting */
-/** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, speed: Float32Array, decel: Float32Array, pushed: Float32Array, feet: Float32Array, force: Float32Array}} Table */
+/** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number, askew: number}} Setting */
+/** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, speed: Float32Array, decel: Float32Array, pushed: Float32Array, feet: Float32Array}} Table */
 /** @typedef {{run: number, row: number, weight: number}} Term one stored row of one run and how much of it counts */
 /** @typedef {{run: Run, i: number, weight: number}} Weighed */
 
@@ -64,12 +66,12 @@ export class Run {
     return Math.max(this.setting.stop, inverse(this.table.t, null, this.stopped + after, this.table.t.length));
   }
 
-  /** A curve when the cabin had gone so far. @param {"speed" | "decel" | "pushed" | "feet" | "force"} name @param {number} way */
+  /** A curve when the cabin had gone so far. @param {"speed" | "decel" | "pushed" | "feet"} name @param {number} way */
   atWay(name, way) {
     return line(this.table[name], this.hz * line(this.when, this.step(way)));
   }
 
-  /** @param {"speed" | "decel" | "pushed" | "feet" | "force"} name @param {number} after s since the standstill */
+  /** @param {"speed" | "decel" | "pushed" | "feet"} name @param {number} after s since the standstill */
   atAfter(name, after) {
     return line(this.table[name], this.hz * (this.stopped + after));
   }
@@ -95,17 +97,18 @@ function inverse(grows, other, value, count) {
   return other ? other[low] * (1 - share) + other[high] * share : low + share;
 }
 
-const AXES = /** @type {const} */ (["speed_mps", "overlap", "thickness"]);
+const AXES = /** @type {const} */ (["speed_mps", "overlap", "thickness", "askew"]);
+/** @typedef {typeof AXES[number]} Axis */
 const FAMILY = /** @type {Record<string, string>} */ ({ wall: "wall", block: "wall", pole: "pole" }); // a wall is a block that all of the front hits
 
 export class Small {
-  /** @param {Run[]} runs @param {{speed_mps: number, overlap: number, thickness: number}} reach how far a run tells something about others */
+  /** @param {Run[]} runs @param {Record<Axis, number>} reach how far a run tells something about others */
   constructor(runs, reach) {
     this.runs = runs;
     this.reach = reach;
   }
 
-  /** @param {Setting} setting */
+  /** The runs against the same kind of obstacle. @param {Setting} setting */
   family(setting) {
     return this.runs.map((run, i) => ({ run, i })).filter(({ run }) => FAMILY[run.setting.obstacle] === FAMILY[setting.obstacle]);
   }
@@ -188,7 +191,15 @@ export class Crash {
   constructor(small, setting) {
     this.small = small;
     this.setting = setting;
-    const all = small.family(setting);
+    const kin = small.family(setting);
+    const all = kin.length ? kin : small.runs.map((run, i) => ({ run, i })); // something has to stand there
+    /** Nobody knows: no run is against this kind of obstacle, or it differs from all of them in something in which they are all alike. */
+    this.blind = !kin.length || AXES.some((name) => {
+      const [here, ...others] = [setting, ...kin.map(({ run }) => run.setting)].map((its) => its[name] / small.reach[name]);
+      const [low, high] = [Math.min(...others), Math.max(...others)];
+      return high - low < SAME && (here < low - HAIR || here > high + HAIR);
+    });
+    this.computed = kin.find(({ run }) => AXES.every((name) => Math.abs(run.setting[name] - setting[name]) < HAIR * small.reach[name]))?.run ?? null;
     /** Where a run ends the others go on: stretches of the way, each with the runs that reach its end and their weights. */
     this.stretches = [];
     const tops = [...new Set(all.map(({ run }) => run.top))].sort((a, b) => a - b);
@@ -203,17 +214,15 @@ export class Crash {
       begin = end;
     }
     this.last = this.stretches[0].its; // all runs of the family: what happens after the standstill
-    this.far = this.stretches[0].far;
     this.beyond = false; // faster than anything that was computed
     this.ways = new Float64Array(0); // m, at which the cabin was `when`, s
     this.when = new Float64Array(0);
     this.top = 0; // where it stands still
     this.stopped = 0; // and when
-    this.seconds = 0; // how long something is known
-    this.computed = this.last.length === 1 && this.far < AT_A_RUN ? this.last[0].run : null;
-    this.alone = !this.computed && all.length === 1; // one crash says nothing of another
+    this.rests = 0; // when it is looked at: sprung back, or as far as all runs know it
     this.most = /** @type {{t: number, decel: number} | null} */ (null);
     this.walk();
+    this.far = this.stretches.reduce((sum, { begin, end, far }) => sum + (Math.max(0, Math.min(end, this.top) - begin) / this.top) * far, 0); // the mean over its way
   }
 
   /** By how much more a run's car weighs than this one: the same force brakes a heavier car less. @param {Run} run */
@@ -240,7 +249,7 @@ export class Crash {
     this.ways = Float64Array.from(ways);
     this.when = Float64Array.from(when, (t, i) => t * line(later, (SHARES * ways[i]) / this.top));
     this.stopped = this.when[when.length - 1];
-    this.seconds = this.stopped + Math.min(...this.last.map(({ run }) => run.table.t[run.table.t.length - 1] - run.stopped));
+    this.rests = this.stopped + Math.min(AFTER_S, ...this.last.map(({ run }) => run.table.t[run.table.t.length - 1] - run.stopped));
   }
 
   /** How far the cabin has gone, and the time since its standstill. @param {number} t */
@@ -259,7 +268,7 @@ export class Crash {
       for (const [at, part] of [[low, 1 - share], [low + 1, share]]) if (part) made.set(4096 * i + at, (made.get(4096 * i + at) ?? 0) + part * weight);
     };
     for (const { begin, end, its } of this.stretches) {
-      if (way <= begin) break;
+      if (begin && way <= begin) break;
       for (const { run, i, weight } of its) {
         add(i, run.rowAt(Math.min(way, end)), weight);
         if (begin) add(i, run.rowAt(begin), -weight);
@@ -272,10 +281,10 @@ export class Crash {
     return [...made].filter(([, weight]) => Math.abs(weight) > LEAST).map(([key, weight]) => ({ run: Math.floor(key / 4096), row: key % 4096, weight }));
   }
 
-  /** A curve at a time. @param {"decel" | "pushed" | "feet" | "force" | "speed"} name @param {number} t */
+  /** A curve at a time. @param {"decel" | "pushed" | "feet" | "speed"} name @param {number} t */
   value(name, t) {
     const { way, after } = this.where(t);
-    if (name === "decel" || name === "force") return this.acts(name, way, after);
+    if (name === "decel") return this.braked(way, after);
     let sum = 0;
     for (const { begin, end, its } of this.stretches) {
       if (way < begin) break;
@@ -287,19 +296,18 @@ export class Crash {
   }
 
   /** What acts in one moment and does not come together over the way. A run that has ended hands over to the others little by little.
-   * @param {"decel" | "force"} name @param {number} way @param {number} after */
-  acts(name, way, after) {
-    const mean = (/** @type {Weighed[]} */ its, /** @type {(run: Run) => number} */ read) =>
-      its.reduce((all, { run, weight }) => all + weight * (name === "decel" ? this.heavier(run) : 1) * read(run), 0);
+   * @param {number} way @param {number} after */
+  braked(way, after) {
+    const mean = (/** @type {Weighed[]} */ its, /** @type {(run: Run) => number} */ read) => its.reduce((all, { run, weight }) => all + weight * this.heavier(run) * read(run), 0);
     let [made, left] = [0, 1];
     for (const [k, { end, its }] of this.stretches.entries()) {
       const over = k + 1 < this.stretches.length ? Math.min(1, Math.max(0, way - end) / OVER_M) : 0;
-      made += left * (1 - over) * mean(its, (run) => run.atWay(name, way));
+      made += left * (1 - over) * mean(its, (run) => run.atWay("decel", way));
       left *= over;
       if (!left) break;
     }
     if (!after) return made;
-    const [begun, now] = [0, after].map((since) => mean(this.last, (run) => run.atAfter(name, since)));
+    const [begun, now] = [0, after].map((since) => mean(this.last, (run) => run.atAfter("decel", since)));
     return now + Math.max(0, 1 - after / OVER_S) * (made - begun);
   }
 
@@ -316,7 +324,7 @@ export class Crash {
 
   /** What the page says about a crash. */
   numbers() {
-    return { pushed: this.value("pushed", this.seconds), hardest: this.hardest().decel, feet: this.value("feet", this.seconds), stopped: this.stopped };
+    return { pushed: this.value("pushed", this.rests), hardest: this.hardest().decel, feet: this.value("feet", this.rests), stopped: this.stopped };
   }
 
   /** The place of the cabin: 12 numbers, three rows of four. Ahead it is where the way says. @param {number} t */

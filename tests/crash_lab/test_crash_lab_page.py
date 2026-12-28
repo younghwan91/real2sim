@@ -85,7 +85,8 @@ def test_the_page_says_what_python_says(folder, library, runs):
         )
         assert its["far"] == pytest.approx(crash.far, abs=1e-4) and its["beyond"] == crash.beyond
         assert its["numbers"] == pytest.approx(crash.numbers(), rel=2e-3, abs=2e-4)
-        for t, terms, decel in zip((0.01, 0.03, crash.stopped, crash.stopped + 0.02), its["terms"], its["decel"]):
+        times = (0.0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02)
+        for t, terms, decel in zip(times, its["terms"], its["decel"], strict=True):
             mine = {f"{run},{row}": weight for (run, row), weight in crash.terms(t).items()}
             both = terms.keys() | mine.keys()
             assert max(abs(terms.get(key, 0) - mine.get(key, 0)) for key in both) < 3e-3
@@ -101,7 +102,21 @@ def test_one_crash_is_no_answer_for_another_speed(car, runs, written):
     asked = [Setting(15.0, 1.0, "wall", 1.0, KG), Setting(11.0, 1.0, "wall", 1.0, KG)]
     said = answers(written(build(car, {"film": runs["film"]})), asked)["answers"]
     assert [its["computed"] for its in said] == ["film", None]
-    assert [its["alone"] for its in said] == [False, True]
+    assert [its["blind"] for its in said] == [False, True]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_what_all_runs_have_in_common_says_nothing_of_anything_else(folder, runs, car, written):
+    """Two widths at one speed know no other speed, and walls know no pole."""
+    one_speed = written(build(car, {"film": runs["film"], "narrow": runs["narrow"]}))
+    asked = [Setting(15.0, 0.6, "block", 1.0, KG), Setting(11.0, 0.6, "block", 1.0, KG)]
+    assert [its["blind"] for its in answers(one_speed, asked)["answers"]] == [False, True]
+    asked = [
+        Setting(18.0, 0.6, "block", 1.0, KG),
+        Setting(18.0, 0.6, "block", 1.1, KG),
+        Setting(18.0, 0.0, "pole", 1.0, KG),
+    ]
+    assert [its["blind"] for its in answers(folder, asked)["answers"]] == [False, True, True]
 
 
 def test_both_languages_have_the_same_words():

@@ -3,7 +3,7 @@
 import { Run, Small } from "./model.js";
 import { bring, summed } from "./pack.js";
 import { Stage } from "./stage.js";
-import { about, at, come, crash, open, playing, small, start } from "./state.js";
+import { at, come, crash, open, playing, small, start } from "./state.js";
 
 const DATA = "data/";
 const START_MS = 600; // one sees the car before it drives off
@@ -11,8 +11,7 @@ const START_MS = 600; // one sees the car before it drives off
 /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas */
 export async function begin(place, canvas) {
   const its = await (await fetch(`${DATA}lab.json`)).json();
-  start(its.runs);
-  about.value = its;
+  start(its);
   const stage = new Stage(place, canvas, its.parts);
   const tables = (await bring(`${DATA}runs.bin`)).arrays;
   small.value = new Small(
@@ -58,6 +57,7 @@ export function show() {
   const terms = now.terms(since);
   for (const piece of stage.pieces) piece.mix(terms);
   const cabin = now.cabin(since);
-  if (when < 0) cabin[3] += when * now.setting.speed_mps; // it is still on its way
+  const { speed_mps, askew } = now.setting;
+  if (when < 0) [cabin[3], cabin[7]] = [cabin[3] + when * speed_mps * Math.cos(askew), cabin[7] + when * speed_mps * Math.sin(askew)]; // still on its way
   stage.move(cabin, now.where(since).way);
 }

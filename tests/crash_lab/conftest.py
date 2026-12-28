@@ -149,7 +149,8 @@ def digested(car: Structure, crash: Crash) -> Callable[..., Digest]:
     def made(*args: float, **more: float) -> Digest:
         key = (*args, *sorted(more.items()))
         if key not in kept:
-            kept[key] = digest(car, *crash(*args, **more))
+            impact, course = crash(*args, **more)
+            kept[key] = digest(car, course, impact)
         return kept[key]
 
     return made

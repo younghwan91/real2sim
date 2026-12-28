@@ -4,7 +4,6 @@ pushed    m, how far the front is pushed in where it is most: the front end of t
           laboratory's "total length at centerline", and its crush profile C1 to C6 beside it
 feet      m, from the front of the driver's seat rail to the sheet in front of the feet, at its nearest place: "foot rest to X"
 decel     m/s^2, of the cabin, filtered as crash tests are (CFC 60)
-force     N, on the obstacle, filtered alike
 ahead     m, how far the cabin has gone since the first touch
 speed     m/s, of the cabin
 """
@@ -27,14 +26,11 @@ RISE = 2.0775  # SAE J211: the filter's own frequency over its class
 
 
 def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) -> dict[str, np.ndarray]:
-    hz = round(1 / (clock[1] - clock[0]))
     signals = seen.course.signals
     felt = [signals[name] for sensor in SENSORS if (name := f"accel:{sensor}:x") in signals]
-    decel = -np.mean([np.interp(clock, *one) for one in felt], 0) if felt else -np.gradient(speed, clock)
-    made = {"ahead": way, "speed": speed, "decel": filtered(decel, hz)}
-    if "wall_force_x" in signals:
-        made["force"] = filtered(np.interp(clock, *signals["wall_force_x"]), hz)
-    every = max(1, hz // 500)
+    felt = felt or [np.stack([clock, np.gradient(speed, clock)])]
+    made = {"ahead": way, "speed": speed, "decel": -np.mean([np.interp(clock, *filtered(*one)) for one in felt], 0)}
+    every = max(1, round(0.002 / (clock[1] - clock[0])))
     made |= {
         name: np.interp(clock, clock[::every], [measure(seen, t) for t in clock[::every]])
         for name, measure in (("pushed", _Front(seen)), ("feet", _Feet(seen)))
@@ -42,10 +38,11 @@ def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) ->
     return {name: values.astype(np.float32) for name, values in made.items()}
 
 
-def filtered(values: np.ndarray, hz: float) -> np.ndarray:
+def filtered(clock: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """On its own clock: what is thinned out first turns fast shaking into slow."""
     from scipy.signal import butter, filtfilt
 
-    return filtfilt(*butter(2, CFC * RISE, fs=hz), values)
+    return clock, filtfilt(*butter(2, CFC * RISE, fs=(len(clock) - 1) / float(clock[-1] - clock[0])), values)
 
 
 class _Front:

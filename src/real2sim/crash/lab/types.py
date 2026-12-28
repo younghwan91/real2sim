@@ -21,6 +21,7 @@ class Setting:
     obstacle: str  # wall | pole | block
     thickness: float = 1.0  # of the sheets of the front rails, times what it is
     kg: float = 0.0  # of the car with its load
+    askew: float = 0.0  # rad, by how much its way is turned to its left from where it points
 
 
 @dataclass

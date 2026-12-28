@@ -2,7 +2,8 @@
 
 import { html } from "htm/preact";
 import { Button, Icon, Segmented, Slider } from "./parts.js";
-import { about, bent, cut, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
+import { SAME } from "./model.js";
+import { about, bent, cut, go, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
 
 const NEAR = { speed_mps: 0.17, overlap: 0.012, thickness: 0.012 }; // a slider holds on to a computed crash and to a real one when it comes so near
 const AROUND = { low: 30 / 3.6, high: 80 / 3.6 }; // m/s, what the slider shows when there is only one speed
@@ -19,24 +20,30 @@ export function Changes() {
     return { low: Math.min(...all), high: Math.max(...all) };
   };
   const [speeds, overlap, steel] = [reach("speed_mps"), reach("overlap"), reach("thickness")];
-  const alone = speeds.high - speeds.low < 0.1; // one computed speed says nothing of another
+  const alone = speeds.high - speeds.low < SAME * its.reach.speed_mps; // one computed speed says nothing of another
   const speed = alone ? AROUND : speeds;
   /** @param {"speed_mps" | "overlap" | "thickness"} name @param {number} to */
   const slide = (name, to) => {
     const marks = [...its.family(now).map(({ run }) => run.setting), ...tests().filter((test) => (test.obstacle === "pole") === pole)].map((one) => one[name]);
     const mark = marks.reduce((best, one) => (Math.abs(one - to) < Math.abs(best - to) ? one : best), Infinity);
-    set({ [name]: Math.abs(mark - to) < NEAR[name] ? mark : to });
+    const nearer = Math.abs(mark - to) < Math.abs(mark - now[name]); // on the way out it lets go at once
+    set({ [name]: nearer && Math.abs(mark - to) < NEAR[name] ? mark : to });
   };
   const pole = now.obstacle === "pole";
   /** @param {string} obstacle */
   const against = (obstacle) => {
-    const first = its.family({ ...now, obstacle })[0].run.setting;
-    set({ obstacle, overlap: obstacle === "pole" ? first.overlap : 1, thickness: 1 });
+    const kin = its.family({ ...now, obstacle }).map(({ run }) => run.setting);
+    const straight = kin.filter((one) => !one.askew);
+    const all = straight.length ? straight : kin;
+    const speeds = all.map((one) => one.speed_mps);
+    const speed_mps = Math.min(Math.max(...speeds), Math.max(Math.min(...speeds), now.speed_mps));
+    const near = all.reduce((best, one) => (Math.abs(one.speed_mps - speed_mps) < Math.abs(best.speed_mps - speed_mps) ? one : best));
+    set({ obstacle, speed_mps, overlap: obstacle === "pole" ? near.overlap : 1, thickness: 1, askew: near.askew });
   };
   const aside = Math.round(now.overlap * about.value.car.left * 100);
   return html`
     <section class="panel">
-      <header><h2>${t("change")}</h2>${!like_film() && html`<${Button} kind="quiet" icon="undo" onPress=${() => set(home.value)}>${t("like_film")}<//>`}</header>
+      <header><h2>${t("change")}</h2>${!like_film() && html`<${Button} kind="quiet" icon="undo" onPress=${() => go(home.value)}>${t("like_film")}<//>`}</header>
       <${Slider} label=${t("speed")} value=${kmh(now.speed_mps)} low=${kmh(speed.low)} high=${kmh(speed.high)} step=${0.1} says=${t("speed_unit", { n: Math.round(kmh(now.speed_mps)) })}
         onInput=${(/** @type {number} */ to) => slide("speed_mps", to / 3.6)} under=${html`<${Known} along="speed_mps" ...${speed} />`} off=${alone} />
       ${alone && html`<p class="note">${t("only_one", { speed: t("speed_unit", { n: Math.round(kmh(speeds.low)) }) })}</p>`}
@@ -94,13 +101,13 @@ function Tests() {
       <div class="tests">
         ${all.map((test) => {
           const filmed = film && test.id === film.test;
-          const { speed_mps, overlap, obstacle, sealed } = test;
-          const go = () => {
-            set({ speed_mps, overlap, obstacle, thickness: 1 });
+          const { speed_mps, obstacle, sealed } = test;
+          const press = () => {
+            go(test);
             if (filmed) view.value = "film";
           };
           return html`
-            <button key=${test.id} type="button" aria-pressed=${here === test} onClick=${go}>
+            <button key=${test.id} type="button" aria-pressed=${here === test} onClick=${press}>
               <span class="test-picture" style=${filmed ? `background-image: url(data/${film.still})` : ""}><${Icon} name=${filmed ? "play" : sealed ? "lock" : "film"} /></span>
               <span>${t("speed_unit", { n: Math.round(kmh(speed_mps)) })}, ${t(obstacle)}</span>
               <small>${filmed ? t("see_film") : sealed && t("is_sealed")}</small>

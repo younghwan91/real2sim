@@ -2,7 +2,7 @@
 
 export default {
   title: "Crash this car",
-  title_more: "A real crash test, computed piece by piece. Change it.",
+  title_more: "Change the crash and see what becomes of the car.",
   loading: "Fetching the car",
   loading_more: "Fetching what is under the paint",
   no_3d: "This browser cannot draw the car in 3D. Turn on hardware acceleration, or open the page in another browser.",
@@ -29,12 +29,14 @@ export default {
   computed: "Computed",
   computed_more: "piece by piece, this very crash",
   between: "Estimated",
-  between_more: "from the computed crashes around it",
+  between_more: "from the nearest computed crashes",
+  unchecked: "\u2013 how far off, nobody has checked yet",
   unknown: "We do not know",
   unknown_more: "no computed crash is near enough",
   made_up: "Made up",
   made_up_more: "by a formula, to try out the page; no engine has computed this yet",
   measured: "real car: {n} {unit}",
+  askew: "The car comes {n}\u00b0 askew.",
   sealed: "A real car was crashed just like this. We write down our answer first; only then do we look at the result.",
 
   into_wall: "At {speed} into a wall",
@@ -57,7 +59,7 @@ export default {
   change: "Change the crash",
   speed: "Speed",
   speed_unit: "{n} km/h",
-  only_one: "So far one crash has been computed, at {speed}. The slider moves as soon as there is a second one.",
+  only_one: "So far this has been computed at one speed only, {speed}. The slider moves as soon as there is another.",
   to_made_up: "Try the sliders with made-up crashes",
   to_computed: "Back to the computed crash",
   overlap: "How much of the front hits",
@@ -91,7 +93,7 @@ export default {
   scale_0: "as built",
   scale_1: "bent for good",
   scale_2: "folded",
-  scale_3: "about to tear",
+  scale_3: "folded hard",
 
   real: "Real film",
   film_speed: "The film shows {n} km/h into a wall.",

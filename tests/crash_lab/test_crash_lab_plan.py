@@ -3,8 +3,11 @@
 import numpy as np
 import pytest
 
+from real2sim.contract import geom
 from real2sim.crash.lab.digest import RAILS
-from real2sim.crash.lab.plan import KMH, beside_the_rail, impact, plan
+from real2sim.crash.lab.plan import KMH, POLE_M, beside_the_rail, impact, plan
+
+radius = POLE_M[0] / 2
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +46,21 @@ def test_the_engine_is_told_what_the_plan_says(car, crash, planned):
         assert not told.check() and told.speed.value == run.setting.speed_mps and told.end_s == run.end_s
         assert told.obstacle.kind == run.setting.obstacle
         if run.setting.obstacle == "pole":
-            assert told.obstacle.T_world[1][3] == pytest.approx(run.setting.overlap * car.nodes[:, 1].max())
+            assert geom.transform(np.array(told.obstacle.T_world), np.array([radius, 0, 0]))[1] == pytest.approx(
+                run.setting.overlap * car.nodes[:, 1].max()
+            )
         else:
             assert told.obstacle.overlap(car, told.T_world_car) == pytest.approx(run.setting.overlap, abs=0.01)
         assert told.change == ({RAILS: run.setting.thickness} if run.setting.thickness != 1 else {})
+        assert np.degrees(told.askew) == pytest.approx(7 if run.test == "7145" else 0)
+
+
+def test_at_the_first_touch_the_car_touches_the_obstacle_and_is_not_in_it(car, crash, planned):
+    film, _ = crash(56.3 * KMH)
+    for told in (impact(car, film, run) for run in planned.runs if run.setting.obstacle != "wall"):
+        x, y, _ = geom.transform(geom.invert(np.array(told.obstacle.T_world)), told.before(car, 0.0)).T
+        if told.obstacle.kind == "pole":
+            deep = radius - np.hypot(x - radius, y).min()
+        else:
+            deep = x[np.abs(y) < told.obstacle.size_m[1] / 2].max()
+        assert abs(deep) < 1e-6

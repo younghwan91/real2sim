@@ -1,12 +1,14 @@
 // What the page is set to: the crash, the moment, the look at it, the language and the theme. The address keeps what somebody may want to send on.
 
-import { computed, effect, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import en from "./words/en.js";
 import ko from "./words/ko.js";
 
 export const BEFORE_S = 0.02; // the car is seen coming, as in the film
 export const SLOWER = [40, 200, 10];
-const ALIKE = { speed_mps: 0.05, overlap: 0.005, thickness: 0.005 }; // settings that differ by less are one crash
+export const DEGREE = Math.PI / 180;
+const ALIKE = { speed_mps: 0.05, overlap: 0.005, thickness: 0.005, askew: 0.01 }; // an address and a list of tests round so much
+const HAIR = 1e-6;
 
 const asked = new URLSearchParams(location.search);
 /** @param {string} name @param {number} low @param {number} high @param {number} other */
@@ -16,21 +18,24 @@ const number = (name, low, high, other) => {
 };
 
 /** The crash with which the page opens, the one of the film. @type {import("@preact/signals").Signal<import("./model.js").Setting>} */
-export const home = signal({ speed_mps: 56.3 / 3.6, overlap: 1, obstacle: "wall", thickness: 1, kg: 1270.6 });
+export const home = signal({ speed_mps: 56.3 / 3.6, overlap: 1, obstacle: "wall", thickness: 1, kg: 1270.6, askew: 0 });
 export const setting = signal(home.peek());
 
-/** What the page opens with, and what the address says otherwise. @param {import("./model.js").Setting[]} runs the first is that of the film */
-export function start(runs) {
-  home.value = runs[0];
-  const pole = asked.get("obstacle") === "pole" && runs.find((run) => run.obstacle === "pole");
-  const first = pole || runs[0];
-  setting.value = {
-    ...runs[0],
-    obstacle: first.obstacle,
-    speed_mps: number("speed", 10, 100, first.speed_mps * 3.6) / 3.6,
-    overlap: number("overlap", 0, 100, first.overlap * 100) / 100,
-    thickness: number("steel", 50, 200, 100) / 100,
-  };
+/** What the page opens with, and what the address says otherwise. @param {any} its `lab.json`; its first run is that of the film */
+export function start(its) {
+  const pole = asked.get("obstacle") === "pole" && its.runs.find((/** @type {any} */ run) => run.obstacle === "pole");
+  const first = plain(pole || its.runs[0]);
+  batch(() => {
+    about.value = its;
+    home.value = plain(its.runs[0]);
+    setting.value = meant({
+      ...first,
+      speed_mps: number("speed", 10, 100, first.speed_mps * 3.6) / 3.6,
+      overlap: number("overlap", 0, 100, first.overlap * 100) / 100,
+      thickness: number("steel", 50, 200, first.thickness * 100) / 100,
+      askew: number("askew", -45, 45, first.askew / DEGREE) * DEGREE,
+    });
+  });
 }
 export const at = signal(-BEFORE_S); // s since the first touch
 export const playing = signal(false);
@@ -51,11 +56,21 @@ export const come = signal(0); // share of the car that is here
 export const told = signal(false); // somebody has changed the crash: a sentence says what comes of it
 export const trouble = signal(/** @type {"" | "no_3d" | "lost"} */ (""));
 
-/** @param {import("./model.js").Setting} a @param {import("./model.js").Setting} b */
-function alike(a, b) {
+/** @param {import("./model.js").Setting} a @param {import("./model.js").Setting} b @param {number} [share] of what they may differ */
+function alike(a, b, share = 1) {
   const names = /** @type {(keyof typeof ALIKE)[]} */ (Object.keys(ALIKE));
-  return (a.obstacle === "pole") === (b.obstacle === "pole") && names.every((name) => Math.abs(a[name] - b[name]) < ALIKE[name]);
+  return (a.obstacle === "pole") === (b.obstacle === "pole") && names.every((name) => Math.abs(a[name] - b[name]) < share * ALIKE[name]);
 }
+
+/** Of a run or a real test only what the page can be set to. @param {import("./model.js").Setting} its @returns {import("./model.js").Setting} */
+const plain = ({ speed_mps, overlap, obstacle, thickness, kg, askew }) => ({ speed_mps, overlap, obstacle: obstacle === "pole" ? "pole" : "wall", thickness, kg, askew });
+/** The computed crash at a setting, or else the real one; without `share` also when the setting is rounded.
+ * @param {import("./model.js").Setting} at @param {number} [share] */
+const crashed = (at, share) => {
+  const one = [...about.value.runs, ...tests()].find((its) => alike(its, at, share));
+  return one && plain(one);
+};
+const meant = (/** @type {import("./model.js").Setting} */ at) => crashed(at) ?? at;
 /** Only the car's left side is hit: one looks from there. */
 export const from_left = computed(() => (setting.value.obstacle === "pole" ? setting.value.overlap > 0.05 : setting.value.overlap < 0.97));
 export const like_film = () => alike(setting.value, home.value);
@@ -63,7 +78,7 @@ export const like_film = () => alike(setting.value, home.value);
 /** How we know what is shown. @returns {"computed" | "between" | "unknown" | "made_up"} */
 export function known() {
   const now = crash.value;
-  if (!now || now.beyond || now.alone || now.far > about.value.unknown) return "unknown";
+  if (!now || now.beyond || now.blind || now.far > about.value.unknown) return "unknown";
   if (about.value.made_up) return "made_up";
   return now.computed ? "computed" : "between";
 }
@@ -73,13 +88,14 @@ export function known() {
 export const tests = () => about.value?.tests ?? [];
 /** The one at this setting, if there is one. */
 export const tested = () => tests().find((test) => alike(test, setting.value));
+/** To one of the crashes that somebody has computed or made in earnest. @param {import("./model.js").Setting} at */
+export const go = (at) => set(meant(plain(at)));
 
-/** Another crash. Beside a computed or a real one it is that one, with the weight of its car; else the car weighs as much as that of the film.
+/** Another crash. The car weighs as much as that of the film, and in a computed or a real crash what it weighed there.
  * @param {Partial<import("./model.js").Setting>} change */
 export function set(change) {
   const next = { ...setting.value, kg: home.value.kg, ...change };
-  const { speed_mps, overlap, thickness, kg } = [...(small.value?.runs ?? []).map((run) => run.setting), ...tests()].find((one) => alike(one, next)) ?? next;
-  setting.value = { ...next, speed_mps, overlap, thickness, kg };
+  setting.value = crashed(next, HAIR) ?? next;
   told.value = true;
   const stopped = crash.value?.stopped ?? 0;
   // A car that has not touched yet looks the same at every speed: show what the change does
@@ -88,12 +104,13 @@ export function set(change) {
 
 effect(() => {
   if (!about.value) return;
-  const { speed_mps, overlap, obstacle, thickness } = setting.value;
+  const { speed_mps, overlap, obstacle, thickness, askew } = setting.value;
   const said = new URLSearchParams();
   if (!like_film()) said.set("speed", String(Math.round(speed_mps * 36) / 10));
   if (overlap !== home.value.overlap) said.set("overlap", String(Math.round(overlap * 100)));
   if (obstacle !== "wall") said.set("obstacle", obstacle);
   if (thickness !== 1) said.set("steel", String(Math.round(thickness * 100)));
+  if (askew) said.set("askew", String(Math.round(askew / DEGREE)));
   if (peel.value) said.set("peel", String(Math.round(peel.value * 100) / 100));
   if (cut.value !== null) said.set("cut", String(Math.round(cut.value * 100)));
   if (bent.value) said.set("colour", "bent");

@@ -18,7 +18,7 @@ import numpy as np
 
 from ...contract import Impact, Load, Obstacle, Structure, geom
 from .digest import RAILS
-from .small import FAMILY, REACH, placed, weigh
+from .small import FAMILY, SAME, apart, placed, weigh
 from .types import Plan, Planned, Setting
 
 KMH, KG = 1 / 3.6, 1270.6  # the car of the film as the laboratory weighed it
@@ -28,7 +28,6 @@ STEEL = (0.8, 1.25)  # times the thickness of the front rails
 SPEEDS, WIDTHS = np.linspace(35, 80, 10) * KMH, np.linspace(NARROWEST, 1, 13)  # of the page, asked how well known
 PLACES = np.linspace(0, 0.7, 6)  # of the pole, from the middle of the car to beside its left rail
 SLIDER, POLE = 6, 3  # how much more a setting counts that one slider reaches from the film's, or one with a pole
-SAME = 0.05  # of their reach: two crashes that differ by less are one
 CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> the question that follows
 
 POLE_M, BLOCK_M = (0.254, 1.5), (0.5, 2.0, 1.5)  # diameter and height; depth, width and height
@@ -44,7 +43,7 @@ def plan(car: Structure, usd: float) -> Plan:
     real = [
         ("film", Setting(FILM, 1.0, "wall", 1.0, KG), "the crash of the film", {"test": "5677"}),
         ("slow-real", Setting(39.8 * KMH, 1.0, "wall", 1.0, 1212.0), "a second speed; sealed: decides whether the page may be believed", {"test": "6069"}),
-        ("pole-real", Setting(56.1 * KMH, before_the_tyre(car), "pole", 1.0, 1268.0), "sealed: the same for an obstacle that is no wall; the car goes 7 degrees to its left", {"test": "7145"}),
+        ("pole-real", Setting(56.1 * KMH, before_the_tyre(car), "pole", 1.0, 1268.0, np.radians(7.0)), "sealed: the same for an obstacle that is no wall", {"test": "7145"}),
     ]  # fmt: skip
     checks = [
         ("0.1 km/h faster than the film: what differs is chance, and no model can be better", replace(real[0][1], speed_mps=FILM + 0.1 * KMH)),
@@ -69,7 +68,7 @@ def plan(car: Structure, usd: float) -> Plan:
     runs[0].usd = runs[0].core_hours = 0.0
     number = 0
     while sum(run.usd for run in runs) < usd and candidates:
-        candidates = [(why, its) for why, its in candidates if min(_apart(its, other) for other in done) > SAME]
+        candidates = [(why, its) for why, its in candidates if min(apart(its, other) for other in done) > SAME]
         rest = [_unknown([*done, setting], asked) @ counts for _, setting in candidates]
         why, best = candidates.pop(int(np.argmin(rest)))
         number += 1
@@ -145,23 +144,37 @@ def impact(car: Structure, film: Impact, run: Planned) -> Impact:
     lighter = (setting.kg - KG) / max(sum(load.kg for load in film.load), 1e-9)
     load = [Load(its.name, its.kg * (1 + lighter), its.place) for its in film.load]
     change = {} if setting.thickness == 1 else {RAILS: setting.thickness}
-    return replace(film, speed=speed, obstacle=_obstacle(car, film, setting), load=load, end_s=run.end_s, change=change)
+    told = replace(film, speed=speed, load=load, end_s=run.end_s, change=change, askew=setting.askew)
+    return replace(told, obstacle=_obstacle(car, told, setting))
 
 
-def _obstacle(car: Structure, film: Impact, setting: Setting) -> Obstacle:
+def _obstacle(car: Structure, told: Impact, setting: Setting) -> Obstacle:
+    """Where the car as it stands at the first touch just touches it."""
     if setting.obstacle == "wall":
-        return film.obstacle
-    y = car.nodes[:, 1]
+        return told.obstacle
+    heading = np.arctan2(told.T_world_car[1, 0], told.T_world_car[0, 0])
+    level, place = _turned(heading), _turned(setting.askew)
+    level[:2, 3] = told.T_world_car[:2, 3]
+    x, y, _ = geom.transform(geom.invert(level), told.before(car, 0.0)).T
+    left = car.nodes[:, 1].max()
     if setting.obstacle == "pole":
-        size, across = POLE_M, setting.overlap * y.max()
+        size, across = POLE_M, setting.overlap * left
+        radius = size[0] / 2
+        near = np.abs(y - across) < radius
+        axis = np.max(x[near] + np.sqrt(radius**2 - (y[near] - across) ** 2))
+        place[:2, 3] = [axis, across] - radius * place[:2, 0]
     else:
-        size, across = BLOCK_M, y.max() - setting.overlap * np.ptp(y) + BLOCK_M[1] / 2
-    level, place = film.T_world_car.copy(), np.eye(4)
-    level[:3, :3] = geom.quat_to_mat(geom.rotvec_to_quat([0, 0, np.arctan2(level[1, 0], level[0, 0])]))
-    level[2, 3] = 0
-    near = np.abs(y - across) < size[1 if len(size) == 3 else 0] / 2
-    place[:3, 3] = car.nodes[near, 0].max(), across, 0
-    return Obstacle(setting.obstacle, (level @ place).tolist(), list(size), film.obstacle.friction)
+        size = BLOCK_M
+        across = left - setting.overlap * np.ptp(car.nodes[:, 1]) + size[1] / 2
+        place[:2, 3] = x[np.abs(y - across) < size[1] / 2].max(), across
+    return Obstacle(setting.obstacle, (level @ place).tolist(), list(size), told.obstacle.friction)
+
+
+def _turned(angle: float) -> np.ndarray:
+    """(4, 4) about the vertical."""
+    pose = np.eye(4)
+    pose[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    return pose
 
 
 def _planned(name: str, setting: Setting, use: str, why: str, unknown: float, **more: str) -> Planned:
@@ -171,18 +184,12 @@ def _planned(name: str, setting: Setting, use: str, why: str, unknown: float, **
     return Planned(name, setting, use, why, round(end_ms / 1000, 3), unknown=round(unknown, 3), **costs, **more)
 
 
-def _apart(a: Setting, b: Setting) -> float:
-    if FAMILY[a.obstacle] != FAMILY[b.obstacle]:
-        return 1.0
-    return float(np.abs(np.subtract(*placed([a, b], REACH))).max())
-
-
 def _unknown(runs: list[Setting], asked: list[Setting]) -> np.ndarray:
     """(len(asked),) 0 to 1: how little the runs say about each setting at the end of its crash, where only those count that came so far."""
     found = np.ones(len(asked))
     ways, needed = np.array([_top(its) for its in runs]), np.array([_top(its) for its in asked])
     kinds, wanted = (np.array([FAMILY[its.obstacle] for its in some]) for some in (runs, asked))
-    points, places = placed(runs, REACH), placed(asked, REACH)
+    points, places = placed(runs), placed(asked)
     for kind in np.unique(wanted):
         for end in np.unique(ways[kinds == kind]):  # up to here the same runs are there
             its = np.flatnonzero((kinds == kind) & (ways >= end))

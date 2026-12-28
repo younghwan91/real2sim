@@ -1,9 +1,10 @@
 """What a neural solver of 2026 makes of the same few runs, asked for the same crashes that nobody learned from.
 
-The solvers are those that NVIDIA's PhysicsNeMo trains for cars that crash, from its release 2.3.0 (Apache-2.0, PyPI), set up and trained as in its own
-example `structural_mechanics/crash`: the whole crash in one go, every node a token with its place and its sheet, squared error, Adam
-from 1e-4 down a cosine to 3e-7. That example learns from 69 or 135 crashes. Beside what it is told there, it is told here how the node lies to
-the edge of the obstacle.
+The solvers are those that NVIDIA's PhysicsNeMo trains for cars that crash, from its release 2.3.0 (Apache-2.0, PyPI), set up as in its own example
+`structural_mechanics/crash`: the whole crash in one go, every node a token with its place and its sheet, squared error, Muon and AdamW from
+1e-4 down a cosine to 3e-7. Two things differ. There 135 crashes are learned for up to 10,000 rounds, here a tenth as many for some
+hundred rounds, `steps`; the error on what was learned is printed, so that one sees whether that was enough. And here a node is also told how
+it lies to the edge of the obstacle. DeFormer, their newest for whole cars, answers for one time at a time and is not tried.
 
 It answers in two ways: `times`, where everything is at fixed times, as in the example; and `ways`, how the front is folded at fixed ways of the
 cabin, with the cabin's own motion from `small.py`. The second is the small model with a network in the place of its weighted sum.
@@ -23,12 +24,12 @@ from .drawn import drawn
 from .library import again
 from .plan import POLE_M
 from .score import TIMES, Nodes, Way, asked_for, off
-from .small import AXES, REACH, Small, between
+from .small import Small, distinct, placed
 from .types import Digest, Library, Setting
 
 ATTENTION = {"GeoFLARE": "GALE_FA", "GeoTransolver": "GALE"}  # Transolver is a network of its own
 SHAPE = {"n_layers": 6, "n_hidden": 256, "n_head": 8, "slice_num": 128, "use_te": False}  # as in the example
-RATE = 1e-4, 3e-7
+RATE, DECAY = (1e-4, 3e-7), 1e-4
 POOL = 40_000  # nodes to learn from, beside those that are asked for
 WAY_M = 0.04  # between two shapes, for `ways`
 EDGE_M = 0.5  # beyond this it does not matter how far the edge of the obstacle is
@@ -45,11 +46,9 @@ def compare(
     asked = asked_for(car, nodes)
     others = np.random.default_rng(0).permutation(np.setdiff1d(np.arange(len(nodes)), asked))[:POOL]
     runs = again(car, library, nodes[np.sort(np.r_[asked, others])])
-    learned = [its for name, its in runs.items() if name not in checks]
+    learned = distinct([its for name, its in runs.items() if name not in checks])
     if not checks or len(learned) < FEWEST:
         raise Refused("too_few_runs", f"{len(learned)} runs to learn from and {len(checks)} to ask for")
-    if beyond := [name for name in checks if not between(runs[name].setting, [its.setting for its in learned])]:
-        raise Refused("beyond_the_runs", f"{', '.join(beyond)} lies outside of all runs to learn from")
     answers: dict[str, dict[str, Nodes]] = {name: {} for name in checks}
     for kind in at:
         task = Task(car, learned, kind)
@@ -104,7 +103,7 @@ class Task:
         return ((1 - share) * move[low] + share * move[low + 1]).transpose(1, 0, 2).astype(np.float32)
 
     def told(self, setting: Setting) -> tuple[np.ndarray, np.ndarray]:
-        """(n, 6) of the nodes: place, thickness of the sheet, the force at which it yields, how far inside the edge of the obstacle; and (5,) of the crash."""
+        """(n, 6) of the nodes: place, thickness of the sheet, the force at which it yields, how far inside the edge of the obstacle; and (6,) of the crash."""
         car = self.car
         thick = np.array([part.thickness_m for part in car.parts])
         thick[car.rows(RAILS.split(":")[1])] *= setting.thickness
@@ -117,8 +116,8 @@ class Task:
             inside = y - (y.max() - setting.overlap * np.ptp(y)) + (EDGE_M if setting.obstacle == "wall" else 0.0)
         nodes = [sheet(values[car.shell_part]) for values in (thick, strong)]
         nodes = np.c_[car.nodes[self.row], *nodes, np.clip(inside[self.row], -EDGE_M, EDGE_M)]
-        crash = [getattr(setting, name) / REACH[name] for name in AXES]
-        return nodes.astype(np.float32), np.array([*crash, setting.kg / 1000, setting.obstacle == "pole"], np.float32)
+        crash = [*placed([setting])[0], setting.kg / 1000, setting.obstacle == "pole"]
+        return nodes.astype(np.float32), np.array(crash, np.float32)
 
     def nodes(self, setting: Setting, answer: Solver) -> Nodes:
         """Where the nodes that are asked for are at any time."""
@@ -165,8 +164,14 @@ def trained(task: Task, solver: str, steps: int, tokens: int, seed: int) -> Solv
     counts = torch.from_numpy(np.repeat(task.known, 3, 1).astype(np.float32)).to(device)
     network, ask = _network(solver, told.shape[-1], about.shape[-1], wanted.shape[-1])
     network.to(device).train()
-    adam = torch.optim.Adam(network.parameters(), RATE[0])
-    slower = torch.optim.lr_scheduler.CosineAnnealingLR(adam, steps, RATE[1])
+    flat, rest = [], []
+    for weights in network.parameters():
+        (flat if weights.ndim == 2 else rest).append(weights)
+    movers = [
+        torch.optim.Muon(flat, RATE[0], weight_decay=DECAY, adjust_lr_fn="match_rms_adamw"),
+        torch.optim.AdamW(rest, RATE[0], weight_decay=DECAY),
+    ]
+    slower = [torch.optim.lr_scheduler.CosineAnnealingLR(its, steps, RATE[1]) for its in movers]
     begun, order, asked = time.perf_counter(), [], torch.arange(task.asked, device=device)
     for step in range(steps):
         order = order or list(rng.permutation(len(told)))
@@ -175,12 +180,12 @@ def trained(task: Task, solver: str, steps: int, tokens: int, seed: int) -> Solv
         with torch.autocast(device, torch.bfloat16, enabled=device == "cuda"):
             said = ask(told[run, some], about[run])
         loss = (((said.float() - wanted[run, some]) ** 2).mean(0) * counts[run]).sum() / counts[run].sum()
-        adam.zero_grad()
+        network.zero_grad()
         loss.backward()
-        adam.step()
-        slower.step()
+        for its in (*movers, *slower):
+            its.step()
         if (step + 1) % max(1, steps // 10) == 0:
-            off_mm, each = 1e3 * wide * float(loss) ** 0.5, (time.perf_counter() - begun) / (step + 1)
+            off_mm, each = 1e3 * wide * float(loss.detach()) ** 0.5, (time.perf_counter() - begun) / (step + 1)
             print(f"{solver} at fixed {task.at}: {step + 1}, {off_mm:.1f} mm, {each:.3f} s a step", flush=True)
     network.eval()
 

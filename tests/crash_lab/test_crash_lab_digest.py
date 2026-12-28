@@ -43,15 +43,45 @@ def test_the_numbers_are_those_of_the_laboratory(digested):
     assert felt.max() == pytest.approx(120 + 500 * crush, rel=0.05)
 
 
-def test_a_course_that_ends_too_early_is_refused(car, crash):
-    with pytest.raises(Refused, match="still_moving"):
-        digest(car, *crash(15.0, end=0.03))
+def test_shaking_too_fast_for_the_filter_is_not_taken_for_braking(car, crash, digested):
+    impact, course = crash(15.0)
+    shaken = dict(course.signals)
+    for name in ("accel:left_rear_seat:x", "accel:right_rear_seat:x"):
+        clock, felt = shaken[name]
+        shaken[name] = np.stack(
+            [clock, felt + 500 * np.sin(2 * np.pi * 1950 * clock)]
+        )  # thinned to 2 kHz it is one of 50 Hz
+    its = digest(car, replace(course, signals=shaken), impact)
+    off = np.abs(its.curves["decel"] - digested(15.0).curves["decel"])
+    assert off[20:-20].max() < 2  # not in the 10 ms at both ends
+
+
+def test_a_course_that_ends_too_early_is_refused(car, crash, digested):
+    its = digested(15.0)
+    for end in (0.03, its.t[its.stop] + 0.01):  # it still goes ahead; it has not sprung back
+        impact, course = crash(15.0, end=round(float(end), 3))
+        with pytest.raises(Refused, match="too_short"):
+            digest(car, course, impact)
 
 
 def test_a_change_without_a_slider_is_refused(car, crash):
     impact, course = crash(15.0)
     with pytest.raises(Refused, match="unknown_change"):
-        digest(car, replace(impact, change={"yield:floor": 2.0}), course)
+        digest(car, course, replace(impact, change={"yield:floor": 2.0}))
+
+
+def test_only_the_crash_that_the_engine_was_told_belongs_to_a_course(car, crash):
+    impact, course = crash(15.0)
+    beside = impact.T_world_car.copy()
+    beside[1, 3] += 0.135
+    with pytest.raises(Refused, match="other_impact"):
+        digest(car, course, replace(impact, T_world_car=beside))
+    with pytest.raises(Refused, match="unknown_impact"):
+        digest(car, course)
+    told = replace(course, told=impact.plain(), car=car.digest())
+    assert digest(car, told).setting == digest(car, course, impact).setting
+    with pytest.raises(Refused, match="other_car"):
+        digest(car, replace(told, car="another"))
 
 
 def test_it_survives_the_disk(digested, tmp_path):

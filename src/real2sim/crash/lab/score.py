@@ -2,7 +2,7 @@
 
 Every run is left out once and asked of the others: where is each part of the car at each time? The same question goes to two simpler ways, so that one
 sees what the model is worth: the nearest run as it is, and all runs mixed at equal times, which is what reduced models of crashes
-usually do. A run at the border of the settings is not asked for, because the page does not go beyond them.
+usually do. A run at the border of the settings is not asked for: without it nothing lies around it.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import numpy as np
 
 from ...contract import Structure
 from ...contract.crash import STEP as UNIT_M
-from .small import FAMILY, Small, between
+from .small import Small, between, distinct, kin, placed
 from .types import Digest, Setting
 
 PLACES = {  # a word of the page -> groups or parts of the car
@@ -74,17 +74,15 @@ class Way:
 
 def nearest(way: Way, small: Small, setting: Setting) -> Nodes:
     """The run whose setting is nearest, as it is."""
-    far = [
-        sum(((getattr(run.setting, name) - getattr(setting, name)) / small.reach[name]) ** 2 for name in small.reach)
-        + 1e6 * (FAMILY[run.setting.obstacle] != FAMILY[setting.obstacle])
-        for run in small.runs
-    ]
-    return lambda t: way.of_run(int(np.argmin(far)), t)
+    known = [run.setting for run in small.runs]
+    family = kin(known, setting)
+    far = np.linalg.norm(placed([known[i] for i in family]) - placed([setting]), axis=1)
+    return lambda t: way.of_run(family[int(np.argmin(far))], t)
 
 
 def at_equal_times(way: Way, small: Small, setting: Setting) -> Nodes:
     """All runs mixed at the same time, with the same weights as ours."""
-    family = [i for i, run in enumerate(small.runs) if FAMILY[run.setting.obstacle] == FAMILY[setting.obstacle]]
+    family = kin([run.setting for run in small.runs], setting)
     weights, _ = small.weights(family, setting)
     return lambda t: sum(weight * way.of_run(i, t) for i, weight in zip(family, weights))
 
@@ -99,26 +97,29 @@ WAYS = {"nearest run": nearest, "mixed at equal times": at_equal_times, "mixed a
 
 
 def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> dict[str, Any]:
-    """`left_out`: every run that lies among the others, asked of the others. `off`: what a number, or a place on the car, may be off: beside a
+    """`left_out`: the checks, and every other run that lies among the rest, asked of the rest. `off`: what a number, or a place on the car, may be off: beside a
     run, which is chance, and what comes to it where no run says anything (`far` 1), less in the measure of `far`."""
     asked = {}
     for name, truth in runs.items():
         others = [its for other, its in runs.items() if other != name]
-        if between(truth.setting, [its.setting for its in others]):
+        if name in checks or between(truth.setting, [its.setting for its in others]):
             asked[name] = off(car, truth, others)
-    counted = [its for name, its in asked.items() if not checks or name in checks] or list(asked.values())
-    far = np.array([its["far"] for its in counted])
-    names = ("pushed", "hardest", "feet", "stopped", "car") if counted else ()
-    most = {name: _grows(far, np.array([its["numbers"][name] for its in counted])) for name in names}
-    return {"left_out": asked, "off": most, "times_ms": (TIMES * 1000).round().astype(int).tolist()}
+    beside = [its for its in asked.values() if its["far"] < BESIDE]
+    away = {name: its for name, its in asked.items() if its["far"] >= BESIDE}
+    away = [its for name, its in away.items() if name in checks] or list(away.values())
+    names = ("pushed", "hardest", "feet", "stopped", "car") if away else ()  # chance alone says nothing of the distance
+    return {
+        "left_out": asked,
+        "off": {name: _grows(name, beside, away) for name in names},
+        "times_ms": (TIMES * 1000).round().astype(int).tolist(),
+    }
 
 
-def _grows(far: np.ndarray, off: np.ndarray) -> list[float]:
+def _grows(name: str, beside: list[dict], away: list[dict]) -> list[float]:
     """[a, b] of an error that is the root of a^2 + (b far)^2: a from the runs that stand beside another one, b from those that do not."""
-    beside = far < BESIDE
-    chance = float(np.mean(off[beside] ** 2)) if beside.any() else 0.0
-    grown = np.maximum(off[~beside] ** 2 - chance, 0) / far[~beside] ** 2
-    return [round(float(np.sqrt(value)), 5) for value in (chance, grown.mean() if len(grown) else 0.0)]
+    chance = float(np.mean([its["numbers"][name] ** 2 for its in beside])) if beside else 0.0
+    grown = np.mean([max(its["numbers"][name] ** 2 - chance, 0.0) / its["far"] ** 2 for its in away])
+    return [round(float(np.sqrt(value)), 5) for value in (chance, grown)]
 
 
 def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nodes] | None = None) -> dict[str, Any]:
@@ -126,16 +127,17 @@ def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nod
     at = places(car, truth.rows)
     every = asked_for(car, truth.rows)
     ends = np.cumsum([0, *(len(rows) for rows in at.values())])
+    others = distinct(others)
     small, way, true = Small(others), Way(car, others, every), Way(car, [truth], every)
     times = TIMES[TIMES < truth.t[-1]]
-    crash, itself = small.at(truth.setting), Small([truth]).at(truth.setting)
+    crash, itself = small.at(truth.setting), Small([truth]).at(truth.setting).numbers()
     made = {}
     for kind, nodes in ({name: its(way, small, truth.setting) for name, its in WAYS.items()} | (more or {})).items():
         far = np.array([np.linalg.norm(nodes(t) - true.of_run(0, t), axis=1) for t in times]) * 1e3
         made[kind] = {
             place: [round(float(np.median(row[a:b])), 1) for row in far] for place, a, b in zip(at, ends, ends[1:])
         }
-    numbers = {key: abs(value - itself.numbers()[key]) for key, value in crash.numbers().items()}
+    numbers = {key: abs(value - itself[key]) for key, value in crash.numbers().items()}
     last = min(len(times) - 1, int(np.searchsorted(times, crash.stopped)))
     numbers["car"] = float(np.median([rows[last] for rows in made["mixed at equal ways"].values()])) / 1e3
     return {

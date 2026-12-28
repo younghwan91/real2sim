@@ -45,7 +45,7 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
     sizes = _meshes(data, car, library) | _moves(data, library)
     sizes["runs.bin"] = pack.write(data / "runs.bin", {}, **library.tables)
     deep = depths(car)
-    front, left, right = float(car.nodes[:, 0].max()), float(car.nodes[:, 1].max()), float(car.nodes[:, 1].min())
+    x, y, _ = car.nodes.T
     said = {
         "made_up": any(run["engine"].startswith("mock@") for run in library.runs),
         "pieces": [{"name": name, "file": f"patches-{name}.bin"} for name in PIECES],
@@ -55,12 +55,21 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
         "reach": REACH,
         "unknown": UNKNOWN,
         "off": library.errors.get("off", {}),
-        "car": {"front": front, "left": left, "right": right},
+        "car": {"left": float(y.max()), "right": float(y.min()), "nose_x": float(x.max()), "nose": _nose(x, y)},
         "sizes": {"wall": WALL_M, "block": BLOCK_M, "pole": POLE_M},
         "bytes": sizes,
     } | about
     (data / "lab.json").write_text(json.dumps(said, indent=1) + "\n")
     return said
+
+
+def _nose(x: np.ndarray, y: np.ndarray) -> list[list[float]]:
+    """[across, foremost place] of the car, centimetre by centimetre, m."""
+    strip = np.floor((y - y.min()) * 100).astype(int)
+    ends = np.full(strip.max() + 1, -np.inf)
+    np.maximum.at(ends, strip, x)
+    across = y.min() + (np.arange(len(ends)) + 0.5) / 100
+    return [[round(float(a), 3), round(float(b), 4)] for a, b in zip(across, ends) if np.isfinite(b)]
 
 
 def _meshes(folder: Path, car: Structure, library: Library) -> dict[str, int]:

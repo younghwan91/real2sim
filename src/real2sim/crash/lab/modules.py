@@ -59,14 +59,15 @@ def impact(job: Job) -> None:
 
 @module(
     "crash.lab.digest",
-    inputs={"structure": Structure, "impact": Impact, "course": Course},
+    inputs={"structure": Structure, "course": Course, "impact": Impact},
     outputs={"digest": Digest},
+    optional=("impact",),  # for a course that does not say what its engine was told
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
 )
 def digest(job: Job) -> None:
     from .digest import digest
 
-    made = digest(job.load("structure"), job.load("impact"), job.load("course"))
+    made = digest(job.load("structure"), job.load("course"), job.load("impact"))
     job.save("digest", made)
     job.note(rows=len(made.t), way_m=round(float(made.way.max()), 3), **({"terms": made.terms} if made.terms else {}))
 
@@ -121,7 +122,7 @@ def rehearse(job: Job) -> None:
     for run in planned:
         told = replace(impact(car, film, run), end_s=run.end_s + LONGER_S)
         rows = np.round(np.arange(-0.02, told.end_s + step / 2, step), 9)
-        runs[run.name] = digest(car, told, course(car, told, rows, rows[rows >= 0][:: round(0.01 / step)]))
+        runs[run.name] = digest(car, course(car, told, rows, rows[rows >= 0][:: round(0.01 / step)]), told)
         runs[run.name].terms = MADE_UP
     made = build(car, runs, tuple(run.name for run in planned if run.use == "check"))
     job.save("library", made)
@@ -138,7 +139,7 @@ def rehearse(job: Job) -> None:
     params={
         "film": "5677",  # the number of the real crash that the clip shows
         "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
-        "credit": [],  # lines that name whose car and film it is
+        "credit": [],  # lines that name whose car and film it is, beside the terms of the runs
         "other": "",  # address of a second page: made-up crashes to try out beside computed ones, or the other way round
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
@@ -161,12 +162,15 @@ def export(job: Job) -> None:
         }
         for run in real
     ]
-    about = {"tests": tests, "credit": want["credit"], "other": want["other"]}
+    library = job.load("library")
+    terms = sorted({run["terms"] for run in library.runs if run["terms"]})
+    credit = want["credit"] + [one for one in terms if not any(line.rstrip(".") in one for line in want["credit"])]
+    about = {"tests": tests, "credit": credit, "other": want["other"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
             "test": want["film"]
         }
-    said = page.write(folder, job.load("structure"), job.load("library"), about)
+    said = page.write(folder, job.load("structure"), library, about)
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])
 

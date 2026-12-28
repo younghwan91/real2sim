@@ -67,6 +67,10 @@ export class Stage {
     this.last = 0; // ms, the picture before
     this.slow = 0; // pictures in a row that took long
     new ResizeObserver(() => this.fit()).observe(place);
+    canvas.addEventListener("webglcontextrestored", () => { // the places of the vertices are gone with the card's memory
+      this.moved = true;
+      this.ask();
+    });
     this.fit();
   }
 

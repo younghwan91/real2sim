@@ -13,14 +13,14 @@ const own = (/** @type {string} */ run) => Object.fromEntries(Object.entries(arr
 const small = new Small(lab.runs.map((/** @type {any} */ run) => new Run(run, own(run.name), lab.curves_hz)), lab.reach);
 const answers = JSON.parse(asked).map((/** @type {any} */ setting) => {
   const crash = small.at(setting);
-  const times = [0.01, 0.03, crash.stopped, crash.stopped + 0.02];
+  const times = [0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02];
   return {
     top: crash.top,
     stopped: crash.stopped,
     far: crash.far,
     beyond: crash.beyond,
     computed: crash.computed?.name ?? null,
-    alone: crash.alone,
+    blind: crash.blind,
     numbers: crash.numbers(),
     terms: times.map((t) => Object.fromEntries(crash.terms(t).map(({ run, row, weight }) => [`${run},${row}`, weight]))),
     decel: times.map((t) => crash.value("decel", t)),

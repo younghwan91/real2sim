@@ -2,7 +2,7 @@
 
 export default {
   title: "이 차를 부딪쳐 보세요",
-  title_more: "실제 충돌 시험을 부품 하나하나 계산했습니다. 조건을 바꿔 보세요.",
+  title_more: "조건을 바꾸고 차가 어떻게 되는지 보세요.",
   loading: "자동차를 가져오는 중",
   loading_more: "차체 안쪽을 가져오는 중",
   no_3d: "이 브라우저는 자동차를 3D로 그릴 수 없습니다. 하드웨어 가속을 켜거나 다른 브라우저로 열어 보세요.",
@@ -30,11 +30,13 @@ export default {
   computed_more: "바로 이 충돌을 부품 하나하나 계산했습니다",
   between: "어림값",
   between_more: "가까운 조건에서 계산한 충돌들로 어림했습니다",
+  unchecked: "\u2013 얼마나 틀리는지는 아직 확인하지 않았습니다",
   unknown: "모릅니다",
   unknown_more: "가까운 조건에서 계산한 충돌이 없습니다",
   made_up: "지어낸 충돌",
   made_up_more: "화면을 시험하려고 수식으로 만들었습니다. 아직 엔진이 계산하지 않았습니다",
   measured: "실제 차: {n}{unit}",
+  askew: "차가 {n}도 비스듬히 달려옵니다.",
   sealed: "실제 차를 똑같이 부딪친 시험이 있습니다. 우리 답을 먼저 적어 두고, 그다음에 결과를 열어 봅니다.",
 
   into_wall: "{speed}로 벽에 부딪치면",
@@ -57,7 +59,7 @@ export default {
   change: "충돌 바꾸기",
   speed: "속도",
   speed_unit: "시속 {n}km",
-  only_one: "아직 {speed} 충돌 하나만 계산했습니다. 다른 속도를 계산하면 막대가 움직입니다.",
+  only_one: "아직 {speed}만 계산했습니다. 다른 속도를 계산하면 막대가 움직입니다.",
   to_made_up: "지어낸 충돌로 막대를 움직여 보기",
   to_computed: "실제로 계산한 충돌로 돌아가기",
   overlap: "앞면이 부딪치는 너비",
@@ -91,7 +93,7 @@ export default {
   scale_0: "그대로",
   scale_1: "휘어 버림",
   scale_2: "접힘",
-  scale_3: "찢어지기 직전",
+  scale_3: "심하게 접힘",
 
   real: "실제 영상",
   film_speed: "영상은 시속 {n}km로 벽에 부딪친 것입니다.",

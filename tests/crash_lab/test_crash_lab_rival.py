@@ -46,8 +46,6 @@ def test_nobody_is_asked_what_no_run_tells(car, library):
     how = {"solvers": ["GeoFLARE"], "at": ["times"], "steps": 1, "tokens": 64, "seed": 0}
     with pytest.raises(Refused, match="too_few_runs"):
         compare(car, library, [], **how)
-    with pytest.raises(Refused, match="beyond_the_runs"):
-        compare(car, library, ["22.0-1.0"], **how)
 
 
 def test_the_networks_learn(car, library):

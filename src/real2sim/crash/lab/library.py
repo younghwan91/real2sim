@@ -11,6 +11,7 @@ from ...contract import Course, Refused, Structure
 from . import patches, score
 from .drawn import Drawn, depths, drawn
 from .light import openness
+from .small import distinct
 from .types import Digest, Library, Setting
 
 PIECES = ("outside", "inside", "cabin")  # of the page, in the order in which they come
@@ -19,6 +20,7 @@ WITHIN_M = 1e-3, 2e-3, 3e-3  # root mean square over a patch from where the engi
 
 
 def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> Library:
+    """Of runs that stand beside another one, see `small.distinct`, only the errors know."""
     if any(not np.array_equal(its.rows, next(iter(runs.values())).rows) for its in runs.values()):
         raise Refused("other_car", "the runs do not belong to one structure")
     if len({its.made_up for its in runs.values()}) > 1:
@@ -26,6 +28,9 @@ def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ())
             "mixed",
             "some of these crashes were computed and some made up by a formula; nobody could tell what the page then says",
         )
+    errors = score.errors(car, runs, checks)
+    kept = distinct(list(runs.values()))
+    runs = {name: its for name, its in runs.items() if any(its is other for other in kept)}
     seen, deep = drawn(car), depths(car)
     piece = np.array([IN_PIECE[depth] for depth in deep])[seen.part]
     way = _Ways(seen, runs)
@@ -46,7 +51,7 @@ def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ())
             for key, values in _tables(its).items()
         },
         runs=[_about(name, its, made, knots[way.rows[name]], way) for name, its in runs.items()],
-        errors=score.errors(car, runs, checks),
+        errors=errors,
     )
 
 

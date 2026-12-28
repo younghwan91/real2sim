@@ -6,13 +6,12 @@ import { Button } from "./parts.js";
 import { at, BEFORE_S, crash, known, playing, SLOWER, slower, t, told } from "./state.js";
 
 const GRAVITY = 9.81;
-const AFTER_S = 0.05; // the car springs back and comes to rest
 const MOST = 60 * GRAVITY; // the height of the picture
 const WIDE = 240;
 const HIGH = 44;
 const GAP_PX = 12;
 
-const over = () => (crash.value ? Math.min(crash.value.stopped + AFTER_S, crash.value.seconds) : 0.12);
+const over = () => crash.value?.rests ?? 0.12;
 
 export function Time() {
   useEffect(run, []);

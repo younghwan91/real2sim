@@ -72,9 +72,16 @@ function stand() {
   const [stage, { obstacle, overlap }] = [open.value, setting.value];
   if (!stage) return;
   const { car, sizes, film } = about.value;
-  if (obstacle === "pole") stage.stand({ kind: "pole", size_m: sizes.pole, x: car.front, y: overlap * car.left });
-  else if (overlap >= 1) stage.stand({ kind: "wall", x: car.front, ...(film?.wall ?? { size_m: sizes.wall, y: 0 }) });
-  else stage.stand({ kind: "block", size_m: sizes.block, x: car.front, y: car.left - overlap * (car.left - car.right) + sizes.block[1] / 2 });
+  /** Where the car's foremost points touch something as wide as this, which stands `deep(off its middle)` nearer. @param {number} y @param {number} half @param {(off: number) => number} deep */
+  const touch = (y, half, deep) => Math.max(...car.nose.filter((/** @type {number[]} */ [across]) => Math.abs(across - y) < half).map((/** @type {number[]} */ [across, x]) => x + deep(across - y)));
+  if (obstacle === "pole") {
+    const [y, radius] = [overlap * car.left, sizes.pole[0] / 2];
+    stage.stand({ kind: "pole", size_m: sizes.pole, x: touch(y, radius, (off) => Math.sqrt(radius ** 2 - off ** 2)) - radius, y });
+  } else if (overlap >= 1) stage.stand({ kind: "wall", x: car.nose_x, ...(film?.wall ?? { size_m: sizes.wall, y: 0 }) });
+  else {
+    const y = car.left - overlap * (car.left - car.right) + sizes.block[1] / 2;
+    stage.stand({ kind: "block", size_m: sizes.block, x: touch(y, sizes.block[1] / 2, () => 0), y });
+  }
 }
 
 function look() {

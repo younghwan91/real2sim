@@ -22,6 +22,10 @@ CABIN_M = -2.9, -1.9  # along the car, from the rear bench to the front seats: h
 RAILS = "thickness:front rails"  # the one change of the car itself that the page offers
 
 
+LEAST_S = 0.02  # after the standstill: before that the front has not sprung back
+OFF_M = 0.05  # that a course may stand beside its own impact at the first touch
+
+
 def setting(car: Structure, impact: Impact, course: Course) -> Setting:
     """What the page would have to be set to for this crash."""
     if unknown := set(impact.change) - {RAILS}:
@@ -36,16 +40,26 @@ def setting(car: Structure, impact: Impact, course: Course) -> Setting:
     if kg is None:  # with the turning of the wheels in it, a little too much
         clock, kinetic = course.signals["energy:kinetic"]
         kg = 2 * float(np.interp(0.0, clock, kinetic)) / speed**2
-    return Setting(speed, round(overlap, 3), obstacle.kind, impact.change.get(RAILS, 1.0), round(kg, 1))
+    steel = impact.change.get(RAILS, 1.0)
+    return Setting(speed, round(overlap, 3), obstacle.kind, steel, round(kg, 1), impact.askew)
 
 
-def digest(car: Structure, impact: Impact, course: Course) -> Digest:
+def digest(car: Structure, course: Course, impact: Impact | None = None) -> Digest:
+    """`impact`: what the engine was told, for a course that does not say it itself."""
+    if course.car and course.car != car.digest():
+        raise Refused("other_car", "it was computed with another mesh")
+    impact = course.impact if course.told else impact
+    if impact is None:
+        raise Refused("unknown_impact", "the course does not say what its engine was told")
+    off = float(np.median(np.linalg.norm(course.nodes(0.0) - impact.before(car, 0.0), axis=1)))
+    if off > OFF_M:
+        raise Refused("other_impact", f"at the first touch the car stands {off:.2f} m from where this impact has it")
     seen = Seen(car, impact, course)
     clock = np.arange(round(course.t[-1] * HZ) + 1) / HZ
     way, speed = seen.way(clock)
     top = int(np.argmax(way))
-    if top == len(way) - 1:
-        raise Refused("still_moving", f"the cabin still goes ahead when the course ends, at {clock[-1]:.3f} s")
+    if clock[-1] - clock[top] < LEAST_S:
+        raise Refused("too_short", f"it ends at {clock[-1]:.3f} s, and the cabin goes ahead until {clock[top]:.3f} s")
     steps = np.arange(0, way[top] - STEP_M / 3, STEP_M)
     after = clock[top] + np.array(AFTER_S)
     t = np.r_[np.interp(steps, way[: top + 1], clock[: top + 1]), clock[top], after[after < clock[-1]]]
@@ -75,6 +89,7 @@ class Seen:
     def __init__(self, car: Structure, impact: Impact, course: Course) -> None:
         self.car, self.course = car, course
         self.to_car = geom.invert(impact.T_world_car)
+        self.ahead = self.to_car[:3, :3] @ impact.ahead()
         x = car.nodes[:, 0]
         body = car.nodes_of(car.rows("floor", "pillars"))
         its = body[(x[body] > CABIN_M[0]) & (x[body] < CABIN_M[1])]
@@ -96,7 +111,9 @@ class Seen:
         """(T,) m, how far the cabin has gone ahead, and (T,) m/s, how fast it goes: smooth between the rows of the course."""
         from scipy.interpolate import CubicSpline
 
-        rows = [geom.transform(self.to_car, self.course.nodes(t, self.held).mean(0))[0] for t in self.course.t]
+        rows = [
+            geom.transform(self.to_car, self.course.nodes(t, self.held).mean(0)) @ self.ahead for t in self.course.t
+        ]
         ahead = CubicSpline(self.course.t, rows)
         return ahead(clock) - ahead(0.0), ahead(clock, 1)
 

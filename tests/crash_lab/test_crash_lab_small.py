@@ -5,8 +5,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from real2sim.crash.lab.library import build
 from real2sim.crash.lab.score import errors
-from real2sim.crash.lab.small import Small, between
+from real2sim.crash.lab.small import Small, between, distinct
 from real2sim.crash.lab.types import Setting
 
 KG = 1200.0
@@ -83,6 +84,24 @@ def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, diges
     )
     assert alone["hardest"][0] == 0
     assert both["hardest"][1] < 3 * alone["hardest"][1]
+
+
+def test_a_run_beside_another_is_asked_and_not_learned_from(car, runs, digested):
+    """The weights would take their difference for a slope, and what is chance would grow with every km/h along it."""
+    beside = digested(15.02)
+    beside = replace(beside, curves=beside.curves | {"decel": np.float32(1.1) * beside.curves["decel"]})
+    assert [its is other for its, other in zip(distinct([*runs.values(), beside]), runs.values(), strict=True)] == [
+        True
+    ] * 6
+    library = build(car, runs | {"beside": beside})
+    assert [run["name"] for run in library.runs] == list(runs) == list(library.moves)
+    assert library.errors["left_out"]["beside"]["far"] < 0.01
+
+
+def test_the_end_of_a_crash_that_only_fast_runs_reach_is_less_known(digested):
+    small = Small([digested(9.0), digested(22.0), digested(15.0, 0.4), digested(22.0, 0.4)])
+    crash = small.at(Setting(16.0, 0.9, "block", 1.0, KG))
+    assert crash.stretches[0].far < crash.far < crash.stretches[-1].far
 
 
 def test_only_what_lies_between_the_runs_is_asked(runs):
