@@ -84,6 +84,8 @@ def _sentence(its: Line, beside: Mapping[str, Numbers]) -> str:
     return f"{its.word}  {name}: {said}, limit {line['op']} {line['limit']:g}; {', '.join(rest)}"
 
 
+# Settings of a course that follow from how fast and how heavy its car is. Another test has another speed and weight, and the engine is still the same
+FOLLOW = ("gap_mm", "touch_after_start_ms", "mass_kg")
 SCORED = "scored: "  # begins the line of `notes` for every course that was ever scored
 
 
@@ -118,14 +120,17 @@ def listed(earlier: Sequence[dict], this: dict) -> list[str]:
 
 
 def once(earlier: Sequence[dict], this: dict) -> None:
-    """Refuses to open the sealed test for a course that was not scored on the first one before, with the same settings, or was scored here already. The car
-    of the other test is heavier or lighter and a little faster or slower; its steel is the same."""
+    """Refuses to open the sealed test for a course that was not scored on the first one before, with the same settings and the same steel, or was scored
+    here already."""
     same = [its for its in earlier if its["course"] == this["course"]]
     if any(its["test"] == this["test"] for its in same):
         raise Refused("scored_already", f"course {this['course']} has had its one score on {this['test']}")
-    steel = lambda its: its.get("told", {}).get("change")
-    alike = lambda its: all(its[name] == this[name] for name in ("engine", "settings")) and steel(its) == steel(this)
-    if not any(map(alike, same)):
+    how = lambda its: (
+        its["engine"],
+        {name: x for name, x in its["settings"].items() if name not in FOLLOW},
+        its.get("told", {}).get("change"),
+    )
+    if how(this) not in map(how, same):
         raise Refused(
             "other_settings",
             f"no course {this['course']} with this engine and these settings was scored on the first test",
