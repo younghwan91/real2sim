@@ -30,10 +30,10 @@ STOOD = 0.02  # s; what touches so soon after the start stood together from the 
 MEASURES = ("way", "rest")
 Far = dict[str, Any]  # {"way": m, "rest": m, "things": {id: m at the end}}; None: this run cannot say
 IN_FILM_AND_RUN = {
-    "en": "measured the same way in the video and in the simulation",
-    "ko": "영상과 시뮬레이션을 같은 방법으로 잼",
+    "en": "Measured in the same way in the video and in the simulation.",
+    "ko": "영상과 시뮬레이션을 같은 방법으로 쟀습니다.",
 }
-BY_THE_ENGINE = {"en": "the contacts of the physics engine", "ko": "물리 엔진이 계산한 접촉"}
+BY_THE_ENGINE = {"en": "Computed by the physics engine.", "ko": "물리 엔진이 계산한 값입니다."}
 
 
 class Ruler:
