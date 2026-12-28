@@ -35,17 +35,20 @@ async function ask(path, how = {}) {
   const answer = await fetch(`/api/${path}`, { signal: AbortSignal.timeout(PATIENCE_MS), ...how }).catch(() => {
     throw new Trouble(0, "no_answer", SILENCE);
   });
-  if (answer.ok) return answer.json();
+  if (answer.ok) return answer;
   const { code, say } = await answer.json().catch(() => ({ code: "no_answer", say: SILENCE }));
   throw new Trouble(answer.status, code, say);
 }
 
 /** @param {string} path */
-export const get = (path) => ask(path);
+export const get = async (path) => (await ask(path)).json();
 
-/** @param {string} path @param {object} [body] @param {"POST" | "PUT"} [method] */
-export const send = (path, body = {}, method = "POST") =>
-  ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } });
+/** A file as it is. @param {string} path @param {Record<string, string>} [headers] such as `range`, for a part of it */
+export const file = async (path, headers = {}) => (await ask(path, { headers })).blob();
+
+/** @param {string} path @param {object} [body] @param {"POST" | "PUT" | "DELETE"} [method] */
+export const send = async (path, body = {}, method = "POST") =>
+  (await ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } })).json();
 
 /** Send a file as it is. @param {string} path @param {File} file @param {(share: number) => void} sent 0 to 1 */
 export function upload(path, file, sent) {

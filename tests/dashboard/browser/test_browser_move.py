@@ -1,0 +1,117 @@
+"""The live scene is taken hold of with a mouse, a finger and the keyboard, and a page that is scrolled moves nothing in it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import look
+import pytest
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Locator, Page
+
+GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
+UNDO = "[aria-label=Undo]"
+CAN_UNDO = f"() => !document.querySelector('{UNDO}').ariaDisabled"
+REST_MS = 400  # a finger that stays this long holds on
+
+
+@pytest.fixture
+def live(scene: str) -> Callable[[Page], Locator]:
+    def open_it(page: Page) -> Locator:
+        page.goto(f"/scene/{scene}/move")
+        page.locator(".move-stage.ready").wait_for()
+        return page.locator(".move-stage")
+
+    return open_it
+
+
+def at(stage: Locator, x: float, y: float) -> tuple[float, float]:
+    box = stage.bounding_box()
+    return box["x"] + x * box["width"], box["y"] + y * box["height"]
+
+
+def touched(page: Page) -> bool:
+    return page.evaluate(CAN_UNDO)
+
+
+def test_a_mouse_takes_a_thing_and_undo_puts_it_back(page: Page, live: Callable[[Page], Locator]) -> None:
+    stage = live(page)
+    page.mouse.move(*at(stage, *GREEN))
+    page.locator(".move-stage.free").wait_for()
+    page.mouse.down()
+    page.mouse.move(*at(stage, GREEN[0], 0.75), steps=5)
+    page.locator(".move-stage.held").wait_for()
+    page.mouse.up()
+    page.get_by_role("heading", name="Green wooden block").wait_for()
+    page.get_by_role("button", name="As in the video").wait_for()
+    page.locator(UNDO).click()
+    page.get_by_role("button", name="As in the video").wait_for(state="detached")
+    assert not touched(page)
+
+
+def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role("button", name="Red wooden block").press("Enter")
+    page.locator(".move-stage").focus()
+    assert not touched(page)
+    for key in ("ArrowRight", "PageUp", "q"):
+        page.keyboard.press(key)
+    page.locator(".move-stage.held").wait_for()
+    page.keyboard.press("Enter")
+    page.locator(".move-stage.held").wait_for(state="detached")
+    look.until(page, CAN_UNDO)
+
+
+def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
+    stage = live(phone)
+    look.swipe(phone, stage, down=-150)
+    look.until(phone, "() => scrollY > 50")
+    assert not touched(phone)
+
+
+def test_a_finger_takes_a_thing_sideways_or_after_a_rest(phone: Page, live: Callable[[Page], Locator]) -> None:
+    stage = live(phone)
+    look.swipe(phone, stage, across=60)
+    look.until(phone, CAN_UNDO)
+    phone.locator(UNDO).tap()
+    look.until(phone, f"() => !({CAN_UNDO})()")
+    phone.evaluate("scrollTo(0, 0)")
+    _rest_then_down(phone, *at(stage, *GREEN))
+    look.until(phone, CAN_UNDO)
+    assert phone.evaluate("scrollY") == 0
+
+
+def _rest_then_down(page: Page, x: float, y: float) -> None:
+    session = page.context.new_cdp_session(page)
+    session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    page.wait_for_timeout(REST_MS)
+    for step in range(1, 7):
+        session.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y + 8 * step}]})
+        page.wait_for_timeout(1000 / 60)
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    session.detach()
+
+
+def test_the_numbers_of_a_thing_can_be_changed_and_it_can_be_taken_away(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    live(page)
+    page.get_by_role("button", name="Pink wooden block").click()
+    page.get_by_role("slider", name="Size").press("ArrowRight")
+    look.until(page, CAN_UNDO)
+    page.get_by_role("button", name="Take away").click()
+    page.get_by_role("button", name="Pink wooden block").wait_for(state="detached")
+    page.get_by_role("button", name="Green wooden block").wait_for()
+
+
+def test_nothing_is_drawn_while_nothing_moves(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.evaluate("""() => {
+        window.drawn = 0;
+        const draw = WebGL2RenderingContext.prototype.drawElements;
+        WebGL2RenderingContext.prototype.drawElements = function (...all) { window.drawn++; return draw.apply(this, all); };
+    }""")
+    page.wait_for_timeout(600)
+    assert page.evaluate("window.drawn") == 0

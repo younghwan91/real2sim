@@ -14,9 +14,9 @@ import numpy as np
 from ...contract import media
 from ...core import discover
 from ...core.recipe import load
+from . import price as prices
 from . import takes
 from .answers import Answers
-from .price import Price, of
 
 HEAD = "# Made in the dashboard: a chain, and what somebody has said about the film. Change it there."
 EXAMPLE = Path(__file__).with_name("example.toml")
@@ -40,9 +40,14 @@ def base(answers: Answers, example: bool) -> Path:
 
 
 @functools.lru_cache(maxsize=256)
-def price(chain: Path, clip: Path, pictures: int) -> Price:
+def price(chain: Path, clip: Path, its: prices.Clip) -> prices.Price:
     discover.discover()
-    return of(load(chain, clip, [f"facts.{name}={json.dumps(value)}" for name, value in ANY.items()]), pictures)
+    facts = [f"facts.{name}={json.dumps(value)}" for name, value in ANY.items()]
+    return prices.of(load(chain, clip, facts), its)
+
+
+def length(found: dict[str, Any]) -> prices.Clip:
+    return prices.Clip(found["count"], tuple(found["size"]))
 
 
 def write(path: Path, answers: Answers, example: bool) -> Path:
@@ -55,7 +60,7 @@ def write(path: Path, answers: Answers, example: bool) -> Path:
     if not example:
         lines += ["", "[steps.film.params]", *_rows(_part(clip, found))]
         lines += ["", "[steps.prior.params.materials]", *_rows(_materials(answers))]
-    for step, limit in price(chain, clip, found["count"]).limits.items():
+    for step, limit in price(chain, clip, length(found)).limits.items():
         lines += ["", f"[steps.{step}.runtime]", *_rows({"timeout_s": limit})]
     path.write_text("\n".join(lines) + "\n")
     return path

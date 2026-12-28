@@ -2,7 +2,7 @@
 
     cloth = uncrossed(laid(bent, camera), a, b)        # the nodes of the cover: on the piping, and nowhere through itself
     fine = hung(cloth, a, b)                           # drawn on these grid lines
-    which, shares = fine.ties(vertices of the cord)    # the nodes of the cloth under every drawn vertex
+    which, shares, cord = fine.ties(cord)              # the nodes of the cloth under every drawn vertex, and the cord on them
 
 The drawn mesh takes its places from the cloth from the start. If it had places of its own, everything that the coarser cloth does not
 follow would jump in the first moment of a simulation.
@@ -65,26 +65,26 @@ class Hung:
     cord: np.ndarray  # (C, 3) m, places along the middle of the piping, in order, two for each vertex of the drawn seam
     cloth: Sewn  # the cover
 
-    def ties(self, piping: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def ties(self, piping: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Nodes and shares, both (V + P, K), of the drawn cloth and then of the `piping`, (P, 3) m: as many vertices around each place
-        of `cord`, one place after the other. They go with that place and turn with the cloth on both sides of it."""
+        of `cord`, one place after the other. They go with that place and turn with the cloth on both sides of it. And the piping as it
+        hangs there, (P, 3): in an empty corner all nodes lie in one plane, none leads out of it, and the cord is as flat as they are."""
         around = len(piping) // len(self.cord)
         upper, shares = _on(self.cloth, 1, _along(self.shape))
         lower, _ = _on(self.cloth, -1, _along(self.shape))
         near = np.concatenate([upper, lower], 1)
-        away = self.cloth.vertices[near] - self.cord[:, None]
-        large = np.linalg.norm(away, axis=-1).mean(1)
-        # shares with the sum 0 that make the way from the middle of the cord to its surface out of those to the nodes
-        back = np.linalg.pinv(
-            np.concatenate([np.ones_like(away[..., :1]), away / large[:, None, None]], -1), rcond=1e-3
-        )
-        out = (piping.reshape(len(self.cord), around, 3) - self.cord[:, None]) / large[:, None, None]
-        off = np.einsum("cak,ckn->can", out, back[:, 1:])
+        nodes = self.cloth.vertices[near]
+        # shares with the sum 0 that make the way from the middle of the cord to its surface out of the nodes
+        back = np.linalg.pinv(nodes - nodes.mean(1, keepdims=True), rcond=1e-3)
+        out = piping.reshape(len(self.cord), around, 3) - self.cord[:, None]
+        off = np.einsum("cak,ckn->can", out, back)
         off[..., : upper.shape[1]] += shares[:, None]
         rest = near.shape[1] - self.which.shape[1]
+        near, off = np.repeat(near, around, 0), off.reshape(len(piping), -1)
         return (
-            np.concatenate([np.pad(self.which, ((0, 0), (0, rest)), mode="edge"), np.repeat(near, around, 0)]),
-            np.concatenate([np.pad(self.shares, ((0, 0), (0, rest))), off.reshape(len(piping), -1)]),
+            np.concatenate([np.pad(self.which, ((0, 0), (0, rest)), mode="edge"), near]),
+            np.concatenate([np.pad(self.shares, ((0, 0), (0, rest))), off]),
+            mesh.carry(self.cloth.vertices, near, off),
         )
 
 

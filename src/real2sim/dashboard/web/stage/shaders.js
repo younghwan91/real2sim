@@ -5,12 +5,12 @@
 // shadow map of its own in one large picture.
 
 export const SIDE = 8; // shadow maps in a row of the large picture, and rows
-export const LAMP_TEXELS = 6; // per lamp: pos; power; normal; right and 1 / tan of half its view; up and near; ahead and far
+export const PER_LAMP = 6; // four numbers each: pos; power; normal; right and 1 / tan of half its view; up and near; ahead and far
 
 const LAMPS = `
-uniform highp sampler2D lamps;
+layout(std140) uniform Lamps { vec4 lamps[${SIDE * SIDE * PER_LAMP}]; };
 uniform int lampCount;
-vec4 of(int lamp, int which) { return texelFetch(lamps, ivec2(which, lamp), 0); }
+vec4 of(int lamp, int which) { return lamps[lamp * ${PER_LAMP} + which]; }
 `;
 
 /** Draws every caster into the map of every lamp at once. */

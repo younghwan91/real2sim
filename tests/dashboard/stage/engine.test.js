@@ -131,3 +131,20 @@ test("the course from a start is the one that was seen", { skip: missing }, () =
   assert.deepEqual(Array.from(poses.slice(at, at + 7)), Array.from(new Float32Array(seen)));
   assert.deepEqual(placeOf(engine, "c"), seen);
 });
+
+test("what stands around holds what one puts on it, but is not there before somebody touches anything", { skip: missing }, () => {
+  const corners = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [0, 0.04].map((z) => [0.2 + 0.05 * x, 0.05 * y, z])));
+  const engine = engineOf([block("a", 0, 0)], { room: { things: [{ id: "stand", solid: corners }, { id: "paper", solid: null }] } });
+  assert.equal(engine.model.nbody, 2);
+  engine.hold("a", [0.2, 0, 0.04 + 0.038 + 0.004], [1, 0, 0, 0]);
+  engine.advance(0.5);
+  engine.release();
+  engine.advance(1);
+  assert.equal(engine.model.nbody, 3);
+  assert.ok(Math.abs(placeOf(engine, "a")[2] - 0.078) < 1e-4);
+  engine.remember();
+  engine.begin(NOTHING);
+  assert.equal(engine.model.nbody, 2);
+  engine.undo();
+  assert.equal(engine.model.nbody, 3);
+});

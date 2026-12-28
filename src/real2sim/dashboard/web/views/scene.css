@@ -10,7 +10,7 @@
   padding-bottom: var(--s-6);
 }
 
-.scene .stage {
+.scene > .stage {
   grid-area: stage;
   aspect-ratio: var(--film);
 }
@@ -34,8 +34,14 @@
   }
 
   /* here one scrolls anyway: a phone that is turned shows a film as high as itself */
-  .scene .stage {
+  .scene > .stage {
     justify-self: center;
     width: min(100%, calc((100dvh - var(--s-5)) * var(--film)));
+  }
+
+  /* a video and its simulation lie below each other on an upright phone, each as wide as the stage */
+  .scene > .stage:has(> .compare-picture.beside) {
+    height: calc((100vw - 2 * var(--edge)) * 2 / var(--film) + var(--s-3));
+    aspect-ratio: auto;
   }
 }

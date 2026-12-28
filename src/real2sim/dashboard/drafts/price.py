@@ -24,6 +24,18 @@ PATIENCE, LEAST_S = 2.5, 300  # a step may take so many times as long as it did,
 
 
 @dataclass(frozen=True)
+class Clip:
+    """What the time of a step hangs on."""
+
+    pictures: int
+    size: tuple[int, int]
+
+    @property
+    def area(self) -> float:
+        return self.size[0] * self.size[1] / (1280 * 720)
+
+
+@dataclass(frozen=True)
 class Cost:
     seconds: float  # until its result is there
     usd: float
@@ -43,8 +55,8 @@ class Price:
         return {name: cost.limit_s for name, cost in self.steps.items() if cost.limit_s is not None}
 
 
-def of(recipe: Recipe, pictures: int) -> Price:
-    steps = {name: _cost(step, pictures) for name, step in recipe.steps.items()}
+def of(recipe: Recipe, clip: Clip) -> Price:
+    steps = {name: _cost(step, clip) for name, step in recipe.steps.items()}
     needs = {
         name: {producer for producer, _ in step.inputs.values()} & set(steps) for name, step in recipe.steps.items()
     }
@@ -66,24 +78,27 @@ def ends(needs: Mapping[str, Collection[str]], seconds: Mapping[str, float]) -> 
     return {name: end(name) for name in needs}
 
 
-def took(module: str, pictures: int) -> float:
+def took(module: str, clip: Clip) -> float:
     """Seconds that a step of this kind takes, wherever it runs."""
-    return _seconds(MEASURED.get(module, UNKNOWN), pictures)
+    measured = MEASURED.get(module, UNKNOWN)
+    return _seconds(measured, measured, clip)
 
 
-def _seconds(measured: dict[str, Any], pictures: int) -> float:
-    return measured["start"] + measured.get("picture", 0.0) * pictures
+def _seconds(measured: dict[str, Any], part: dict[str, Any], clip: Clip) -> float:
+    """`part`: the step itself, or its items."""
+    return part["start"] + part.get("picture", 0.0) * clip.pictures * (clip.area if measured.get("by_area") else 1)
 
 
-def _cost(step: Step, pictures: int) -> Cost:
-    seconds = took(step.module.name, pictures)
+def _cost(step: Step, clip: Clip) -> Cost:
+    seconds = took(step.module.name, clip)
     if step.runtime.where == "local":
         return Cost(seconds, 0.0, 0.0, None)
     limit = min(step.runtime.timeout_s, round(max(LEAST_S, PATIENCE * seconds)))
     usd, most = (time * _per_second(step.runtime) for time in (seconds, limit + remote.AROUND))
-    if (items := MEASURED.get(step.module.name, UNKNOWN).get("items")) and step.module.items:
+    measured = MEASURED.get(step.module.name, UNKNOWN)
+    if (items := measured.get("items")) and step.module.items:
         rate = _per_second(step.module.items)
-        usd, most = usd + _seconds(items, pictures) * rate, most + remote.GPUS_AT_ONCE * limit * rate
+        usd, most = usd + _seconds(measured, items, clip) * rate, most + remote.GPUS_AT_ONCE * limit * rate
     return Cost(WAKES_S + seconds, usd, most, limit)
 
 
