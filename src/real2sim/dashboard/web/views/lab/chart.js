@@ -15,9 +15,10 @@ const ROOM = { left: 30, right: 12, top: 34, bottom: 20 };
 const LETTER_PX = 7; // of a tick, about
 const MM = 1e3;
 const AIR = 1.08; // above the highest point
+const LEAST_MM = 1; // that the scale goes to: what is less is nothing to look at
 
-/** A distance as this view writes it: always mm, so that one can compare. @param {number} metres */
-export const apart = (metres) => withUnit(plain(metres * MM), "mm");
+/** A distance as this view writes it: always mm, so that one can compare, and no finer than anybody can see. @param {number} metres */
+export const apart = (metres) => withUnit(plain(Number((metres * MM).toFixed(metres * MM < 1 ? 2 : 1))), "mm");
 
 /** @param {{its: import("./runs.js").Range, which: import("./runs.js").Measure, runs: Run[], shown: string | null, onChoose: (id: string) => void}} props */
 export function Chart({ its, which, runs, shown, onChoose }) {
@@ -29,7 +30,7 @@ export function Chart({ its, which, runs, shown, onChoose }) {
   const known = runs.filter((run) => far(run) !== null);
   const ends = [runs[0].value, runs[runs.length - 1].value];
   const log = knob.factors && ends[0] > 0;
-  const grid = known.length ? ticks(AIR * Math.max(...known.map((run) => /** @type {number} */ (far(run)) * MM))) : [0]; // no scale before there is something on it
+  const grid = known.length ? ticks(Math.max(LEAST_MM, AIR * Math.max(...known.map((run) => /** @type {number} */ (far(run)) * MM)))) : [0]; // no scale before there is something on it
   const top = grid[grid.length - 1] || 1;
 
   const inner = width - ROOM.left - ROOM.right;
@@ -44,7 +45,8 @@ export function Chart({ its, which, runs, shown, onChoose }) {
 
   const near = its.nearest[which];
   const is = (/** @type {Run} */ run) => (near && near.kind !== "flat" && near.values.includes(run.value) ? near.kind : "other");
-  const best = near && near.kind !== "flat" ? known.reduce((a, b) => (/** @type {number} */ (far(b)) < /** @type {number} */ (far(a)) ? b : a)) : null;
+  const best = near && near.kind !== "flat" ? known.find((run) => far(run) === near.far) : null;
+  const mark = t(near?.kind === "differs" ? "lab.farthest_here" : "lab.nearest_here");
   const looked = runs.find((run) => run.id === under) ?? null;
 
   /** The run whose value is nearest to a place on the chart. @param {any} event */
@@ -76,7 +78,7 @@ export function Chart({ its, which, runs, shown, onChoose }) {
           `)}
           <line class="lab-own-line" x1=${x(its.own.value)} x2=${x(its.own.value)} y1=${ROOM.top - 6} y2=${y(0)} />
           <text x=${x(its.own.value)} y=${ROOM.top - 12} text-anchor=${anchor(x(its.own.value), width)}>
-            ${t("lab.own", { value: written(knob, its.own.value) })}${best?.id === its.own.id && html`<tspan class="lab-best"> · ${t("lab.nearest_here")}</tspan>`}
+            ${t("lab.own", { value: written(knob, its.own.value) })}${best?.id === its.own.id && html`<tspan class="lab-best"> · ${mark}</tspan>`}
           </text>
           ${pairs(runs, far).map(([a, b]) => html`<line key=${a.id} class="lab-line" x1=${spot(a).cx} y1=${spot(a).cy} x2=${spot(b).cx} y2=${spot(b).cy} />`)}
           ${runs.filter((run) => far(run) === null).map((run) => html`<circle key=${run.id} class=${`lab-to-come ${run.state}`} cx=${x(run.value)} cy=${y(0)} r="3" />`)}
@@ -88,7 +90,7 @@ export function Chart({ its, which, runs, shown, onChoose }) {
               <circle class=${`lab-point ${is(run)}`} ...${spot(run)} r=${is(run) === "other" ? 4.5 : 6} />
             </g>
           `)}
-          ${best && best.id !== its.own.id && html`<text class="lab-best" x=${spot(best).cx} y=${Math.max(ROOM.top + 8, spot(best).cy - 14)} text-anchor=${anchor(spot(best).cx, width)}>${t("lab.nearest_here")}</text>`}
+          ${best && best.id !== its.own.id && html`<text class="lab-best" x=${spot(best).cx} y=${Math.max(ROOM.top + 8, spot(best).cy - 14)} text-anchor=${anchor(spot(best).cx, width)}>${mark}</text>`}
           ${scale(ends, log, inner).map((value) => html`<text key=${value} x=${x(value)} y=${HEIGHT - 4} text-anchor="middle">${plain(value / readable(knob.unit, knob.value || ends[1]).factor)}</text>`)}
           <rect class="lab-field" x="0" y="0" width=${width} height=${HEIGHT} onPointerMove=${(/** @type {any} */ event) => event.pointerType === "mouse" && setUnder(at(event))}
             onPointerLeave=${() => setUnder(null)} onClick=${(/** @type {any} */ event) => at(event) && onChoose(/** @type {string} */ (at(event)))} />

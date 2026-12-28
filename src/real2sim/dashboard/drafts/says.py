@@ -10,7 +10,7 @@ Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
 STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
-CHECKS, CHANGES = _TABLE["checks"], _TABLE["changes"]
+CHECKS, CHANGES, WORKS = (_TABLE[name] for name in ("checks", "changes", "works"))
 QUESTIONS = ("video", "things", "what", "size", "starter", "ground", "when")  # what somebody can be asked again
 
 
@@ -49,6 +49,11 @@ def check(name: str, state: str, **values: Any) -> dict[str, Any]:
 def change(name: str, **values: Any) -> tuple[str, Say]:
     """The check beside which something is said that had to be changed in the film, and what."""
     return CHANGES[name]["check"], _filled(_both(CHANGES[name]), values)
+
+
+def works(name: str) -> Say:
+    """What one can film for a chain, in one sentence."""
+    return _both(WORKS[name])
 
 
 def rule(code: str) -> Say:

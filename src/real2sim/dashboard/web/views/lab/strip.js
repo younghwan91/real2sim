@@ -8,7 +8,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
 import { say, t } from "../../state.js";
 import { apart } from "./chart.js";
-import { Motion, Painter } from "./painter.js";
+import { motionOf, Painter } from "./painter.js";
 import { choose, lay, measure, range, runs, shown } from "./runs.js";
 import { written } from "./values.js";
 
@@ -84,7 +84,7 @@ function Tile({ run, its }) {
       <button type="button" class="lab-tile" aria-pressed=${run.id === shown.value} aria-disabled=${!done || undefined} title=${run.why ? say(run.why) : undefined}
         onClick=${() => done && choose(run.id)}>
         <${Moving} name=${done ? run.id : null} waits=${done || run.state === "running"}>
-          ${best ? html`<span class="lab-mark best">${t("lab.nearest_here")}</span>` : run.id === its.own.id && html`<span class="lab-mark">${t("lab.before")}</span>`}
+          ${best ? html`<span class="lab-mark best">${t(near.kind === "differs" ? "lab.farthest_here" : "lab.nearest_here")}</span>` : run.id === its.own.id && html`<span class="lab-mark">${t("lab.before")}</span>`}
         <//>
         <b>${written(its.vary, run.value)}</b>
         <small>${says}</small>
@@ -122,17 +122,18 @@ async function draw(scene, over) {
   };
   if (!next() && range.peek()?.state !== "running") return;
   const painter = await Painter.open(`api/scenes/${scene.id}`, SMALL, over);
-  const motions = /** @type {Map<string, Motion>} */ (new Map());
-  const [from, to] = when(scene);
+  const motions = /** @type {Map<string, import("./motion.js").Motion>} */ (new Map());
+  const [from, to] = await when(scene, over);
   try {
     while (!over.aborted) {
       const [wanted, computing] = [next(), range.peek()?.state === "running"];
       if (!wanted && !computing) return;
       await new Promise((done) => requestAnimationFrame(done));
-      if (!wanted || (wanted.page !== PAGES - 1 && !painter.rested(computing))) continue; // how it ends is there at once
+      const isLast = wanted?.page === PAGES - 1; // how it ends is there at once
+      if (!wanted || !(isLast ? painter.ready() : painter.rested(computing))) continue;
       const { id, page } = wanted;
-      if (!motions.has(id)) motions.set(id, await Motion.of(`api/tries/${id}/motion.bin`, over));
-      put(id, page, painter.draw(/** @type {Motion} */ (motions.get(id)), from + ((to - from) * page) / (PAGES - 1)), SMALL);
+      if (!motions.has(id)) motions.set(id, await motionOf(`api/tries/${id}/motion.bin`, over));
+      put(id, page, painter.draw(/** @type {import("./motion.js").Motion} */ (motions.get(id)), from + ((to - from) * page) / (PAGES - 1)), SMALL);
     }
   } finally {
     painter.close();
@@ -145,7 +146,7 @@ async function copy({ film, ...scene }, over) {
   if (!missing.length) return;
   const video = Object.assign(document.createElement("video"), { muted: true, preload: "auto", src: film.both }); // the real side is its upper half
   over.addEventListener("abort", () => video.removeAttribute("src"));
-  const [from, to] = when({ film, ...scene });
+  const [from, to] = await when({ film, ...scene }, over);
   for (const page of missing) {
     const there = new Promise((done, fail) => {
       video.addEventListener("seeked", done, { once: true });
@@ -158,10 +159,12 @@ async function copy({ film, ...scene }, over) {
   }
 }
 
-/** From just before the first moment that matters to just after the last, in clip time. @param {Pick<Scene, "film" | "moments">} scene @returns {[number, number]} */
-function when({ film, moments }) {
-  const end = film.t0 + (film.frames - 1) / film.fps;
-  if (!moments.length) return [film.t0, end];
+/** From just before the first thing moves in the scene as it was to just after the last has come to rest, in clip time. What is moved from
+ * outside does not count: it may go round long before it touches anything. @param {Pick<Scene, "id" | "film" | "things">} scene @param {AbortSignal} over
+ * @returns {Promise<[number, number]>} */
+async function when({ id, film, things }, over) {
+  const motion = await motionOf(`api/scenes/${id}/motion.bin`, over);
+  const [from, to] = motion.moves(things.filter(({ role }) => role === "dynamic").map((thing) => thing.id));
   const slower = film.fps / film.plays;
-  return [Math.max(film.t0, moments[0].t - BEFORE_S / slower), Math.min(end, moments[moments.length - 1].t + AFTER_S / slower)];
+  return [Math.max(film.t0, from - BEFORE_S / slower), Math.min(film.t0 + (film.frames - 1) / film.fps, to + AFTER_S / slower)];
 }

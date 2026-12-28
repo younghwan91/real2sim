@@ -167,6 +167,7 @@ def offers() -> dict[str, Any]:
     return {
         "drafts": begun,
         "refused": useless,
+        "works": takes.works(),
         "takes": takes.rules(),
         "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
     }
@@ -175,8 +176,12 @@ def offers() -> dict[str, Any]:
 def file(draft_id: str, name: str) -> Path:
     """A picture or the film."""
     path = _open(draft_id) / name
-    if name == "strip.jpg" and not path.exists():  # most people never look at it
-        _write_strip(path, path.parent / _read(path.parent / "about.json")["video"])
+    if (
+        name in ("strip.jpg", "film.mp4") and not path.exists()
+    ):  # most people never look at the strip, nor at a film that was refused
+        video = path.parent / _read(path.parent / "about.json")["video"]
+        with contextlib.suppress(Refused, FileNotFoundError):
+            _write_strip(path, video) if name == "strip.jpg" else film.playable(video, path)
     if not SHOWN.fullmatch(name) or not path.is_file():
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
     return path
@@ -184,9 +189,8 @@ def file(draft_id: str, name: str) -> Path:
 
 def _write_strip(path: Path, video: Path) -> None:
     part = path.with_name(f"{secrets.token_hex(8)}.jpg")
-    with contextlib.suppress(Refused, FileNotFoundError):
-        media.write_image(part, film.strip(video))
-        part.replace(path)
+    media.write_image(part, film.strip(video))
+    part.replace(path)
 
 
 # --- what somebody says ----------------------------------------------------------------------------

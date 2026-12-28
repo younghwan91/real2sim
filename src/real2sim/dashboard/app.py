@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import threading
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,11 @@ def build(key: str) -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        work = _fetch_libraries(app), first_scene(), _make_films()
+        over = threading.Event()
+        work = _fetch_libraries(app), first_scene(), _make_films(over)
         beside = [asyncio.create_task(one) for one in work]
         yield
+        over.set()  # what runs in a thread cannot be cancelled, and Python waits for it
         for task in beside:
             task.cancel()
         await asyncio.to_thread(tries.close)
@@ -107,11 +110,11 @@ async def first_scene() -> None:
             await asyncio.to_thread(jobs.first, runs())
 
 
-async def _make_films() -> None:
+async def _make_films(over: threading.Event) -> None:
     made: set[str] = set()
     while True:
         try:
-            await asyncio.to_thread(scenes.prepare, runs(), made)
+            await asyncio.to_thread(scenes.prepare, runs(), made, over, tries.beforehand)
         except Exception as error:  # noqa: BLE001 - what is wrong with the runs now may be gone at the next look
             LOG.warning("no films are made: %r", error)
         await asyncio.sleep(LOOK_S)
@@ -152,6 +155,13 @@ async def _body(request: Request) -> dict[str, Any]:
 def of_runs(made: Callable[..., Any], *more: Any) -> Callable[..., Any]:
     """`made` for the folder of runs as it is called now."""
     return lambda *names: made(runs(), *names, *more)
+
+
+def scene(runs: Path, scene_id: str) -> dict[str, Any]:
+    today = None
+    with contextlib.suppress(Trouble):  # nobody can compute it again: then the run counts that its film was drawn from
+        today = tries.own(runs, scene_id)
+    return scenes.described(runs, scene_id, today)
 
 
 def here(request: Request) -> Response:
@@ -243,7 +253,7 @@ API = [
     Route("/here", here),
     ask("/libraries", libraries.listed),
     ask("/scenes", of_runs(scenes.listed)),
-    ask("/scenes/{id}", of_runs(scenes.described)),
+    ask("/scenes/{id}", of_runs(scene)),
     Route("/scenes/{id}/{name:path}", scene_file),
     tell("/quiz", of_runs(quiz.begin), status=201),
     Route("/quiz/{id}/{number:int}", quiz_picture),
