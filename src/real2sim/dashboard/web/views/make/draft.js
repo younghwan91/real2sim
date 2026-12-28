@@ -66,7 +66,7 @@ function Arriving({ its, tell }) {
   return html`
     <div class="make-draft">
       <div class="stage make-stage" style=${shape(its)}>
-        ${film.first && film.size ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />` : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "make.looking")} />`}
+        ${film.first && film.size ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />` : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "common.looking")} />`}
       </div>
       <aside class="make-beside">
         <${FilmChecks} its=${its} tell=${tell} open />

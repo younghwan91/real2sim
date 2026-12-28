@@ -197,7 +197,11 @@ def _job(folder: Path) -> Record | None:
 
 def _progress(folder: Path) -> Record | None:
     """In one line: what is done now, and how far it is."""
-    told = progress.told(folder, alive=True)
+    try:
+        told = progress.told(folder, alive=True)
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        LOG.warning("%s cannot be read: %r", folder.name, error)
+        return None
     now = next((step["say"] for step in told["steps"] if step["state"] == "running"), None)
     if now is None or told["left_s"] is None:
         return None

@@ -41,7 +41,7 @@ export function Home() {
 
 const MOST_BEGUN = 3;
 const LOOKING_S = 3;
-const BEGUN = { looking: "home.looking", open: "home.open", ready: "home.ready" };
+const BEGUN = { looking: "common.looking", open: "home.open", ready: "home.ready" };
 /** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
 
 /** Videos that somebody has begun with and left: each leads back to where they were. */

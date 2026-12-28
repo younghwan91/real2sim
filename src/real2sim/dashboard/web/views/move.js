@@ -133,8 +133,8 @@ export function Under({ scene }) {
     live.change((before) => ({ ...before, added: [...before.added, thing] })).then(() => (grab.chosen.value = thing.id));
   };
   const things = [
-    { say: t("move.box"), onPress: () => add("box") },
-    { say: t("move.ball"), onPress: () => add("ball") },
+    { say: t("common.box"), onPress: () => add("box") },
+    { say: t("common.ball"), onPress: () => add("ball") },
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
   return html`
@@ -184,7 +184,7 @@ export function Beside({ scene }) {
 /** What somebody put in is called by its kind and a number: ball_2. @param {string} id */
 function called(id) {
   const [kind, number] = id.split("_");
-  const name = { box: t("move.box"), ball: t("move.ball"), plank: t("move.plank") }[kind] ?? id;
+  const name = { box: t("common.box"), ball: t("common.ball"), plank: t("move.plank") }[kind] ?? id;
   return number === "1" ? name : `${name} ${number}`;
 }
 
