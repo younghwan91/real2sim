@@ -34,11 +34,22 @@ def start(folder: Path, ranks: int, deck: str = f"{RUN}_0000.rad") -> dict[str, 
     return {"warnings": said.get("WARNING", 0)}
 
 
-def orders(folder: Path, run: int, end: float, first_picture: float, every: float, sample: float, step: float) -> None:
-    """What the engine is to do in its run number `run`, s after the start. `step`: nodes that would need a smaller one get heavier."""
+def orders(
+    folder: Path,
+    run: int,
+    end: float,
+    first_picture: float,
+    every: float,
+    sample: float,
+    step: float,
+    nearest: float = 0.0,
+) -> None:
+    """What the engine is to do in its run number `run`, s after the start. `step`: nodes that would need a smaller one get heavier; `nearest`:
+    but one whose contact alone would need a smaller one than this leaves it, 0: none does."""
+    leaves = ["/DT/INTER/DEL", f"0.9 {nearest:.9g}"] if nearest else []
     text = [
         f"/RUN/{RUN}/{run}", f"{end:.9g}", "/DT/NODA/CST/0", f"0.9 {step:.9g}",
-        "/ANIM/DT", f"{first_picture:.9g} {every:.9g}", "/ANIM/ELEM/EPSP",
+        *leaves, "/ANIM/DT", f"{first_picture:.9g} {every:.9g}", "/ANIM/ELEM/EPSP",
         "/TFILE/4", f"{sample:.9g}", "/PRINT/-1000", "/PARITH/OFF",
     ]  # fmt: skip
     (folder / f"{RUN}_{run:04d}.rad").write_text("\n".join(text) + "\n")
@@ -68,6 +79,12 @@ def go(folder: Path, run: int, ranks: int, seconds: float, unsound: Callable[[],
     if status or "NORMAL TERMINATION" not in said:
         return f"status {status}: {said}"
     return why or "; ".join(re.findall(r"ERROR ?:.*|.*RUN KILLED.*|.*LIMIT REACHED.*", log.read_text("latin-1")))
+
+
+def let_go(folder: Path, run: int) -> int:
+    """How many nodes left a contact in this run because of its `nearest`."""
+    said = "".join(file.read_text("latin-1") for file in folder.glob(f"{RUN}_{run:04d}.out"))
+    return len(set(re.findall(r"SECONDARY NODE +(\d+) FROM INTERFACE", said)))
 
 
 def _tell(log: Path, spent: float, before: tuple[float, int]) -> tuple[float, int]:

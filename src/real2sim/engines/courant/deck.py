@@ -3,7 +3,7 @@
 The files stay as they are published. A run gets their cards in two parts: a main file in the engine's own format (`native.py`), which holds what
 its reader of LS-DYNA files loses or reads otherwise, and which includes the rest in the makers' format. In the main file stand
 
-- the thin sheets (`sheets.py`), the spot welds, the accelerometers, the car's contact with itself;
+- the thin sheets (`sheets.py`), soft foam (`foams.py`), the spot welds, the accelerometers, the car's contact with itself;
 - all rigid bodies with a node of their own in the middle, and how they begin to move: the reader leaves the rigid parts of this car, 52 kg of
   wheels and hubs, at rest while the car around them drives;
 - for a car that has to settle on its springs first, one more rigid body, see `settling.py`.
@@ -22,7 +22,7 @@ import numpy as np
 
 from ...contract import Load, Refused
 from . import cards as lsdyna
-from . import native, sheets
+from . import foams, native, sheets
 from .cards import Card
 
 RUN, MAKERS = "run", "car.key"  # names of the main file and of the cards that stay in their format
@@ -107,6 +107,15 @@ class Car:
                 number, section, material = lsdyna.ints(line[:30])
                 made[number] = name.strip(), section, material
         return made
+
+    @cached_property
+    def sheets(self) -> list[lsdyna.Part]:
+        """Its parts that the main file holds, and so are the foams."""
+        return sheets.of(self.parts, self.model, self.shells)
+
+    @cached_property
+    def foams(self) -> list[lsdyna.Part]:
+        return foams.of(self.parts, self.model, self.solids)
 
     @cached_property
     def node_sets(self) -> dict[int, list[int]]:
@@ -274,13 +283,12 @@ def read(archive: Path) -> Car:
 
 def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dict[int, float], *more: str) -> str:
     """`thickness` and `strength` are an experiment's factors by part, `more` what this run adds."""
-    thin = sheets.of(car.parts, car.model, car.shells)
     [control] = [card for card in car.around if card.keyword == "*CONTROL_HOURGLASS"]
-    metal = sheets.cards(thin, car.model, car.shells, control, thickness, strength)
     return native.file(
         RUN,
         MAKERS,
-        metal,
+        sheets.cards(car.sheets, car.model, car.shells, control, thickness, strength),
+        foams.cards(car.foams, car.model, car.solids),
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
@@ -358,8 +366,8 @@ def _accelerometers(car: Car) -> str:
 
 def makers_file(car: Car, going: Going) -> str:
     around = [card for card in car.around if card.keyword.startswith(AROUND) and card is not car.with_itself]
-    thin = sheets.of(car.parts, car.model, car.shells)
-    model = [started(new, going) for card in sheets.without(car.model, thin) if (new := _without(card))]
+    left = lsdyna.without(car.model, [*car.sheets, *car.foams])
+    model = [started(new, going) for card in left if (new := _without(card))]
     first = [card for card in around if card.keyword.startswith("*PARAMETER")]
     rest = [card for card in around if not card.keyword.startswith("*PARAMETER")]
     return lsdyna.write([Card("*KEYWORD"), UNITS, *first, *model, *car.loads, *rest, Card("*END")])

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from real2sim.engines.courant import native
+from real2sim.engines.courant import foams, native
+from real2sim.engines.courant.cards import Card
 from real2sim.engines.courant.obstacle import NUMBER
 
 PLACES = np.array([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [20, 0, 0]], np.float32)  # mm
@@ -168,6 +169,60 @@ def facing(apart: float, speed: float) -> str:
         text += native.shells(number, np.c_[first + np.arange(1, 101), first + corners].tolist())
     text += native.node_group(1, "comes", 2000 + rows.ravel()) + native.start(1, "comes", 1, speed, 0.0)
     return text + native.itself(3, "both", [1, 2], native.Friction(0.2, 0.1, 1e-3))
+
+
+def edge_on(speed: float) -> str:
+    """A stiff sheet that is pushed at `speed`, mm/s, edge on into another in the same plane, whose far side is held."""
+    x, y, corners = [], [], []
+    for number, (begin, beside, along, across) in enumerate(((-203.0, 3.0, 20, 10), (0.0, 0.0, 10, 11))):
+        rows = np.arange((along + 1) * (across + 1)).reshape(along + 1, across + 1) + len(x)
+        gx, gy = np.meshgrid(begin + 10.0 * np.arange(along + 1), beside + 10.0 * np.arange(across + 1), indexing="ij")
+        x, y = [*x, *gx.ravel()], [*y, *gy.ravel()]
+        corners.append(1 + np.stack([rows[:-1, :-1], rows[1:, :-1], rows[1:, 1:], rows[:-1, 1:]], -1).reshape(-1, 4))
+    x, ids = np.array(x), 1 + np.arange(len(x))
+    text = native.nodes(ids, np.c_[x, y, np.zeros(len(x))]) + native.elastic(1, "steel", 7.89e-9, 2e5, 0.3)
+    for number, (its, thick) in enumerate(zip(corners, (0.7, 2.0)), 1):
+        text += native.part(number, "sheet", number, 1) + native.sheet(number, "sheet", thick, 0, 4, 0.04, 1.0)
+        text += native.shells(number, np.c_[10_000 * number + np.arange(len(its)), its].tolist())
+    text += native.node_group(1, "held", ids[x > 99]) + native.fixed(1, "held", 1)
+    text += native.node_group(2, "comes", ids[x < -1]) + native.start(2, "comes", 2, speed, 0.0)
+    text += native.node_group(3, "its last rows", ids[(x < -1) & (x > -8)])
+    text += native.curve(3, "speed", [(0, speed), (1, speed)]) + native.driven(3, "pushed", 3, "X", 3, 1.0)
+    return text + native.itself(7, "both", [1, 2], native.Friction(0.2, 0.1, 1e-3))
+
+
+# --- foam -------------------------------------------------------------------------------------------
+
+HIGH = 80.0  # mm
+# Soft for a while, and then as hard as metal: strain and N/mm^2
+FOAM = [(0, 0), (0.1, 3), (0.4, 100), (0.6, 300), (0.8, 600), (0.9, 4000), (1.0, 40_000)]
+
+
+def pressed(seed: int, speed: float) -> str:
+    """The engine's cards for an uneven block of 64 solids of foam that is pressed flat along x at `speed`, mm/s, and aside with half of that.
+    Beside it lies a plate of steel, whose small elements keep the step as short as that of a car."""
+    side = np.linspace(0, HIGH, 5)
+    x = np.stack(np.meshgrid(side, side, side, indexing="ij"), -1)
+    x[1:-1] += np.random.default_rng(seed).uniform(-7, 7, x[1:-1].shape)
+    k = 1 + np.arange(125).reshape(5, 5, 5)
+    bottom = [k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]]
+    solids = np.stack([*(c[..., :-1].ravel() for c in bottom), *(c[..., 1:].ravel() for c in bottom)], 1)
+    solids = np.c_[1 + np.arange(64), np.full(64, 9), solids]
+    foam = f"{900:10d}{8e-10:10.3e}{20.0:10.1f}{33:10d}{15.0:10.1f}"
+    deck = [
+        Card("*SECTION_SOLID", [f"{90:10d}{2:10d}"]),
+        Card("*MAT_LOW_DENSITY_FOAM", [foam, f"{'':50}{20000.0:10.1f}"]),
+    ]
+    text = native.nodes(k.ravel(), x.reshape(-1, 3)) + native.curve(33, "foam", FOAM)
+    text += foams.cards(foams.of({9: ("foam", 90, 900)}, deck, solids), deck, solids)
+    text += native.node_group(1, "held", k[-1].ravel()) + native.fixed(1, "held", 1)
+    text += native.node_group(2, "pressed", k[0].ravel())
+    for number, (way, share) in enumerate((("X", 1.0), ("Y", 0.5)), 3):
+        text += native.curve(number, way, [(0, share * speed), (1, share * speed)])
+        text += native.driven(number, way, 2, way, number, 1.0)
+    text += native.nodes([201, 202, 203, 204], [[200, 0, 0], [205, 0, 0], [205, 5, 0], [200, 5, 0]])
+    text += native.elastic(2, "steel", 7.89e-9, 2e5, 0.3) + native.part(2, "plate", 2, 2)
+    return text + native.sheet(2, "plate", 1.0, 0, 1, 0.0, 1.0) + native.shells(2, [[100, 201, 202, 203, 204]])
 
 
 # --- a wheel ----------------------------------------------------------------------------------------

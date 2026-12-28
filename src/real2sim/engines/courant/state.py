@@ -19,6 +19,7 @@ NAME = "state.json"
 class State:
     ranks: int  # processes for which the engine cut the car up: its files fit no other number
     spent: list[list[float]]  # hours and cores of each run of the engine so far
+    let_go: int  # nodes that have left the car's contact with itself so far, see `native.NEAREST`
 
     @property
     def runs(self) -> int:

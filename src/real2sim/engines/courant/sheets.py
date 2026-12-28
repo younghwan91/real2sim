@@ -22,14 +22,12 @@ stiffeners inside. `energy_made` ends such a run, and `energy_made_in` names the
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 
 from ...contract import Refused
 from . import cards as lsdyna
 from . import native
-from .cards import Card
+from .cards import Card, Part
 
 BELYTSCHKO_TSAY, FULLY_INTEGRATED = 4, 12  # the engine's own elements that stand for ELFORM 2, and for 9 and 16
 POINTS = {3: 5, 2: 3, 1: 1}  # through the thickness: LS-DYNA's -> the engine's that bend most alike
@@ -39,54 +37,43 @@ GLASS = "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY"
 ELASTIC = "*MAT_ELASTIC"
 
 
-@dataclass(frozen=True)
-class Sheet:
-    part: int
-    title: str
-    section: int
-    material: int
-
-
-def of(parts: dict[int, tuple[str, int, int]], cards: list[Card], shells: np.ndarray) -> list[Sheet]:
+def of(parts: dict[int, tuple[str, int, int]], given: list[Card], shells: np.ndarray) -> list[Part]:
     """The parts of shells that bend."""
-    laws = {lsdyna.ints(card.lines[0][:10])[0]: card.keyword for card in cards if card.keyword.startswith("*MAT")}
-    drawn = np.unique(shells[:, 1]).tolist()
-    return [Sheet(number, *parts[number]) for number in drawn if laws[parts[number][2]] in (PLASTIC, GLASS, ELASTIC)]
+    return lsdyna.made_of(parts, given, shells, (PLASTIC, GLASS, ELASTIC))
 
 
-def cards(sheets: list[Sheet], model: list[Card], shells: np.ndarray, control: Card, thickness: dict[int, float],
+def cards(sheets: list[Part], model: list[Card], shells: np.ndarray, control: Card, thickness: dict[int, float],
           strength: dict[int, float]) -> str:  # fmt: skip
     """Parts, sections, laws and elements. `control`: the deck's hourglass control; the factors are those of an experiment, by part."""
-    sections = {lsdyna.ints(card.lines[0][:10])[0]: card for card in model if card.keyword == "*SECTION_SHELL"}
-    laws = {lsdyna.ints(card.lines[0][:10])[0]: card for card in model if card.keyword.startswith("*MAT")}
+    sections, laws = lsdyna.numbered(model, "*SECTION_SHELL"), lsdyna.numbered(model, "*MAT")
     kind, hold = lsdyna.ints(control.lines[0][:10])[0], lsdyna.number(control.lines[0], 1)
     if kind not in (4, 5):
         raise Refused("other_hourglass_control", f"type {kind}: only the stiff ones, 4 and 5, have their like here")
     order = np.argsort(shells[:, 1], kind="stable")
-    ends = np.searchsorted(shells[order, 1], [[sheet.part, sheet.part + 1] for sheet in sheets])
+    ends = np.searchsorted(shells[order, 1], [[sheet.number, sheet.number + 1] for sheet in sheets])
     text = []
     for sheet, (first, last) in zip(sheets, ends, strict=True):
         law, title = laws[sheet.material], sheet.title
-        text.append(native.part(sheet.part, title, sheet.section, sheet.material))
+        text.append(native.part(sheet.number, title, sheet.section, sheet.material))
         text.append(
-            _section(sheet, sections[sheet.section], law.keyword == ELASTIC, 2 * hold, thickness.get(sheet.part, 1.0))
+            _section(sheet, sections[sheet.section], law.keyword == ELASTIC, 2 * hold, thickness.get(sheet.number, 1.0))
         )
-        text.append(_law(sheet, law, strength.get(sheet.part, 1.0)))
-        text.append(native.shells(sheet.part, shells[order[first:last]][:, [0, 2, 3, 4, 5]].tolist()))
+        text.append(_law(sheet, law, strength.get(sheet.number, 1.0)))
+        text.append(native.shells(sheet.number, shells[order[first:last]][:, [0, 2, 3, 4, 5]].tolist()))
     return "".join(text)
 
 
-def _section(sheet: Sheet, card: Card, elastic: bool, hold: float, factor: float) -> str:
+def _section(sheet: Part, card: Card, elastic: bool, hold: float, factor: float) -> str:
     _, form, shear, points = (lsdyna.number(card.lines[0], k) for k in range(4))
     if form not in (2, 9, 16) or points not in POINTS:
-        raise Refused("unknown_shell", f"part {sheet.part} has shells of type {form:g} with {points:g} points")
+        raise Refused("unknown_shell", f"part {sheet.number} has shells of type {form:g} with {points:g} points")
     mine = BELYTSCHKO_TSAY if form == 2 else FULLY_INTEGRATED
     through = 0 if elastic else POINTS[int(points)]  # what only bends back needs no points
     thick = factor * lsdyna.number(card.lines[1], 0)
     return native.sheet(sheet.section, sheet.title, thick, through, mine, hold if form == 2 else 0.0, shear or 1.0)
 
 
-def _law(sheet: Sheet, card: Card, factor: float) -> str:
+def _law(sheet: Part, card: Card, factor: float) -> str:
     _, density, young, poisson, start, tangent, breaks = (lsdyna.number(card.lines[0], k) for k in range(7))
     if card.keyword == ELASTIC:
         return native.elastic(sheet.material, sheet.title, density, young, poisson)
@@ -96,23 +83,3 @@ def _law(sheet: Sheet, card: Card, factor: float) -> str:
     law = native.plastic(sheet.material, sheet.title, density, young, poisson, start, hardening, rate, power, int(curve), factor,
                          breaks if glass else 0.0)  # fmt: skip
     return law + (native.tears(sheet.material, breaks) if breaks and not glass else "")
-
-
-def without(cards: list[Card], sheets: list[Sheet]) -> list[Card]:
-    """The makers' cards without those that the engine gets in its own format."""
-    parts = {sheet.part for sheet in sheets}
-    gone = {"*SECTION_SHELL": {sheet.section for sheet in sheets}, "*MAT": {sheet.material for sheet in sheets}}
-    return [new for card in cards if (new := _without(card, parts, gone))]
-
-
-def _without(card: Card, parts: set[int], gone: dict[str, set[int]]) -> Card | None:
-    if card.keyword == "*ELEMENT_SHELL":
-        return Card(card.keyword, [line for line in card.lines if line.strip() and int(line[8:16]) not in parts])
-    if card.keyword == "*PART":
-        pairs = zip(card.lines[::2], card.lines[1::2])
-        kept = [line for name, numbers in pairs if int(numbers[:10]) not in parts for line in (name, numbers)]
-        return Card(card.keyword, kept) if kept else None
-    for keyword, numbers in gone.items():
-        if card.keyword.startswith(keyword) and int(card.lines[0][:10]) in numbers:
-            return None
-    return card

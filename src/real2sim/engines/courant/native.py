@@ -6,7 +6,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 STIFFNESS = 0.3  # of the contact of a car with itself, as a share of what the engine takes by itself, see `itself`
-CONTACT = f"TYPE7, stiffness {STIFFNESS}"
+# s: a node leaves that contact when it alone would need a smaller step. What holds a node grows without end as it comes to the middle of a sheet:
+# where the edge of a hood met a windscreen, one node was made heavier by 83 kg in one step
+NEAREST = 5e-7
+CONTACT = f"TYPE7, stiffness {STIFFNESS}, none below {1e6 * NEAREST:g} us"
 
 
 @dataclass(frozen=True)
@@ -165,6 +168,32 @@ def shells(part: int, rows: Iterable[Sequence[int]]) -> str:
         if corners[count]:
             text += "\n".join([f"/{keyword}/{part}", *(whole(*row[: count + 1]) for row in corners[count])]) + "\n"
     return text
+
+
+def solid(number: int, title: str, form: int, strains: int) -> str:
+    """The section of a solid that pushes back before it turns inside out. `strains`: how they are measured, 10 is against the beginning."""
+    none = reals(0, 0, 0, 0, 0)
+    return block(
+        f"/PROP/SOLID/{number}", title, whole(form, strains, 0, 0, 0, 0, 0, 0) + reals(0), none, none, whole(0, 0, 1)
+    )
+
+
+def solids(part: int, rows: Iterable[Sequence[int]]) -> str:
+    """Rows of number and eight nodes."""
+    return "\n".join([f"/BRICK/{part}", *(whole(*row) for row in rows)]) + "\n"
+
+
+def foam(number: int, title: str, density: float, young: float, stiffest: float, cut: float, shape: float, unloading: float,
+         curve: int) -> str:  # fmt: skip
+    """Pressed it bears what a curve says over its strain, each way for itself. Pulled it is as stiff as `young`, and bears no more than `cut`. The
+    engine takes it for no stiffer than `stiffest` when it chooses its step."""
+    law = [
+        reals(density),
+        reals(young, 0) + whole(2, 0) + reals(stiffest, cut),
+        whole(1, 0) + reals(0, shape, unloading, 1),
+        whole(curve) + reals(0, 1),
+    ]
+    return block(f"/MAT/LAW90/{number}", title, *law)
 
 
 def elastic(number: int, title: str, density: float, young: float, poisson: float) -> str:

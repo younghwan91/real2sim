@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from courant_toys import MASS, Tube, facing, rim, tube
+from courant_toys import HIGH, MASS, Tube, edge_on, facing, pressed, rim, tube
 
 from real2sim.car.build import areas, volumes
 from real2sim.car.modules import read
@@ -236,6 +236,34 @@ def test_sheets_that_begin_within_each_other_rest_there_and_do_not_part_faster_t
     print(f"{apart} mm apart: keeps {after[2000.0][-1] / after[2000.0][0]:.2f} of its motion")
     assert after[0.0].max() < 1e-6 * after[2000.0][0]
     assert 0.6 < after[2000.0][-1] / after[2000.0][0] < 1.0
+
+
+def test_a_node_that_comes_edge_on_leaves_the_contact_before_it_gets_too_heavy(tmp_path):
+    """A hood met a windscreen like this. What holds the nodes grows without end, and so does the mass that the step then asks for."""
+    grown = {}
+    for nearest in (0.0, native.NEAREST):
+        folder = tmp_path / f"{nearest}"
+        folder.mkdir()
+        begin(folder, edge_on(13_000.0))
+        solve.orders(folder, 1, 0.003, 1.0, 1.0, 1e-6, 1e-6, nearest)
+        solve.go(folder, 1, 1, 60.0)
+        heavier = read_histories(folder / "runT01").whole["added_mass"]
+        grown[nearest], left = 1e3 * float(heavier.max() - heavier[0]), solve.let_go(folder, 1)
+        print(f"none below {1e6 * nearest} us: {grown[nearest]:.3f} kg heavier, {left} nodes let go")
+    assert grown[0.0] > 100 and grown[native.NEAREST] < 2 and 0 < left < 20
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_foam_that_is_pressed_flat_keeps_its_numbers_and_its_books(tmp_path, seed):
+    """To a tenth of its height. With the element that the engine's reader takes for it the numbers are lost at half of it."""
+    begin(tmp_path, pressed(seed, 15_000.0))
+    solve.orders(tmp_path, 1, 0.9 * HIGH / 15_000.0, 1.0, 1.0, 2e-6, 1e-9)
+    solve.go(tmp_path, 1, 1, 60.0)
+    histories = read_histories(tmp_path / "runT01")
+    energy = histories.whole
+    held = energy["internal"] + energy["kinetic"] + energy["hourglass"]
+    print(f"{energy['external'][-1] / 1e6:.1f} kJ of work, {held[-1] / 1e6:.1f} kJ held")
+    assert not histories.lost and abs(held[-1] / energy["external"][-1] - 1) < 0.05
 
 
 def test_a_warped_rim_turns_without_a_brake(tmp_path):
