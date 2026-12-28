@@ -41,14 +41,18 @@ CPU_PER_CORE_SECOND = 0.0000131
 MEMORY_PER_GIB_SECOND = 0.00000222
 
 
+def per_second(gpu: str, cores: float, mem_gib: float) -> float:
+    """USD for a container of this size."""
+    return GPU_PER_SECOND[gpu] + cores * CPU_PER_CORE_SECOND + mem_gib * MEMORY_PER_GIB_SECOND
+
+
 def _caps(item: str) -> tuple[float, float]:
-    """(total cap, cap for this item) — from docs/spend-caps.json when it exists."""
+    """(total cap, cap for this item) — from docs/spend-caps.json when it exists. `$R2S_SPEND_AT_MOST` is what somebody has allowed for this
+    very item, see core/remote.py."""
     path = LOG.with_name("spend-caps.json")
-    if not path.exists():
-        return CAP_USD, PER_SPIKE_USD
-    caps = json.loads(path.read_text())
+    caps = json.loads(path.read_text()) if path.exists() else {}
     per_item = caps.get("items", {}).get(item, caps.get("per_item_usd", PER_SPIKE_USD))
-    return caps.get("total_usd", CAP_USD), per_item
+    return caps.get("total_usd", CAP_USD), float(os.environ.get("R2S_SPEND_AT_MOST", per_item))
 
 
 def _billed(max_age_s: float = 600) -> dict[str, float]:
@@ -104,7 +108,7 @@ def main() -> None:
         return
 
     if args.command == "add":
-        rate = GPU_PER_SECOND[args.gpu] + args.cores * CPU_PER_CORE_SECOND + args.mem_gib * MEMORY_PER_GIB_SECOND
+        rate = per_second(args.gpu, args.cores, args.mem_gib)
         row = {
             "at": datetime.datetime.now().isoformat(timespec="seconds"),
             "spike": args.spike,
