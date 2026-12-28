@@ -16,12 +16,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from ..contract import Appearance, Camera, Impact, Obstacle, Refused, geom, mesh
-from ..contract.look import Layers, lens
+from ..contract.look import Layers
 from .layers import Effort, Moment, Scene, _crop, _ground, _material, bend, drawn, lamp, optics_of, resized
 from .parts import Part
 
 if TYPE_CHECKING:
     from ..car.look import Worn
+    from .paint import Paint
 
 REACH = 1.5  # m of floor around the car where its shadow and mirror image still count
 SMOOTH = 4  # the light on floor and wall gets so many times fewer rays than the car
@@ -40,28 +41,40 @@ def crash_layers(
     size: tuple[int, int] | None = None,
     per_light: bool = False,
     things_only: bool = False,
+    paint: Paint | None = None,
 ) -> Layers | list[Layers]:
     """The picture `t` s after the first touch. `samples`, `size`, `per_light` and `things_only` as in `layers`. `quick`: with a denoiser in a
-    hurry. Runs in the image `render`."""
-    skin, eye = worn.skin, camera if size is None else resized(camera, size)
-    materials = [_look_of(f"{CAR}/{group}", look) for group in skin.groups]
-    surfaces = {"obstacle": (_solid(impact.obstacle), np.asarray(impact.obstacle.T_world, float))}
-    if not through_the_floor(eye):
-        surfaces["support"] = _ground(eye), np.eye(4)
-    plate = (
-        np.zeros((*eye.size[::-1], 3), np.float32)
-        if look.plate is None
-        else look.plate / lens(look.camera, look.plate.shape[:2])
-    )
-    lamps = [lamp(light, look.textures) for light in look.lights]
-    p = look.camera
-    scene = scene_of(eye, (_at_rest(worn), materials), {name: (*its, _look_of(name, look)) for name, its in surfaces.items()},
-                     lamps, p.shutter_s, (p.focus_m, p.aperture_m), plate)  # fmt: skip
+    hurry. `paint`: of floor and wall, see `floor_paint`; without it the car mirrors them in the one colour of their material. Runs in the
+    image `render`."""
+    eye, p = camera if size is None else resized(camera, size), look.camera
+    scene = _hall_with(worn, impact, eye, look, paint)
     moves = {CAR: _moved(worn, t, p.shutter_s)}
     crop = _crop(scene, {}, moves=moves, margin=REACH)
     # One seed for all pictures: the light that stands still on floor and wall must not boil
     effort = Effort(samples, max(samples // SMOOTH, 8), quick)
     return drawn(scene, Moment(scene.still, moves=moves), crop, effort, 0, per_light, things_only)
+
+
+def floor_paint(worn: Worn, impact: Impact, camera: Camera, look: Appearance, *, samples: int = 64) -> Paint | None:
+    """What floor and wall are painted with, so that they look under the lamps as in the plate: then the car mirrors the floor that was there.
+    `camera` is that of the plate. None: nothing of the floor is seen."""
+    from .paint import painted
+
+    if look.plate is None or through_the_floor(camera):
+        return None
+    return painted(
+        lambda paint: _hall_with(worn, impact, camera, look, paint), camera, look, max(samples // SMOOTH, 8)
+    )[0]
+
+
+def _hall_with(worn: Worn, impact: Impact, eye: Camera, look: Appearance, paint: Paint | None) -> Scene:
+    materials = [_look_of(f"{CAR}/{group}", look) for group in worn.skin.groups]
+    surfaces = {"obstacle": (_solid(impact.obstacle), np.asarray(impact.obstacle.T_world, float))}
+    if not through_the_floor(eye):
+        surfaces["support"] = _ground(eye), np.eye(4)
+    painted_as = {name: (*its, _look_of(name, look)) for name, its in surfaces.items()}
+    p, lamps = look.camera, [lamp(light, look.textures) for light in look.lights]
+    return scene_of(eye, (_at_rest(worn), materials), painted_as, lamps, p.shutter_s, (p.focus_m, p.aperture_m), paint)
 
 
 def through_the_floor(camera: Camera) -> bool:
@@ -75,23 +88,23 @@ def scene_of(
     lamps: list[dict[str, Any]],
     shutter_s: float,
     focus: tuple[float | None, float] = (None, 0.0),
-    plate: np.ndarray | None = None,
+    paint: Paint | None = None,
 ) -> Scene:
-    """A car whose every vertex moves, with its materials, and what stands still: its shape, its pose (4, 4) and its material."""
+    """A car whose every vertex moves, with its materials, and what stands still: its shape, its pose (4, 4) and its material, or `paint`."""
     parts = [{"name": CAR, "body": CAR, "plate": False, "soft": False, "mesh": car[0], "material": car[1]}]
     still = {}
     for name, (shape, T, material) in surfaces.items():
         parts.append({"name": name, "body": name, "plate": True, "soft": False, "mesh": shape, "material": material})
         still[name] = T[None, :3, 3], geom.mat_to_quat(T[:3, :3])[None]
-    optics = optics_of(camera)
+    optics, (eye, pictures) = optics_of(camera), paint.seen_from(camera) if paint else (camera, None)
     more = {
         "focus_m": focus[0],
         "aperture_m": focus[1],
         "bend": bend(camera),
         "shutter_share": 1.0 if shutter_s else None,
     }
-    light = np.zeros((1, 1, 3), np.float32) if plate is None else plate.astype(np.float32)
-    return Scene(camera, optics | more, optics, parts, {}, lamps, still, light, None, None)
+    nothing_glows = np.zeros((1, 1, 3), np.float32)
+    return Scene(camera, optics | more, optics_of(eye), parts, {}, lamps, still, nothing_glows, pictures, None)
 
 
 def solid(obstacle: Obstacle) -> mesh.Mesh:

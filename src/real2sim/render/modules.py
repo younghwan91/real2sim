@@ -233,12 +233,13 @@ def crash_frames(job: Job) -> None:
 
 def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     from ..car.look import Worn
-    from .crash import crash_layers
+    from .crash import crash_layers, floor_paint
 
     began = time.perf_counter()
     skin, course, impact, camera, look = (job.load(name) for name in job.module.inputs)
     worn, pictures = Worn(skin, course), []
     want = {name: job.params[name] for name in ("samples", "quick")}
+    want["paint"] = floor_paint(worn, impact, camera, look, samples=job.params["samples"])
     for n in numbers:
         now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
