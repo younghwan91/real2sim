@@ -138,6 +138,19 @@ def test_a_menu_is_walked_through_with_the_keys(page: Page) -> None:
     expect(page.locator("[aria-live=polite]")).to_have_text("Taken away.")
 
 
+def test_a_word_about_what_was_done_goes_by_itself_but_not_while_one_reads_it(page: Page) -> None:
+    page.clock.install()
+    page.goto("/ui")
+    page.locator(".spend", has_text="Free").get_by_role("button").click()
+    strip = page.locator(".toast", has_text="Started.")
+    strip.hover()
+    page.clock.run_for(20_000)
+    expect(strip).to_be_visible()
+    page.mouse.move(5, 5)
+    page.clock.run_for(7_000)
+    expect(strip).to_have_count(0)
+
+
 def test_a_dialog_closes_by_key_by_back_and_beside_it(page: Page) -> None:
     page.goto("/ui")
     opener = page.get_by_role("button", name="Dialog")

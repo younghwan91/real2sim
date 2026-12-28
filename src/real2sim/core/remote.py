@@ -10,18 +10,22 @@ A small artifact travels inside the call. A large one goes through the volume `r
 content, once, whoever needs it. `/cache` in every container is the volume `r2s-cache`, for model weights.
 
 What a step used is written to the project's spend log under `$R2S_SPEND` (default `pipeline-run`), and nothing starts
-once the cap of that item is reached. When the account itself is at its limit, `AccountClosed` ends the run: every further
-call would be refused as well. `modal` is imported inside the functions: most uses of the runner never need it.
+once the cap of that item is reached. `$R2S_SPEND_AT_MOST` is the most that all steps of this process may cost together: with it
+no step gets more time than what is left can pay for. When the account itself is at its limit, `AccountClosed` ends the run: every
+further call would be refused as well. `modal` is imported inside the functions: most uses of the runner never need it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import io
+import math
 import os
 import pickle
 import re
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -29,7 +33,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -42,7 +46,10 @@ from .store import HOLDOUT, PACKAGE, content_key, is_source
 INLINE = 4 * 2**20  # bytes: up to this size an artifact travels inside the call
 LOG = 2**20  # characters of a step's output that come back, counted from its end
 AROUND = 7.0  # s a container is billed for around its work: it starts, and waits a little before it goes
+SPARE, SPARE_CAPPED = 300, 30  # s until Modal ends a container that hangs, after the time limit of its module
 GPUS_AT_ONCE = 4  # containers of one kind, so that one run leaves GPUs to the others
+CAP = "R2S_SPEND_AT_MOST"  # USD
+LEAST = 30  # s; a step for which less is left is not started
 SPEND = PROJECT / "scripts" / "research" / "spend.py"
 UNPACKED = Path("/tmp/r2s-inputs")  # in a container: the inputs of its calls, by content key
 
@@ -54,6 +61,9 @@ Use = tuple[dict[str, Any], str, float]  # runtime of a call, its container, sec
 _apps: dict[tuple[str, str], Future] = {}
 _lock = threading.Lock()
 _stored: set[str] = set()  # content keys known to be on the volume
+_room = threading.Condition()  # for the two below
+_booked: list[float] = []  # USD of the calls of this process that are over
+_promised: dict[object, float] = {}  # USD that each call can cost at most that is still on its way
 
 
 class AccountClosed(RuntimeError):
@@ -134,27 +144,84 @@ def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
     apps = [start(asked, job["python"]) for asked in (runtime, items)]  # one and the same when the image is
     inputs = send({name: (Path(path), job["input_keys"][name]) for name, path in job["inputs"].items()})
     function, item = apps[0].result()[1]["step"], apps[1].result()[1]["item"]
-    began = time.monotonic()
-    try:
-        result = _sized(function, runtime).remote(job | {"item": item.object_id}, inputs)
-    except BaseException as error:  # its container is lost or the run was interrupted, and nobody says what was used
-        if not CLOSED.search(str(error)):
-            _record([(job["runtime"], "lost", time.monotonic() - began)], job["module"])
-        raise
-    log.write_text(result.pop("log"))
-    result["cost_usd"] = _record(result.pop("used"), job["module"])
+    with _within_the_cap(job) as call:
+        if not call["capped"] or items != runtime:  # with a cap, only those containers that were counted
+            call["item"] = item.object_id
+        began = time.monotonic()
+        try:
+            result = _sized(function, Runtime(**call["runtime"]), call["capped"]).remote(call, inputs)
+        except BaseException as error:
+            # its container is lost or the run was interrupted, and nobody says what was used
+            if not CLOSED.search(str(error)):
+                _record([(job["runtime"], "lost", time.monotonic() - began)], job["module"])
+            raise
+        log.write_text(result.pop("log"))
+        call["cost_usd"] = result["cost_usd"] = _record(result.pop("used"), job["module"])
     outputs = result.pop("outputs", {})
     receive({folder / "out" / name: parcel for name, parcel in outputs.items()})
     _stored.update(key for key, packed in outputs.values() if packed is None)
     return result
 
 
-def _sized(function: Any, runtime: Runtime) -> Any:
+@contextlib.contextmanager
+def _within_the_cap(job: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """The job, with time limits so short that it cannot cost more than is left of `$R2S_SPEND_AT_MOST`. Steps start side by side, and what
+    the others can still cost counts as spent; one that would get less time because of them waits, because they mostly need less."""
+    if (cap := os.environ.get(CAP)) is None:
+        yield job | {"capped": False}
+        return
+    runtime, items, mine = job["runtime"], job["items"], object()
+
+    def time_left() -> int:
+        left = float(cap) - sum(_booked) - sum(_promised.values())
+        return min(runtime["timeout_s"], math.floor(left / _rate(runtime, items) - AROUND - SPARE_CAPPED))
+
+    with _room:
+        while (seconds := time_left()) < runtime["timeout_s"] and _promised:
+            _room.wait()
+        if seconds < LEAST:
+            spent = f"{sum(_booked):.2f} of {float(cap):.2f} USD are spent"
+            raise RuntimeError(f"not started: STOP: {spent}, too little is left for this step")
+        _promised[mine] = at_most(runtime, items, seconds)
+    call = job | {"capped": True, "runtime": runtime | {"timeout_s": seconds}}
+    call["items"] = items | {"timeout_s": min(items["timeout_s"], seconds)}
+    try:
+        yield call
+    finally:
+        with _room:
+            most = _promised.pop(mine)
+            _booked.append(call.get("cost_usd", most))  # a call that was lost may have used all of it
+            _room.notify_all()
+
+
+def at_most(runtime: dict[str, Any], items: dict[str, Any], seconds: float) -> float:
+    """USD that a step can cost whose module may take so many seconds, with the containers of its items. Not in it: the first build of an
+    image, storage, and a container that takes longer than usual to come up."""
+    return _rate(runtime, items) * (seconds + AROUND + SPARE_CAPPED)
+
+
+def _rate(runtime: dict[str, Any], items: dict[str, Any]) -> float:
+    """USD a second for all that a step can rent at once. `items` like `runtime`: it has no others."""
+    return price(runtime) + (GPUS_AT_ONCE * price(items) if items != runtime else 0)
+
+
+def price(runtime: dict[str, Any]) -> float:
+    """USD a second for a container."""
+    return _prices()["per_second"](runtime["gpu"] or "none", runtime["cpu"], runtime["memory_gb"])
+
+
+@functools.cache
+def _prices() -> dict[str, Any]:
+    return runpy.run_path(str(SPEND))
+
+
+def _sized(function: Any, runtime: Runtime, capped: bool = False) -> Any:
     """The Modal function with what the runtime asks for. The cores are also the limit, so cost follows from time."""
-    gpu = {"gpu": runtime.gpu, "max_containers": GPUS_AT_ONCE} if runtime.gpu else {}
+    gpu = {"gpu": runtime.gpu} if runtime.gpu else {}
+    few = {"max_containers": GPUS_AT_ONCE} if runtime.gpu or capped else {}
     # `step` keeps the module's own time limit; this one is for a container that hangs.
-    limits = {"cpu": (runtime.cpu, runtime.cpu), "timeout": runtime.timeout_s + 300}
-    return function.with_options(**limits, memory=int(runtime.memory_gb * 1024), **gpu)
+    limits = {"cpu": (runtime.cpu, runtime.cpu), "timeout": runtime.timeout_s + (SPARE_CAPPED if capped else SPARE)}
+    return function.with_options(**limits, memory=int(runtime.memory_gb * 1024), **gpu, **few)
 
 
 def _record(used: Sequence[Use], module: str) -> float:
@@ -276,7 +343,7 @@ def spread(job: dict[str, Any]) -> list[Use]:
     def spread_map(self: Job, fn: Callable[[Job, Any], Any], items: Sequence[Any]) -> list[Any]:
         import modal
 
-        function = _sized(modal.Function.from_id(job["item"]), Runtime(**job["items"]))
+        function = _sized(modal.Function.from_id(job["item"]), Runtime(**job["items"]), job.get("capped", False))
         artifacts = {name: (path, job["input_keys"][name]) for name, path in self.inputs.items()}
         inputs = send(artifacts, INLINE // max(1, len(items)))
         part = job | {"runtime": job["items"]}

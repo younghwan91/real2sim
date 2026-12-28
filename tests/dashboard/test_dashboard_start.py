@@ -17,6 +17,8 @@ import made_up_run
 import pytest
 from starlette.testclient import TestClient
 
+from real2sim.core import discover
+from real2sim.core.recipe import load
 from real2sim.dashboard import app, jobs, kept, libraries, scenes, serve
 from real2sim.synth.truth import Truth
 
@@ -38,13 +40,18 @@ def test_who_starts_for_the_first_time_finds_a_scene_on_its_way(
 ) -> None:
     started = []
     monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
-    monkeypatch.setattr(jobs, "start", lambda runs, body: started.append(body))
+    monkeypatch.setattr(jobs, "begin", lambda runs, recipe, most, more: started.append((recipe, most, more)))
     asyncio.run(app.first_scene())
-    assert started == [{"scene": "offline"}]
+    [(recipe, most, (_, size, _, last))] = started
+    discover.discover()
+    steps = load(recipe, None, [size], last).steps
+    assert most is None and all(step.runtime.where == "local" for step in steps.values())
+    assert steps["truth"].params["size"] == [960, 540], "the first film that somebody sees fills a stage"
+    assert {"film", "roll", "frames", "compare"} <= set(steps) and "truth2" not in steps
 
 
 def test_who_has_a_scene_gets_no_other(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs, "start", lambda runs, body: pytest.fail("a scene was there"))
+    monkeypatch.setattr(jobs, "begin", lambda *_, **__: pytest.fail("a scene was there"))
     asyncio.run(app.first_scene())
 
 
