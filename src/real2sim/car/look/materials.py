@@ -25,8 +25,8 @@ STOCK = {
     "cracked_glass": Material([0.55, 0.60, 0.60], roughness=0.3),
     "frit": Material(GREY(0.003), roughness=0.5, coat=1.0, coat_roughness=0.0),
     "lamp_cover": Material(clear=GREY(0.92), roughness=0.0),
-    "lamp_amber": Material(clear=[0.9, 0.32, 0.05], roughness=0.0),
     "lamp_body": Material([0.52, 0.52, 0.53], roughness=0.35, metallic=0.25),
+    "sticker_lamp": Material(GREY(0.6), roughness=0.5, ior=1.0, coat=0.3, coat_roughness=0.0),  # what a lens shows, as a picture on it
     "lamp_rear": Material([0.3, 0.02, 0.02], roughness=0.3, coat=1.0),
     "tyre": Material(GREY(0.002), roughness=0.9, ior=1.0),
     "rim": Material(GREY(0.004), roughness=0.6, ior=1.1, coat=0.35, coat_roughness=0.12),

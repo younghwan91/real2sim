@@ -15,7 +15,7 @@ from ...contract import Appearance, Camera, Clip, Course, Impact, Job, Refused, 
         "left_out": [],  # parts of the model that this car does not have, such as windows that were let down
         "sprayed": [],  # {color, parts}: what was painted for the test, by patterns of the makers' names
         "wheels": [],  # {part, holes, nuts}: steel wheels with their holes, see `fittings.turn_out`
-        "areas": [],  # {side, points, material, on}: black film, tape, the amber part of a lamp, see `outside.cover`
+        "areas": [],  # {side, points, material, on}: black film, tape, see `outside.cover`
         "stickers": [],  # see `outside.stick`
         "pieces": [],  # {kind, foot, ...}: what the model leaves out, see `fittings.MAKE`
     },

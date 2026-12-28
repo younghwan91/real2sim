@@ -31,8 +31,6 @@ areas = [
   { material = "black", side = "right", points = [[-2.279, 1.358], [-2.206, 1.357], [-2.169, 0.976], [-2.2475, 0.986]] },
   { material = "black_plastic", side = "right", points = [[-1.3, 1.098], [-1.214, 1.092], [-1.163, 0.958], [-1.16, 0.901], [-1.3, 0.91]] },
   { material = "black_plastic", side = "right", points = [[-1.168, 0.97], [-1.15, 0.96], [-1.079, 0.948], [-1.094, 0.926], [-1.155, 0.902], [-1.168, 0.901]] },
-  { material = "lamp_amber", on = ["lamp_cover"], side = "right", points = [[-0.5, 0.741], [-0.283, 0.701], [-0.225, 0.682], [-0.225, 0.62], [-0.5, 0.62]] },
-  { material = "lamp_amber", on = ["lamp_cover"], side = "left", points = [[-0.5, 0.741], [-0.283, 0.701], [-0.225, 0.682], [-0.225, 0.62], [-0.5, 0.62]] },
   { side = "right", material = "silver", points = [[-3.59, 1.045], [-3.515, 1.091], [-3.5, 1.063], [-3.575, 1.027]] },
   { side = "right", material = "silver", points = [[-3.858, 0.997], [-3.748, 1.05], [-3.713, 1.012], [-3.831, 0.962]] },
   { side = "right", material = "silver", points = [[-3.748, 1.05], [-3.638, 1.097], [-3.602, 1.062], [-3.713, 1.012]] },
@@ -40,6 +38,8 @@ areas = [
 ]
 
 stickers = [
+  { picture = "lamp", on = ["lamp_cover"], side = "right", outline = "strip", places = [[-0.397, 0.738]], size = [0.42, 0.22] },
+  { picture = "lamp", on = ["lamp_cover"], side = "left", mirrored = true, outline = "strip", places = [[-0.397, 0.738]], size = [0.42, 0.22] },
   { picture = "tape", side = "right", outline = "strip", places = [[-2.246, 0.7585]], size = [3.3, 0.0254] },
   { picture = "target", side = "right", outline = "disc", places = [[-3.8065, 0.7505], [-3.5052, 0.7574], [-3.2014, 0.7599], [-2.8962, 0.7605], [-2.5928, 0.7614], [-2.2885, 0.761], [-1.9839, 0.7589], [-1.6803, 0.7582], [-1.3744, 0.7566], [-1.0682, 0.7563], [-0.7686, 0.76]], size = 0.127 },
   { picture = "target", side = "right", outline = "disc", places = [[-2.9236, 0.2625], [-2.046, 0.255], [-1.1644, 0.2429], [-3.1691, 1.2974]], size = 0.076, turn = 15 },
