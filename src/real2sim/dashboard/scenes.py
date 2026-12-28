@@ -7,9 +7,11 @@ What is said about a scene is in `about`.
 
 from __future__ import annotations
 
+import datetime
 import functools
 import json
 import logging
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -139,7 +141,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": _title(folder, card["recipe"])}
+    return card and card | {"title": _title(folder, card["recipe"]) if card["known"] else _trial(card)}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -235,15 +237,24 @@ def _progress(folder: Path) -> Record | None:
 
 
 def _went_wrong(folder: Path) -> bool:
-    """Whether a job ended without a scene, and nobody wanted it so."""
-    if not (job := _note(folder, "job.json")) or _note(folder, "stopped.json").get("why") == "person":
-        return False
-    return job.get("draft") is None or _given(folder) is not None
+    """Whether a job ended without a scene, and nobody wanted it so. That of a draft is not told here: the draft says it, and one can go on
+    with that."""
+    job = _note(folder, "job.json")
+    return bool(job) and job.get("draft") is None and _note(folder, "stopped.json").get("why") != "person"
 
 
 def _title(folder: Path, recipe: str) -> dict[str, str]:
-    words = recipe.replace("-", " ").replace("_", " ").capitalize()
+    words = re.sub("[-_]", " ", recipe).capitalize()
     return _given(folder) or TITLES.get(recipe) or {"en": words, "ko": words}
+
+
+def _trial(card: Record) -> dict[str, str]:
+    """A run that the project made for itself. The name of its recipe says something only to whoever wrote it, so the day stands beside it."""
+    then, name = datetime.datetime.fromisoformat(card["made"]).astimezone(), re.sub("[-_]", " ", card["recipe"])
+    return {
+        "en": f"Trial “{name}”, {then.day} {then:%B}, {then:%H:%M}",
+        "ko": f"시험 ‘{name}’, {then.month}월 {then.day}일 {then:%H:%M}",
+    }
 
 
 def _given(folder: Path) -> dict[str, str] | None:

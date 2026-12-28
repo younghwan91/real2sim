@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -87,7 +88,7 @@ def test_the_second_take_is_nobodys_scene(page: TestClient, another) -> None:
     }
     (folder / "run.json").write_text(json.dumps(record))
     film = page.get("/api/scenes/both-20261228T020000.000Z").json()
-    assert film["title"]["en"] == "Both"
+    assert film["recipe"] == "both"
 
 
 def test_the_motion_in_the_film_is_that_of_its_own_take(page: TestClient, another, runs: Path) -> None:
@@ -119,10 +120,9 @@ def test_a_card(page: TestClient, another) -> None:
     cards = {card["id"].partition("-")[0]: card for card in shown(page).values()}
     assert {name: card["drawn"] for name, card in cards.items()} == {"drawn": True, "offline": True, "mine": False}
     assert {name: card["known"] for name, card in cards.items()} == {"drawn": False, "offline": True, "mine": False}
-    assert (
-        cards["offline"]["title"] == {"en": "Drawn domino", "ko": "그려서 만든 도미노"}
-        and cards["mine"]["title"]["en"] == "Mine"
-    )
+    assert cards["offline"]["title"] == {"en": "Drawn domino", "ko": "그려서 만든 도미노"} and cards["mine"]["title"][
+        "en"
+    ].startswith("Trial")
     for key in ("preview", "still"):
         assert page.get(cards["offline"][key]).status_code == 200
 
@@ -139,6 +139,19 @@ def begun(runs: Path, job: str, **about: str | None) -> Path:
     }
     (folder / "job.json").write_text(json.dumps(its | about))
     return folder
+
+
+def test_a_trial_of_the_project_says_when_it_was(page: TestClient, another, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its recipe has a name that says something only to whoever wrote it, and one trial looks like the other."""
+    monkeypatch.setenv("TZ", "Asia/Seoul")
+    time.tzset()
+    trial = another("second-far-20261228T160500.000Z")
+    assert shown(page)[trial.name]["title"] == {
+        "en": "Trial \u201csecond far\u201d, 29 December, 01:05",
+        "ko": "시험 \u2018second far\u2019, 12월 29일 01:05",
+    }
+    monkeypatch.undo()
+    time.tzset()
 
 
 def test_what_is_being_made_is_a_card_too(page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,6 +204,7 @@ def test_one_card_that_breaks_is_not_the_whole_list(
 ) -> None:
     """The name of a scene is read from the draft it was made of, and somebody may be changing that right now."""
     mine = another("mine-20261228T030000.000Z", source="clip")
+    begun(runs, mine.name)
 
     def title(name: str) -> None:
         if name == mine.name:
@@ -203,7 +217,10 @@ def test_one_card_that_breaks_is_not_the_whole_list(
     assert list(shown(page)) == [SCENE]
 
 
-def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scene_can_be_called_otherwise_at_any_time(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    begun(runs, SCENE)
     assert shown(page)[SCENE]["title"]["en"] == "Drawn"
     monkeypatch.setattr(drafts, "title", lambda _: {"en": "My cat", "ko": "My cat"})
     assert shown(page)[SCENE]["title"]["en"] == page.get(f"/api/scenes/{SCENE}").json()["title"]["en"] == "My cat"
@@ -214,8 +231,8 @@ def test_what_somebody_stopped_or_forgot_did_not_fail(
 ) -> None:
     (begun(runs, "one-20261228T050000.000Z") / "stopped.json").write_text('{"why": "person"}')
     begun(runs, "two-20261228T050000.000Z", draft="two")
-    monkeypatch.setattr(drafts, "title", lambda _: None)
-    assert list(shown(page)) == [SCENE]
+    monkeypatch.setattr(drafts, "title", lambda _: {"en": "Two", "ko": "둘"})
+    assert list(shown(page)) == [SCENE], "a draft whose run came to nothing says so itself, where one can go on with it"
 
 
 # --- what a scene says -----------------------------------------------------------------------------
