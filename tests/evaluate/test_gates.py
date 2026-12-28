@@ -17,6 +17,9 @@ from real2sim.evaluate.modules import physics, summary
 from real2sim.synth.truth import Truth
 
 FILES = sorted(file.name for file in gates.FOLDER.glob("gates*.toml"))
+SCORED = [
+    file for file in FILES if file != "gates-crash.toml"
+]  # by the modules of this area; the crash has its own exam
 
 
 def sha256(file: str = "gates.toml") -> str:
@@ -108,7 +111,7 @@ def test_a_recipe_may_name_the_gates_of_another_clip(tmp_path: Path, monkeypatch
             judged(tmp_path, metrics, file=name)
 
 
-@pytest.mark.parametrize("file", FILES)
+@pytest.mark.parametrize("file", SCORED)
 def test_every_line_says_where_it_comes_from_and_names_a_number_that_exists(
     file: str, truth_domino: Truth, tmp_path: Path
 ) -> None:
@@ -125,7 +128,7 @@ def test_every_line_says_where_it_comes_from_and_names_a_number_that_exists(
                 assert metric in exists, line
 
 
-@pytest.mark.parametrize("file", [f for f in FILES if "pillow" not in f])
+@pytest.mark.parametrize("file", [f for f in SCORED if "pillow" not in f])
 def test_the_limits_written_in_the_code_are_those_of_the_gates(file: str) -> None:
     limits = {line["metric"]: line["limit"] for line in gates.read(file, sha256(file), ["physics"])}
     assert (limits["physics/before_contact_px"], limits["physics/before_contact_deg"]) == score.MOVED
@@ -185,7 +188,7 @@ def test_a_frozen_file_may_only_grow_at_its_end(file: str, monkeypatch: pytest.M
         return
     added = b'\n[[look]]\nmetric = "look/new"\nop = "<="\nlimit = 1.0\nsource = "later"\n'
     gates.untouched(file, text + added)
-    looser = text.replace(b"limit = 1.5\n", b"limit = 9.5\n", 1)
+    looser = re.sub(rb"(?m)^limit = .*$", b"limit = 9.5", text, count=1)
     assert looser != text
     for spoiled in (looser, text[1:], b"# before\n" + text, text[: len(text) // 2]):
         with pytest.raises(Refused, match="frozen_changed"):
