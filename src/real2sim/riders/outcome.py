@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..contract import Course, Impact, geom
+from ..contract import Course, Impact, Refused, geom
 from . import seen
 from .belt import Strip
 from .compose import Composed
@@ -21,6 +21,7 @@ from .seen import SENSED, Bodies, Fixed, Ribbon, Seen
 
 HIDDEN, DEPTH, OPENS = 0.15, 0.070, 0.003  # its size behind the lid, m that it lies below it, s in which it comes out
 UNDER, SIDE, REACH = 0.004, 0.8, 0.075  # m from belt to shirt, slope of the shirt beside the belt, m that this goes
+TORN = 2.5  # times its length that an edge of the cloth never reaches by a force
 CELL = 0.009  # m, what lies under a belt is no farther than this from one of its corners
 CLOTHES = {"shirt": ("shoulder", "lap"), "shorts": ("lap",)}  # what gives way under which belt
 
@@ -99,7 +100,8 @@ def _shown(
         shoulder, lap, bag = f"belt {m.name} shoulder", f"belt {m.name} lap", f"bag {m.name}"
         cloth[shoulder] = to_the_ring(take(shoulder), m.shoulder, made.carried("pillars", m.shoulder.line[0], row))
         cloth |= {name: take(name) for name in (lap, f"tape {m.name} 1", f"tape {m.name} 2")}
-        cloth[bag] = behind(take(bag), made.carried(m.bag_piece, m.bag_place[:3, 3], row) @ m.bag_place, t, made.gas)
+        whole, _ = mended(take(bag), m.bag.faces, m.bag.x)
+        cloth[bag] = behind(whole, made.carried(m.bag_piece, m.bag_place[:3, 3], row) @ m.bag_place, t, made.gas)
     cabin = {part.piece: made.carried(part.piece, part.x[0], row) for part in parts if isinstance(part, Fixed)}
     return _drawn(parts, members, now, cloth, cabin)
 
@@ -146,6 +148,46 @@ def tears(t: np.ndarray, way: np.ndarray, most: float) -> np.ndarray:
     long = np.linalg.norm(np.diff(way, axis=1), axis=2)
     torn = long > (1 + most) * long[0]
     return np.where(torn.any(0), t[torn.argmax(0)], np.inf)
+
+
+def mended(x: np.ndarray, faces: np.ndarray, sewn: np.ndarray) -> tuple[np.ndarray, int]:
+    """Corners of a bag, those that the engine has lost put back among their neighbours, and how many. It adds up the strain of the cloth step by
+    step: a triangle that was once crushed to nothing lets itself be pulled long without a force ever after, and a corner between such ones flies
+    out of the cloth. `sewn`: (V, 3) the bag as it was cut."""
+    sides = np.unique(
+        np.sort(np.concatenate([faces[:, [k, (k + 1) % faces.shape[1]]] for k in range(faces.shape[1])]), 1), axis=0
+    )
+    a, b = sides[sides[:, 0] != sides[:, 1]].T
+    long = np.linalg.norm(x[a] - x[b], axis=1) > TORN * np.linalg.norm(sewn[a] - sewn[b], axis=1)
+    many = np.bincount(np.r_[a, b], minlength=len(x))
+    lost = np.bincount(np.r_[a[long], b[long]], minlength=len(x)) > many / 2
+    if not lost.any():
+        return x, 0
+    count, x = int(lost.sum()), x.copy()
+    while lost.any():  # from the border inwards
+        ends, others = np.r_[a, b], np.r_[b, a]
+        good = lost[ends] & ~lost[others]
+        near = np.bincount(ends[good], minlength=len(x))
+        now = near > 0
+        if not now.any():
+            break
+        for k in range(3):
+            x[now, k] = np.bincount(ends[good], x[others[good], k], len(x))[now] / near[now]
+        lost &= ~now
+    return x, count
+
+
+def lost(members: list[Member], cloth: dict[str, np.ndarray], went: Went) -> dict[str, int]:
+    """Per rider the most corners of the bag that `mended` had to put back at one time. Refuses a bag that lost more than a few."""
+    made = {}
+    for m in members:
+        way = went.x[:, cloth[f"bag {m.name}"] - 1]
+        made[m.name] = max(mended(x.astype(np.float64), m.bag.faces, m.bag.x)[1] for x in way[::4])
+        if made[m.name] > 0.005 * way.shape[1]:
+            raise Refused(
+                "torn_bag", f"the engine lost {made[m.name]} of {way.shape[1]} corners of the bag of the {m.name}"
+            )
+    return made
 
 
 def to_the_ring(cloth: np.ndarray, before: Strip, pillar: np.ndarray) -> np.ndarray:

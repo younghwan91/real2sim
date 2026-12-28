@@ -82,10 +82,10 @@ def _arm(placed: Placed, side: str, sign: float, hold: np.ndarray | None) -> dic
     wrist_own = JOINTS[f"wrist_{side}"].in_child
     if (
         hold is None
-    ):  # as in the photograph: the upper arm 19 degrees ahead, the forearm 14 below level, the palm on the thigh
+    ):  # as in the photograph: the upper arm 19 degrees ahead, the forearm 14 below level, the palm at the outer side of the thigh
         elbow = shoulder + upper * _unit([np.sin(np.radians(19)), sign * 0.10, -np.cos(np.radians(19))])
-        wrist = elbow + lower * _unit([np.cos(np.radians(14)), -sign * 0.10, -np.sin(np.radians(14))])
-        hand = _frame(-_unit([0.95, -sign * 0.05, -0.32]), np.array([0.0, -sign, -0.35]))
+        wrist = elbow + lower * _unit([np.cos(np.radians(14)), sign * 0.05, -np.sin(np.radians(14))])
+        hand = _frame(-_unit([0.95, sign * 0.03, -0.32]), np.array([0.0, -sign, -0.15]))
     else:
         hand = _frame(
             -_unit([0.97, sign * 0.05, -0.12]), np.array([0.10, -sign, -0.10])

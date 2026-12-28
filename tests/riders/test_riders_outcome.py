@@ -105,3 +105,21 @@ def test_a_tape_is_gone_where_it_has_torn_and_stays_so():
     way = np.stack([before, before + [0, 0, 0.001], torn, before])
     since = outcome.tears(np.array([0, 0.01, 0.02, 0.03]), way, 0.10)
     assert since.tolist() == [np.inf, pytest.approx(0.02), np.inf]
+
+
+def test_a_corner_that_the_engine_has_lost_goes_back_among_its_neighbours():
+    sheet, faces = _sheet()
+    now = sheet * [1.04, 1.04, 1.0]  # cloth under tension
+    lost = now.copy()
+    lost[3000] += [0.0, 0.0, 0.15]
+    lost[[1000, 1001]] += [0.05, 0.1, 0.0]
+    mended, count = outcome.mended(lost, faces, sheet)
+    assert count == 3 and np.abs(mended - now).max() < 0.004
+    same, none = outcome.mended(now, faces, sheet)
+    assert none == 0 and same is now
+
+
+def test_a_fold_is_no_lost_corner():
+    sheet, faces = _sheet()
+    folded = np.stack([np.abs(sheet[:, 0]), sheet[:, 1] * 0.3, 0.002 * np.sin(400 * sheet[:, 0])], 1)
+    assert outcome.mended(folded, faces, sheet)[1] == 0

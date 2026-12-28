@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from real2sim.riders import hybrid3 as h3
-from real2sim.riders import seating
+from real2sim.riders import model, seating
 
 HOLD = (np.array([-1.56, 0.16, 0.95]), np.array([-1.56, 0.47, 0.95]))
 
@@ -61,3 +61,14 @@ def test_the_hands_lie_on_the_thighs_when_there_is_nothing_to_hold():
         R, p = at[f"thigh_{side}"]
         own = R.T @ (at[f"hand_{side}"][1] - p)
         assert -0.17 < own[2] < 0.2 and np.hypot(*own[:2]) < 0.16
+
+
+def test_hands_that_hold_nothing_lie_beside_the_thighs_and_not_in_them():
+    """With contact between them, what lies inside at the start would be caught there."""
+    at = seating.posture(seating.Seated((-1.954, -0.33, 0.546), 20.7, -8.3, -4.0, 21.0, 50.4, 0.274, 0.217, 30.0, None))
+    body = model.body_solid(at)
+    for name in ("hand_r", "hand_l", "forearm_r", "forearm_l"):
+        x, _ = model.surface_of(name, 22.0)
+        R, p = at[name]
+        deep = body(x @ R.T + p)
+        assert 0.002 < deep.min() < 0.03, name  # clear of it, and close to it

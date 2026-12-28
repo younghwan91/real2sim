@@ -124,6 +124,18 @@ def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
     )  # nothing thin that could be pressed through
 
 
+def test_of_an_arm_only_what_is_clear_of_the_seat_touches_it(all_of_it):
+    car, *_, made = all_of_it
+    text = made.text
+    back = car.nodes[car.nodes_of(car.rows("seat_cover_back"))][:, 0].max()
+    start = geom.transform(geom.invert(made.turn), _start(text))
+    for name in ("driver", "passenger"):
+        [group] = re.findall(rf"^/INTER/TYPE7/\d+\n{name} arms on the seat\n *(\d+)", text, re.MULTILINE)
+        block = text.split(f"/GRNOD/NODE/{group}\n")[1].split("\n/")[0].split("\n", 1)[1]
+        its = np.array(block.split(), int)
+        assert len(its) > 100 and (start[its - 1, 0] > back + 0.029).all()
+
+
 def test_nobody_guesses_how_they_sat(all_of_it):
     with pytest.raises(Refused, match="not_seated"):
         crew(all_of_it[0], {"driver": toys.SEATED["driver"]}, Numbers())
@@ -196,6 +208,7 @@ def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_pat
         and ride.told == told.plain()
         and ride.settings["fires_s"] == pytest.approx(0.0077, abs=1e-3)
     )
+    assert ran.notes["lost_corners"] == {"driver": 0, "passenger": 0}
     assert ran.notes["fires_ms"] > 0 and ran.notes["stands_off_mm"] < 1
     off = np.linalg.norm(ride.nodes(0.004) - toys.moved(riders.nodes.astype(float), told, 0.004), axis=1)
     assert off.max() < 1.5e-3

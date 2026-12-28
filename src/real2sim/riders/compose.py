@@ -8,11 +8,14 @@ import numpy as np
 
 from ..contract import Course, Impact, Refused, Structure, geom
 from . import cabin
-from .cabin import Piece
+from .cabin import Piece, Surface
 from .crew import Member
 from .model import Handles, Model, Rider, body_solid, fires, pressed_away
 from .numbers import Numbers
 
+ARMS_CLEAR = (
+    0.030  # m before the seat back: what of an arm begins nearer, or beside the cushion, would be caught in its foam
+)
 LOOSE = 0.015  # m that a corner of the cabin may be off the big run's own node before more pieces carry it
 NAMES = ["dashboard", "wheel", "windscreen", "door right", "door left", "pillars", "floor", "rails right", "rails left"]
 
@@ -85,13 +88,16 @@ def compose(
     for r in riders:
         model.rider(r)
     for member, rider in zip(members, riders):
-        _held(model, member, rider, pieces, made.turn)
+        seat = surfaces["seat left" if rider.side > 0 else "seat right"]
+        _held(model, member, rider, pieces, seat, made.turn)
         _bagged(model, member, rider, folded[member.name], made.turn)
     made.text, made.handles = model.finish(), model.handles
     return made
 
 
-def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], turned: np.ndarray) -> None:
+def _held(
+    model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], seat: Surface, turned: np.ndarray
+) -> None:
     n, side = model.n, "left" if rider.side > 0 else "right"
     shoulder, lap = (strip.moved(turned) for strip in (member.shoulder, member.lap))
     pillar, rails = nearest(pieces, "pillars", shoulder.line[0]), nearest(pieces, f"rails {side}", shoulder.line[-1])
@@ -109,7 +115,8 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
     model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m)
     model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3)
     arms = of("arm", "forearm", "hand")
-    model.against(f"{rider.name} arms on the seat", arms, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m)
+    clear = arms[_before(model.places(arms), seat.x) > ARMS_CLEAR]
+    model.against(f"{rider.name} arms on the seat", clear, [seat.name], ARMS_CLEAR, 0.4, 20 * n.cushion_n_m)
     model.on_itself(rider)
     model.beside(f"{rider.name} arms", rider, ("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 2e4)
     model.beside(f"{rider.name} head", rider, ("head",), ["wheel", "dashboard", "windscreen"], 0.015, 3e4)
@@ -144,6 +151,16 @@ def _bagged(model: Model, member: Member, rider: Rider, folded: np.ndarray, turn
 def _placed(member: Member, turned: np.ndarray) -> dict:
     R = turned[:3, :3]
     return {name: (R @ Q, R @ p) for name, (Q, p) in member.at.items()}
+
+
+def _before(x: np.ndarray, seat: np.ndarray, beside: float = 0.04) -> np.ndarray:
+    """(N,) m by which each place lies ahead of the foremost corner of a seat at its height and side; behind nothing it is as far as one likes."""
+    return np.array(
+        [
+            its[0] - max((q[0] for q in seat[np.abs(seat[:, 1:] - its[1:]).max(1) < beside]), default=-np.inf)
+            for its in x
+        ]
+    )
 
 
 def nearest(pieces: dict[str, Piece], name: str, place: np.ndarray) -> Piece:

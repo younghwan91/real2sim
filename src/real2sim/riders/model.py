@@ -347,16 +347,20 @@ class Model:
     def straps(self, who: str, between: np.ndarray, length: float) -> None:
         """Inside a bag, from its foot to a ring on its front: each corner pulls once it is farther than the strap is long."""
         d, ids = self.deck, self.handles.cloth[f"bag {who}"]
-        x = np.concatenate(d.places)[ids - 1]
+        x = self.places(ids)
         for a, b in between:
             begin = float(np.linalg.norm(x[a] - x[b]))
             prop = d.add("/PROP/TYPE4", "strap", *_pull_only(d, 2e3, 1e4, 0.5, length - begin))
             d.part("strap", prop, 0, ids[[[a, b]]])
 
+    def places(self, nodes: np.ndarray) -> np.ndarray:
+        """(N, 3) m, where nodes begin."""
+        return np.concatenate(self.deck.places)[nodes - 1]
+
     def tape(self, name: str, roof: np.ndarray, corner: int, piece: str) -> None:
         """Paper tape from the roof, where a piece of the cabin holds it, to a corner of a belt. It pulls until it tears, and pushes nothing."""
         d, n = self.deck, self.n
-        way = np.linspace(roof, np.concatenate(d.places)[corner - 1], TAPE_CELLS + 1)
+        way = np.linspace(roof, self.places(np.array([corner]))[0], TAPE_CELLS + 1)
         ids = np.r_[d.nodes(way[:-1]), corner]
         long = _length(way) / TAPE_CELLS
         spring = _pull_only(d, n.tape / long, n.tape, 0.02, tears=n.tape_tears * long, kg=n.tape_kg_per_m * long)
