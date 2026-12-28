@@ -94,6 +94,14 @@ def test_a_wall_on_one_side_presses_that_side_and_turns_the_car(car: Structure) 
     assert left[np.argmin(car.nodes[:, 0]), 1] < -0.02, "its tail goes to the other side"
 
 
+def test_no_wheel_of_a_carried_car_turns(car: Structure) -> None:
+    tyre, shapes = part(car, "tirerearleft"), []
+    for comes in ("carried", "rolling"):
+        x = Crash(car, told(comes=comes)).nodes(0.03)[tyre]
+        shapes.append(np.abs((x - x.mean(0)) - (car.nodes[tyre] - car.nodes[tyre].mean(0))).max())
+    assert shapes[0] < 0.02 and shapes[1] > 0.2  # 0.02: the tail lifts and the car leans
+
+
 def test_a_stronger_front_gives_way_less(car: Structure) -> None:
     weak, strong = (Crash(car, told(change={"yield:front rails": f})) for f in (1.0, 1.5))
     assert strong.crush(1.0) < 0.9 * weak.crush(1.0) and strong.pulse < weak.pulse

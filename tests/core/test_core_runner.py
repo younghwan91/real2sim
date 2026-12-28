@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -251,6 +252,15 @@ def test_the_time_limit_of_a_container_does_not_hold_here(run: Callable[..., dic
     text = '[steps.long]\nuse = "toy.wait"\nparams.seconds = 1.5\nruntime = { where = "%s", timeout_s = 1 }\n'
     assert states(run(text % "local", local=True)) == {"long": "failed"}
     assert states(run(text % "modal", local=True)) == {"long": "done"}
+
+
+def test_a_step_knows_when_it_will_be_stopped(run: Callable[..., dict]) -> None:
+    """One that computes for hours ends in time by itself and hands out what it has."""
+    text = '[steps.long]\nuse = "toy.wait"\nparams = { seconds = 0.0, id = %d }\nruntime = { where = "%s", timeout_s = 60 }\n'
+    began = time.time()
+    limited = run(text % (0, "local"))["steps"]["long"]["notes"]
+    assert began + 60 <= float(limited["ends_at"]) <= time.time() + 60
+    assert run(text % (1, "modal"), local=True)["steps"]["long"]["notes"]["ends_at"] is None
 
 
 def test_an_interruption_stops_the_steps(run: Callable[..., dict], tmp_path: Path) -> None:

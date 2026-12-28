@@ -35,15 +35,17 @@ def mock(job: Job) -> None:
 
 @module(
     "crash.placed",
-    inputs={"course": Course, "structure": Structure, "impact": Impact},
+    inputs={"course": Course, "structure": Structure, "impact": Impact, "within": Course},
+    optional=("within",),
     outputs={"course": Course},
     runtime=Runtime(cpu=1.0, memory_gb=6.0),
 )
 def place(job: Job) -> None:
-    """A course that an engine has computed before, in the world of this film. That of another car, obstacle or speed is refused."""
+    """A course that an engine has computed before, in the world of this film. That of another car, obstacle or speed is refused. For the course
+    of those who ride in a car `within` is that of the car, as it was before it was placed."""
     from .published import placed
 
-    made, fit = placed(*(job.load(name) for name in ("course", "structure", "impact")))
+    made, fit = placed(*(job.load(name) for name in job.module.inputs))
     job.save("course", made)
     job.note(origin=made.origin, **{name: round(value, 3) for name, value in fit.items()})
     if made.terms:
