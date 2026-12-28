@@ -270,6 +270,7 @@ export default {
     works: "What works today",
     stays: "Your video stays on this computer. Only when you start making the scene does it go to the computers that are rented for that.",
     begun: "Not finished yet",
+    useless: "Cannot be used",
     forget: "Forget {name}",
     forget_title: "Forget {name}?",
     forget_what: "The copy of the video and your answers are deleted. The video itself stays where it was.",

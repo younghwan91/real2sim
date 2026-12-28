@@ -12,6 +12,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import resource
 import shutil
 import sys
 import tomllib
@@ -42,6 +43,8 @@ SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ing
 CORES = 4  # so that the computer stays usable meanwhile
 LONG_S = 12.0  # of a longer film only the part is used in which something happens
 LONGEST_S = 180.0
+MOST_BYTES = 8 * 2**30  # of memory; a film of twelve seconds with 60 pictures each takes half of it
+BROKE = {"stage": "over", "refused": {"code": "look_broke", "detail": "", "of": "film"}}
 EXPOSURE_S, READOUT_S = 1 / 60, 0.02  # what a phone does indoors, a guess: nothing in the file says it
 PAGE_CRF = 20  # of the film that the page shows while somebody looks for a moment
 EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is the best guess
@@ -264,8 +267,14 @@ def write_picture(file: Path, picture: np.ndarray) -> None:
 
 
 def main(folder: Path) -> None:
+    """What breaks it, such as a file that is not what it says, is an answer as well."""
     os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-CORES:])
-    look(folder)
+    resource.setrlimit(resource.RLIMIT_DATA, (MOST_BYTES, MOST_BYTES))
+    try:
+        look(folder)
+    except BaseException:
+        write(folder / "found.json", read(folder / "found.json", {"pieces": []}) | BROKE)
+        raise
 
 
 if __name__ == "__main__":

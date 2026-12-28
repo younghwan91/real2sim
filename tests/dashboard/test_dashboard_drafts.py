@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import os
 import shutil
 import subprocess
+import threading
+import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import filmed
+import httpx2 as httpx
 import made_up_draft
 import numpy as np
 import pytest
@@ -22,7 +27,7 @@ from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
 from real2sim.core.store import digest
 from real2sim.dashboard import drafts
-from real2sim.dashboard.drafts import draft, film, look
+from real2sim.dashboard.drafts import draft, film, look, looking
 from real2sim.intake.event import Event
 from real2sim.synth.truth import Truth
 
@@ -50,8 +55,7 @@ def test_a_video_is_looked_at_in_a_process_of_its_own(page: TestClient, video: P
 def test_the_page_can_ask_at_any_moment_of_the_first_look(page: TestClient, video: Path, monkeypatch) -> None:
     answers = []
 
-    def looked_at(folder: Path) -> None:
-        monkeypatch.setitem(drafts._looks, folder.name, SimpleNamespace(poll=lambda: None))
+    def looked_at(folder: Path, lock: int) -> int:
         for module, name in (
             (look, "write"),
             (look.film, "first_picture"),
@@ -60,6 +64,7 @@ def test_the_page_can_ask_at_any_moment_of_the_first_look(page: TestClient, vide
         ):
             monkeypatch.setattr(module, name, then_ask(getattr(module, name), folder.name))
         look.look(folder)
+        return made_up_draft.NOBODY
 
     def then_ask(does, draft_id: str):
         def done(*args, **more):
@@ -69,7 +74,7 @@ def test_the_page_can_ask_at_any_moment_of_the_first_look(page: TestClient, vide
 
         return done
 
-    monkeypatch.setattr(drafts, "_look", looked_at)
+    monkeypatch.setattr(looking, "start", looked_at)
     filmed.upload(page, video)
     assert len(answers) > 8 and {answer.status_code for answer in answers} == {200}
     good = [sum(check["state"] == "good" for check in answer.json()["checks"]) for answer in answers]
@@ -78,16 +83,17 @@ def test_the_page_can_ask_at_any_moment_of_the_first_look(page: TestClient, vide
 
 @pytest.mark.usefixtures("at_once")
 def test_the_answers_become_a_recipe_on_the_chain(
-    page: TestClient, video: Path, truth_domino: Truth, runs: Path
+    page: TestClient, video: Path, truth_domino: Truth, runs: Path, tmp_path: Path
 ) -> None:
     its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
     assert its["state"] == "ready" and its["obstacles"] == [] and its["title"]["en"] == "6 wooden blocks"
-    path = drafts.recipe(its["id"])
-    assert path.parent == runs / "drafts" / its["id"] and path.stem == its["id"]
+    path = drafts.recipe(its["id"], tmp_path)
+    assert path == tmp_path / f"{its['id']}.toml"
+    assert not list((runs / "drafts" / its["id"]).glob("*.toml"))  # what a run was started with is its own
     discover.discover()
     made, raw = load(path), tomllib.loads(path.read_text())
     assert list(made.steps) == list(CHAIN["steps"]) and made.name == its["id"]
-    assert made.sources["clip"].path == path.parent / "video.mp4"
+    assert made.sources["clip"].path.resolve() == runs / "drafts" / its["id"] / "video.mp4"
     stick, *blocks = raw["objects"]
     assert (stick["role"], stick["surface"]) == ("driver", "stick") and len(blocks) == 6
     for block in blocks:
@@ -100,14 +106,16 @@ def test_the_answers_become_a_recipe_on_the_chain(
 
 
 @pytest.mark.usefixtures("at_once")
-def test_the_highest_price_is_written_into_the_recipe(page: TestClient, video: Path, truth_domino: Truth) -> None:
+def test_the_highest_price_is_written_into_the_recipe(
+    page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path
+) -> None:
     its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
     price = its["price"]
     assert 0 < price["usd"] < price["at_most_usd"] and price["minutes"] > 1
-    raw = tomllib.loads(drafts.recipe(its["id"]).read_text())
+    raw = tomllib.loads(drafts.recipe(its["id"], tmp_path).read_text())
     limited = {name for name, step in raw["steps"].items() if "timeout_s" in step.get("runtime", {})}
     assert limited == {
-        name for name, step in load(drafts.recipe(its["id"])).steps.items() if step.runtime.where == "modal"
+        name for name, step in load(drafts.recipe(its["id"], tmp_path)).steps.items() if step.runtime.where == "modal"
     }
 
 
@@ -165,7 +173,11 @@ def test_a_film_that_cannot_work_says_what_to_film_instead(
     its = filmed.upload(page, tmp_path / "bad.mp4")
     assert its["state"] == "refused" and its["refused"]["code"] == code and not its["refused"]["may_go_on"]
     assert "세요" in its["refused"]["next"]["ko"]
-    assert page.get("/api/drafts").json()["drafts"] == []  # there is nothing to go on with
+    listed = page.get("/api/drafts").json()
+    assert listed["drafts"] == []  # there is nothing to go on with, and yet the copy is there and can be forgotten
+    assert [(card["id"], card["why"]) for card in listed["refused"]] == [(its["id"], its["refused"]["say"])]
+    assert page.delete(f"/api/drafts/{its['id']}").status_code == 200
+    assert page.get("/api/drafts").json()["refused"] == []
 
 
 @pytest.mark.usefixtures("at_once")
@@ -201,7 +213,7 @@ def test_a_file_that_is_too_large_is_not_taken(page: TestClient, video: Path, ru
 
 @pytest.mark.usefixtures("at_once")
 def test_a_finder_that_is_wrong_does_not_have_the_last_word(
-    page: TestClient, video: Path, truth_domino: Truth, monkeypatch
+    page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch
 ) -> None:
     def refuses(*_):
         raise look.Refused("hand", "something that comes from the edge of the picture sets the things in motion")
@@ -209,9 +221,11 @@ def test_a_finder_that_is_wrong_does_not_have_the_last_word(
     monkeypatch.setattr(look, "find_event", refuses)
     its = filmed.upload(page, video)
     assert its["state"] == "refused" and its["refused"]["may_go_on"] and its["questions"] == []
+    [card] = page.get("/api/drafts").json()["drafts"]
+    assert card["state"] == "open"  # somebody can mark the things and go on
     its = filmed.answer_all(page, truth_domino, its)
     assert its["state"] == "ready" and [thing["id"] for thing in its["things"]][1] == "own_purple"
-    raw = tomllib.loads(drafts.recipe(its["id"]).read_text())
+    raw = tomllib.loads(drafts.recipe(its["id"], tmp_path).read_text())
     assert raw["facts"]["still"] == [0, filmed.STILL] and raw["facts"]["rest"] == [filmed.REST, 60]
     assert raw["objects"][0]["prompt"]["box"] == filmed.box(
         truth_domino, "stick"
@@ -275,7 +289,7 @@ def test_a_film_is_used_from_when_the_stick_turns(
     [note] = next(check["notes"] for check in its["checks"] if check["id"] == "event")
     assert f"from {begin / 30:.1f} s on" in note["en"]
     its = filmed.answer_all(page, truth_domino, its)
-    part = tomllib.loads(drafts.recipe(its["id"]).read_text())["steps"]["film"]["params"]
+    part = tomllib.loads(drafts.recipe(its["id"], tmp_path).read_text())["steps"]["film"]["params"]
     assert part["start_s"] == pytest.approx(begin / 30, abs=1e-3) and part["duration_s"] == pytest.approx(
         (105 - begin) / 30, abs=1e-3
     )
@@ -298,6 +312,28 @@ def test_somebody_chooses_the_part_of_a_film(page: TestClient, video: Path, tmp_
     assert len(pictures) == 3  # a browser would show the old one again under its old address
 
 
+def test_the_server_answers_others_while_it_asks_what_a_file_is(page: TestClient, monkeypatch, video: Path) -> None:
+    answered = threading.Event()
+
+    def about(_):
+        assert answered.wait(5), "nobody else was answered meanwhile"
+        raise look.Refused("unreadable", "it has no video")
+
+    async def both() -> list[httpx.Response]:
+        door = httpx.ASGITransport(page.app)
+        async with httpx.AsyncClient(
+            transport=door, base_url=page.base_url, headers=page.headers, cookies=page.cookies
+        ) as client:
+            taking = asyncio.create_task(client.post("/api/drafts", params={"name": "x.mp4"}, content=b"film"))
+            await asyncio.sleep(0.1)
+            other = await client.get("/api/drafts")
+            answered.set()
+            return [other, await taking]
+
+    monkeypatch.setattr(drafts.film, "about", about)
+    assert [answer.status_code for answer in asyncio.run(both())] == [200, 415]
+
+
 @pytest.mark.usefixtures("at_once")
 def test_a_look_that_ended_without_a_word_is_begun_again(page: TestClient, video: Path, runs: Path) -> None:
     its = filmed.upload(page, video)
@@ -311,6 +347,38 @@ def test_a_scene_made_of_a_draft_has_its_title(page: TestClient, video: Path, tr
     its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
     assert drafts.title(f"{its['id']}-20261228T010203.456Z") == {"en": "6 wooden blocks", "ko": "나무 블록 6개"}
     assert drafts.title("domino-20261228T010203.456Z") is None and drafts.title("../x") is None
+    found = runs / "drafts" / its["id"] / "found.json"
+    for text in (json.dumps(looking.WAITING), None):  # while another part of the film is looked at
+        found.write_text(text) if text else found.unlink()
+        assert drafts.title(f"{its['id']}-20261228T010203.456Z") == {"en": "blocks", "ko": "blocks"}
+
+
+@pytest.mark.usefixtures("at_once")
+def test_no_answer_is_lost_when_two_come_together(
+    page: TestClient, video: Path, truth_domino: Truth, monkeypatch
+) -> None:
+    its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
+    cut_out = drafts.cut_out
+
+    def slowly(*args):
+        time.sleep(0.3)
+        return cut_out(*args)
+
+    monkeypatch.setattr(drafts, "cut_out", slowly)
+    boxed = [{"id": "own_one", "box": [77, 108, 154, 173]}]
+    given = [
+        {"things": {"list": boxed}},
+        {"ground": {"material": "glass", "wall": True}},
+        {"starter": {"kind": "other", "material": "metal"}},
+    ]
+    with ThreadPoolExecutor(3) as pool:
+        done = list(pool.map(lambda answer: filmed.told(page, its["id"], **answer), given))
+    assert len(done) == 3
+    questions = {question["id"]: question["said"]["en"] for question in drafts.read(its["id"])["questions"]}
+    assert questions["things"] == "1 thing" and questions["ground"].startswith("On glass")
+    assert (
+        json.loads((drafts.runs() / "drafts" / its["id"] / "said.json").read_text())["starter"]["material"] == "metal"
+    )
 
 
 @pytest.mark.usefixtures("at_once")
@@ -338,4 +406,4 @@ def test_the_page_learns_what_works_before_anybody_films(page: TestClient) -> No
 
 def test_nothing_is_left_of_what_a_test_has_made(runs: Path) -> None:
     shutil.rmtree(runs / "drafts", ignore_errors=True)
-    assert drafts.listed() == []
+    assert drafts.listed() == ([], [])

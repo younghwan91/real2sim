@@ -270,6 +270,7 @@ export default {
     works: "지금 되는 장면",
     stays: "영상은 이 컴퓨터에만 있습니다. 만들기를 시작할 때만 빌린 컴퓨터로 보냅니다.",
     begun: "아직 끝내지 않은 영상",
+    useless: "쓸 수 없는 영상",
     forget: "{name:을} 지우기",
     forget_title: "{name:을} 지울까요?",
     forget_what: "복사해 둔 영상과 답을 지웁니다. 원본 영상은 그대로 있습니다.",

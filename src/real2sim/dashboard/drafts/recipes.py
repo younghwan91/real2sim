@@ -6,7 +6,6 @@ import functools
 import json
 import os
 import re
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -77,26 +76,21 @@ def length(found: dict[str, Any]) -> prices.Clip:
     return prices.Clip(found["count"], tuple(found["size"]))
 
 
-def place(folder: Path) -> Path:
-    """Where the recipe of a draft lies. A run, and with it the scene, is called after it."""
-    return folder / f"{folder.name}.toml"
-
-
-def write(path: Path, answers: Answers, example: bool) -> Path:
-    """Writes the recipe, with the time limits that make its highest price true."""
-    found, chain, clip = answers.found, base(answers, example), path.parent / answers.found["clip"]
-    lines = [HEAD, "", f"extends = {_toml(os.path.relpath(chain, path.parent))}", ""]
+def write(folder: Path, drafted: Path, answers: Answers, example: bool) -> Path:
+    """Writes the recipe into `folder`, called after the draft in `drafted`, with the time limits that make its highest price true."""
+    found, chain, clip = answers.found, base(answers, example), drafted / answers.found["clip"]
+    lines = [HEAD, "", f"extends = {_toml(os.path.relpath(chain, folder))}", ""]
     for thing in sorted(answers.things, key=lambda thing: thing["role"] != "driver"):
         lines += ["[[objects]]", *_rows(_object(answers, thing)), ""]
-    lines += ["[inputs]", *_rows({"clip": found["clip"]}), "", "[facts]", *_rows(_facts(answers))]
+    lines += ["[inputs]", *_rows({"clip": os.path.relpath(clip, folder)}), "", "[facts]", *_rows(_facts(answers))]
     if not example:
         lines += ["", "[steps.film.params]", *_rows(_part(clip, found))]
         lines += ["", "[steps.prior.params.materials]", *_rows(_materials(answers))]
     for step, limit in price(chain, clip, length(found)).limits.items():
         lines += ["", f"[steps.{step}.runtime]", *_rows({"timeout_s": limit})]
-    part = path.with_name(f".{uuid.uuid4().hex}.toml")  # a run may read the old one now
-    part.write_text("\n".join(lines) + "\n")
-    return part.replace(path)
+    path = folder / f"{drafted.name}.toml"
+    path.write_text("\n".join(lines) + "\n")
+    return path
 
 
 def _object(answers: Answers, thing: dict[str, Any]) -> dict[str, Any]:
