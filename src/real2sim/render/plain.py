@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..contract import Camera, Course, Impact, Material, Obstacle, Structure, geom, mesh
-from .layers import Scene, _optics, bend, plain, studio
+from .layers import Moment, Scene, _optics, bend, plain, studio
 from .parts import Part
 
 CREASE = np.deg2rad(
@@ -97,7 +97,9 @@ class Plain:
         room.load(scene)
         room.shine(scene.lamps, 1.0)
         whole = (0, 0, *scene.camera.size)
-        drawn = room._draw(["whole"], whole, self.samples, 0, scene.still, moves={"car": self._moved(t)}, quick=True)
+        drawn = room.draw(
+            ["whole"], whole, self.samples, 0, Moment(scene.still, moves={"car": self._moved(t)}), quick=True
+        )
         light = np.maximum(drawn["whole/Combined"][..., :3], 0)
         return np.round(255 * np.clip(geom.linear_to_srgb(light), 0, 1)).astype(np.uint8)
 

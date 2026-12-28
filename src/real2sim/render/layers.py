@@ -26,7 +26,7 @@ import hashlib
 import json
 import struct
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -55,6 +55,16 @@ Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 mo
 Moves = dict[
     str, dict[str, np.ndarray]
 ]  # part that goes straight while the shutter is open -> what `_move` in `inside.py` takes
+
+
+@dataclass
+class Moment:
+    """Where everything is while the shutter is open: what shifts and turns, what bends, and what goes straight. What is in none of them is
+    not there."""
+
+    poses: Poses
+    bends: Bends = field(default_factory=dict)
+    moves: Moves = field(default_factory=dict)
 
 
 class Motion(Protocol):
@@ -92,18 +102,24 @@ def layers(
     `things_only`: `color` and `alpha` are all that is wanted. The light on the surfaces, most of the work, is not drawn, and
     the other four are zero.
     """
-    scene = _scene(assets, camera if size is None else _resized(camera, size), look, motion, tuple(hide), paint)
+    scene = _scene(assets, camera if size is None else resized(camera, size), look, motion, tuple(hide), paint)
+    poses, bends = _poses(scene, motion, t, look.camera), _bends(scene, motion, t, look.camera)
+    seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
+    return drawn(scene, Moment(poses, bends), _crop(scene, poses, bends), samples, seed, per_light, things_only)
+
+
+def drawn(
+    scene: Scene, moment: Moment, crop: Crop | None, samples: int, seed: int, per_light: bool, things_only: bool
+) -> Layers | list[Layers]:
+    """One picture, or one for every lamp, see `layers`."""
     room = studio()
     room.load(scene)
-    poses, bends = _poses(scene, motion, t, look.camera), _bends(scene, motion, t, look.camera)
-    crop = _crop(scene, poses, bends)
-    seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
     if not per_light:
-        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed, bends, things_only)
+        return room.picture(scene, scene.lamps, 1.0, moment, crop, samples, seed, things_only)
     one = [[{**x, "radiance": [float(i == n)] * 3} for i, x in enumerate(scene.lamps)] for n in range(len(scene.lamps))]
     dark = [{**x, "radiance": [0.0] * 3} for x in scene.lamps]
     lit_by = [*((lamps, 0.0) for lamps in one), (dark, 1.0)]
-    return [room.picture(scene, lamps, glow, poses, crop, samples, seed, bends, things_only) for lamps, glow in lit_by]
+    return [room.picture(scene, lamps, glow, moment, crop, samples, seed, things_only) for lamps, glow in lit_by]
 
 
 # --- the scene ---------------------------------------------------------------------------------------
@@ -125,7 +141,7 @@ class Scene:
     assets: Assets
 
 
-def _resized(camera: Camera, size: tuple[int, int]) -> Camera:
+def resized(camera: Camera, size: tuple[int, int]) -> Camera:
     scale = np.diag([size[0] / camera.size[0], size[1] / camera.size[1], 1.0])
     return dataclasses.replace(camera, size=tuple(size), K=scale @ camera.K)
 
@@ -354,17 +370,19 @@ def _bends(scene: Scene, motion: Motion, t: float, p: CameraProfile) -> Bends:
     return bends
 
 
-def _crop(scene: Scene, poses: Poses, bends: Bends | None = None) -> Crop | None:
-    """The part of the picture with the things, their mirror images and MARGIN of table around them."""
+def _crop(
+    scene: Scene, poses: Poses, bends: Bends | None = None, moves: Moves | None = None, margin: float = MARGIN
+) -> Crop | None:
+    """The part of the picture with the things, their mirror images and so much of the floor around them."""
     points = []
-    around = np.array([[x, y, 0.0] for x in (-MARGIN, MARGIN) for y in (-MARGIN, MARGIN)])
+    around = np.array([[x, y, 0.0] for x in (-margin, margin) for y in (-margin, margin)])
     for part in scene.parts:
         if part["body"] in poses and not part["plate"]:
             pos, quat = poses[part["body"]]
             at = np.einsum("tij,cj->tci", geom.quat_to_mat(quat), scene.corners[part["name"]]) + pos[:, None]
             at = at.reshape(-1, 3)
             points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
-    for places in (bends or {}).values():
+    for places in (*(bends or {}).values(), *(move["places"] for move in (moves or {}).values())):
         at = _box(places.reshape(-1, 3))
         points += [at, at * [1, 1, -1], ((at * [1, 1, 0])[:, None] + around).reshape(-1, 3)]
     if not points:
@@ -453,8 +471,8 @@ class Studio:
         self.lit_by = (lamps, glow)
 
     def picture(
-        self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int,
-        bends: Bends | None = None, things_only: bool = False,
+        self, scene: Scene, lamps: list, glow: float, moment: Moment, crop: Crop | None, samples: int, seed: int,
+        things_only: bool = False,
     ) -> Layers:  # fmt: skip
         self.shine(lamps, glow)
         width, height = scene.camera.size
@@ -462,7 +480,7 @@ class Studio:
         if crop:
             here = np.s_[crop[1] : crop[3], crop[0] : crop[2]]
             wanted = ["things"] if things_only else ["things", "with"]
-            arrays = self._draw(wanted, crop, samples, seed, poses, bends=bends)
+            arrays = self.draw(wanted, crop, samples, seed, moment)
             drawn = arrays["things/Combined"]
             color[here], alpha[here] = drawn[..., :3], np.clip(drawn[..., 3], 0, 1)
         if things_only:
@@ -484,7 +502,7 @@ class Studio:
         key = _digest(self.lit_by, samples)
         if key not in self.bare:
             whole = (0, 0, *scene.camera.size)
-            arrays = self._draw(["without"], whole, samples, 0, scene.still)
+            arrays = self.draw(["without"], whole, samples, 0, Moment(scene.still))
             normal, surface = arrays["without/Normal"], arrays["without/Combined"][..., 3]
             light = [clean(x, normal, surface) for x in _light(arrays, "without")]
             if self.bare:  # the same surfaces under other lamps
@@ -493,7 +511,7 @@ class Studio:
                 )
             else:
                 if scene.paint and scene.optics["focus_m"]:  # the plate, and so the paint, was out of focus already
-                    arrays = self._draw(["without"], whole, 4, 0, scene.still, pinhole=True)
+                    arrays = self.draw(["without"], whole, 4, 0, Moment(scene.still), pinhole=True)
                 shares = (arrays[f"without/{name}"] for name in ("Diffuse Color", "Glossy Color", "Emission"))
                 shows = arrays["without/Object Index"][..., 0].round().astype(np.uint8)
                 self.bare[key] = Bare(*light, *shares, normal, surface, shows)
@@ -501,22 +519,29 @@ class Studio:
                 del self.bare[next(iter(self.bare))]
         return self.bare[key]
 
-    def _draw(
-        self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False,
-        bends: Bends | None = None, moves: Moves | None = None, quick: bool = False,
-    ) -> dict[str, np.ndarray]:  # fmt: skip
+    def draw(
+        self,
+        names: list[str],
+        crop: Crop,
+        samples: int,
+        seed: int,
+        moment: Moment,
+        pinhole: bool = False,
+        quick: bool = False,
+    ) -> dict[str, np.ndarray]:
+        """The passes of these view layers, see `inside.py`."""
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
-        plain = {body: [pos.tolist(), quat.tolist()] for body, (pos, quat) in poses.items()}
+        plain = {body: [pos.tolist(), quat.tolist()] for body, (pos, quat) in moment.poses.items()}
         what = {"out": str(out), "layers": names, "crop": list(crop), "samples": samples, "seed": seed}
         caches = {}
-        for number, (part, places) in enumerate((bends or {}).items()):
+        for number, (part, places) in enumerate(moment.bends.items()):
             file = out.with_name(f"{out.name}-{number}.pc2")
             _write_cache(file, places)
             caches[part] = [str(file), len(places)]
-        moved = {part: str(out.with_name(f"{out.name}-{part}.npz")) for part in moves or {}}
+        moved = {part: str(out.with_name(f"{out.name}-{part}.npz")) for part in moment.moves}
         for part, file in moved.items():
-            np.savez(file, **moves[part])
+            np.savez(file, **moment.moves[part])
         took = self.blender.ask("draw", **what, poses=plain, bends=caches, moves=moved, pinhole=pinhole, quick=quick)
         for file in (*(cache for cache, _ in caches.values()), *moved.values()):
             Path(file).unlink()
