@@ -186,7 +186,7 @@ def _scene(
                     add(name, asset.id, asset.role, mesh)
     p = look.camera
     window = p.shutter_s + p.readout_s
-    projector, optics = (_optics(c) for c in (eye, camera))
+    projector, optics = (optics_of(c) for c in (eye, camera))
     optics |= {"focus_m": p.focus_m, "aperture_m": p.aperture_m, "bend": bend(camera)}
     optics |= {"shutter_share": p.shutter_s / window if window > 0 else None}
     lamps = [lamp(light, look.textures) for light in look.lights]
@@ -197,7 +197,7 @@ def _scene(
     return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures, assets)
 
 
-def _optics(camera: Camera) -> dict[str, Any]:
+def optics_of(camera: Camera) -> dict[str, Any]:
     """A camera as `inside.py` takes it."""
     if np.any(camera.dist[2:4]):
         raise Refused("lens_distortion", f"{camera.dist}: a lens that does not bend alike all around cannot be drawn")
@@ -264,6 +264,11 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
     strength = {"strength": list(map(float, m.base_color)) if m else [1.0] * 3} if role == "background" else {}
     m = m or Material()
     made = plain(m) | strength
+    for name in ("worn", "inner"):  # what shows where it has come off, and on its other side
+        if other := getattr(m, name):
+            if other not in look.materials:
+                raise Refused("no_material", f"nothing says what {other} looks like")
+            made[name] = _material(dataclasses.replace(look.materials[other], worn="", inner=""), look, role)
     if strength:  # what the camera sees of it is the light that falls on it, so any colour does
         return {**made, "base_color": [0.5] * 3}
     if not m.base_color_texture:
@@ -433,12 +438,7 @@ class Studio:
     def load(self, scene: Scene) -> None:
         """Send what differs from the last scene."""
         plate = str(self.store("plate", scene.plate))
-        materials = {p["name"]: p["material"] for p in scene.parts}
-        materials |= {
-            name: {**m, **{k: self._texture(m[k]) for k in ("texture", "own") if k in m}}
-            for name, m in materials.items()
-            if "texture" in m
-        }
+        materials = {p["name"]: self._with_files(p["material"]) for p in scene.parts}
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
         for name, pictures in (scene.paint or {}).items():
             files = {kind: str(self.store(kind, picture)) for kind, picture in pictures.items()}
@@ -457,6 +457,13 @@ class Studio:
         if ground != self.ground:
             self.ground = ground
             self.bare.clear()
+
+    def _with_files(self, material: Any) -> Any:
+        """A material, or a list of them, with copies of its textures and of those of the materials inside it."""
+        if isinstance(material, list):
+            return [self._with_files(one) for one in material]
+        files = {k: self._texture(material[k]) for k in ("texture", "own") if k in material}
+        return {**material, **files, **{k: self._with_files(material[k]) for k in ("worn", "inner") if k in material}}
 
     def _paint(self, materials: dict[str, dict[str, Any]]) -> None:
         new = {name: m for name, m in materials.items() if self.painted.get(name) != m}

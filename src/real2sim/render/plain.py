@@ -17,7 +17,8 @@ from typing import Any
 import numpy as np
 
 from ..contract import Camera, Course, Impact, Material, Obstacle, Structure, geom, mesh
-from .layers import Moment, Scene, _optics, bend, plain, studio
+from .crash import part_of, scene_of, solid, through_the_floor
+from .layers import Moment, plain, studio
 from .parts import Part
 
 CREASE = np.deg2rad(
@@ -86,10 +87,10 @@ class Plain:
         self.faces, part, self.shell = _faces(structure)
         self.materials, index = _painted(structure, self.faces, part, dress == "strain")
         car = Part(course.nodes(0.0), self.faces, None, None, index=index, crease=CREASE)
-        below = camera.T()[2, 3] < 0  # through a floor of glass
+        below = through_the_floor(camera)
         lamps = [x | {"picture": str(studio().store("board", x.pop("board"))), "seen": True} if "board" in x else x
                  for x in _lamps(impact, below)]  # fmt: skip
-        self.scene = _scene(camera, {"car": (car, self.materials)}, _hall(impact.obstacle, below), lamps, exposure_s)
+        self.scene = scene_of(camera, (car, self.materials), _hall(impact.obstacle, below), lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
         room, scene = studio(), self.scene
@@ -155,17 +156,13 @@ def _painted(
 # --- the hall ----------------------------------------------------------------------------------------
 
 
-def _hall(obstacle: Obstacle, below: bool) -> dict[str, tuple[mesh.Mesh, Material, np.ndarray]]:
-    """What stands still: the mesh, its material and its pose (4, 4)."""
+def _hall(obstacle: Obstacle, below: bool) -> dict[str, tuple[Part, np.ndarray, dict[str, Any]]]:
+    """What stands still: its shape, its pose (4, 4) and its material."""
     T = np.asarray(obstacle.T_world, float)
-    if obstacle.kind == "pole":
-        diameter, height = obstacle.size_m
-        shape = mesh.cylinder(diameter / 2, height).moved([diameter / 2, 0, height / 2])
-    else:
-        shape = mesh.box(obstacle.size_m).moved([obstacle.size_m[0] / 2, 0, obstacle.size_m[2] / 2])
-    made = {"obstacle": (shape, WALL, T)}
+    made = {"obstacle": (part_of(solid(obstacle)), T, plain(WALL) | {"base_color": WALL.base_color})}
     if not below:
-        made["floor"] = (mesh.box([40, 40, 0.1]).moved([0, 0, -0.05]), FLOOR, T)
+        floor = part_of(mesh.box([40, 40, 0.1]).moved([0, 0, -0.05]))
+        made["floor"] = floor, T, plain(FLOOR) | {"base_color": FLOOR.base_color}
     return made
 
 
@@ -207,23 +204,3 @@ def _lamp(
     kind: str, radiance: list[float], pos=(0.0, 0.0, 0.0), quat=(1.0, 0.0, 0.0, 0.0), size=(1.0, 1.0)
 ) -> dict[str, Any]:
     return {"kind": kind, "radiance": radiance, "pos": list(pos), "quat": list(quat), "size": list(size), "picture": ""}
-
-
-def _scene(
-    camera: Camera,
-    moved: dict[str, tuple[Part, list[dict[str, Any]]]],
-    surfaces: dict[str, tuple[mesh.Mesh, Material, np.ndarray]],
-    lamps: list[dict[str, Any]],
-    exposure_s: float,
-) -> Scene:
-    optics = _optics(camera)
-    parts = [{"name": name, "body": name, "plate": False, "soft": False, "mesh": shape, "material": materials}
-             for name, (shape, materials) in moved.items()]  # fmt: skip
-    still = {}
-    for name, (shape, material, T) in surfaces.items():
-        solid = Part(shape.vertices, shape.faces, mesh.normals(shape), None)
-        parts.append({"name": name, "body": name, "plate": True, "soft": False, "mesh": solid,
-                      "material": plain(material) | {"base_color": material.base_color}})  # fmt: skip
-        still[name] = T[None, :3, 3], geom.mat_to_quat(T[:3, :3])[None]
-    more = {"focus_m": None, "aperture_m": 0.0, "bend": bend(camera), "shutter_share": 1.0 if exposure_s else None}
-    return Scene(camera, optics | more, optics, parts, {}, lamps, still, np.zeros((1, 1, 3), np.float32), None, None)

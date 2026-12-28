@@ -19,6 +19,9 @@ class Part:
     lines: np.ndarray | None = None  # (V,) int, the `v` line of the file each vertex comes from, counted from 0
     index: np.ndarray | None = None  # (F,) int, which of its materials each face has, when it has several
     crease: float | None = None  # rad, by which an edge is bent that is not smooth
+    rest: np.ndarray | None = (
+        None  # (V, 3) float32, places that stay the same however it bends: the grain of what breaks off
+    )
 
 
 def read(obj: str | Path) -> dict[str, Part]:

@@ -1,5 +1,6 @@
 """`render.skin`: what the things that move are painted with. `render.frames`: the rollout as the clip's camera would have filmed it.
-`render.plain`: a computed crash, in plain colours. All draw with Blender 5.3.1 (GNU GPL)."""
+`render.crash`: a computed crash, with the car's skin, over the plate of the hall. `render.plain`: the same in plain colours, without anything
+of the film. All draw with Blender 5.3.1 (GNU GPL)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from ..contract import (
     Refused,
     Rollout,
     Runtime,
+    Skin,
     Structure,
     module,
 )
@@ -185,6 +187,45 @@ def png(picture: np.ndarray) -> bytes:
     import cv2
 
     return cv2.imencode(".png", picture[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+
+
+@module(
+    "render.crash",
+    inputs={"skin": Skin, "course": Course, "impact": Impact, "camera": Camera, "appearance": Appearance},
+    outputs={"frames": Frames},
+    params={
+        "frames": None,  # as of `render.frames`
+        "pick": None,
+        "samples": 128,  # rays per pixel
+    },
+    runtime=Runtime(where="modal", cpu=1, timeout_s=3600),
+    items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=16, timeout_s=1800),
+    uses=("car.look",),
+)
+def crash_frames(job: Job) -> None:
+    """The crash as the camera of the film would have seen it."""
+    camera = job.load("camera")
+    numbers = wanted(job, camera)
+    keep(
+        job,
+        camera,
+        numbers,
+        "plate",
+        job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)]),
+    )
+
+
+def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
+    from ..car.look import Worn
+    from .crash import crash_layers
+
+    began = time.perf_counter()
+    skin, course, impact, camera, look = (job.load(name) for name in job.module.inputs)
+    worn, pictures = Worn(skin, course), []
+    for n in numbers:
+        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), samples=job.params["samples"])
+        pictures.append(develop(now, look, n))
+    return drawn(pictures, began)
 
 
 @module(

@@ -25,6 +25,7 @@ import OpenImageIO as oiio
 from mathutils import Matrix
 
 FRAME = 10  # the shutter opens half a Blender frame before this one and closes half a frame after it
+FLAKE = 0.0025  # m, of paint that comes off a bent sheet
 RATE = 24  # Blender frames a second, in which Cycles counts the attribute `velocity`
 LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Diffuse Color", "Glossy Direct", "Glossy Indirect", "Glossy Color")
 projector: dict = {}  # the camera through which pictures are thrown onto the surfaces, see `_picture`
@@ -176,6 +177,10 @@ def _mesh(name: str, arrays) -> bpy.types.Mesh:
         mesh.normals_split_custom_set(arrays["normals"].reshape(-1, 3))
     elif "crease" in arrays:
         mesh.set_sharp_from_angle(angle=float(arrays["crease"]))
+    if "rest" in arrays:
+        _attribute(mesh, "rest", "FLOAT_VECTOR", "POINT").foreach_set(
+            "vector", arrays["rest"].astype(np.float32).ravel()
+        )
     return mesh
 
 
@@ -197,13 +202,38 @@ def paint(materials: dict) -> dict:
 
 
 def _material(name: str, m: dict):
-    """It has a `base_color`, a `texture` on its mesh, a `scale` of colours for the attribute `value` of its faces, or the pictures
-    `color`, `shine` and `rest` thrown onto it. One that `glows` has that look only for the camera; to everything else it gives off the
-    light of the picture `glows` times `strength`. What is `clear` lets light straight through; `cover` is how much of a ghost is there."""
+    """It looks as `_surface` says; another material `inner` on the back of the sheet, and another one `worn` where the first has come off."""
     made = bpy.data.materials.new(name)
     made.use_nodes = True
     tree = made.node_tree
     tree.nodes.clear()
+    shader = _surface(tree, made, m)
+    if "inner" in m:
+        back = tree.nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"]
+        shader = _shader(tree, "MixShader", back, shader.outputs[0], _surface(tree, made, m["inner"]).outputs[0])
+    if "worn" in m:
+        shader = _shader(
+            tree, "MixShader", _flaked(tree), shader.outputs[0], _surface(tree, made, m["worn"]).outputs[0]
+        )
+    tree.links.new(shader.outputs[0], tree.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    return made
+
+
+def _flaked(tree):
+    """1 on the flakes that have come off: each has a strength of its own, and `wear` has passed it."""
+    wear, rest, flakes = (tree.nodes.new("ShaderNode" + kind) for kind in ("Attribute", "Attribute", "TexVoronoi"))
+    wear.attribute_name, rest.attribute_name = "wear", "rest"
+    flakes.inputs["Scale"].default_value = 1 / FLAKE
+    tree.links.new(rest.outputs["Vector"], flakes.inputs["Vector"])
+    strength = tree.nodes.new("ShaderNodeSeparateColor")
+    tree.links.new(flakes.outputs["Color"], strength.inputs["Color"])
+    return _node(tree, "Math", "GREATER_THAN", wear.outputs["Fac"], strength.outputs[0]).outputs[0]
+
+
+def _surface(tree, made, m: dict):
+    """It has a `base_color`, a `texture` on its mesh, a `scale` of colours for the attribute `value` of its faces, or the pictures
+    `color`, `shine` and `rest` thrown onto it. One that `glows` has that look only for the camera; to everything else it gives off the
+    light of the picture `glows` times `strength`. What is `clear` lets light straight through; `cover` is how much of a ghost is there."""
     shader = tree.nodes.new("ShaderNodeBsdfPrincipled")
     for key, value in (("Roughness", m["roughness"]), ("IOR", m["ior"]), ("Metallic", m["metallic"]), ("Coat Weight", m["coat"]),
                        ("Coat Roughness", m["coat_roughness"]), ("Alpha", m.get("cover", 1.0))):  # fmt: skip
@@ -233,10 +263,7 @@ def _material(name: str, m: dict):
         made.cycles.emission_sampling = "AUTO" if "glows" in m else "NONE"  # `rest` is not worth rays of its own
     if "glows" in m:
         shader = _glowing(tree, shader, m, where)
-    if m.get("clear"):
-        shader = _clear(tree, m)
-    tree.links.new(shader.outputs[0], tree.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
-    return made
+    return _clear(tree, m) if m.get("clear") else shader
 
 
 def _on_scale(tree, scale: list):
@@ -497,14 +524,16 @@ def _place(item, positions: list, quaternions: list) -> None:
 
 def _move(item, arrays) -> None:
     """`places` (V, 3) m at the middle of the exposure, `way` (V, 3) m from the opening of the shutter to its closing, and what else has
-    changed: `faces`, as `_mesh` had them, for those that are not there any more all corners in one; `value` (F,) for `scale`."""
+    changed: `faces`, as `_mesh` had them, for those that are not there any more all corners in one; `value` (F,) for `scale`, `wear` (V,)
+    for paint that comes off."""
     mesh = item.data
     mesh.attributes["position"].data.foreach_set("vector", arrays["places"].ravel())
     _attribute(mesh, "velocity", "FLOAT_VECTOR", "POINT").foreach_set("vector", (RATE * arrays["way"]).ravel())
     if "faces" in arrays:
         mesh.loops.foreach_set("vertex_index", arrays["faces"])
-    if "value" in arrays:
-        _attribute(mesh, "value", "FLOAT", "FACE").foreach_set("value", arrays["value"])
+    for name, domain in (("value", "FACE"), ("wear", "POINT")):
+        if name in arrays:
+            _attribute(mesh, name, "FLOAT", domain).foreach_set("value", arrays[name])
     mesh.update()
 
 
