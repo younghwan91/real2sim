@@ -50,7 +50,7 @@ def halves(page: TestClient, its: dict, number: int, folder: Path) -> list[tuple
         pictures = media.read_video(folder / "piece.mp4")
         assert len(pictures) == its["pairs"][number]["frames"]
         picture = pictures[len(pictures) // 2]
-    read = [coded.read(half) for half in np.split(picture, 2)]
+    read = [coded.read(half) for half in (picture[: coded.H], picture[-coded.H :])]
     return [(shown, int(abs(grey - coded.FILM) < abs(grey - coded.DRAWING))) for shown, _, grey in read]
 
 
