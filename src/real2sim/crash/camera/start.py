@@ -18,7 +18,7 @@ from .view import View
 
 WAYS = 12  # directions of an edge that are told apart
 CUT = 12.0  # px; an edge farther away than this does not belong to the line
-SIDE, UP = np.arange(-184, 185, 8), np.arange(-88, 89, 8)  # px
+SHIFTS = np.arange(-184, 185, 8)  # px, across and down
 SIZES, TURNS = np.arange(0.84, 1.17, 0.02), np.radians(np.arange(-3, 3.1, 1.0))
 FEW = 500  # samples that are enough to find the car
 CLOSE = 0.08  # places that cost only this share more than the best one are tried out as well
@@ -141,7 +141,7 @@ def _places(edges: Edges, drawn: Lines, middle: np.ndarray) -> list[np.ndarray]:
         R = size * np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
         return edges.cost((drawn.pixel - middle) @ R.T + middle + shifts[:, None], way + turn)
 
-    shifts = np.array(list(itertools.product(SIDE, UP)), float)
+    shifts = np.array(list(itertools.product(SHIFTS, SHIFTS)), float)
     grid = [
         np.column_stack([cost(s, t, shifts), np.tile([s, t], (len(shifts), 1)), shifts]) for s in SIZES for t in TURNS
     ]
