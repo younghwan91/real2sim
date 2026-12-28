@@ -97,6 +97,9 @@ export function Beside({ scene }) {
   `;
 }
 
+/** Two digits: nothing here is measured more finely. @param {number} value @param {string} unit */
+const about = (value, unit) => amount(Number(value.toPrecision(2)), unit);
+
 /** How close the two are. What was measured the same way stands together, and how is said once. @param {{facts: import("../api.js").Fact[]}} props */
 function Facts({ facts }) {
   const ways = [...new Set(facts.map((fact) => fact.measured_by.en))];
@@ -110,11 +113,11 @@ function Facts({ facts }) {
             ${its.map((fact) => html`
               <div key=${fact.id}>
                 <dt>${say(fact.say)}</dt>
-                <dd><b>${amount(fact.value, fact.unit)}</b>${fact.real !== null && html`<span>${t("compare.in_video", { value: amount(fact.real, fact.unit) })}</span>`}</dd>
+                <dd><b>${about(fact.value, fact.unit)}</b>${fact.real !== null && html` · ${t("compare.in_video", { value: about(fact.real, fact.unit) })}`}</dd>
               </div>
             `)}
           </dl>
-          <small>${t("compare.measured", { what: say(its[0].measured_by) })}</small>
+          <small>${say(its[0].measured_by)}</small>
         `;
       })}
     </section>

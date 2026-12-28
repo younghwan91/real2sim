@@ -112,7 +112,7 @@ def film(its: Lab, pictures: Path, target: Path) -> None:
         os.replace(tagged, target)
     except (ValueError, UnidentifiedImageError, subprocess.CalledProcessError) as error:
         said = "영상을 만들지 못했습니다. 다시 해 보세요."
-        raise Trouble(400, "no_film", "The film could not be made. Try again.", said) from error
+        raise Trouble(400, "no_film", "The video could not be made. Try again.", said) from error
     finally:
         for left in (part, tagged):
             left.unlink(missing_ok=True)

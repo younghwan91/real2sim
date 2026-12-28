@@ -115,3 +115,14 @@ def test_nothing_is_drawn_while_nothing_moves(page: Page, live: Callable[[Page],
     }""")
     page.wait_for_timeout(600)
     assert page.evaluate("window.drawn") == 0
+
+
+def test_the_exact_run_ends_where_the_live_one_does(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role("button", name="Compute exactly").click()
+    page.get_by_role("heading", name="Live and exact").wait_for(timeout=60_000)
+    page.get_by_text("both end at the same place").wait_for()
+    page.get_by_role("slider", name="Time").press("End")
+    look.until(page, "() => document.querySelector('.stage-tag').textContent === 'Computed exactly'", seconds=20)
+    page.get_by_role("button", name="Go on moving things").click()
+    page.get_by_role("button", name="Compute exactly").wait_for()

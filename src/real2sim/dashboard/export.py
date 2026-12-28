@@ -152,7 +152,7 @@ def _engine(scene: Scene, params: Params) -> tuple[dict[str, Any], list[dict[str
     from ..engines import mujoco as adapter
 
     if scene.soft or scene.ropes:
-        raise Trouble(501, "bends", "Soft things cannot be moved yet.", "휘는 물체는 아직 움직일 수 없습니다.")
+        raise Trouble(501, "bends", "Soft things cannot be moved yet.", "부드러운 물건은 아직 움직일 수 없습니다.")
     simulator = adapter.Simulator(scene, params, adapter.Settings(), 1)
     values, start = simulator.values, placed(scene, simulator.values)
     model, spec = simulator._with(values), mujoco.MjSpec.from_file(str(scene.xml))

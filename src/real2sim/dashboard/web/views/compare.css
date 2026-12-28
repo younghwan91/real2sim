@@ -139,15 +139,21 @@
   gap: var(--s-3);
 }
 
-@media (width < 900px) {
-  .compare-ask,
-  .compare-facts {
-    margin-top: var(--s-4);
-  }
-}
-
 .compare-ask > p {
   color: var(--ink-quiet);
+}
+
+/* On a phone it is one line with its button, so that the facts stay in sight. */
+@media (width < 900px) {
+  .compare-ask {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    margin-top: var(--s-4);
+  }
+
+  .compare-ask > p {
+    display: none;
+  }
 }
 
 .compare-ask + .compare-facts {
@@ -166,28 +172,17 @@
   margin-top: var(--s-2);
 }
 
-.compare-facts dl > div {
-  display: flex;
-  flex-direction: column-reverse;
-}
-
 .compare-facts dt {
   color: var(--ink-quiet);
 }
 
 .compare-facts dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--s-2);
   margin: 0;
-}
-
-.compare-facts dd > span {
   color: var(--ink-quiet);
 }
 
 .compare-facts b {
+  color: var(--ink);
   font-size: var(--fs-large);
   font-weight: var(--fw-strong);
 }
@@ -201,52 +196,80 @@
   min-height: 0;
 }
 
+/* The pictures with the answers right below them, in the middle as one. */
+.compare-table {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--s-3);
+  min-height: 0;
+  overflow: hidden;
+}
+
 .compare-choice {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-3);
-  width: 100%;
 }
 
-.compare-steps {
+/* a picture that a press would choose */
+.compare-picture.pointed {
+  cursor: pointer;
+}
+
+.compare-pointed {
+  position: absolute;
+  border: var(--bold) solid var(--stage-accent);
+  border-radius: var(--r-1);
+  pointer-events: none;
+}
+
+.compare-steps,
+.compare-marks {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-2) var(--s-3);
   min-height: var(--control);
   color: var(--ink-quiet);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.compare-marks {
+.compare-steps > progress {
+  flex: 1;
+}
+
+.compare-marks > ol {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, var(--control)));
-  gap: var(--s-1);
-}
-
-@media (width < 900px) {
-  .compare-marks {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(10, var(--control));
+  gap: var(--s-2);
 }
 
 .compare-marks button {
-  display: grid;
   width: 100%;
   min-height: var(--control);
   padding: 0;
-  place-items: center;
-  border: var(--hair) solid transparent;
+  border: var(--hair) solid var(--rim);
   border-radius: var(--r-1);
   background: none;
-  color: var(--ink-quiet);
+  color: var(--ink);
+  font-weight: var(--fw-strong);
 }
 
 .compare-marks .right {
-  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .compare-marks button[aria-current] {
-  border-color: var(--field);
-  background: var(--accent-soft);
+  outline: var(--bold) solid var(--ink);
+  outline-offset: var(--bold);
+}
+
+@media (width < 900px) {
+  .compare-marks > ol {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+  }
 }
