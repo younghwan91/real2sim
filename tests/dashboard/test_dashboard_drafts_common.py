@@ -71,7 +71,7 @@ def test_a_line_of_known_length_tells_them_apart_by_their_size() -> None:
         ("wooden block", 6, "6 wooden blocks"),
         ("matchbox", 2, "2 matchboxes"),
         ("die", 3, "3 dice"),
-        ("book", 1, "1 book"),
+        ("book", 1, "book"),
     ],
 )
 def test_things_are_counted_in_english(name: str, count: int, said: str) -> None:

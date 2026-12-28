@@ -17,7 +17,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
-from .look import BROKE, read, write
+from ..notes import read, write
+from .look import BROKE
 
 LOCK, FOUND = ".look", "found.json"
 WAITING: dict[str, Any] = {"stage": "waiting", "refused": None, "pieces": []}

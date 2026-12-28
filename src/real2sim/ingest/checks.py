@@ -35,9 +35,10 @@ def segment(times: np.ndarray, start_s: float, duration_s: float | None) -> tupl
     return first, int(np.searchsorted(times, times[first] + duration_s - step / 2))
 
 
-def working_size(width: int, height: int, short_side: int) -> tuple[int, int]:
-    """The grid that every module measures on: even, never larger than the video."""
-    scale = min(1.0, short_side / min(width, height))
+def working_size(width: int, height: int, short_side: int, enlarge: bool = False) -> tuple[int, int]:
+    """The grid that every module measures on: even, and larger than the video only when somebody asks for it."""
+    scale = short_side / min(width, height)
+    scale = scale if enlarge else min(1.0, scale)
     return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
 
 

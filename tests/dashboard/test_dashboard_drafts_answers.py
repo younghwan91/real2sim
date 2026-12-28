@@ -47,6 +47,12 @@ FOUND = {
 }
 
 
+@pytest.fixture(autouse=True)
+def rows_of_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the chain for them alone; what the one for any things changes stands in test_dashboard_drafts_several.py."""
+    monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID,))
+
+
 @pytest.fixture
 def found() -> dict[str, Any]:
     return copy.deepcopy(FOUND)
@@ -92,7 +98,7 @@ def test_each_answer_can_be_said_in_one_line(found: dict[str, Any]) -> None:
         "size.purple": {"en": "7.5 × 2.5 × 1.5 cm", "ko": "7.5 × 2.5 × 1.5 cm"},
         "starter": {"en": "Stick on a turntable, bare wood", "ko": "회전판 위의 막대, 칠하지 않은 나무"},
         "ground": {"en": "On smooth coated board, with a wall behind", "ko": "매끈하게 코팅된 판 위, 뒤에 벽 있음"},
-        "when": {"en": "2.7 s and 5.2 s", "ko": "2.7초, 5.2초"},
+        "when": {"en": "It happens from 2.7 to 5.2 s", "ko": "2.7초에서 5.2초 사이"},
     }
 
 
@@ -154,6 +160,13 @@ def test_a_common_thing_brings_its_size_and_material_along(found: dict[str, Any]
     assert its.open() == "starter"
 
 
+def test_a_size_goes_with_the_shape_that_it_was_said_of(found: dict[str, Any]) -> None:
+    ball = {"what": {"of": "purple", "name": "rubber ball", "material": "rubber", "shape": "sphere"}}
+    its = said(found, *ALL, ball)
+    assert its.size("purple") is None and its.open() == "size.purple"
+    assert said(found, *ALL, ball, BLOCK).size("purple")["size_m"] == [0.015, 0.025, 0.075]  # and is there again
+
+
 def test_what_is_made_of_itself_is_said_once(found: dict[str, Any]) -> None:
     its = said(found, RIGHT, {"what": {"of": "purple", "name": "tennis ball"}})
     lines = {question["id"]: question["said"] for question in its.questions()}
@@ -192,9 +205,9 @@ def test_the_example_knows_its_own_answers(found: dict[str, Any]) -> None:
 
 def test_when_is_asked_only_if_the_film_does_not_say_it(found: dict[str, Any]) -> None:
     its = said(found | {"rest": None}, *ALL)
-    assert its.open() == "when" and its.when == {"still": 82, "rest": None}
+    assert its.open() == "when" and its.when == {"still": 82, "rest": None, "start": 0}
     its = said(found | {"rest": None}, *ALL, {"when": {"still": 80, "rest": 200}})
-    assert its.open() is None and its.when == {"still": 80, "rest": 200}
+    assert its.open() is None and its.when == {"still": 80, "rest": 200, "start": 0}
 
 
 def test_without_an_event_somebody_marks_everything(found: dict[str, Any]) -> None:

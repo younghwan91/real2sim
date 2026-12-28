@@ -84,6 +84,15 @@ def test_rounded_times_become_even():
 )
 def test_working_size(video, size):
     assert checks.working_size(*video, 720) == size
+    assert checks.working_size(*video, 720, enlarge=True) == (size if min(video) > 720 else (1280, 720))
+
+
+def test_a_small_film_is_brought_to_the_grid_of_a_large_one(still, tmp_path):
+    """So a place in px that somebody read off the large film means the same in a small one of the same view."""
+    wide, high = still.size
+    assert run(still, tmp_path / "small", height=2 * high)[0].size == still.size
+    out, _ = run(still, tmp_path / "enlarged", height=2 * high, enlarge=True)
+    assert out.size == (2 * wide, 2 * high) and out.read(0, 1).shape == (1, 2 * high, 2 * wide, 3)
 
 
 def film(frames, tmp_path):
@@ -127,6 +136,16 @@ def test_a_still_camera_before_a_scene_in_which_nearly_everything_moves(tmp_path
         run(clip, tmp_path / "plain", still_in=[[100, 186, 200, 212]])  # one straight edge
     with pytest.raises(ValueError, match="do not all lie in the picture"):
         run(clip, tmp_path / "beside", still_in=[[300, 186, 400, 212]])
+
+
+def test_a_later_step_may_find_out_whether_the_camera_stands(still, tmp_path):
+    """A car fills the film, and nobody may look into it for a corner of the hall."""
+    frames = np.stack([np.roll(frame, 3 * k, axis=1) for k, frame in enumerate(still.read(0, 10))])
+    with pytest.raises(Refused, match="moving_camera"):
+        run(film(frames, tmp_path), tmp_path / "bare")
+    out, notes = run(film(frames, tmp_path), tmp_path / "later", still_by="the step that knows the car")
+    assert out.static_camera is None and notes["camera_checked_by"] == "the step that knows the car"
+    assert "camera_moves_px" not in notes
 
 
 def test_somebody_may_say_why_the_camera_stands(still, tmp_path):

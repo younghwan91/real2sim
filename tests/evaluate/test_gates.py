@@ -18,7 +18,7 @@ from real2sim.synth.truth import Truth
 
 FILES = sorted(file.name for file in gates.FOLDER.glob("gates*.toml"))
 SCORED = [
-    file for file in FILES if file != "gates-crash.toml"
+    file for file in FILES if not file.startswith("gates-crash")
 ]  # by the modules of this area; the crash has its own exam
 
 
