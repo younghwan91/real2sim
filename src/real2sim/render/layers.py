@@ -46,6 +46,7 @@ MARGIN = 0.12  # m of table around the things where their shadow and reflection 
 STEPS = 32  # poses while the shutter is open, less one; fits `motion_steps` in inside.py
 STRAIGHT = 0.05  # px by which a soft thing may miss its path between two of the moments at which it is drawn
 MISSED = 0.05  # px by which a drawn ray may miss the place where a bent lens throws it
+FARTHEST = 5.0  # focal lengths beside its axis: no lens that is described by a polynomial sees farther
 KEPT = 64  # pictures of the surfaces alone, one per lamp or set of lamps
 FEATHER = 16  # px over which the effect of the things fades to nothing at the edge of what was drawn
 
@@ -214,11 +215,22 @@ def _scene(
 
 
 def optics_of(camera: Camera) -> dict[str, Any]:
-    """A camera as `inside.py` takes it."""
+    """A camera as `inside.py` takes it. `reach`: so many focal lengths beside its axis lies the farthest that it sees."""
     if np.any(camera.dist[2:4]):
         raise Refused("lens_distortion", f"{camera.dist}: a lens that does not bend alike all around cannot be drawn")
+    came = np.linspace(0, FARTHEST, 5001)
+    lands = geom.distort(np.stack([came, 0 * came], -1), camera.dist)[:, 0]
+    over = (lands >= _corner(camera)) | (
+        np.gradient(lands) <= 0
+    )  # beyond the picture the numbers of a lens may even turn back
     return {"size": list(camera.size), "K": camera.K.tolist(), "T": camera.T_world_cam.tolist(),
-            "dist": camera.dist[[0, 1, 4]].tolist()}  # fmt: skip
+            "dist": camera.dist[[0, 1, 4]].tolist(), "reach": float(came[over.argmax()] if over.any() else FARTHEST)}  # fmt: skip
+
+
+def _corner(camera: Camera) -> float:
+    """How far from the axis the farthest corner of the picture is, in focal lengths."""
+    corners = np.array([[x, y] for x in (0, camera.size[0]) for y in (0, camera.size[1])]) - camera.K[:2, 2]
+    return float(np.linalg.norm(corners / np.diag(camera.K)[:2], axis=1).max())
 
 
 def bend(camera: Camera) -> list[float]:
@@ -226,11 +238,10 @@ def bend(camera: Camera) -> list[float]:
     straight lens."""
     if not np.any(camera.dist):
         return []
-    f, (cx, cy) = camera.K[0, 0], camera.K[:2, 2]
+    f = camera.K[0, 0]
     if abs(camera.K[1, 1] / f - 1) > 1e-6:
         raise Refused("lens_distortion", "a bent lens cannot be drawn on pixels that are not square")
-    corners = np.array([[x - cx, y - cy] for x in (0, camera.size[0]) for y in (0, camera.size[1])]) / f
-    lands = np.linspace(0, np.linalg.norm(corners, axis=1).max(), 500)
+    lands = np.linspace(0, _corner(camera), 500)
     came = lands.copy()
     for _ in range(50):
         came = lands * came / np.maximum(geom.distort(np.stack([came, 0 * came], -1), camera.dist)[:, 0], 1e-12)

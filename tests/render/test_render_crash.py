@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -316,3 +317,22 @@ def test_nothing_is_written_beside_what_was_given(low: Camera, tmp_path: Path) -
     skin, course, impact = board()
     now = crash_layers(Worn(skin, course), impact, low, look, 0.0, samples=8)
     assert now.lit.max() > 0 and [file.name for file in tmp_path.iterdir()] == ["board.npy"]
+
+
+@blender
+@pytest.mark.parametrize("dist", [(0.0,) * 5, (-0.12, 0.05, 0.0, 0.0, -0.02)])
+def test_the_paint_goes_on_beside_and_behind_the_camera_that_threw_it(dist: tuple[float, ...]) -> None:
+    """Rays from the car land there too. The lower half of the picture is the floor; what stands above it must not lie on the floor behind the
+    camera, and beside it, where the lens has long lost sight, the colour is still one."""
+    first, above = eye(dist, at=(0, 0, 1.0)), eye(axes=((1, 0, 0), (0, -1, 0), (0, 0, -1)), at=(0, 0, 6.0))
+    color = np.full((*SIZE[::-1], 3), 0.5, np.float32)
+    color[: SIZE[1] // 2 - 10] = 0.9
+    its = {"color": color, "shine": np.zeros(SIZE[::-1], np.float32), "rest": np.full_like(color, 0.1)}
+    paint = SimpleNamespace(seen_from=lambda camera: (first, {"support": its}))
+    far = panes(upright(0.0, 0.0, 0.1, 0.1, 50.0))
+    floor = panes(np.array([[-9, -9, 0], [9, -9, 0], [9, 9, 0], [-9, 9, 0]], float))
+    scene = scene_of(above, (far, [made(WHITE)]), {"support": (floor, np.eye(4), made(WHITE))}, [lamp(Light("world", [1.0] * 3), None)], 0.0,
+                     paint=paint)  # fmt: skip
+    light = whole(scene, Moment(scene.still, moves={"car": still(far)}), 64)[..., :3]
+    print(f"from {light.min():.3f} to {light.max():.3f}")
+    assert light.min() > 0.5 and light.max() < 0.7
