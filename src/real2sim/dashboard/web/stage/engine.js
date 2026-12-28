@@ -30,8 +30,22 @@ export class Engine {
     const { hz } = world.engine;
     const known = (/** @type {import("./drivers.js").Way} */ way) => Math.floor((way.t[way.t.length - 1] - world.t0) * hz + 1e-6) + 1;
     this.ways = Object.fromEntries(Object.entries(ways).map(([id, way]) => [id, schedule(way, world.t0, hz, known(way))]));
+    this.model = /** @type {any} */ (null);
+    this.data = /** @type {any} */ (null);
+    this.move = () => true;
+    this.changes = NOTHING;
+    this.things = /** @type {import("./model.js").Body[]} */ ([]);
+    this.at = /** @type {Record<string, number>} */ ({}); // number of a thing: every one has six freedoms, in this order
+    this.weights = { mass: new Float64Array(0), inertia: new Float64Array(0) };
+    this.running = this.stopped = this.asleep = this.touched = false;
+    this.sample = this.part = 0; // of the clock, and the steps made since
     this.left = 0; // s that were asked for and are shorter than a step
+    this.calm = 0; // s for which everything has been at rest
     this.hand = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null);
+    this.rock = ""; // while time is stopped: the thing that the hand holds, or "nothing"
+    this.still = { qpos: new Float64Array(0), qvel: new Float64Array(0) }; // where the rest stands meanwhile, and how fast it was
+    this.way = /** @type {Moment[]} */ ([]);
+    this.free = /** @type {Moment | null} */ (null); // where the course that one sees began
     this.done = /** @type {{moment: Moment, way: Moment[], free: Moment | null}[]} */ ([]); // what undo goes back to
     this.begin(NOTHING);
   }
@@ -42,8 +56,8 @@ export class Engine {
   begin(changes) {
     this.build(changes);
     for (const thing of this.things) this.put(thing.id, [...thing.pos, ...thing.quat], ownSpeed(thing));
-    this.way = /** @type {Moment[]} */ ([]);
-    this.free = /** @type {Moment | null} */ (null);
+    this.way = [];
+    this.free = null;
     this.running = false;
     this.stopped = !this.world.rests;
     this.sample = this.part = this.left = this.calm = 0;
@@ -77,11 +91,14 @@ export class Engine {
     this.data = new this.mujoco.MjData(model);
     this.changes = changes;
     this.things = things;
-    this.at = Object.fromEntries(things.map((thing, k) => [thing.id, k])); // every thing here has six freedoms, in this order
+    this.at = Object.fromEntries(things.map((thing, k) => [thing.id, k]));
     this.weights = { mass: model.body_mass.slice(), inertia: model.body_inertia.slice() };
     this.rock = "";
     this.move = stepper(this.mujoco, model, this.data, this.world.engine.near);
-    for (const thing of things) this.put(thing.id, ...(before[thing.id] ? split(before[thing.id]) : /** @type {[number[], number[]]} */ ([[...thing.pos, ...thing.quat], ownSpeed(thing)])));
+    for (const thing of things) {
+      const [pose, speed, hint] = before[thing.id] ? split(before[thing.id]) : [[...thing.pos, ...thing.quat], ownSpeed(thing), undefined];
+      this.put(thing.id, pose, speed, hint);
+    }
   }
 
   /** @param {string} id @param {number[]} pose @param {number[]} speed @param {number[]} [hint] */
@@ -240,14 +257,14 @@ export class Engine {
       }
       this.holdStill();
     } else {
-      this.things.forEach(({ id }, k) => id !== this.rock && this.data.qvel.set(/** @type {any} */ (this.still).qvel.subarray(6 * k, 6 * k + 6), 6 * k));
+      this.things.forEach(({ id }, k) => id !== this.rock && this.data.qvel.set(this.still.qvel.subarray(6 * k, 6 * k + 6), 6 * k));
       this.rock = "";
     }
     this.mujoco.mj_setConst(this.model, this.data);
   }
 
   holdStill() {
-    const { qpos } = /** @type {any} */ (this.still);
+    const { qpos } = this.still;
     this.things.forEach(({ id }, k) => {
       if (id === this.rock) return;
       this.data.qpos.set(qpos.subarray(7 * k, 7 * k + 7), 7 * k);

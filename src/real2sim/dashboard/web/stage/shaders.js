@@ -113,7 +113,7 @@ in vec2 chart;
 uniform vec3 cameraPosition, color, glow;
 uniform sampler2D paint;
 uniform bool painted, mirrored;
-uniform float roughness, f0, given;
+uniform float roughness, f0;
 layout(location = 0) out vec4 pixel;
 ${LIGHT}
 ${SHOWN}
@@ -133,7 +133,7 @@ void main() {
   matte += glow * PI * (0.5 - 0.5 * n.z);
   vec3 own = painted ? texture(paint, chart).rgb : color;
   vec3 light = own / PI * matte + shine;
-  pixel = mirrored ? vec4(light, 1.0) : vec4(shown(light), given);
+  pixel = mirrored ? vec4(light, 1.0) : vec4(shown(light), 1.0);
 }`,
 };
 
@@ -180,8 +180,8 @@ in vec3 at, facing;
 uniform vec3 cameraPosition, plain, stage;
 uniform vec4 across, upward;
 uniform mat4 film;
-uniform sampler2D plate, rest, mirror, left, before, after;
-uniform bool flat_;
+uniform sampler2D plate, straight, mirror, left, before, after;
+uniform bool charted;
 uniform highp sampler2D seen;
 uniform vec2 screen;
 uniform float roughness, f0, gloss, soft, apart;
@@ -198,7 +198,7 @@ void main() {
     filmed = apart > 0.0 ? smoothstep(0.0, 0.04 * apart, min(border.x, border.y)) : 1.0;
   // What the film does not show is what lies around it, without detail
   vec4 place = vec4(at, 1.0);
-  vec3 other = flat_ ? texture(rest, clamp(vec2(dot(across, place), dot(upward, place)), 0.0, 1.0)).rgb : plain;
+  vec3 other = charted ? texture(straight, clamp(vec2(dot(across, place), dot(upward, place)), 0.0, 1.0)).rgb : plain;
   vec3 light = mix(other, texture(plate, uv).rgb, filmed);
 
   vec2 here = gl_FragCoord.xy / screen;

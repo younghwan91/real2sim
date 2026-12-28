@@ -41,7 +41,7 @@ export class Grab {
     this.carried = /** @type {Carried | null} */ (null);
     this.fingers = /** @type {Map<number, Finger>} */ (new Map());
     this.waiting = 0;
-    const on = (/** @type {string} */ name, /** @type {(event: any) => void} */ act, /** @type {any} */ how) => stage.addEventListener(name, act.bind(this), how);
+    const on = (/** @type {string} */ name, /** @type {(event: any) => void} */ act, /** @type {AddEventListenerOptions} */ how = {}) => stage.addEventListener(name, act.bind(this), how);
     on("pointerdown", this.down);
     on("pointermove", this.moved);
     on("pointerup", this.up);
