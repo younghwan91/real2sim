@@ -16,10 +16,7 @@ from ..contract import Assets, Camera, Job, Poses, Pull, Scene, module
         "soft_hz": 60.0,  # of the nodes of soft things
         "driver_frames": None,  # [first, last] before the driver touches anything
         "rope_frames": None,  # [first, last] in which a hand lets a thing down evenly and it touches nothing
-        # Of a strap whose width says nothing: from the thing up to the hand, which nobody sees, when it carries the thing, and
-        # that length over the one without a load; 1: it does not stretch. `pull` has both of a band
-        "rope_m": 1.0,
-        "rope_stretch": 1.0,
+        "rope_m": 1.0,  # from the thing up to the hand, which nobody sees, on a strap that keeps its length; `pull` has a band's
         # m, of the flat band that resists turning as it does; "bar": a loop around the bar that it holds; "seen": from how the
         # thing turns; None: it does not resist
         "rope_width": None,
@@ -29,9 +26,9 @@ def build(job: Job) -> None:
     """`pull` has seen the whole clip, but the two numbers that are taken from it come from the frames before the contact."""
     from .build import scene
 
-    params = dict(job.params)
+    rope = {"rope_stretch": 1.0}
     if pull := job.load("pull"):
-        params |= {"rope_m": pull.length[0], "rope_stretch": pull.stretch[0]}
-    made, notes = scene(job.load("camera"), job.load("assets"), job.load("poses"), job.scratch, **params)
+        rope = {"rope_m": pull.length[0], "rope_stretch": pull.stretch[0]}
+    made, notes = scene(job.load("camera"), job.load("assets"), job.load("poses"), job.scratch, **job.params | rope)
     job.save("scene", made)
     job.note(**notes)

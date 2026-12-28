@@ -174,7 +174,7 @@ def test_the_hand_is_found_behind_a_weight_that_bounces(truth: Path, tmp_path: P
     rows = slice(HALF_A_BOUNCE[0], LAST + 1)
     mean = np.polyfit(poses.t[rows], poses.pos["weight"][rows], 1)[0]
     assert -mean[2] > 1.3 * SPEED, "the weight comes down half as fast again as the hand"
-    (rope,) = built(truth, tmp_path, poses, rope_frames=HALF_A_BOUNCE, rope_m=0.66, rope_stretch=1.34).ropes
+    (rope,) = built(truth, tmp_path, poses, carries(tmp_path / "pull"), rope_frames=HALF_A_BOUNCE).ropes
     np.testing.assert_allclose([rope.speed, *rope.drift], [SPEED, *DRIFT], atol=0.03 * SPEED)
     off = [np.linalg.norm(hand_off(rope, t)) for t in np.linspace(1.5, LAST / 30, 12)]
     assert max(off) < 2e-3, "also on the way there"
@@ -189,7 +189,7 @@ def test_a_depth_that_is_poorly_known_does_not_send_the_hand_aside(truth: Path, 
         poses.info["weight"][:] = np.diag([4e6, 1e5, 1.6e7, 1e4, 1e4, 1e4])  # 0.5, 3 and 0.25 mm
         folder = tmp_path / str(phase)
         folder.mkdir()
-        (rope,) = built(truth, folder, poses, rope_frames=HALF_A_BOUNCE, rope_m=0.66, rope_stretch=1.34).ropes
+        (rope,) = built(truth, folder, poses, carries(folder / "pull"), rope_frames=HALF_A_BOUNCE).ropes
         assert abs(rope.drift[1] - DRIFT[1]) < 0.012 and abs(hand_off(rope, TOUCH / 30)[1]) < 0.008
 
 
@@ -351,7 +351,7 @@ def test_a_band_turns_the_weight_back(truth: Path, tmp_path: Path, told: float |
     slow = np.sqrt(geom.GRAVITY * 0.05**2 / (12 * 0.66 * (up**2 @ asset.inertia)))  # rad/s
     angle = lambda t: np.radians(30) / slow * np.sin(slow * np.clip(t - BEGINS, 0, None))
     poses.quat["weight"] = geom.quat_mul(geom.rotvec_to_quat(angle(poses.t)[:, None] * [0, 0, 1.0]), LEAN)
-    scene = built(truth, tmp_path, poses, t0=1.1, rope_m=0.66, rope_stretch=1.34, rope_width=told)
+    scene = built(truth, tmp_path, poses, carries(tmp_path / "pull"), t0=1.1, rope_width=told)
     (rope,) = scene.ropes
     assert rope.width == pytest.approx(0.05, abs=0.0015)
     turned, spin, t = 0.0, scene.angvel0["weight"][2], 1.1

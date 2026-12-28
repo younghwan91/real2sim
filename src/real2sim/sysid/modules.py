@@ -19,7 +19,6 @@ from ..contract import Assets, Camera, Job, Masks, Params, Poses, Pull, Runtime,
     params={
         "materials": {},
         "objects": [],  # the recipe's list; `mass_kg` where somebody knows it
-        "measured": {},  # {name: [value, sigma]} of this take, sigma of the logarithm where the number is known to a factor
         "fluffed": [],  # soft things that were shaken up before the take, so that their top is loose
     },
 )
@@ -29,7 +28,7 @@ def priors(job: Job) -> None:
     from .priors import better, table
 
     guess = table(job.load("masks"), job.load("assets"), *(job.params[k] for k in ("materials", "objects", "fluffed")))
-    made = better(guess, job.load("known"), job.params["measured"])
+    made = better(guess, job.load("known"))
     if pull := job.load("pull"):
         hand = {f"/ropes/{pull.rope}:let_go": (pull.share[-1], pull.whole_sigma[-1])}
         made = better(made, measured=hand, source="track.band, frames {} to {}".format(*pull.frames[-1]))
@@ -79,10 +78,6 @@ def fit(job: Job) -> None:
     params={
         "engine": "superdex",
         "settings": {},  # of that engine
-        # Of a scale in the video that is no rope, or `pull` says both: rows of [first frame, last frame, N, sigma], what it reads
-        # as force on the weight, and N, the most that it keeps to itself: a rubber band pulls less when it shortens
-        "scale": [],
-        "lag": 0.0,
         "touch": 0.0,  # the frame of the first contact
         "last": 0,  # no frame after this one is looked at
         "held": [],  # ends of names that are not looked for
@@ -99,10 +94,9 @@ def soft(job: Job) -> None:
     from .soft import fit as fitted
 
     parts = {name: job.load(name) for name in job.module.inputs}
-    params, pull = dict(job.params), parts.pop("pull")
-    if pull:
-        params |= scale(pull, parts["params"], parts["assets"], params["last"])
-    made = fitted(*parts.values(), **params, seed=job.seed)
+    pull = parts.pop("pull")
+    read = scale(pull, parts["params"], parts["assets"], job.params["last"]) if pull else {"scale": [], "lag": 0.0}
+    made = fitted(*parts.values(), **job.params, **read, seed=job.seed)
     job.save("params", made)
     job.save("shared", made.shared())
     told = {k: [round(q.value, 4), round(q.sigma, 3)] for k, q in made.values.items() if q.provenance == "identified"}

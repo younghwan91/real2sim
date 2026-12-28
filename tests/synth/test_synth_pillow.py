@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from synth_raster import draw
 
-from real2sim.contract import Refused, Scene, call, geom, mesh
+from real2sim.contract import Pull, Refused, Scene, call, geom, mesh
 from real2sim.scene.modules import build
 from real2sim.synth import bending
 from real2sim.synth.generate import make
@@ -110,8 +110,9 @@ def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
 
 
 def test_scene_build_finds_the_scene_from_the_poses(truth_pillow, tmp_path) -> None:
+    pull = Pull("strap", "kettlebell", (18, 32), (1.3, 0.1), (0.7, 0.1), np.array([[33, 38]]), *np.full((3, 1), 0.1))
     inputs = {name: truth_pillow.dir(name) for name in ("camera", "assets", "poses")}
-    call(build, inputs, tmp_path, {"rope_frames": [18, 30], "rope_m": 0.7, "rope_stretch": 1.3})
+    call(build, inputs | {"pull": pull.save(tmp_path / "pull")}, tmp_path, {"rope_frames": [18, 30]})
     made, true = Scene.load(tmp_path / "scene"), truth_pillow.load("scene")
     np.testing.assert_allclose(made.soft0["pillow"], true.soft0["pillow"], atol=1e-4)
     assert np.linalg.norm(made.pos0["kettlebell"] - true.pos0["kettlebell"]) < 2e-3
