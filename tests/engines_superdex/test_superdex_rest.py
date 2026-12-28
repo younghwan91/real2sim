@@ -14,7 +14,7 @@ from checks import Thing
 from test_filling import grid
 from test_superdex import CLOTH, FOAM, installed, numbers, press, scene
 
-from real2sim.contract import Scene, Soft
+from real2sim.contract import Params, Quantity, Rope, Scene, Shape, Soft, load_engine
 from real2sim.engines.superdex import Settings, rest
 from real2sim.softshape import body
 from real2sim.softshape.sewn import sewn
@@ -112,6 +112,20 @@ def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path
         assert quantile(np.concatenate(moved), 0.95) < 5e-4, row
         loosest = min(loosest, row["/objects/block:fluffed_share"])
     assert loosest < 0.03
+
+
+@installed
+def test_no_fold_snaps_over_once_a_film_has_begun(tmp_path: Path) -> None:
+    """A ball hangs above the pillow and stays there. A search that stops when most nodes are calm leaves a fold here that moves by 3 mm in the
+    first second. The frozen limit for the film is 0.5 px of 640, some 0.8 mm."""
+    ball = {"ball": Thing(Shape("sphere", [0.05]), (0, 0, 0.5))}
+    rope = Rope("strap", "ball", [0, 0, 0.05], [0, 0, 1.15], speed=0.0, start=0.0)
+    film = dataclasses.replace(sewn_pillow(tmp_path, 1.0, ball), ropes=[rope])
+    row = {k: Quantity(x, "1", 0, -1, 1e9, "truth", "test") for k, x in drawn(16)[15].items()}
+    params = Params(numbers(FOAM | CLOTH, 0.4, density=17.0).values | row)
+    run = load_engine("superdex", film, params, push=2.5).run([{}])[0]
+    for x in (run.soft["block"], run.cover["block"]):
+        assert np.linalg.norm(x - x[0], axis=2).max() < 8e-4
 
 
 @installed
