@@ -1,7 +1,7 @@
 name: slow tests
 # Those marked `slow` run nowhere by themselves. To run them on a commit, push it to a branch of this name and delete that afterwards:
 #   git push origin HEAD:slow/register && gh run watch
-# The name of a folder in tests/ runs those of that folder, any other name all of them, which takes more than two hours.
+# The name of a folder in tests/, or that name with something behind a hyphen, runs those of that folder, any other name all of them.
 # slow/render and slow/light also fetch Blender and run every test of their folder: elsewhere those that draw are skipped.
 permissions:
   contents: read
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   slow:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350 # GitHub ends a job after 360
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -27,7 +27,7 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
       - name: Blender, the file and the place of src/real2sim/render/image.py
-        if: github.ref_name == 'slow/render' || github.ref_name == 'slow/light'
+        if: startsWith(github.ref_name, 'slow/render') || startsWith(github.ref_name, 'slow/light')
         run: |
           read -r release sum place libraries < <(uv run python -c "
           from real2sim.render import image as i
@@ -37,8 +37,10 @@ jobs:
           echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
           sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
           rm /tmp/blender.tar.xz && "$place/blender" --version
-          echo "WHICH=not modal and not gpu" >> "$GITHUB_ENV"
+          # What a file draws for all of its tests is drawn once: spread over four workers it was drawn four times, side by side
+          printf 'WHICH=not modal and not gpu\nDIST=loadfile\n' >> "$GITHUB_ENV"
       - run: |
-          area="tests/${GITHUB_REF_NAME#slow/}"
+          name="${GITHUB_REF_NAME#slow/}"
+          area="tests/${name%%-*}"
           [ -d "$area" ] || area="tests"
-          uv run pytest -q -n 4 --durations=25 -m "${WHICH:-slow and not modal and not gpu}" "$area"
+          uv run pytest -v -rP -n 4 --dist "${DIST:-load}" --durations=25 -m "${WHICH:-slow and not modal and not gpu}" "$area"

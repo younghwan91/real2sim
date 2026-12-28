@@ -113,9 +113,13 @@ track, and a look put together by a script. It was not drawn again.
 - `shapes.dress` has not run as a step of a recipe in this version.
 - `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
   a thing without a warning. Compare `sheet.jpg` with the list before you go on.
-- `light.fit` has not run from end to end in this version. Three of its tests that need Blender failed on an older one: mirrored light 8 to 20 % too
-  weak (10 % allowed), a lamp 4.2° off (4°), and light left in a photograph. On the real clip its blocks are nearer to the film than those on the
-  front page, its stick and tape are farther.
+- `light.fit` with two still windows, the domino's way, keeps its limits on a drawn clip whose lamps are known (`tests/light`, 35 minutes on a free runner), three of them
+  barely, so the next run may show one of them red: a lamp 9.9 % too weak and a table that mirrors up to 9.5 % too much (10 % allowed), and a plate 5.3 levels off at 95 %
+  (6 allowed). The lamps stand 1.2 and 0.2° from where they were. All of this after one factor, 0.82, is taken off lamps, paint and photograph alike: a picture does not
+  tell bright light on pale paint from dim light on strong paint, so the factor is read off the table.
+  **Not asked by any test:** the light in the photograph of black tape comes out at 0.46, and 0.65 to 0.80 is true. On the real clip this version has not run from end to
+  end; with an older one the blocks came nearer to the film than those on the front page, stick and tape farther. The way with one window, the pillow's, has run on the
+  real clip, and only its shadows are tested against a known truth.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
   `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps that ask SuperDex again for the
