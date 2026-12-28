@@ -463,6 +463,22 @@ main {
   }
 }
 
+/* things.js */
+
+.things {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.things h3 {
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-text);
+}
+
+.things .button {
+  font-weight: var(--fw-text);
+}
+
 /* rail.js */
 
 .rail {
@@ -931,6 +947,9 @@ main {
 
 .menu {
   min-width: var(--menu);
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: var(--s-1);
   border: var(--hair) solid var(--line);

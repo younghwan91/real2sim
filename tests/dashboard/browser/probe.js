@@ -3,6 +3,7 @@
   const FINGER_PX = 43.5;
   const POINTER_PX = 23.5;
   const SMALLEST_TEXT_PX = 12;
+  const EDGE_PX = 4; // of a field, which its text never touches
 
   const root = document.documentElement;
   const called = (element) => {
@@ -79,8 +80,7 @@
       }
     for (const field of all("input:not([type]), input[type=text], textarea")) {
       const { x, y, width, height } = field.getBoundingClientRect();
-      const edge = Number.parseFloat(getComputedStyle(field).borderTopWidth) + 1;
-      if (field.value) add(field, { x: x + edge, y: y + edge, width: width - 2 * edge, height: height - 2 * edge });
+      if (field.value) add(field, { x: x + EDGE_PX, y: y + EDGE_PX, width: width - 2 * EDGE_PX, height: height - 2 * EDGE_PX });
     }
     document.adoptedStyleSheets.pop();
     return lines;
