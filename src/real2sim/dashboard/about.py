@@ -184,7 +184,7 @@ def _credit(beside: Path, its: Parts) -> str | None:
     """Whose film it is: what the recipe says, else what the project's own clips say about this very file."""
     if said := json.loads((beside.resolve().parent / "step.json").read_text())["params"].get("credit"):
         return said
-    return _known_films().get(Clip.load(its["clip"]).source.get("sha256"))
+    return _known_films().get(Clip.load(its["clip"]).source.get("sha256", ""))
 
 
 @functools.cache
@@ -195,5 +195,6 @@ def _known_films() -> dict[str, str]:
         by = {
             source["id"]: f"{source['name']}, {source['licence']['name'].split(' (')[0]}" for source in said["sources"]
         }
-        found |= {file["sha256"]: by[file["source"]] for file in said["files"]}
+        fetched = [file for file in said["files"] if file["sha256"]]  # the others have no hash yet
+        found |= {file["sha256"]: by[file["source"]] for file in fetched}
     return found
