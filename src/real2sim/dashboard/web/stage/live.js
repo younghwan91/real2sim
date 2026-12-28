@@ -29,6 +29,7 @@ export class Live {
     this.changes = signal(NOTHING);
     this.rate = signal(1);
     this.undoable = signal(/** @type {Moment[]} */ ([]));
+    this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
     this.last = 0;
     this.busy = false;
     this.ready = this.ask("open", library, world, ways);
@@ -48,7 +49,14 @@ export class Live {
     this.last = at;
     if (this.busy) return;
     this.busy = true;
+    if (this.aim) this.ask("hold", this.aim.id, this.aim.pos, this.aim.quat);
     this.ask("advance", passed * this.rate.peek()).finally(() => (this.busy = false));
+  }
+
+  /** Let go of what is held; time goes on. @param {number[]} speed m/s with which it flies on */
+  letGo(speed) {
+    this.aim = null;
+    return this.ask("release", speed);
   }
 
   /** Remembers how it is now, for undo. */

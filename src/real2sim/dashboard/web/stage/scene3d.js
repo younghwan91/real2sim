@@ -10,6 +10,7 @@ const SHADE_PX = 256; // of one shadow map
 const CHANGE_PX = 640; // width of the picture that tells how the things change the light on the room
 const FLIP = new THREE.Matrix4().makeScale(1, -1, -1); // the film's cameras look along +z with y down
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1);
+const HIT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // never drawn
 
 export class Scene3D {
   /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world */
@@ -37,8 +38,9 @@ export class Scene3D {
     this.things = new THREE.Scene();
     this.room = new THREE.Scene();
     this.casters = new THREE.Scene();
-    /** @type {Record<string, {thing: THREE.Object3D, casts: THREE.Object3D, reach: number}>} */
+    /** @type {Record<string, {thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number}>} `solid` is what a pointer hits */
     this.its = {};
+    this.pointer = new THREE.Raycaster();
     for (const scene of [this.things, this.room, this.casters]) scene.matrixWorldAutoUpdate = true;
   }
 
@@ -151,6 +153,7 @@ export class Scene3D {
     };
     surface("support", table, { gloss: 1, soft: 0, clear: 0 });
     room.things.forEach((/** @type {any} */ { id }, /** @type {number} */ k) => surface(id, shape(meshes[k]), { gloss: 0, soft: 3, clear: 5e-3 }));
+    this.solids = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => new THREE.Mesh(shape(meshes[room.things.findIndex((/** @type {any} */ one) => one.id === id)]), HIT));
     this.room.updateMatrixWorld(true);
     // Once: how far the film's camera could see
     const from = this.eye.clone();
@@ -172,14 +175,19 @@ export class Scene3D {
     const { materials } = this.world;
     const paints = mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? {}));
     const body = new THREE.Mesh(shape(mesh), paints);
-    const casts = new THREE.Group();
+    const [casts, hits] = [new THREE.Group(), new THREE.Group()];
     for (const its of thing.shapes) {
-      const geometry = new THREE.InstancedBufferGeometry().copy(/** @type {any} */ (solid(its)));
-      geometry.instanceCount = LAMPS;
-      const caster = new THREE.Mesh(geometry, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...CASTERS, uniforms: { lamps: this.tells?.lamps }, side: THREE.BackSide }));
-      caster.position.fromArray(its.pos);
-      caster.quaternion.set(its.quat[1], its.quat[2], its.quat[3], its.quat[0]);
+      const geometry = solid(its);
+      const many = new THREE.InstancedBufferGeometry().copy(/** @type {any} */ (geometry));
+      many.instanceCount = LAMPS;
+      const caster = new THREE.Mesh(many, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...CASTERS, uniforms: { lamps: this.tells?.lamps }, side: THREE.BackSide }));
+      const hit = new THREE.Mesh(geometry, HIT);
+      for (const one of [caster, hit]) {
+        one.position.fromArray(its.pos);
+        one.quaternion.set(its.quat[1], its.quat[2], its.quat[3], its.quat[0]);
+      }
       casts.add(caster);
+      hits.add(hit);
     }
     body.traverse((one) => (one.frustumCulled = false));
     casts.traverse((one) => (one.frustumCulled = false));
@@ -187,7 +195,7 @@ export class Scene3D {
     this.casters.add(casts);
     body.geometry.computeBoundingSphere();
     const ball = /** @type {THREE.Sphere} */ (body.geometry.boundingSphere);
-    this.its[thing.id] = { thing: body, casts, reach: ball.center.length() + ball.radius };
+    this.its[thing.id] = { thing: body, casts, solid: hits, reach: ball.center.length() + ball.radius };
     this.place(thing.id, [...thing.pos, ...thing.quat], 0);
   }
 
@@ -215,7 +223,7 @@ export class Scene3D {
 
   /** @param {string} id @param {ArrayLike<number>} poses @param {number} at where its seven numbers begin */
   place(id, poses, at) {
-    for (const one of [this.its[id].thing, this.its[id].casts]) {
+    for (const one of [this.its[id].thing, this.its[id].casts, this.its[id].solid]) {
       one.position.set(poses[at], poses[at + 1], poses[at + 2]);
       one.quaternion.set(poses[at + 4], poses[at + 5], poses[at + 6], poses[at + 3]);
     }
@@ -230,9 +238,47 @@ export class Scene3D {
   look(pose) {
     this.eye.matrix.copy(pose);
     this.eye.matrixWorld.copy(pose);
+    this.eye.matrixWorldInverse.copy(pose).invert();
     this.eye.matrix.decompose(this.eye.position, this.eye.quaternion, this.eye.scale);
     this.eye.projectionMatrix.copy(this.lens);
     this.eye.projectionMatrixInverse.copy(this.lens).invert();
+  }
+
+  // --- what a pointer means; places on the stage are shares of its size, from the left and from the top ---
+
+  /** The line of sight through a place. @param {number} x @param {number} y */
+  sight(x, y) {
+    this.pointer.near = 0;
+    this.pointer.far = Infinity;
+    const { origin, direction } = this.pointer.ray;
+    origin.setFromMatrixPosition(this.eye.matrixWorld);
+    direction.set(2 * x - 1, 1 - 2 * y, 0.5).applyMatrix4(this.eye.projectionMatrixInverse).applyMatrix4(this.eye.matrixWorld).sub(origin).normalize();
+    return this.pointer.ray;
+  }
+
+  /** The nearest thing there, and the point on it. @param {number} x @param {number} y */
+  hit(x, y) {
+    this.sight(x, y);
+    let nearest = /** @type {{id: string, point: THREE.Vector3, distance: number} | null} */ (null);
+    for (const [id, { solid }] of Object.entries(this.its)) {
+      solid.updateMatrixWorld(true);
+      const [first] = this.pointer.intersectObject(solid, true);
+      if (first && first.distance < (nearest?.distance ?? Infinity)) nearest = { id, point: first.point, distance: first.distance };
+    }
+    return nearest;
+  }
+
+  /** The height of the highest thing of the room below a place; the table is 0. @param {number} x @param {number} y */
+  ground(x, y) {
+    this.pointer.set(new THREE.Vector3(x, y, 10), new THREE.Vector3(0, 0, -1));
+    const [first] = this.pointer.intersectObjects(this.solids ?? [], false);
+    return Math.max(0, first?.point.z ?? 0);
+  }
+
+  /** Where a point of the world is on the stage. @param {THREE.Vector3} point */
+  onStage(point) {
+    const { x, y } = point.clone().applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
+    return { x: (x + 1) / 2, y: (1 - y) / 2 };
   }
 
   /** @param {number} width css px @param {number} height @param {number} ratio device px per css px */
