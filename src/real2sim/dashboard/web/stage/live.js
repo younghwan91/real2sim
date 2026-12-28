@@ -33,6 +33,8 @@ export class Live {
     this.now = /** @type {Now | null} */ (null);
     this.last = 0;
     this.busy = false;
+    this.wanted = /** @type {Changes | null} */ (null); // the newest changes, until the engine has them
+    this.changing = /** @type {Promise<void> | null} */ (null);
 
     this.worker = new Worker(new URL("./physics.js", import.meta.url), { type: "module" });
     /** @type {{done: (value: any) => void, fail: (error: Error) => void}[]} */
@@ -57,7 +59,7 @@ export class Live {
     this.begun.value = now.begun;
     this.touched.value = now.touched;
     this.undoable.value = now.undoable;
-    if (JSON.stringify(now.changes) !== JSON.stringify(this.changes.peek())) this.changes.value = now.changes;
+    if (!this.wanted && JSON.stringify(now.changes) !== JSON.stringify(this.changes.peek())) this.changes.value = now.changes;
     this.shown(now);
   }
 
@@ -91,9 +93,20 @@ export class Live {
 
   /** @param {(before: Changes) => Changes} how @param {boolean} [remembered] whether undo comes back to before it */
   change(how, remembered = true) {
+    if (remembered && this.wanted) this.ask("change", this.wanted);
     if (remembered) this.ask("remember");
-    this.changes.value = how(this.changes.peek());
-    return this.ask("change", this.changes.peek());
+    this.changes.value = this.wanted = how(this.changes.peek());
+    this.changing ??= this.settle();
+    return this.changing;
+  }
+
+  /** Until the engine has the newest changes. While one slides there are more of them than models can be made: those between are left out. */
+  async settle() {
+    for (let sent = null; sent !== this.wanted; ) {
+      sent = this.wanted;
+      await this.ask("change", sent);
+    }
+    this.wanted = this.changing = null;
   }
 
   /** The scene of the film, without any change. */

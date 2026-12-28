@@ -24,7 +24,8 @@ export function useHands(acts) {
 /** @param {() => Acts} acts @returns {Record<string, (event: any) => void>} */
 function hands(acts) {
   const held = /** @type {Map<number, Point>} */ (new Map());
-  let press = /** @type {Point | null} */ (null); // where the only pointer came down, as long as it has not left that place
+  // Where the only pointer came down, on the stage and in the window, as long as it has not left that place. The stage itself may move meanwhile.
+  let press = /** @type {{on: Point, from: Point} | null} */ (null);
   let slides = false; // the line, not the picture
   let waits = false; // for a finger to go sideways
   const isClose = () => acts().close?.() ?? false;
@@ -34,12 +35,14 @@ function hands(acts) {
     const stage = /** @type {HTMLElement} */ (event.currentTarget).closest(".stage")?.getBoundingClientRect() ?? new DOMRect();
     return { x: event.clientX - stage.x, y: event.clientY - stage.y };
   };
+  /** How far the pointer has gone since then. @param {PointerEvent} event @param {{from: Point}} press */
+  const gone = ({ clientX, clientY }, { from }) => ({ across: Math.abs(clientX - from.x), far: Math.hypot(clientX - from.x, clientY - from.y) });
   const middle = () => {
     const [a, b = a] = held.values();
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.hypot(a.x - b.x, a.y - b.y) };
   };
   /** @param {PointerEvent} event */
-  const gone = (event) => {
+  const over = (event) => {
     held.delete(event.pointerId);
     press = null;
   };
@@ -49,7 +52,7 @@ function hands(acts) {
       if (event.button) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       held.set(event.pointerId, at(event));
-      press = held.size === 1 ? at(event) : null;
+      press = held.size === 1 ? { on: at(event), from: { x: event.clientX, y: event.clientY } } : null;
       if (held.size > 1) return void (waits = false);
       const mouse = event.pointerType === "mouse";
       slides = !isClose() || Boolean(event.target.closest("[role=slider]"));
@@ -57,11 +60,11 @@ function hands(acts) {
       if (mouse && slides) acts().slide?.(at(event).x);
     },
     onPointerMove: (event) => {
-      if (event.pointerType === "mouse" && !event.buttons) gone(event); // let go where nobody heard it, such as outside of the window
+      if (event.pointerType === "mouse" && !event.buttons) over(event); // let go where nobody heard it, such as outside of the window
       if (!held.has(event.pointerId)) return;
       const now = at(event);
-      if (press && Math.hypot(now.x - press.x, now.y - press.y) >= SURE_PX) {
-        waits &&= Math.abs(now.x - press.x) < SURE_PX;
+      if (press && gone(event, press).far >= SURE_PX) {
+        waits &&= gone(event, press).across < SURE_PX;
         if (!waits) press = null;
       }
       if (waits || (press && acts().pick)) return;
@@ -72,10 +75,10 @@ function hands(acts) {
       acts().move?.({ x: after.x, y: after.y, dx: after.x - before.x, dy: after.y - before.y, factor: before.apart ? after.apart / before.apart : 1 });
     },
     onPointerUp: (event) => {
-      if (press && Math.hypot(at(event).x - press.x, at(event).y - press.y) < SURE_PX) acts().pick?.(press);
-      gone(event);
+      if (press && gone(event, press).far < SURE_PX) acts().pick?.(press.on);
+      over(event);
     },
-    onPointerCancel: gone,
+    onPointerCancel: over,
     onWheel: (event) => {
       if (!event.ctrlKey) return; // a wheel alone scrolls the page; two fingers on a touchpad come as a wheel with Ctrl
       event.preventDefault();
