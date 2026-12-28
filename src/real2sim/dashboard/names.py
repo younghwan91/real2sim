@@ -1,4 +1,4 @@
-"""What things are called, in both languages."""
+"""What things are called, in both languages: put together from the words of `names.toml`."""
 
 from __future__ import annotations
 
@@ -8,17 +8,26 @@ from pathlib import Path
 
 Say = dict[str, str]
 
-_WORDS = {en: ko for table in tomllib.loads(Path(__file__).with_name("names.toml").read_text()).values() for en, ko in table.items()}
-_ENDS = re.compile(r"[,(:;]| (?:with|held|that|which|on|in|of) ")  # where a name ends and what is said about the thing begins
+_TABLE = tomllib.loads(Path(__file__).with_name("names.toml").read_text())
+_WORDS = {en: ko for words in _TABLE.values() for en, ko in words.items()}
+_NUMBERED = re.compile(r"[a-z]*\d+")  # such as d1, the same in every language
+_ENDS = re.compile(r"[,(:;]| (?:with|held|that|which|on|in|of) ")  # what is said about a thing begins here
 
 
-def label(text: str) -> Say:
-    """What a recipe calls a thing. In Korean when every word of the name is known; a name that is Korean already is that in both."""
-    en = _ENDS.split(text.replace("_", " ").strip(), maxsplit=1)[0].strip()
-    ko = [_WORDS.get(word.lower()) for word in en.split()]
-    return {"en": en, "ko": " ".join(ko) if ko and all(ko) else en}
+def thing(text: str, kind: str = "") -> Say:
+    """What a recipe calls a thing. One that it only describes, as "purple", gets the name of its `kind`, "block"."""
+    name = _ENDS.split(text.replace("_", " ").strip(), maxsplit=1)[0].strip()
+    if kind in _TABLE["things"] and not set(name.lower().split()) & set(_TABLE["things"]):
+        name = f"{name} {kind}"
+    return _both(name)
 
 
 def surface(name: str) -> Say:
-    """What touches: by its name in `Asset.surface`; `support` is what everything stands on."""
-    return label("table" if name == "support" else name)
+    """What touches, by its name in `Asset.surface`; `support` is what everything stands on."""
+    return _both("table" if name == "support" else name.replace("_", " "))
+
+
+def _both(en: str) -> Say:
+    """In Korean when every word is known, and as it is otherwise."""
+    ko = [word if _NUMBERED.fullmatch(word) else _WORDS.get(word.lower()) for word in en.split()]
+    return {"en": en, "ko": " ".join(ko) if ko and all(ko) else en}
