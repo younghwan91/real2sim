@@ -1,8 +1,9 @@
 """A computed crash as films beside the real ones, drawn by many free runners at once. `.github/workflows/film.yml` calls the parts:
 
 crash_film.py given OUT [FROM]       what the others need. FROM holds `structure`, `impact` and `course`, and `skin` and `ride` of the riders when somebody
-                                     sits in the car, and `loose`, the way of its mirrors; without it the made-up crash
-crash_film.py dress GIVEN NAME=LOOK  the car's skin with the breaks of this course, and the `appearance` in LOOK for the camera NAME, one or more.
+                                     sits in the car, and `haze`, the smoke of the airbags; without it the made-up crash
+crash_film.py dress GIVEN NAME=LOOK  the car's skin with the breaks of this course, how its door mirrors fold, and the `appearance` in LOOK for the camera
+                                     NAME, one or more.
                                      A camera without one shows the car in plain colours
 crash_film.py draw GIVEN OUT K N     every N-th picture of every view, from the K-th on
 crash_film.py film GIVEN DRAWN OUT   puts the pictures of all folders in DRAWN together and lays them beside the recordings
@@ -27,10 +28,8 @@ from real2sim.contract import (
     Course,
     Frames,
     Impact,
-    Rollout,
     Structure,
     call,
-    geom,
     media,
 )
 from real2sim.core import clips
@@ -102,10 +101,9 @@ def given(out: Path, made: list[Path]) -> None:
             ride.into(measured, within=course).save(out / "ride")
             shutil.copytree(riders / "skin", out / "riders")
             course = opened(course, Structure.load(out / "structure"), ride.settings["fires_s"] + UNFOLDS)
-        placed = course.into(measured)
-        placed.save(out / "course")
-        if flies := next((place / "loose" for place in made if (place / "loose").exists()), None):
-            along(Rollout.load(flies), course, placed).save(out / "loose")
+        course.into(measured).save(out / "course")
+        if smoke := next((place / "haze" for place in made if (place / "haze").exists()), None):
+            shutil.copytree(smoke, out / "haze")
         return
     from real2sim.car.modules import read
     from real2sim.crash.modules import mock
@@ -113,16 +111,6 @@ def given(out: Path, made: list[Path]) -> None:
     Archive(fetched(MODEL)[0]).save(out / "deck")
     call(read, {"deck": out / "deck"}, out)
     call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
-
-
-def along(loose: Rollout, course: Course, placed: Course) -> Rollout:
-    """The way of loose pieces, moved with the course from the world of its engine into that of the film."""
-    a, b = (its.x0[::997].astype(float) for its in (course, placed))
-    u, _, v = np.linalg.svd((b - b.mean(0)).T @ (a - a.mean(0)))
-    turn = u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v
-    pos = {name: (its - a.mean(0)) @ turn.T + b.mean(0) for name, its in loose.pos.items()}
-    quat = {name: geom.quat_mul(geom.mat_to_quat(turn), its) for name, its in loose.quat.items()}
-    return replace(loose, pos=pos, quat=quat)
 
 
 def opened(course: Course, structure: Structure, t: float) -> Course:
@@ -146,6 +134,9 @@ def dress(inputs: Path, looks: list[str]) -> None:
         camera, _, folder = look.partition("=")
         made = Appearance.load(folder)
         replace(made, materials=made.materials | riders).save(look_of(inputs, camera))
+    from real2sim.debris.modules import mirrors  # last, because everything else goes on without it
+
+    print(call(mirrors, {name: inputs / name for name in ("skin", "course", "impact")}, inputs).notes)
 
 
 def look_of(inputs: Path, camera: str) -> Path:
@@ -168,7 +159,7 @@ def draw(inputs: Path, out: Path, k: int, n: int) -> None:
 
     there, right = computed(inputs), look_of(inputs, "right")
     ride = {name: inputs / name for name in ("riders", "ride")} if (inputs / "ride").exists() and right.exists() else {}
-    loose = {"loose": inputs / "loose"} if (inputs / "loose").exists() else {}
+    loose, haze = ({name: inputs / name} if (inputs / name).exists() else {} for name in ("loose", "haze"))
     for view, (camera, dress) in VIEWS.items():
         what = {name: inputs / name for name in ("course", "impact")} | {"camera": inputs / camera}
         if not (pick := {"pick": wanted(view, there)[k::n]})["pick"]:
@@ -176,6 +167,7 @@ def draw(inputs: Path, out: Path, k: int, n: int) -> None:
         what |= ride if camera == "right" else {}  # from below nobody sees them
         if dress == "car" and look_of(inputs, camera).exists():
             what |= {"skin": inputs / "skin", "appearance": look_of(inputs, camera)} | loose
+            what |= haze if camera == "right" else {}
             notes = call(crash_frames, what, out / view, pick | {"samples": SKIN_SAMPLES, "quick": True}).notes
         else:
             what |= {"appearance": right} if ride and camera == "right" else {}
