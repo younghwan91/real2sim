@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { added, bodies, NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
-import { ball, block, cup, engineOf, missing, placeOf, upright } from "./table.js";
+import { added, bodies, NOTHING, rolls } from "../../../src/real2sim/dashboard/web/stage/model.js";
+import { ball, block, cup, engineOf, missing, placeOf, upright, world } from "./table.js";
 
 const ROW = ["a", "b", "c"].map((id, k) => block(id, 0.035 * k, 0));
 /** A stick that comes from the left and knocks the row over. */
@@ -221,6 +221,62 @@ test("what is kept goes on in another page as it would have here", { skip: missi
   assert.equal(there.changes.things.a.scale, 1.2);
 });
 
+test("what was changed while time stood still is there again when one comes back to that time", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  const box = { id: "box_1", kind: "box", size_m: [0.03, 0.03, 0.03], pos: [0.2, 0, 0.03], quat: [1, 0, 0, 0], like: "a" };
+  engine.seek(1.234);
+  engine.change({ ...NOTHING, added: [box] });
+  engine.seek(0.5);
+  assert.ok(!engine.changes.added.length && !engine.touched);
+  engine.seek(1.5);
+  assert.ok(engine.changes.added.length && engine.touched);
+  engine.seek(1.234);
+  assert.ok(engine.changes.added.length, "at that very moment as well");
+});
+
+test("at the end there is nothing to stop: what one changes there goes its way at once", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  const box = { id: "box_1", kind: "box", size_m: [0.03, 0.03, 0.03], pos: [0.2, 0, 0.1], quat: [1, 0, 0, 0], like: "a" };
+  for (const way of [[2], [2, 2], [2, 0, 2], [0.7, 2]]) {
+    const other = engineOf([...ROW, STICK], {}, WAY);
+    for (const to of way) other.seek(to);
+    assert.ok(other.asleep && !other.moves(), `at the end after ${way}`);
+  }
+  engine.seek(1);
+  assert.ok(engine.stopped, "elsewhere time stands still");
+  engine.seek(2);
+  engine.change({ ...NOTHING, added: [box] });
+  assert.ok(engine.moves());
+  engine.advance(2);
+  const lies = () => Math.abs(placeOf(engine, "box_1")[2] - 0.015) < 1e-4 && !engine.moves();
+  assert.ok(lies() && engine.sample > 2 * 480, "what falls then takes longer than the film");
+  engine.seek(0);
+  engine.seek(2);
+  assert.ok(lies(), "and the end of the line is where it lies");
+  engine.pause();
+  engine.change({ ...NOTHING, added: [box, { ...box, id: "box_2", pos: [0.3, 0, 0.1] }] });
+  engine.seek(2);
+  assert.ok(lies() && Math.abs(placeOf(engine, "box_2")[2] - 0.015) < 1e-4, "also of what somebody put in after they had stopped the time there");
+});
+
+test("before the first moment that was kept there is none, so one goes back to that", { skip: missing }, () => {
+  const engine = engineOf([...ROW, STICK], {}, WAY);
+  engine.play();
+  engine.advance(0.5);
+  engine.hold("c", [0.07, 0.1, 0.05], [1, 0, 0, 0]);
+  engine.release();
+  const [kept, begun] = [engine.keep(), engine.sample];
+  const other = engineOf([...ROW, STICK], {}, WAY);
+  other.resume(kept);
+  other.play();
+  other.advance(3);
+  assert.ok(!other.moves());
+  other.seek(0);
+  assert.equal(other.sample, begun);
+  other.play();
+  assert.ok(other.plays(), "Play begins anew there, also at the end");
+});
+
 test("a thing that grows stays on the table", { skip: missing }, () => {
   const engine = engineOf([block("a", 0, 0)]);
   engine.change({ ...NOTHING, things: { a: { scale: 1.5 } } });
@@ -237,6 +293,16 @@ test("what is added falls, and touches as the thing that it is like", { skip: mi
   engine.advance(1);
   assert.ok(Math.abs(placeOf(engine, "ball")[2] - 0.015) < 1e-4);
   assert.ok(engine.model.pair_friction.includes(0.25));
+});
+
+test("what is added does not come into another thing: it goes to the first free place", { skip: missing }, () => {
+  const engine = engineOf(ROW);
+  const box = { id: "box_1", kind: "box", size_m: [0.03, 0.03, 0.03], pos: [0.035, 0, 0.03], quat: [1, 0, 0, 0], like: "a" };
+  const [inB, free, further] = [[0.035, 0.01, 0.016], [0.035, 0.06, 0.016], [0.035, 0.12, 0.016]].map((pos) => [...pos, 1, 0, 0, 0]);
+  engine.change({ ...NOTHING, added: [box] }, { box_1: [inB, free, further] });
+  assert.deepEqual(placeOf(engine, "box_1"), free);
+  engine.change({ ...NOTHING, added: [box, { ...box, id: "box_2", pos: [0.2, 0, 0.03] }] }, { box_2: [further] });
+  assert.deepEqual(placeOf(engine, "box_2").slice(0, 3), [0.2, 0, 0.03], "where it was put there is room");
 });
 
 test("to take a thing asks for no new model, and what is warmed up is as before", { skip: missing }, () => {
@@ -295,6 +361,16 @@ test("whatever one adds stands or lies on the table, as large as suits the other
     const own = Math.max(...bodies(engine.world, engine.changes).find(({ id }) => id === thing.id).shapes[0].size);
     assert.ok(own > 0.01 && own < 0.2, `${what} is ${own} m large`);
   }
+});
+
+test("a number for rolling belongs to what can roll", () => {
+  const its = world([ball("ball", 0, 0, 0.03)]);
+  const can = (/** @type {import("../../../src/real2sim/dashboard/web/stage/model.js").New} */ what) => {
+    const one = added(what, its, NOTHING, [], [{ x: 0.1, y: 0 }]);
+    return rolls(bodies(its, { ...NOTHING, added: [one] }).find(({ id }) => id === one.id));
+  };
+  assert.deepEqual(["box", "plank", "ball", "can"].map(can), [false, false, true, true]);
+  assert.ok(rolls(cup("cup", 0, 0)), "a cup lies on its side as well");
 });
 
 test("what one adds comes where nothing hides it", () => {

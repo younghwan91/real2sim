@@ -21,6 +21,7 @@ GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up sce
 UNDO = "[aria-label=Undo]"
 CAN_UNDO = f"() => !document.querySelector('{UNDO}').ariaDisabled"
 REST_MS = 400  # a finger that stays this long holds on
+AT_THE_END = "document.querySelector('.clock b').textContent === '2.00'"
 PICTURES = (
     "(count) => new Promise((done) => { const next = () => (count-- ? requestAnimationFrame(next) : done()); next(); })"
 )
@@ -181,6 +182,46 @@ def test_what_one_adds_is_in_sight_and_can_be_taken_by_its_middle(page: Page, li
                 break
             page.get_by_role("button", name=kind, exact=True).click()
         assert taken == kind
+
+
+def test_what_one_adds_at_the_end_is_there_when_play_begins_anew(page: Page, live: Callable[[Page], Locator]) -> None:
+    """Everybody plays the scene once, puts something in and plays again. That begins at 0, and there the thing was gone."""
+    live(page)
+    page.get_by_role("slider", name="Time").press("End")
+    look.until(page, AT_THE_END)
+    _add_a_box(page)
+    page.get_by_role("button", name="Play", exact=True).click()  # as soon as it has come to rest
+    look.until(page, f"!({AT_THE_END})")
+    page.get_by_role("button", name="Box", exact=True).wait_for()
+    assert not page.get_by_text("What you changed comes later").count()
+
+
+def test_who_goes_back_to_before_a_change_reads_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    rail, box = page.get_by_role("slider", name="Time"), page.get_by_role("button", name="Box", exact=True)
+    later = page.get_by_text("What you changed comes later. Playing from here leaves it out.")
+    rail.press("End")
+    _add_a_box(page)
+    rail.press("Home")
+    later.wait_for()
+    box.wait_for(state="detached")
+    rail.press("End")  # on the way back to it, it comes again
+    box.wait_for()
+    later.wait_for(state="detached")
+    rail.press("Home")
+    page.get_by_role("button", name="Change it from here on").click()
+    box.wait_for()
+    later.wait_for(state="detached")
+    assert page.locator(".clock b").inner_text() == "0.00"
+
+
+def _add_a_box(page: Page) -> None:
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Box").click()
+    page.get_by_role("heading", name="Box").wait_for()
+    page.get_by_role("button", name="As in the video").wait_for()  # the engine has it
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Box", exact=True).wait_for()
 
 
 def test_what_has_fallen_over_stands_up_again(page: Page, live: Callable[[Page], Locator]) -> None:

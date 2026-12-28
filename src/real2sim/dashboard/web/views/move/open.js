@@ -5,10 +5,11 @@ import { get } from "../../api.js";
 import { bring } from "../../stage/bring.js";
 import { Grab } from "../../stage/grab.js";
 import { Live } from "../../stage/live.js";
-import { NOTHING, withEngine } from "../../stage/model.js";
+import { bodies, NOTHING, withEngine } from "../../stage/model.js";
 import { Orbit } from "../../stage/orbit.js";
 import { Pace } from "../../stage/pace.js";
 import { Scene3D } from "../../stage/scene3d.js";
+import { places } from "../../stage/stand.js";
 
 const LIBRARY = import.meta.resolve("@mujoco/mujoco");
 const LEANS = 0.35; // sine of the angle from which on a thing can be stood up again
@@ -45,6 +46,10 @@ export async function begin(stage, grips, address, film, over) {
   const close = () => ends.forEach((end) => end());
   if (over.aborted) return close();
   over.addEventListener("abort", close);
+  live.places = (changes) => {
+    const fresh = new Set(changes.added.map(({ id }) => id).filter((id) => !live.now?.ids.includes(id)));
+    return Object.fromEntries(bodies(world, changes).filter(({ id }) => fresh.has(id)).map((thing) => [thing.id, places(thing, thing.pos, thing.quat, picture.ground)]));
+  };
   await live.ready;
   const before = sessionStorage.getItem(`move ${address}`);
   if (before) await live.ask("resume", JSON.parse(before)).catch(() => live.ask("begin", NOTHING)); // it was kept by an older page

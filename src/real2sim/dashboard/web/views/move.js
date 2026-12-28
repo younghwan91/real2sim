@@ -72,9 +72,11 @@ export function Under({ scene }) {
     { say: t("common.can"), onPress: () => add("can") },
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
+  const later = live.later.value;
   return html`
-    <${Transport} player=${live} moments=${moments} note=${live.touched.value ? t("move.changed") : ""}
+    <${Transport} player=${live} moments=${moments} note=${later ? t("move.later") : live.touched.value ? t("move.changed") : ""}
       undo=${html`<${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />`}>
+      ${later && html`<${Button} kind="quiet" onPress=${() => live.change(() => later)}>${t("move.from_here")}<//>`}
       ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
       <div class="move-add"><${Menu} icon="plus" items=${things}>${t("move.add")}<//></div>
     <//>
