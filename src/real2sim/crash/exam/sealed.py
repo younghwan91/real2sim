@@ -9,11 +9,19 @@ from pathlib import Path
 
 import numpy as np
 
+from ...contract import Impact, Refused
+
 DAY = "5 June 2007"  # of the crash, by its record: the caption of the film has to say so too
 TOLD = {  # the only fields of the agency's record that are read out before the score, by the table they stand in
-    "TEST": ("TSTNO", "TSTDAT", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
+    "TEST": ("TSTNO", "TSTDAT", "TSTPRFD", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),
     "BARRIER": ("BARRIGD", "BARSHPD", "BARANG", "BARDIA"),
+    "OCCUPANT": (
+        "OCCLOC",
+        "OCCTYPD",
+        "DUMSIZD",
+        "OCCSEXD",
+    ),  # who sat where: 01 is the driver, 02 beside. The engine carries their weight
 }
 PLACE = (
     "CURNO",
@@ -28,10 +36,12 @@ LARGEST = "CRHDST"  # of `VEHICLE`: the largest static crush, mm. For the score 
 
 def told(record: str | Path) -> dict[str, dict]:
     """The set-up of a test, from its record as the agency's interface answers. What was measured in it is never read out."""
-    tables = _tables(record)
-    return {
-        name: {field: tables[name].get(field) for field in fields} for name, fields in TOLD.items() if name in tables
-    }
+    tables, out = _tables(record), {}
+    for name, fields in TOLD.items():
+        rows = tables.get(name, [])
+        for number, row in enumerate(rows, 1):
+            out[name if len(rows) == 1 else f"{name} {number}"] = {field: row.get(field) for field in fields}
+    return out
 
 
 def channels(record: str | Path) -> list[str]:
@@ -42,13 +52,24 @@ def channels(record: str | Path) -> list[str]:
 
 def largest_crush(record: str | Path) -> float:
     """m. Whoever calls this has opened the exam."""
-    return float(_tables(record)["VEHICLE"][LARGEST]) / 1e3
+    return float(_tables(record)["VEHICLE"][0][LARGEST]) / 1e3
 
 
-def _tables(record: str | Path) -> dict[str, dict]:
+def _tables(record: str | Path) -> dict[str, list[dict]]:
+    """The rows of each table."""
     result = json.loads(Path(record).read_text())["results"][0]
-    first = lambda table: table[0] if isinstance(table, list) else table
-    return {name: first(result[name]) for name in TOLD if result.get(name)}
+    rows = lambda table: table if isinstance(table, list) else [table]
+    return {name: rows(result[name]) for name in TOLD if result.get(name)}
+
+
+def admit(impact: Impact, asked: dict) -> float:
+    """By what share the speed that the camera found is off the record's. Refuses one that is off by more than the rule allows: then the lengths are off too."""
+    kmh = impact.speed.value * 3.6
+    off = abs(kmh / asked["kmh"] - 1)
+    if off > asked["off_share"]:
+        why = f"{kmh:.2f} km/h by the film and {asked['kmh']} by the record are {off:.1%} apart, and {asked['off_share']:.1%} are allowed"
+        raise Refused("other_speed", f"{why}: there is no sealed test")
+    return off
 
 
 def first_picture(video: str | Path, size: tuple[int, int]) -> np.ndarray:

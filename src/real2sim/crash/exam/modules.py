@@ -124,9 +124,11 @@ def unseal(job: Job) -> None:
     same settings is refused, and so is a second score."""
     from dataclasses import replace
 
-    from .rules import Rules
+    from . import sealed
+    from .rules import Rules, admitted
 
     p, rules = job.params, Rules.read(job.params["file"])
+    sealed.admit(job.load("impact"), admitted(p["file"]))
     camera = job.load("camera")
     if len(camera.t) != p["trigger_picture"] - 2:
         raise Refused(
@@ -157,6 +159,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
         {"clock": clocked.get(line["metric"], 0.0)} | line for line in lines
     ]  # the sealed ones are lines from above
     car, impact, tracks = (job.load(name) for name in ("structure", "impact", "tracks"))
+    verdict.fits(course, car)
     before = job.load("before") if "before" in job.inputs else None
     earlier = verdict.history(before.notes if before else [])
     this = {
@@ -189,6 +192,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     records, beside = work.others(given, here, second)
 
     metrics = numbers[0] | {"film/touch_ms": here.touch * 1e3, "film/touch_sigma_ms": touch.sigma * 1e3}
+    metrics |= {"film/scale_sigma_share": camera.scale_sigma}
     metrics |= {f"sigma/{name}": x for name, x in sigmas.items()}
     metrics |= {f"real/{name}": x for name, x in work.measured(given, here).items()}
     metrics |= {f"{who}/{name}": x for who, its in beside.items() for name, x in its.items()}
@@ -251,6 +255,8 @@ def steel(job: Job) -> None:
         [job.load(name) for name in ("strongest", "middle", "softest")],
     )
     alike = lambda course: (course.engine, {name: x for name, x in course.settings.items() if name != "change"})
+    for its in courses:
+        verdict.fits(its, car)
     if any(alike(its) != alike(courses[0]) for its in courses):
         raise Refused("other_settings", "the three courses differ in more than their steel")
     change, factors = rule["number"]["change"], rule["number"]["courses"]
@@ -306,3 +312,23 @@ def cut(job: Job) -> None:
     source = {**clip.source, "cut_after_picture": last}
     job.save("clip", dataclasses.replace(clip, video=video, t=clip.t[:last], holdout=False, source=source))
     job.note(pictures=last)
+
+
+@module(
+    "crash.exam.admit",
+    inputs={"impact": Impact},
+    outputs={"impact": Impact},
+    params={"file": "gates-crash.toml", "sha256": ""},
+    uses=("evaluate",),
+)
+def admit(job: Job) -> None:
+    """The impact that the camera found in the copy of the sealed film, as it came, if its speed is that of the record. For the engine, which computes for hours."""
+    from ...evaluate import gates
+    from . import sealed
+    from .rules import admitted
+
+    impact, file = job.load("impact"), job.params["file"]
+    gates.read(file, job.params["sha256"], ["sealed"])
+    off = sealed.admit(impact, admitted(file))
+    job.save("impact", impact)
+    job.note(speed_kmh=round(impact.speed.value * 3.6, 2), off_share=round(off, 4))
