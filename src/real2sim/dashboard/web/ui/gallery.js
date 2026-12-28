@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { html, render } from "htm/preact";
 import { useState } from "preact/hooks";
 import { language, say, theme } from "../state.js";
-import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, Panel, Segmented, Slider, Spend, Tabs, toast, Transport, Waiting } from "./parts.js";
+import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, NumberField, Panel, Segmented, Slider, Spend, Tabs, TextField, toast, Transport, Waiting } from "./parts.js";
 
 /** @param {string} en @param {string} ko */
 const both = (en, ko) => say({ en, ko });
@@ -48,6 +48,8 @@ function Gallery() {
   const [parts, setParts] = useState(["real"]);
   const [mass, setMass] = useState(0.02);
   const [friction, setFriction] = useState(0.18);
+  const [name, setName] = useState("");
+  const [size, setSize] = useState(/** @type {number | null} */ (null));
   const [asked, ask] = useState(false);
   const [opened, open] = useState(false);
   return html`
@@ -91,11 +93,14 @@ function Gallery() {
         ]} />
       </section>
       <section class="gallery-narrow">
-        <h2>${both("Numbers", "숫자")}</h2>
+        <h2>${both("Numbers and words", "숫자와 말")}</h2>
         <${Slider} label=${both("Weight", "무게")} value=${mass} was=${0.02} low=${0.002} high=${0.2} log unit="kg" onInput=${setMass} />
         <${Slider} label=${both("How slippery", "미끄러움")} exact=${both("friction \u03bc", "마찰계수 \u03bc")} word=${friction < 0.2 ? both("slippery", "잘 미끄러짐") : both("medium", "보통")}
           value=${friction} was=${0.18} low=${0.02} high=${1} step=${0.01} source=${both("Fitted to the film, \u00b1 0.02", "영상에 맞춘 값, \u00b1 0.02")} onInput=${setFriction} />
         <p>${amount(0.0425, "m")}, ${amount(1.25, "s")}, ${amount(3.2, "px")}</p>
+        <${TextField} label=${both("What is this?", "무엇인가요?")} value=${name} placeholder=${both("such as: rubber ball", "예: 고무공")} most=${40} onChange=${setName}
+          suggest=${[both("wooden block", "나무 블록"), both("rubber ball", "고무공")]} />
+        <p>${both("It is as wide as", "너비는")} <${NumberField} label=${both("Width", "너비")} value=${size} low=${0.5} high=${200} unit="cm" onChange=${setSize} /></p>
       </section>
       <section>
         <h2>${both("Time", "시간")}</h2>

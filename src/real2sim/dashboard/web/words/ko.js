@@ -68,6 +68,8 @@ export default {
     compare: "비교",
     move: "움직이기",
     lab: "실험",
+    reading: "장면을 읽고 있습니다",
+    terms: "이 결과에는 다음 조건이 붙습니다: {terms}",
   },
   compare: {
     real: "실제 영상",

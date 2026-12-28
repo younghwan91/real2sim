@@ -1,0 +1,41 @@
+# The example that everybody can try: a drawn film, made on this computer in seconds and for nothing. What the paid steps of the chain would measure is
+# known, and stand-ins hand it on, as in recipes/offline.toml. A draft of it extends this file in place of the chain.
+
+extends = "../../../../recipes/chains/rigid.toml"
+
+[steps.truth]
+use = "synth.film"
+params = { scene = "domino", size = [960, 540] }
+
+[steps.film]
+inputs = { clip = "truth" }
+
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
+
+[steps.register]
+use = "synth.register"
+inputs = { camera = "truth", assets = "truth", poses = "truth" }
+
+[steps.track]
+use = "synth.track"
+inputs = { poses = "truth" }
+
+[steps.fit]
+use = "synth.fit"
+inputs = { params = "truth" }
+
+[steps.plate]
+use = false
+
+[steps.light]
+use = "synth.light"
+inputs = { assets = "truth", appearance = "truth" }
+
+[steps.frames]
+use = "synth.draw"
+inputs = { rollout = "roll", camera = "register" }
+
+[steps.compare]
+runtime = { where = "local" }

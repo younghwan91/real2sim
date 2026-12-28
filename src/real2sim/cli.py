@@ -77,6 +77,10 @@ def _parser() -> argparse.ArgumentParser:
     fetch = command("fetch", _fetch, "bring a clip here; `run` does that by itself for what its recipe names")
     fetch.add_argument("clips", nargs="*", metavar="CLIP", help="a folder in data/clips; without one, list them")
     fetch.add_argument("--held-out", action="store_true", help="take 2 as well, which is there for the scores alone")
+    board = command(
+        "dashboard", _dashboard, "compare scenes, move things in them and make new ones, in a browser on this computer"
+    )
+    board.add_argument("--port", type=int, help="without it the first free one from 8800 on")
     command("modules", _modules, "list the modules")
     show = command("show", _show, "show what a run did")
     show.add_argument("run", help="its directory, or the directory's name below runs/")
@@ -247,6 +251,14 @@ def _check(args: argparse.Namespace) -> int:
     for name, ref in recipe.results.items():
         print(f"result {name} = {'.'.join(ref)}")
     return 0
+
+
+def _dashboard(args: argparse.Namespace) -> int:
+    try:
+        from .dashboard.serve import serve
+    except ModuleNotFoundError as error:
+        raise LookupError(f"the dashboard needs {error.name}: uv sync --all-extras") from error
+    return serve(args.port)
 
 
 def _modules(args: argparse.Namespace) -> int:

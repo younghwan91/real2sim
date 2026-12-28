@@ -10,6 +10,7 @@ import { Button, Drop, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js
 /** @typedef {import("../api.js").Card} Card */
 
 const HAS_A_PICTURE = 2;
+const WATCH_S = 3;
 const looked = signal(/** @type {string | null} */ (null));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -20,10 +21,10 @@ const begin = (video) => {
 };
 
 export function Home() {
-  const { value, trouble } = useAnswer("scenes");
-  const cards = /** @type {Card[] | null} */ (value);
+  const { value: cards, trouble, ask } = useAnswer("scenes", (/** @type {Card[]} */ all) => (all.some((card) => card.state === "running") ? WATCH_S : null));
   const [all, showAll] = useState(false);
-  const known = (cards ?? []).filter((card) => all || card.known !== false).sort(byInterest);
+  const ours = cards?.some((card) => card.known);
+  const known = (cards ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
   const more = (cards?.length ?? 0) - known.length;
   const list = useLooking(known);
   return html`
@@ -31,7 +32,7 @@ export function Home() {
     <div class="home-drop"><${Drop} onVideo=${begin} /></div>
     <ul class="home-cards" ref=${list}>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
-      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
+      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
     </ul>
     ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
   `;
@@ -40,7 +41,7 @@ export function Home() {
 const ORDER = { running: 0, failed: 1, ready: 2 };
 
 /** What is being made comes first, then recordings, then what we drew ourselves; the newest first. @param {Card} a @param {Card} b */
-const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn ?? false) - Number(b.drawn ?? false) || b.made.localeCompare(a.made);
+const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
 
 /** Finds out what somebody looks at: what the pointer or the focus is on, on a touch screen what is in the middle of the window.
  * Until then it is the first scene. @param {Card[]} cards */
@@ -97,6 +98,7 @@ function Halves({ card, line }) {
   const plays = looked.value === card.id;
 
   const draw = () => {
+    if (!film.current) return;
     const begun = film.current.readyState >= HAS_A_PICTURE;
     const from = begun ? film.current : still.current;
     const [both, height] = begun ? [from.videoWidth, from.videoHeight] : [from.naturalWidth, from.naturalHeight];
@@ -118,6 +120,7 @@ function Halves({ card, line }) {
     if (!plays) return film.current.pause();
     let next = 0;
     const show = () => {
+      if (!film.current) return;
       draw();
       next = film.current.requestVideoFrameCallback(show);
     };

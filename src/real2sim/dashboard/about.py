@@ -33,10 +33,12 @@ PLATE = {
 }
 
 
-def scene(folder: Path, beside: Path, its: Parts) -> Record:
+def scene(scene_id: str, beside: Path, its: Parts) -> Record:
     """`beside`: the report of the step that laid both films beside each other."""
-    case, frames = _case(its), Frames.load(its["frames"])
-    address = f"/api/scenes/{folder.name}"
+    case, frames, run = _case(its), Frames.load(its["frames"]), Rollout.load(its["rollout"])
+    ruler = Ruler(case, Camera.load(its["camera"]), Poses.load(its["track"]) if "track" in its else None)
+    happens = {fact["id"]: fact for fact in ruler.facts(run, case, run)}
+    address = f"/api/scenes/{scene_id}"
     return {
         "film": {
             "both": f"{address}/both.mp4",
@@ -48,30 +50,27 @@ def scene(folder: Path, beside: Path, its: Parts) -> Record:
             "size": list(frames.size),
             "t0": float(frames.t[0]),
         },
-        "moments": moments(its),
-        "facts": _facts(its, case, frames),
+        "moments": _moments(happens),
+        "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames),
         "things": [_thing(case, i) for i in case.scene.roles],
         "numbers": knobs(case),
         "credit": _credit(beside, its),
     }
 
 
-def moments(its: Parts) -> list[Record]:
+def _moments(happens: Mapping[str, Record]) -> list[Record]:
     """When something happens in the simulation that one would point at, in the time of the film."""
-    happens = {fact["id"]: fact for fact in _happens(its) if fact["unit"] == "s" and fact["value"] is not None}
-    if "touches" in happens:
-        happens.pop("moves", None)  # that is what the touch does
-    if "first_falls" in happens and happens["first_falls"]["value"] == happens["last_falls"]["value"]:
-        del happens["last_falls"]
-    made = [{"id": name, "t": round(fact["value"], 3), "say": fact["say"]} for name, fact in happens.items()]
+    times = {name: fact for name, fact in happens.items() if fact["unit"] == "s" and fact["value"] is not None}
+    if "touches" in times:
+        times.pop("moves", None)  # that is what the touch does
+    if "first_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
+        del times["last_falls"]
+    made = [{"id": name, "t": round(fact["value"], 3), "say": fact["say"]} for name, fact in times.items()]
     return sorted(made, key=lambda moment: moment["t"])
 
 
-def _facts(its: Parts, case: Case, frames: Frames) -> list[Record]:
+def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, frames: Frames) -> list[Record]:
     """The first five that are known, those that say most about how near the simulation is first."""
-    run = Rollout.load(its["rollout"])
-    happens = {fact["id"]: fact for fact in _happens(its)}
-    far = _ruler(its, case).from_film(run, case) or {}
     made = [
         happens.get("fall"),
         _fact("way", WAY, far.get("way"), "m", IN_FILM_AND_RUN),
@@ -89,19 +88,10 @@ def _fact(name: str, say: names.Say, value: float | None, unit: str, by: names.S
     return {"id": name, "say": say, "value": value, "real": None, "unit": unit, "measured_by": by}
 
 
-def _happens(its: Parts) -> list[Record]:
-    case, run = _case(its), Rollout.load(its["rollout"])
-    return _ruler(its, case).facts(run, case, run)
-
-
 def _case(its: Parts) -> Case:
     scene, params, assets = (kind.load(its[kind.TYPE]) for kind in (Scene, Params, Assets))
     said = {info.id: info.label for info in Masks.load(its["masks"]).objects} if "masks" in its else {}
     return Case(scene, params, assets, {i: names.thing(said.get(i, i), scene.surfaces[i]) for i in scene.roles})
-
-
-def _ruler(its: Parts, case: Case) -> Ruler:
-    return Ruler(case, Camera.load(its["camera"]), Poses.load(its["track"]) if "track" in its else None)
 
 
 def _thing(case: Case, i: str) -> Record:

@@ -24,7 +24,8 @@ from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
-AGAIN_S = 10
+AGAIN_S = 10  # until the libraries are asked for again
+LOOK_S = 5  # until somebody looks for a new scene again
 
 
 def build() -> ASGIApp:
@@ -33,18 +34,19 @@ def build() -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        beside = [asyncio.create_task(work) for work in (_fetch_libraries(app), _hold_to_the_cap())]
+        work = _fetch_libraries(app), _hold_to_the_cap(), first_scene(), _make_films()
+        beside = [asyncio.create_task(one) for one in work]
         yield
         for task in beside:
             task.cancel()
         await asyncio.to_thread(tries.close)
 
     routes = [
-        *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
         Route("/ui", _page(token, "ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
+        Route("/{address:path}", page),  # which view it is the page itself knows, and also when there is none
     ]
     app = Starlette(
         routes=routes,
@@ -85,6 +87,20 @@ async def _fetch_libraries(app: Starlette) -> None:
             LOG.warning("%s", error)
             app.state.lost = error
             await asyncio.sleep(AGAIN_S)
+
+
+async def first_scene() -> None:
+    """Who starts for the first time finds a scene on its way: the one that costs nothing and needs nothing."""
+    if not await asyncio.to_thread(scenes.listed, runs()):
+        with contextlib.suppress(Trouble):  # somebody else has just started one
+            await asyncio.to_thread(jobs.start, runs(), {"scene": "offline"})
+
+
+async def _make_films() -> None:
+    made: set[str] = set()
+    while True:
+        await asyncio.to_thread(scenes.prepare, runs(), made)
+        await asyncio.sleep(LOOK_S)
 
 
 async def _hold_to_the_cap() -> None:
@@ -192,15 +208,32 @@ def download(body: str | bytes, media_type: str, name: str) -> Response:
 
 
 async def begin_draft(request: Request) -> Response:
-    return answer(drafts.begin(Path()), 201)
+    return answer(await drafts.receive(request.query_params.get("name", ""), request), 201)
+
+
+def begin_example(_: Request) -> Response:
+    return answer(drafts.example(), 201)
+
+
+def draft_offers(_: Request) -> Response:
+    return answer(drafts.offers())
 
 
 async def answer_draft(request: Request) -> Response:
-    return answer(drafts.answer(request.path_params["id"], await _body(request)))
+    body = await _body(request)
+    return answer(await asyncio.to_thread(drafts.answer, request.path_params["id"], body))
 
 
 def read_draft(request: Request) -> Response:
     return answer(drafts.read(request.path_params["id"]))
+
+
+def forget_draft(request: Request) -> Response:
+    return answer(drafts.forget(request.path_params["id"]))
+
+
+def draft_file(request: Request) -> Response:
+    return guard.file(drafts.file(request.path_params["id"], request.path_params["name"]))
 
 
 async def start_job(request: Request) -> Response:
@@ -263,9 +296,13 @@ API = [
     Route("/tries/{id}", keep_try, methods=["PUT"]),
     Route("/tries/{id}/stop", stop_try, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
+    Route("/drafts", draft_offers),
     Route("/drafts", begin_draft, methods=["POST"]),
+    Route("/drafts/example", begin_example, methods=["POST"]),
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
+    Route("/drafts/{id}", forget_draft, methods=["DELETE"]),
     Route("/drafts/{id}", read_draft),
+    Route("/drafts/{id}/{name}", draft_file),
     Route("/jobs", start_job, methods=["POST"]),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),

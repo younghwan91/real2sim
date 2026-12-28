@@ -150,3 +150,35 @@ def test_a_sound_alone_is_no_film(tmp_path: Path) -> None:
     ffmpeg("-f", "lavfi", "-i", "sine=duration=1", tmp_path / "sound.m4a")
     with pytest.raises(Refused, match="unreadable"):
         film.about(tmp_path / "sound.m4a")
+
+
+def long_film(event_s: float, seconds: float = 40.0) -> np.ndarray:
+    """Small pictures as `film.glance` makes them: somebody shakes the camera at both ends, a stick turns all the time, and once something falls."""
+    rng = np.random.default_rng(0)
+    pictures = np.full((round(seconds * film.GLANCES_PER_S), 90, 160, 3), 120, np.uint8)
+    for number, picture in enumerate(pictures):
+        t = number / film.GLANCES_PER_S
+        picture[10:14, 100 + number % 9 : 112 + number % 9] = 200
+        if abs(t - event_s) < 0.6:
+            picture[40:70, 20 + 8 * (number % 5) : 60 + 8 * (number % 5)] = 30
+        if t < 2 or t > seconds - 3:
+            picture[:] = rng.integers(0, 255, picture.shape)
+    return pictures
+
+
+@pytest.mark.parametrize(("event_s", "part"), [(20.0, (16, 26)), (4.0, (2, 10)), (35.0, (31, 37))])
+def test_of_a_long_film_the_part_is_chosen_in_which_something_happens(event_s: float, part: tuple) -> None:
+    begin, end = film.busiest(long_film(event_s))
+    assert begin == pytest.approx(part[0], abs=0.9) and end == pytest.approx(part[1], abs=0.9)
+    assert begin >= 2 and end <= 37  # none of the shaking
+
+
+def test_a_film_that_only_shakes_gives_its_middle() -> None:
+    rng = np.random.default_rng(0)
+    assert film.busiest(rng.integers(0, 255, (150, 9, 16, 3), np.uint8)) == (10.0, 20.0)
+
+
+def test_small_pictures_of_a_whole_film(plain: Path) -> None:
+    pictures = film.glance(plain)
+    assert pictures.shape[1:] == (90, 160, 3) and len(pictures) == pytest.approx(3 * film.GLANCES_PER_S, abs=1)
+    assert np.all(np.diff(pictures.mean((1, 2, 3))) > 5)  # the film grows brighter all the time

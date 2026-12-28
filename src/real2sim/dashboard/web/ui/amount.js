@@ -30,7 +30,7 @@ export function amount(value, unit = "") {
 }
 
 /** @param {string} number @param {string} unit as `readable` names it */
-export const withUnit = (number, unit) => (WORDS[unit] ? t(WORDS[unit], { n: number }) : unit ? `${number}\u00a0${unit}` : number);
+export const withUnit = (number, unit) => (WORDS[unit] ? t(WORDS[unit], { n: number }) : unit === "%" ? `${number}%` : unit ? `${number}\u00a0${unit}` : number);
 
 /** What stands behind a field that holds the number itself. @param {string} unit */
 export const unitAlone = (unit) => withUnit("", unit).trim();

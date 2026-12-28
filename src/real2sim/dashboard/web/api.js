@@ -1,15 +1,18 @@
 // Everything the page asks the server. The shapes of the answers are those of the table in the interface; SI units.
 
 /** @typedef {{en: string, ko: string}} Say */
-/** @typedef {{id: string, title: Say, kind: "rigid" | "soft", state: "ready" | "running" | "failed", made: string, preview: string, still: string | null,
- *   drawn: boolean, known: boolean, can: string[], job?: string, progress?: {say: Say, share: number, seconds_left: number | null}}} Card */
+/** One scene in the list. `job`: the run that is making it, or that did not get through. @typedef {{id: string, title: Say, kind: "rigid" | "soft",
+ * state: "ready" | "running" | "failed", made: string, preview: string | null, still: string | null, can: string[], known: boolean, drawn: boolean,
+ * job: string | null, progress: {say: Say, share: number, seconds_left: number} | null}} Card */
 /** @typedef {{both: string, first: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number}} Film */
-/** @typedef {{t: number, say: Say}} Moment */
-/** @typedef {{say: Say, value: number, unit: string, measured_by: Say}} Fact */
+/** @typedef {{id: string, t: number, say: Say}} Moment */
+/** `real`: the same, measured in the film. @typedef {{id: string, say: Say, value: number, real: number | null, unit: string, measured_by: Say}} Fact */
 /** @typedef {{id: string, label: Say, role: string, kind: string, size_m: number[], mass_kg: number | null, surface: string}} Thing */
-/** @typedef {{name: string, value: number, sigma: number, unit: string, low: number, high: number, provenance: string, say: Say}} Quantity */
-/** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], things: Thing[], numbers: Quantity[], terms: string[]}} Scene */
-/** @typedef {{version: string, libraries: string, account: boolean, language: "en" | "ko"}} Here */
+/** A number that somebody can vary. `low` to `high` is worth a look, `least` to `most` possible; `ends` are both ends in words; `band` is where the fitted
+ * value lies. @typedef {{name: string, kind: string, say: Say, of: Say | null, ends: [Say, Say], unit: string, value: number, low: number, high: number,
+ * least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null}} Quantity */
+/** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], things: Thing[], numbers: Quantity[], terms: string[], credit: string | null}} Scene */
+/** @typedef {{version: string, libraries: "ready" | "fetching" | "failed", account: boolean, language: "en" | "ko"}} Here */
 
 const TOKEN = /** @type {HTMLMetaElement} */ (document.querySelector("meta[name=token]")).content;
 const PATIENCE_MS = 30_000;
@@ -62,9 +65,13 @@ export function upload(path, file, sent) {
   });
 }
 
-/** Hear what the server sends as it happens. @param {string} path @param {(event: any) => void} heard @returns {() => void} ends it */
-export function listen(path, heard) {
+/** Hear what the server sends as it happens, until it has said all. The browser asks again by itself when the server falls silent; `silent` says so,
+ * and when it speaks again. @param {string} path @param {(event: any) => void} heard @param {(is: boolean) => void} [silent] @returns {() => void} ends it */
+export function listen(path, heard, silent = () => {}) {
   const source = new EventSource(`/api/${path}`);
   source.onmessage = (event) => heard(JSON.parse(event.data));
+  source.onopen = () => silent(false);
+  source.onerror = () => silent(true);
+  source.addEventListener("end", () => source.close());
   return () => source.close();
 }

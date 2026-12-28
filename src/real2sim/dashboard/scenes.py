@@ -46,35 +46,58 @@ def listed(runs: Path) -> list[Record]:
 
 def described(runs: Path, scene_id: str) -> Record:
     """Everything the page says about a scene."""
-    folder, record = _open(runs, scene_id)
-    name, step = _beside(record)
-    report = folder / "artifacts" / f"{name}.{next(iter(step['outputs']))}"
-    told = about.scene(folder, report, parts(runs, scene_id))
-    return _card(folder, *_stamps(folder)) | told | {"terms": step.get("terms") or []}
+    folder = _open(runs, scene_id)
+    return _ready(folder) | _said(folder, *_stamps(folder))
 
 
 def parts(runs: Path, scene_id: str) -> dict[str, Path]:
     """Artifact type -> its directory, for all that the scene's film was made from. "track" is the motion that was measured in the
     film, when somebody followed it."""
-    folder, record = _open(runs, scene_id)
-    refs = _refs(record)
-    followed = _followed(folder, record, refs)
-    return {kind: _path(folder, record, ref) for kind, ref in refs.items()} | ({"track": followed} if followed else {})
+    folder = _open(runs, scene_id)
+    return dict(_belonging(folder, *_stamps(folder)))
 
 
 def film(runs: Path, scene_id: str, name: str) -> Path:
     """One of `media.FILES`."""
-    its = parts(runs, scene_id)
-    times = [moment["t"] for moment in about.moments(its)] if name.startswith("preview") else []
+    its, times = parts(runs, scene_id), [moment["t"] for moment in described(runs, scene_id)["moments"]]
     event = (times[0], times[-1]) if times else None
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
-def _open(runs: Path, scene_id: str) -> tuple[Path, Record]:
+def prepare(runs: Path, made: set[str]) -> None:
+    """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
+    which that is done, or did not work."""
+    new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
+    for name in ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4"):
+        for scene_id in new:
+            try:
+                film(runs, scene_id, name)
+            except Exception as error:  # noqa: BLE001 - one that cannot be read holds up no other
+                LOG.warning("no %s of %s: %r", name, scene_id, error)
+    made.update(new)
+
+
+def _open(runs: Path, scene_id: str) -> Path:
     folder = runs / scene_id
     if not ID.fullmatch(scene_id) or _card(folder, *_stamps(folder)) is None:
         raise Trouble(404, "no_such_scene", "There is no such scene.", "그런 장면이 없습니다.")
-    return folder, json.loads((folder / "run.json").read_text())
+    return folder
+
+
+@functools.lru_cache(maxsize=32)
+def _said(folder: Path, *stamps: int | None) -> Record:
+    record = json.loads((folder / "run.json").read_text())
+    name, step = _beside(record)
+    report = folder / "artifacts" / f"{name}.{next(iter(step['outputs']))}"
+    return about.scene(folder.name, report, _belonging(folder, *stamps)) | {"terms": step.get("terms") or []}
+
+
+@functools.lru_cache(maxsize=32)
+def _belonging(folder: Path, *stamps: int | None) -> dict[str, Path]:
+    record = json.loads((folder / "run.json").read_text())
+    refs = _refs(record)
+    followed = _followed(folder, record, refs)
+    return {kind: _path(folder, record, ref) for kind, ref in refs.items()} | ({"track": followed} if followed else {})
 
 
 # --- the cards -------------------------------------------------------------------------------------
@@ -86,13 +109,19 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
         recipe = folder.name.rpartition("-")[0]
         if folder.name == running:
             yield _job_card(folder, "running") | {"progress": _progress(folder)}
-        elif card := _card(folder, *_stamps(folder)):
+        elif card := _ready(folder):
             if recipe not in shown:
                 shown.add(recipe)
                 yield card
         elif recipe not in shown | failed and _went_wrong(folder):
             failed.add(recipe)
             yield _job_card(folder, "failed")
+
+
+def _ready(folder: Path) -> Record | None:
+    """The card of a scene, with what it is called now: a person can give it another name."""
+    card = _card(folder, *_stamps(folder))
+    return card and card | {"title": _title(folder, card["recipe"])}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -122,7 +151,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
         scene = json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text())
         return {
             "id": folder.name,
-            "title": _title(folder, record["recipe"]),
+            "recipe": record["recipe"],
             "kind": "soft" if scene.get("soft") else "rigid",
             "state": "ready",
             "made": record["started"],
@@ -140,10 +169,11 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
 
 
 def _job_card(folder: Path, state: str) -> Record:
-    job = json.loads((folder / "job.json").read_text())
+    job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
     return {
         "id": folder.name,
         "title": _title(folder, job["recipe"]),
+        "recipe": job["recipe"],
         "kind": "rigid",
         "state": state,
         "made": job["started"],
@@ -155,6 +185,14 @@ def _job_card(folder: Path, state: str) -> Record:
         "job": folder.name,
         "progress": None,
     }
+
+
+def _job(folder: Path) -> Record | None:
+    """What `jobs` wrote when it began this run; None: somebody else began it, or that cannot be read."""
+    try:
+        return json.loads((folder / "job.json").read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def _progress(folder: Path) -> Record | None:
@@ -169,12 +207,11 @@ def _progress(folder: Path) -> Record | None:
 
 def _went_wrong(folder: Path) -> bool:
     """Whether a job ended without a scene, and nobody wanted it so."""
-    if not (folder / "job.json").exists():
+    if not (job := _job(folder)):
         return False
-    draft = json.loads((folder / "job.json").read_text())["draft"]
     stopped = folder / "stopped.json"
     by_hand = stopped.exists() and json.loads(stopped.read_text())["why"] == "person"
-    return not by_hand and (draft is None or drafts.title(folder.name) is not None)
+    return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
 
 
 def _title(folder: Path, recipe: str) -> dict[str, str]:

@@ -1,0 +1,138 @@
+"""What happens when somebody starts it: a port, a first scene, films that are ready before anybody asks, libraries that are fetched once."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import itertools
+import json
+import re
+import socket
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import made_up_run
+import pytest
+from starlette.testclient import TestClient
+
+from real2sim.dashboard import app, jobs, kept, libraries, scenes, serve
+from real2sim.synth.truth import Truth
+
+
+def test_without_a_port_it_takes_the_first_free_one() -> None:
+    with serve.listen(None) as first, serve.listen(None) as second:
+        assert first.getsockname()[1] < second.getsockname()[1] and first.getsockname()[0] == "127.0.0.1"
+
+
+def test_a_port_that_is_taken_is_said() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        number = taken.getsockname()[1]
+        with pytest.raises(LookupError, match=f"{number}.*--port"):
+            serve.listen(number)
+
+
+def test_who_starts_for_the_first_time_finds_a_scene_on_its_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = []
+    monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(jobs, "start", lambda runs, body: started.append(body))
+    asyncio.run(app.first_scene())
+    assert started == [{"scene": "offline"}]
+
+
+def test_who_has_a_scene_gets_no_other(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs, "start", lambda runs, body: pytest.fail("a scene was there"))
+    asyncio.run(app.first_scene())
+
+
+def test_the_films_of_known_scenes_are_there_before_somebody_asks(
+    runs: Path, truth_domino: Truth, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = made_up_run.make(runs.parent, truth_domino, "pillow-20261228T020000.000Z")
+    made_up_run.with_own(broken, "frames.frames")
+    for picture in (broken / "artifacts" / "frames.frames" / "images").iterdir():
+        picture.write_bytes(b"")
+    known = made_up_run.make(runs.parent, truth_domino, "offline-20261228T010000.000Z")
+    made: set[str] = set()
+    scenes.prepare(runs, made)
+    assert made == {known.name, broken.name}, "one that breaks is not tried again and again, and holds up no other"
+    monkeypatch.setattr("real2sim.dashboard.media._encode", lambda *_: pytest.fail("the film was there"))
+    assert scenes.film(runs, known.name, "both.mp4").stat().st_size > 0
+
+
+# --- libraries -------------------------------------------------------------------------------------
+
+
+BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;"}
+ASKED: list[str] = []
+
+
+class Shelf(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        ASKED.append(self.path)
+        self.send_response(200 if self.path in BOOKS else 404)
+        self.end_headers()
+        self.wfile.write(BOOKS.get(self.path, b""))
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+@pytest.fixture
+def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """An address that serves two files, and an empty cache."""
+    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    ASKED.clear()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Shelf)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def wanted(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    sha256 = hashlib.sha256(BOOKS["/good.js"]).hexdigest()
+    files = tuple(libraries.File(f"one-1.0/{a.rpartition('/')[2]}", a, sha256, None) for a in addresses)
+    monkeypatch.setattr(libraries, "files", lambda: files)
+
+
+def test_a_library_is_fetched_once_and_served_without_a_network(shelf: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    wanted(monkeypatch, f"{shelf}/good.js")
+    libraries.fetch()
+    libraries.fetch()
+    assert ASKED == ["/good.js"] and not libraries.missing()
+    page = TestClient(app.build(), base_url="http://127.0.0.1:8800")
+    answer = page.get("/lib/one-1.0/good.js")
+    assert answer.content == BOOKS["/good.js"] and "javascript" in answer.headers["content-type"]
+
+
+def test_another_file_than_the_one_that_was_named_is_not_kept(shelf: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    wanted(monkeypatch, f"{shelf}/changed.js")
+    with pytest.raises(ValueError, match="sha256"):
+        libraries.fetch()
+    assert libraries.missing() and not [path for path in kept("lib").rglob("*") if path.is_file()]
+
+
+def test_without_a_network_the_page_can_say_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(app, "first_scene", lambda: asyncio.sleep(0))
+    wanted(monkeypatch, "http://127.0.0.1:9/good.js")  # nobody listens there
+    with TestClient(app.build(), base_url="http://127.0.0.1:8800") as page:
+        before = iter(lambda: page.get("/api/here").json()["libraries"], "failed")
+        assert set(itertools.islice(before, 1000)) <= {"fetching"}
+        assert page.get("/api/here").json()["libraries"] == "failed"
+
+
+def test_every_library_brings_its_licence() -> None:
+    with_licence = {file.place.partition("/")[0] for file in libraries.files() if file.place.endswith("LICENSE")}
+    assert with_licence == {file.place.partition("/")[0] for file in libraries.files()}
+
+
+def test_the_types_are_those_of_the_versions_that_are_served() -> None:
+    checked = json.loads((Path(__file__).parent / "types" / "package.json").read_text())["devDependencies"]
+    checked = {name.removeprefix("@types/"): version for name, version in checked.items() if name != "typescript"}
+    found = [re.search(r"/npm/(.+?)@([\d.]+)/", file.address) for file in libraries.files()]
+    assert checked == {one[1]: one[2] for one in found if one}
