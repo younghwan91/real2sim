@@ -285,7 +285,8 @@ share: one rollout per candidate, all from the scene's first state, with the sce
 - `Runtime` says where it runs. Third-party stacks live in the area's own container image, `src/real2sim/<area>/image.py`,
   never in the host environment. An image needs NumPy 2.2 or newer: before that `np.savez_compressed` takes `allow_pickle=False` for one more array, and
   nobody can load the artifact. `job.map(fn, items)` splits work over containers; `items=Runtime(...)` gives those a runtime of their own, and the step's
-  `timeout_s` covers the whole map, their start included.
+  `timeout_s` covers the whole map, their start included. A step with a limit reads in `$R2S_ENDS_AT` when it will be stopped, in s since 1970, and one that
+  computes for hours hands out what it has before that.
 - Steps are cached by module code, the contract, the areas in `uses`, params, seed and input content.
 - A recipe step names its inputs when more than one earlier step makes that type; the runner refuses to guess.
 - Areas hand real results to each other through `runs/stage/<clip>/<type>/<NNN>/`; `LATEST` names the newest. A stage
