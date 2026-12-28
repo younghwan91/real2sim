@@ -26,15 +26,16 @@ from ..track.chain import Belief, Motion, expect
 from ..track.outline import Film, Pose, Sight, look
 from ..track.rim import Look
 from .bundle import apart, touching
-from .first import WITNESSES, breadth, reach
+from .first import WITNESSES, breadth, far_from_table, reach
 from .kinds import Body, rests
 
 LEAST = 60  # px of a mask below which a thing counts as not seen
 COVERS = 0.02  # share of a mask: something that lies in its convex hull with more than this covers a part of the thing
-LOOSE = np.repeat([0.05, 0.6], 3)  # m, rad: how far from where it was expected the outline of the mask may take a thing
-ANYWHERE = np.repeat([0.2, 2.0], 3)  # the same when nothing is known
+# Lengths are shares of the distance from the camera to the table, `first.far_from_table`, because a picture knows no metres
+# How far from where it was expected the outline of the mask may take a thing, and turn it, in rad; and the same when nothing is known
+LOOSE, ANYWHERE = np.repeat([0.07, 0.6], 3), np.repeat([0.3, 2.0], 3)
 TILTS = np.radians([0, 35, -35])  # out of the ways in which a thing lies level
-BELOW = 0.002  # m, sigma, for what would lie below the table
+BELOW = 0.003  # sigma, for what would lie below the table
 SINKS = np.array([0, 0, -geom.GRAVITY])
 # From so many times the usual misfit, and so many px^2 more, a frame is looked at more closely
 WORSE = 1.3, 0.05
@@ -46,14 +47,16 @@ USUAL = 0.1  # px^2, by which edges are off when all is well: the more they are 
 HEARSAY = 0.5  # px^2, what the frames around it may say against a pose at most
 POOR = 0.2  # px^2, from which on a thing is looked for in other turns as well
 OTHERWISE = np.radians(25) * np.concatenate([np.eye(3), -np.eye(3)])  # by which these differ from the likeliest one
-QUICK = np.repeat([0.05, 1.0], 3)  # m/s, rad/s: how well a speed is known that the poses before and after a frame tell
+QUICK = np.repeat([0.07, 1.0], 3)  # 1/s, rad/s: how well a speed is known that the poses before and after a frame tell
 TURNED = np.radians(10)  # two poses that are turned by less lead to the same answer
-SLIDES = 1e-3  # m, how well a moving thing touches the table
-SUNK = 0.003  # m, how far above or below the table a thing seems to lie when its size or the camera are a little wrong
+SLIDES = 5e-4  # sigma, how well a moving thing touches the table
+SUNK = 0.01  # how far above or below the table a thing seems to lie when its size or the camera are a little wrong
 FEWEST = 4  # frames of a free way that tell a speed
-BENT = 0.004  # m, by which the height of a falling thing may differ from its parabola
+BENT = 0.005  # by which the height of a falling thing may differ from its parabola
 LONG = 7  # frames for which a thing has to be at the height of the table
-LEVELLY = 0.08  # m/s by which it may rise meanwhile
+LEVELLY = 0.1  # 1/s, by which it may rise meanwhile
+# by which it may leave a smooth way in the picture meanwhile: real tennis balls that roll do so by 0.002, drawn ones that hop by 0.0065
+HOPS = 0.004
 
 
 @dataclass
@@ -116,6 +119,16 @@ class Follower:
         self.driven, self.one_side = driven, driven or body.kind == "sphere"
         self.outlines: dict[int, Outline | None] = {}
 
+    @property
+    def far(self) -> float:
+        """m, with which all shares of the distance are to be multiplied."""
+        return far_from_table(self.film.camera)
+
+    @property
+    def metres(self) -> np.ndarray:
+        """(6,) the same for three shares and three angles."""
+        return np.repeat([self.far, 1.0], 3)
+
     def outline(self, f: int) -> Outline | None:
         """Of the mask; None where the thing is not seen."""
         if f not in self.outlines:
@@ -133,11 +146,10 @@ class Follower:
             world = points @ geom.quat_to_mat(quat).T + pos
             off = reach(world, radius, camera) - seen.reach
             off = np.where(seen.closed, np.minimum(off, 0), off) * np.sqrt(WITNESSES / len(WAYS))
-            return np.r_[off, d / loose, min(world[:, 2].min() - radius, 0) / BELOW]
+            return np.r_[off, d / (loose * self.metres), min(world[:, 2].min() - radius, 0) / (BELOW * self.far)]
 
-        found = least_squares(
-            misfit, np.zeros(6), x_scale=np.minimum(loose, LOOSE) / 3, loss="soft_l1", f_scale=1.0, max_nfev=12
-        )
+        scale = np.minimum(loose, LOOSE) * self.metres / 3
+        found = least_squares(misfit, np.zeros(6), x_scale=scale, loss="soft_l1", f_scale=1.0, max_nfev=12)
         return moved(*guess, found.x), float(found.cost)
 
     def find(self, f: int) -> Place:
@@ -183,7 +195,7 @@ class Follower:
         misfit = apart(seen)
         info = rows.T @ (rows * weight[:, None]) * min(1.0, USUAL / misfit)
         known = info.copy()
-        known[6:, 6:] += np.diag(1 / QUICK**2) if around is None else around.info[6:, 6:]
+        known[6:, 6:] += np.diag(1 / (QUICK * self.metres) ** 2) if around is None else around.info[6:, 6:]
         known = known[:6, :6] - known[:6, 6:] @ np.linalg.solve(known[6:, 6:], known[6:, :6])
         return Place(pose, speed, info, known, misfit, float(seen.found.ok.mean()) if len(seen.lines) else 0.0)
 
@@ -205,7 +217,7 @@ class Follower:
             rows, residual, weight = seen.system
         rows = np.concatenate([rows, rows * late[: len(rows), None]], 1)
         if floor is not None:
-            _, more, high, firm = touching(self.body, pose, floor, SLIDES)
+            _, more, high, firm = touching(self.body, pose, floor, SLIDES * self.far)
             rows = np.concatenate([rows, np.pad(more, ((0, 0), (0, 6)))])
             residual, weight = np.r_[residual, high], np.r_[weight, firm]
         return rows, residual, weight
@@ -264,7 +276,10 @@ class Follower:
             against = lambda one, around=around: 2 * around.cost(one.pose, one.motion) / WITNESSES
             cost = lambda one: one.misfit + min(against(one), HEARSAY)  # noqa: B023
             starts = self._apart([(places[f].pose, 0.0), (around.pose, 0.0)])
-            best = min((places[f], *(self.look(f, pose, speed, (2.5, 2.5), **more) for pose in starts)), key=cost)
+            looked = [self.look(f, pose, speed, (2.5, 2.5), **more) for pose in starts]
+            best = min(
+                looked if f in floors else [places[f], *looked], key=cost
+            )  # off the floor the edges may fit better
             if best.misfit > poor and not self.one_side:  # smeared, or turned otherwise than anybody thinks
                 turned = (geom.quat_mul(geom.rotvec_to_quat(turn), best.pose[1]) for turn in OTHERWISE)
                 starts = [self.near(f, (best.pose[0], quat))[0] for quat in turned]
@@ -294,7 +309,7 @@ class Follower:
                 t = np.array(frames) * self.film.dt
                 high = self.heights(poses, frames) + geom.GRAVITY * t**2 / 2
                 off = np.abs(high - np.polyval(np.polyfit(t, high, 1), t))
-                if off.max() < BENT + unsure * geom.GRAVITY * np.ptp(t) ** 2 / 12:
+                if off.max() < BENT * self.far + unsure * geom.GRAVITY * np.ptp(t) ** 2 / 12:
                     out.append(frames)
                     break
                 frames = frames[1:] if off[0] > off[-1] else frames[:-1]
@@ -341,20 +356,23 @@ def visible(own: np.ndarray, others: Sequence[np.ndarray]) -> Outline | None:
 
 
 def lying(follower: Follower, track: Track, off: float = SUNK) -> set[int]:
-    """The frames in which a thing lies, slides or rolls on the table: with a side down it is at that height for some time, without rising,
-    sinking or hopping more than its poses are mistaken. `off`: m, how much too high or too low the camera may put all things."""
+    """The frames in which a thing lies, slides or rolls on the table: with a side down it is about at that height for some time, does not rise or
+    sink, and goes a smooth way through the picture. `off`: how much too high or too low the camera may put all things."""
     high = np.array([follower.lowest(track.at(k)) for k in range(len(track))])
     flat = np.array([follower.body.flat(quat) for quat in track.quat], bool)
-    unsure = np.sqrt(np.linalg.inv(track.info + np.diag(np.full(6, 1e-2)))[:, 2, 2])
+    unsure, far = np.sqrt(np.linalg.inv(track.info + np.diag(np.full(6, 1e-2)))[:, 2, 2]), follower.far
+    ways = track.pos - follower.film.camera.T()[:3, 3]
     found: set[int] = set()
     for k in range(len(track) - LONG + 1):
         some = slice(k, k + LONG)
         if track.rows[some][-1] - track.rows[k] > LONG + 1 or not flat[some].all():
             continue
-        line = np.polyfit(track.t[some], high[some], 1)
-        hops = (high[some] - np.polyval(line, track.t[some])) / unsure[some]
-        away = high[some] / np.hypot(unsure[some], off)
-        if np.mean(away**2) < 1.5 and np.mean(hops**2) < 1.5 and abs(line[0]) < LEVELLY:
+        t, over = track.t[some] - track.t[k], high[some] / np.hypot(unsure[some], off * far)
+        seen = (
+            ways[some, 2] / ways[some, 1] * np.median(ways[some, 1])
+        )  # m, how high it is if it is as far away in all frames
+        hops = np.abs(seen - np.polyval(np.polyfit(t, seen, 2), t)).max()
+        if np.mean(over**2) < 1.5 and hops < HOPS * far and abs(np.polyfit(t, high[some], 1)[0]) < LEVELLY * far:
             found |= set(track.rows[some].tolist())
     return found
 
