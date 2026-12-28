@@ -205,7 +205,10 @@ def test_the_film_shows_the_same_moment_up_to_the_line(opened, digested, served)
     def left_of_the_middle(share: float, t: float) -> str:
         line.fill(str(share))
         stand_at(page, t)
-        page.wait_for_timeout(500)
+        there = (1000 * t + 4 + 0.5) / 30  # s in the file; the touch is 4 ms after its first picture
+        page.wait_for_function(f"Math.abs(document.querySelector('.lab-film video').currentTime - {there}) < 0.01")
+        page.wait_for_function("!document.querySelector('.lab-film video').seeking")
+        page.wait_for_timeout(200)
         picture = Image.open(io.BytesIO(page.locator(".lab-film").screenshot())).convert("RGB")
         red, green, blue = picture.getpixel((int(0.45 * picture.width), int(0.6 * picture.height)))
         return "green" if green > 1.5 * max(red, blue) else "blue" if blue > 1.5 * max(red, green) else "car"
