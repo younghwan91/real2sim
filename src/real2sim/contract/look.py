@@ -47,14 +47,17 @@ def behind(layers: Layers, look: Appearance) -> np.ndarray:
     """The plate as it looks with the simulated things around but not in front of it: linear light, (H, W, 3).
 
     A shadow takes light from what the surface scatters, not from what it mirrors, hence (plate - gloss0) * shadow + gloss1.
-    Where the rendered mirror light is more than the whole plate, both are scaled down to what the plate has.
+    Where the rendered mirror light is more than the whole plate, both are scaled down to what the plate has. What the plate gives off by
+    itself, `Appearance.own`, stays as it is.
     The plate went through the real lens: it gets neither blur nor vignette.
     """
-    p = look.camera
-    before, after = (blur(g * lens(p, layers.alpha.shape), p.psf_px) for g in (layers.gloss0, layers.gloss1))
-    mirrored = np.minimum(before, look.plate)
+    p, shine = look.camera, 1.0 if look.shine is None else look.shine[..., None]
+    own = 0.0 if look.own is None else look.own[..., None] * look.plate
+    before, after = (blur(g * lens(p, layers.alpha.shape), p.psf_px) * shine for g in (layers.gloss0, layers.gloss1))
+    lit = look.plate - own
+    mirrored = np.minimum(before, lit)
     share = np.divide(mirrored, before, out=np.ones_like(before), where=before > 0)
-    return (look.plate - mirrored) * blur(layers.shadow, p.psf_px) + after * share
+    return own + (lit - mirrored) * blur(layers.shadow, p.psf_px) + after * share
 
 
 def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None) -> np.ndarray:
@@ -65,8 +68,13 @@ def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None
     """
     p = look.camera
     cover = blur(layers.alpha, p.psf_px)[..., None]
-    things = sharpen(blur(layers.color * lens(p, layers.alpha.shape), p.psf_px), p.sharpen)
-    light = behind(layers, look) * (1 - cover) + things
+    seen, plate = layers.color * lens(p, layers.alpha.shape), behind(layers, look)
+    if p.limit:  # the picture is softened after the sensor was full
+        seen, plate = (np.minimum(x, a * np.float32(p.limit)) for x, a in ((seen, layers.alpha[..., None]), (plate, 1)))
+    things = sharpen(blur(seen, p.psf_px), p.sharpen)
+    light = plate * (1 - cover) + things
+    if look.front is not None:
+        light = light * (1 - look.front[..., 3:]) + look.front[..., :3]
     if p.gain_t:
         if frame is None:
             raise ValueError("the exposure of this camera moves: say which frame of the clip is drawn")
