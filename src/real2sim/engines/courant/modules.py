@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ...contract import Archive, Course, Impact, Job, Refused, Runtime, Structure, module
-from . import RELEASE, course, deck, obstacle, plan, settling, solve
+from . import RELEASE, course, deck, native, obstacle, plan, settling, solve
 from .files import read_histories
 from .state import State, keep, take_up
 
@@ -65,13 +65,16 @@ def run(job: Job) -> None:
     done = _compute(job, settling=False)
     structure, impact, planned, folder = done.structure, done.impact, done.planned, job.scratch
     taken = read_histories(*_histories(folder))
-    rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
+    rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch, taken.until)
     free = planned.settled.release + EVERY if planned.settled else 0.0  # until then something else drives the car
     pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle, free, planned.gravity, planned.still_kg)
     reached, credit = float(rows["t"][-1]), structure.source.get("credit")
     finished = reached > impact.end_s - EVERY
     energy_made, since, until = course.made(taken)
-    made_in = course.folded_most(rows, structure, since - planned.touch, until - planned.touch)
+    if course.brought_by_mass(taken, since, until) > energy_made / 2:
+        made_in = "mass that the step's length added"
+    else:
+        made_in = course.folded_most(rows, structure, since - planned.touch, until - planned.touch)
     settings = planned.settings | {
         "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * done.step, "ranks": done.state.ranks,
         "precision": "single",
@@ -84,14 +87,14 @@ def run(job: Job) -> None:
         terms=f"to be named wherever it is shown. {credit}" if credit else "",
         car=structure.digest(),
         told=impact.plain(),
-        origin=origin(reached, done.state.spent, energy_made),
+        origin=origin(reached, done.state, energy_made),
     )
     np.savez(folder / course.ROWS, **rows)
     _keep(job, done.state, over=finished or bool(done.broke_off))
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
     job.note(
         terms=made.terms, finished=finished, reached_s=round(reached, 4), energy_made=round(energy_made, 5),
-        energy_made_in=made_in,
+        energy_made_in=made_in, let_go=done.state.let_go,
         **course.balance(made.signals), **settings, **_held(job, planned),
     )  # fmt: skip
     if energy_made > MADE:
@@ -118,17 +121,18 @@ def _compute(job: Job, settling: bool) -> _Done:
         state = take_up(stopped.file, folder)
     else:
         solve.start(folder, params["ranks"])
-        state = State(params["ranks"], [])
+        state = State(params["ranks"], [], 0)
     step = 1e-6 * params["step_us"] if params["step_us"] else planned.step
     # Ten steps before the first picture; and a little after the last one, so that it is still taken
     end = planned.first_picture - 10 * step if settling else planned.touch + impact.end_s + 5 * step
     this = state.runs + 1
-    solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
+    solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step, native.NEAREST)
     set_up = time.monotonic() - began
     seconds = seconds_for_the_engine(params["hours"], set_up)
-    broke_off = solve.go(folder, this, state.ranks, seconds, lambda: _unsound(folder))
+    broke_off = solve.go(folder, this, state.ranks, seconds, lambda: _unsound(folder)) or _unsound(folder)
     cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
+    state.let_go += solve.let_go(folder, this)
     job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke_off)
     return _Done(structure, impact, planned, state, step, broke_off)
 
@@ -138,7 +142,10 @@ def _histories(folder: Path) -> list[Path]:
 
 
 def _unsound(folder: Path) -> str:
-    made, *_ = course.made(read_histories(*_histories(folder)))
+    taken = read_histories(*_histories(folder))
+    if taken.lost:
+        return f"{1e3 * taken.until:.2f} ms after its start it lost its numbers"
+    made, *_ = course.made(taken)
     return _from_nowhere(made) if made > MADE else ""
 
 
@@ -168,9 +175,10 @@ def _held(job: Job, planned: plan.Plan) -> dict[str, float]:
     )
 
 
-def origin(reached: float, spent: list[list[float]], made: float) -> str:
-    """For whoever sees the film: which engine, when, how far and at what expense, and whether its energy is in doubt."""
+def origin(reached: float, state: State, made: float) -> str:
+    """For whoever sees the film: which engine, when, how far and at what expense, and what is in doubt about it."""
     today = datetime.datetime.now(datetime.UTC).strftime("%-d %B %Y")
-    expense = " and ".join(f"{hours:.1f} h on {cores:.0f} cores" for hours, cores in spent)
-    doubt = f"; {_from_nowhere(made)}" if made > TOLD else ""
-    return f"OpenCourant {RELEASE}, {today}, {reached:.2f} s after the touch in {expense}{doubt}"
+    expense = " and ".join(f"{hours:.1f} h on {cores:.0f} cores" for hours, cores in state.spent)
+    doubts = [_from_nowhere(made)] if made > TOLD else []
+    doubts += [f"the contact let {state.let_go} nodes go"] if state.let_go else []
+    return "; ".join([f"OpenCourant {RELEASE}, {today}, {reached:.2f} s after the touch in {expense}", *doubts])

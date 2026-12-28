@@ -3,7 +3,7 @@
 The files stay as they are published. A run gets their cards in two parts: a main file in the engine's own format (`native.py`), which holds what
 its reader of LS-DYNA files loses or reads otherwise, and which includes the rest in the makers' format. In the main file stand
 
-- the thin sheets (`sheets.py`), the spot welds, the accelerometers, the car's contact with itself;
+- the thin sheets (`sheets.py`), soft foam (`foams.py`), the spot welds, the accelerometers, the car's contact with itself;
 - all rigid bodies with a node of their own in the middle, and how they begin to move: the reader leaves the rigid parts of this car, 52 kg of
   wheels and hubs, at rest while the car around them drives;
 - for a car that has to settle on its springs first, one more rigid body, see `settling.py`.
@@ -22,7 +22,7 @@ import numpy as np
 
 from ...contract import Load, Refused
 from . import cards as lsdyna
-from . import native, sheets
+from . import foams, native, sheets
 from .cards import Card
 
 RUN, MAKERS = "run", "car.key"  # names of the main file and of the cards that stay in their format
@@ -107,6 +107,15 @@ class Car:
                 number, section, material = lsdyna.ints(line[:30])
                 made[number] = name.strip(), section, material
         return made
+
+    @cached_property
+    def sheets(self) -> list[lsdyna.Part]:
+        """Its parts that the main file holds, and so are the foams."""
+        return sheets.of(self.parts, self.model, self.shells)
+
+    @cached_property
+    def foams(self) -> list[lsdyna.Part]:
+        return foams.of(self.parts, self.model, self.solids)
 
     @cached_property
     def node_sets(self) -> dict[int, list[int]]:
@@ -274,13 +283,12 @@ def read(archive: Path) -> Car:
 
 def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dict[int, float], *more: str) -> str:
     """`thickness` and `strength` are an experiment's factors by part, `more` what this run adds."""
-    thin = sheets.of(car.parts, car.model, car.shells)
     [control] = [card for card in car.around if card.keyword == "*CONTROL_HOURGLASS"]
-    metal = sheets.cards(thin, car.model, car.shells, control, thickness, strength)
     return native.file(
         RUN,
         MAKERS,
-        metal,
+        sheets.cards(car.sheets, car.model, car.shells, control, thickness, strength),
+        foams.cards(car.foams, car.model, car.solids),
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
@@ -358,8 +366,8 @@ def _accelerometers(car: Car) -> str:
 
 def makers_file(car: Car, going: Going) -> str:
     around = [card for card in car.around if card.keyword.startswith(AROUND) and card is not car.with_itself]
-    thin = sheets.of(car.parts, car.model, car.shells)
-    model = [started(new, going) for card in sheets.without(car.model, thin) if (new := _without(card))]
+    left = lsdyna.without(car.model, [*car.sheets, *car.foams])
+    model = [started(new, going) for card in left if (new := _without(card))]
     first = [card for card in around if card.keyword.startswith("*PARAMETER")]
     rest = [card for card in around if not card.keyword.startswith("*PARAMETER")]
     return lsdyna.write([Card("*KEYWORD"), UNITS, *first, *model, *car.loads, *rest, Card("*END")])
@@ -426,7 +434,13 @@ def springs(car: Car, forces: dict[int, float]) -> None:
     It follows from how the car stands: what its axle carries, by the levers of wheel and pivot, less 18.5 N for every millimetre that the spring
     is shorter than in the deck. For the car of NHTSA test 5677 that is 3020 N in front and 2160 at the rear, for a body that sank by 25.6 and
     50.5 mm on tyres that are flat by 19.9 and 13.0. An earlier reading of its film, 14.0 and 42.6 mm on 15.4 and 10.9, gave 3160 and 2270; the
-    makers draw 3320 and 2610. The tyres of the model flatten by 7 to 8 mm only: let go, the car rises by 2 to 3 mm in a tenth of a second."""
+    makers draw 3320 and 2610.
+
+    With these the car does not quite stay where it was filmed. The tyres of the model flatten less than the real ones, by 7 to 8 mm, and the wheels,
+    which went too deep on the way, are still coming up when the body is let go: until then it had to be held down with 2450 N, 0.2 of its weight. By
+    an estimate that no course has confirmed yet it stands 6 to 10 mm too high after a tenth of a second. Two things would cure it, by a model of one
+    wheel on its tyre and its spring: brakes of 100 1/s and 20 ms more to settle, which leave 11 N of 680; and springs of 2790 and 2010 N, for with
+    these ones the wheels push up with 690 N too much even at rest."""
     for card in car.of("*DEFINE_CURVE"):
         force = forces.get(int(card.lines[0][:10]))
         if force is not None:

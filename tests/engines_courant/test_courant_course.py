@@ -113,6 +113,16 @@ def test_energy_that_comes_from_nowhere_is_told_from_energy_that_is_booked_wrong
     assert course.made(Histories(t, whole, {})) == pytest.approx((0.30, 0.06, 0.07), abs=0.01)
 
 
+def test_mass_that_is_added_on_the_way_brings_its_motion_with_it():
+    """The engine gives it the speed of the node on which it puts it."""
+    whole = {name: np.zeros(3) for name in GLOBAL} | {"mass": np.array([1.25, 1.25, 1.35])}
+    whole["added_mass"] = whole["mass"] - 1.25
+    whole["momentum_x"], whole["kinetic"] = 1.5e4 * whole["mass"], 1.5e4**2 * whole["mass"] / 2
+    h = Histories(np.array([0.0, 0.01, 0.02]), whole, {})
+    assert course.brought_by_mass(h, 0.0, 0.01) == 0
+    assert course.brought_by_mass(h, 0.01, 0.02) == pytest.approx(0.1 / 1.25) == course.made(h)[0]
+
+
 def test_the_part_in_which_energy_came_up_is_the_one_that_folded_meanwhile():
     [one] = plate().parts
     two = replace(plate(), shell_part=np.arange(2, dtype=np.int32), parts=[one, replace(one, id=2, name="rail")])
@@ -127,6 +137,31 @@ def test_histories_of_two_runs_are_one(tmp_path):
     joined = read_histories(*sorted(tmp_path.glob("runT*")))
     assert (np.diff(joined.time) > 0).all() and joined.time[0] == 0 and joined.time[-1] > 0.0199
     np.testing.assert_allclose(joined.things["the wall", obstacle.NUMBER][:, 0], 2e5 * joined.time, rtol=1e-5)
+
+
+def lost(folder, sound: int, names: tuple[str, ...], instead: float) -> Histories:
+    """Four samples, 1 ms apart; from number `sound` on the engine has something else in the place of these."""
+    whole = np.arange(4 * len(GLOBAL)).reshape(4, -1) + 1.0
+    whole[sound:, [GLOBAL.index(name) for name in names]] = instead
+    histories(folder / "runT01", 1e-3 * np.arange(4), whole, np.ones((4, 6)))
+    return read_histories(folder / "runT01")
+
+
+@pytest.mark.parametrize(("names", "instead"), [(("internal", "kinetic"), 0.5), (("mass",), np.inf)])
+def test_a_run_whose_numbers_are_lost_ends_before(tmp_path, names, instead):
+    """The engine writes 0.5 for what is no number and goes on, or gives up with a mass that has no end."""
+    h = lost(tmp_path, 2, names, instead)
+    np.testing.assert_allclose(h.time, [0, 1e-3])
+    assert h.lost and {len(values) for values in (*h.whole.values(), *h.things.values())} == {2}
+    assert not lost(tmp_path, 4, names, instead).lost
+
+
+def test_a_picture_without_numbers_is_none_of_the_course(tmp_path):
+    drive(tmp_path, 1, 3)
+    picture(tmp_path / "runA004", 4e-3, np.full_like(PLACES, 0.5), [0.0, 0.0], [1, 1])
+    seen = tmp_path, plate(), np.array([5, 7]), np.eye(4), 1e-3
+    assert len(course.crumpling(*seen)["t"]) == 4
+    np.testing.assert_allclose(course.crumpling(*seen, until=3.9e-3)["t"], [0, 1e-3, 2e-3], atol=1e-9)
 
 
 def test_the_filter_of_a_laboratory_keeps_what_is_slow_and_when_it_was():

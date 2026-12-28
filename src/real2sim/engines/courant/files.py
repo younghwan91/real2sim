@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 MAGIC = 0x542C  # of the pictures' tenth and only living format
+NO_NUMBER = 0.5  # what the engine writes in the place of a value that is none, while it goes on
 
 
 @dataclass
@@ -76,6 +77,12 @@ class Histories:
     time: np.ndarray  # (M,)
     whole: dict[str, np.ndarray]  # by a name of `GLOBAL`, (M,)
     things: dict[tuple[str, int], np.ndarray]  # title of a group, number of a thing in it -> (M, values)
+    lost: bool = False  # the engine wrote more samples, but without numbers
+
+    @property
+    def until(self) -> float:
+        """s: what the engine wrote of later moments holds no numbers, in its pictures either."""
+        return float(self.time[-1]) if self.lost else np.inf
 
 
 def read_histories(*paths: Path) -> Histories:
@@ -90,6 +97,7 @@ def read_histories(*paths: Path) -> Histories:
         joined(lambda part: part.time),
         {name: joined(lambda part, name=name: part.whole[name]) for name in parts[0].whole},
         {thing: joined(lambda part, thing=thing: part.things[thing]) for thing in parts[0].things},
+        parts[-1].lost,
     )
 
 
@@ -152,4 +160,12 @@ def _read_histories(path: Path) -> Histories:
         table = column(first + k).reshape(many, len(numbers), values)
         made |= {(name, number): table[:, i] for i, number in enumerate(numbers)}
     of_all = column(1)
-    return Histories(column(0)[:, 0], {name: of_all[:, i] for i, name in enumerate(GLOBAL[: of_all.shape[1]])}, made)
+    whole = dict(zip(GLOBAL, of_all.T))
+    lost = np.isinf(of_all).any(1) | (whole["internal"] == NO_NUMBER) & (whole["kinetic"] == NO_NUMBER)
+    sound = int(np.argmax(np.r_[lost, True]))
+    return Histories(
+        column(0)[:sound, 0],
+        {name: values[:sound] for name, values in whole.items()},
+        {thing: values[:sound] for thing, values in made.items()},
+        sound < many,
+    )

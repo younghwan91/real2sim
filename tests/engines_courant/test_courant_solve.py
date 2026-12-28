@@ -37,6 +37,27 @@ def test_a_run_that_is_not_worth_going_on_is_told_to_stop_and_says_why(play, tmp
     assert solve.go(tmp_path, 1, 4, seconds=60, unsound=lambda: "it makes energy") == "it makes energy"
 
 
+def test_nodes_may_leave_a_contact_only_where_a_run_says_so(tmp_path):
+    for nearest in (0.0, 5e-7):
+        solve.orders(tmp_path, 1, 0.1, 0.0, 1e-3, 2e-5, 1e-6, nearest)
+        lines = (tmp_path / "run_0001.rad").read_text().splitlines()
+        assert ("/DT/INTER/DEL" in lines) == (nearest > 0)
+    assert lines[lines.index("/DT/INTER/DEL") + 1] == "0.9 5e-07"
+
+
+OUT = """ **WARNING MINIMUM TIME STEP   0.4889E-06 IN INTERFACE   90075000(DTMIN=  0.5000E-06)
+   DELETE SECONDARY NODE    2298139 FROM INTERFACE   90075000
+   MAIN NODES :    2241       2253       2254       2242
+ **WARNING MINIMUM TIME STEP   0.4228E-06 IN INTERFACE   90075000(DTMIN=  0.5000E-06)
+   REMOVE SECONDARY NODE    2298140 FROM INTERFACE   90075000
+"""
+
+
+def test_nodes_that_the_contact_lets_go_are_counted_once(tmp_path):
+    (tmp_path / "run_0002.out").write_text(OUT + OUT)
+    assert solve.let_go(tmp_path, 2) == 2 and solve.let_go(tmp_path, 3) == 0
+
+
 def test_nobody_asks_how_a_run_is_that_has_not_begun(play, tmp_path, monkeypatch):
     """There is no history to read yet."""
     monkeypatch.setattr(solve, "TELL", 0.1)

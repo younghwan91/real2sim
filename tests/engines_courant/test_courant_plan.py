@@ -97,5 +97,6 @@ def test_a_course_says_how_the_deck_was_read_and_what_touches_itself(tmp_path):
     archive, wall = tube(tmp_path), Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
     car = build.structure(cards_of_a_car.read(archive))
     said = plan.write(tmp_path, archive, car, impact(wall, np.eye(4)), {}, {}).settings
-    assert said["reading"] == "as LS-DYNA: ELFORM 2 as Ishell 4, 9 and 16 as Ishell 12, thickness kept"
-    assert said["contact"] == "TYPE7, stiffness 0.3"
+    sheets, foam = said["reading"].split("; ")
+    assert sheets == "as LS-DYNA: ELFORM 2 as Ishell 4, 9 and 16 as Ishell 12, thickness kept"
+    assert foam == "soft foam as Isolid 17, Ismstr 10" and said["contact"] == "TYPE7, stiffness 0.3, none below 0.5 us"

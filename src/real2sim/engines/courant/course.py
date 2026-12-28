@@ -21,9 +21,11 @@ ROWS = "rows.npz"  # what `crumpling` made of the pictures of the runs before th
 READERS = 4  # pictures at a time, 25 MB each
 
 
-def crumpling(folder: Path, structure: Structure, shell_ids: np.ndarray, to_world: np.ndarray, touch: float) -> dict:
-    """The arrays of a course that come from the pictures. `shell_ids`: the engine's numbers of the structure's shells, `touch`: s after
-    the engine's start. Where a run went on from another one, the rows of that one come first."""
+def crumpling(
+    folder: Path, structure: Structure, shell_ids: np.ndarray, to_world: np.ndarray, touch: float, until: float = np.inf
+) -> dict:
+    """The arrays of a course that come from the pictures. `shell_ids`: the engine's numbers of the structure's shells; `touch`, and `until`
+    when a picture is one: s after the engine's start. Where a run went on from another one, the rows of that one come first."""
     files = pictures(folder)
     before = dict(np.load(folder / ROWS)) if (folder / ROWS).exists() else None
     if len(files) < (1 if before else 2):
@@ -42,7 +44,8 @@ def crumpling(folder: Path, structure: Structure, shell_ids: np.ndarray, to_worl
         return picture.time - touch, Course.way(places(picture), x0), plastic, picture.gone[shell_at]
 
     with ThreadPoolExecutor(READERS) as pool:
-        t, move, strain, gone = (np.stack(column) for column in zip(*pool.map(row, files)))
+        seen = [its for its in pool.map(row, files) if its[0] <= until - touch]
+    t, move, strain, gone = (np.stack(column) for column in zip(*seen))
     since = np.where(gone.any(0), t[gone.argmax(0)], np.inf)
     if before:  # the first picture of a run may show once more what the last one of the run before it did
         new = t > before["t"][-1] + 1e-6
@@ -108,14 +111,27 @@ def made(h: Histories) -> tuple[float, float, float]:
     millisecond, less with a smaller step; in 43 ms of a car it had 3.9 kJ too much and with half the step 3.1, while what was really lost stayed
     the same to 0.2 %. And that of hourglass shapes, which is asked: a folded rail that floats keeps its motion, and at 1.4 us the book fills by as
     much every millisecond. Beside what sheets absorb while they fold that is nothing: half the step left the book of a tube as it was."""
-    level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
-    level = level - h.whole["external"]
+    level = _level(h)
     taken = level[0] - level
     fallen = np.maximum.accumulate(taken) - taken
     most = int(fallen.argmax())
     since = int(np.flatnonzero(fallen[: most + 1] <= 0.1 * fallen[most])[-1])
     until = since + int(np.argmax(fallen[since:] >= 0.9 * fallen[most]))
     return float(fallen[most] / level[0]), float(h.time[since]), float(h.time[until])
+
+
+def brought_by_mass(h: Histories, since: float, until: float) -> float:
+    """The share of its energy that came between two moments, s after the engine's start, as the motion of what the step's length made heavier."""
+    first, last = np.searchsorted(h.time, [since, until])
+    speed = np.linalg.norm([h.whole[f"momentum_{axis}"][last] for axis in AXES]) / h.whole["mass"][last]
+    grown = h.whole["added_mass"][last] - h.whole["added_mass"][first]
+    return float(grown * speed**2 / 2 / _level(h)[0])
+
+
+def _level(h: Histories) -> np.ndarray:
+    """What is in motion, sheets and hourglass shapes, less what came from outside."""
+    held = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
+    return held - h.whole["external"]
 
 
 def folded_most(rows: dict, structure: Structure, since: float, until: float) -> str:

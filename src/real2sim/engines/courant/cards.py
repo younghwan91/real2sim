@@ -19,6 +19,16 @@ class Card:
     lines: list[str] = field(default_factory=list)  # without comments. An empty one holds defaults
 
 
+@dataclass(frozen=True)
+class Part:
+    """The deck's numbers of a part and of what stands behind it."""
+
+    number: int
+    title: str
+    section: int
+    material: int
+
+
 def read(text: str) -> list[Card]:
     return [Card(keyword, [line.rstrip() for line in lines]) for keyword, lines in cards(text) if keyword]
 
@@ -45,6 +55,41 @@ def table(given: Iterable[Card], keyword: str, columns: int, width: int = 8) -> 
     text = np.array([line[: columns * width] for line in lines], f"S{columns * width}").view(f"S{width}")
     text = np.char.strip(text)
     return np.where(text == b"", b"0", text).astype(np.int64).reshape(len(lines), columns)
+
+
+def numbered(given: Iterable[Card], keyword: str) -> dict[int, Card]:
+    """The cards whose keyword begins like this, by the number in their first column."""
+    return {int(card.lines[0][:10]): card for card in given if card.keyword.startswith(keyword)}
+
+
+def made_of(
+    parts: dict[int, tuple[str, int, int]], given: list[Card], elements: np.ndarray, laws: tuple[str, ...]
+) -> list[Part]:
+    """The parts of these elements whose material is of one of these laws."""
+    materials = numbered(given, "*MAT")
+    mine = [Part(number, *parts[number]) for number in np.unique(elements[:, 1]).tolist()]
+    return [part for part in mine if materials[part.material].keyword in laws]
+
+
+def without(given: list[Card], parts: list[Part]) -> list[Card]:
+    """The makers' cards without those that the engine gets in its own format."""
+    numbers = {part.number for part in parts}
+    gone = {"*SECTION_SHELL": {part.section for part in parts}, "*MAT": {part.material for part in parts}}
+    gone["*SECTION_SOLID"] = gone["*SECTION_SHELL"]
+    return [new for card in given if (new := _without(card, numbers, gone))]
+
+
+def _without(card: Card, parts: set[int], gone: dict[str, set[int]]) -> Card | None:
+    if card.keyword in ("*ELEMENT_SHELL", "*ELEMENT_SOLID"):
+        return Card(card.keyword, [line for line in card.lines if line.strip() and int(line[8:16]) not in parts])
+    if card.keyword == "*PART":
+        pairs = zip(card.lines[::2], card.lines[1::2])
+        kept = [line for name, numbers in pairs if int(numbers[:10]) not in parts for line in (name, numbers)]
+        return Card(card.keyword, kept) if kept else None
+    for keyword, numbers in gone.items():
+        if card.keyword.startswith(keyword) and int(card.lines[0][:10]) in numbers:
+            return None
+    return card
 
 
 def reckoned(text: str, known: dict[str, float]) -> float:
