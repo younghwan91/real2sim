@@ -1,5 +1,6 @@
 """The recipe that `r2s new` drafts, before and after somebody has looked at the pictures."""
 
+import json
 import shutil
 import tomllib
 from pathlib import Path
@@ -14,7 +15,15 @@ from real2sim.intake import drafted, missing, new, recipe
 
 BY_HAND = tomllib.loads((PROJECT / "recipes" / "domino.toml").read_text())
 DOMINO = PROJECT / "recipes" / BY_HAND["inputs"]["clip"]
-SEEN = {"exposure_s": "0.015", "readout_s": "0.031", "rest": "[54, 60]", "wall": "true", "support": '"laminate"'}
+SEEN = {"exposure_s": 0.015, "readout_s": 0.031, "rest": [54, 60], "wall": True, "support": "laminate"}
+BLOCK = {"surface": "block", "kind": "box", "size_m": [0.015, 0.025, 0.075]}
+
+
+def told(thing: dict) -> dict:
+    """What somebody says of a thing of the domino clip after a look at the sheet."""
+    if thing["role"] == "driver":
+        return {"label": "pointed wooden stick", "surface": "stick"}
+    return {"label": f"{thing['id']} wooden block"} | BLOCK
 
 
 def project(folder: Path) -> Path:
@@ -30,16 +39,15 @@ def draft(truth_domino, tmp_path_factory):
 
 
 def completed(path: Path) -> Path:
-    """What somebody writes into the draft of a domino clip after a look at the sheet."""
+    """The same, written into the draft by hand."""
     text = path.read_text()
-    for thing in tomllib.loads(text)["objects"]:
-        stick = thing["role"] == "driver"
-        label = "pointed wooden stick" if stick else f"{thing['id']} wooden block"
-        said = f'label = "{label}"\nsurface = "{"stick" if stick else "block"}"\n'
-        said += "" if stick else 'kind = "box"\nsize_m = [0.015, 0.025, 0.075]\n'
+    known = tomllib.loads(text)
+    for thing in known["objects"]:
+        said = "".join(f"{key} = {json.dumps(value)}\n" for key, value in told(thing).items())
         text = text.replace(f'id = "{thing["id"]}"\n', f'id = "{thing["id"]}"\n{said}')
-    done, known = path.with_name("completed.toml"), tomllib.loads(text)["facts"]
-    done.write_text(text + "".join(f"{name} = {value}\n" for name, value in SEEN.items() if name not in known))
+    answers = {name: value for name, value in SEEN.items() if name not in known["facts"]}
+    done = path.with_name("completed.toml")
+    done.write_text(text + "".join(f"{name} = {json.dumps(value)}\n" for name, value in answers.items()))
     return done
 
 
@@ -59,6 +67,20 @@ def test_a_completed_draft_is_the_chain_with_the_things_of_the_clip(draft):
     assert list(made.sources) == ["clip"] and set(made.results) == {"compare"}
     assert list(made.steps) == list(read(PROJECT / "recipes" / "chains" / "rigid.toml")["steps"])
     assert made.steps["scene"].params["driver_frames"] == [0, draft.facts["still"][1] - 1]
+
+
+def test_a_draft_that_is_told_everything_needs_no_hand_on_it(draft):
+    discover.discover()
+    things = [thing | told(thing) for thing in draft.facts["things"]]
+    things[1] |= {"label": 'the "first"\nblock', "size_sigma": 0.04, "mass_kg": 0.017}
+    video, by_hand = Path(draft.facts["video"]["file"]), completed(draft.recipe)
+    done = draft.recipe.with_name("told.toml")
+    done.write_text(recipe.recipe_text(video, done.parent, draft.facts | {"things": things, "said": SEEN}))
+    assert missing(done) == [] and "needed" not in done.read_text()
+    first = read(done)["objects"][1]
+    assert (first["label"], first["size_sigma"], first["mass_kg"]) == ('the "first"\nblock', 0.04, 0.017)
+    assert read(done)["facts"] == read(by_hand)["facts"] | SEEN  # what somebody says counts more than what was found
+    assert load(done).steps.keys() == load(by_hand).steps.keys()
 
 
 def test_a_part_of_a_video_in_which_nothing_comes_to_rest(draft):
