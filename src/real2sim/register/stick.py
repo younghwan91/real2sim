@@ -25,7 +25,8 @@ from .disc import Disc
 from .fit import LINE_SIGMA, Picture, Solid, convex, draw, search, slopes, weights
 
 TIP = 0.3  # thickness of the blunt end of the taper, as a share of the stick's thickness
-SQUARE = 0.002  # m, the shortest taper: that of a stick which was cut off square
+SQUARE = 0.0002  # m, the shortest taper: that of a stick which was cut off square
+END = 0.001  # m from the tip, within which the edges are those of the end: of the point, or of the whole square
 FORM = 9  # numbers of a `Form`; behind them come the angle and the rate of each group
 END_SIGMA = 0.5  # px; how far the end of the stick lies off its true place in one frame
 END_REACH = (
@@ -238,6 +239,7 @@ def turning(
         expected, sigma = _expected(lies_on)
     else:
         expected, sigma = np.array([getattr(known, k) for k in ("x", "y", "z", "slope", "aside")]), np.full(5, 1e-6)
+    starts = [start]
     if start is None:
         few = [s for g in (0, 1) for s in [s for s in seen if s.group == g][::4]]
 
@@ -252,11 +254,14 @@ def turning(
                 line,
             ):  # its crease taken for its outline fits well too, but the other outline is missing
                 best = max(best, tried(best.numbers + way * np.eye(len(best.numbers))[column]), key=_lock)
-        # Cut off where the taper began: a point that is not there is found on any line of the table behind the end
-        square = best.numbers.copy()
-        square[FORM - 2 : FORM] = best.form.tip - best.form.taper + SQUARE, SQUARE
-        start = max(best, tried(square), key=_lock).numbers
-    best = _refined(seen, camera, start, known, lies_on, readout_s, (3.0, 1.5, 1.5))
+        starts = [best.numbers]
+        # It may be cut off where the taper began: a point that is not there is found on any line of the table behind the end
+        if known is None:
+            square = best.numbers.copy()
+            square[FORM - 2 : FORM] = best.form.tip - best.form.taper + SQUARE, SQUARE
+            starts.append(square)
+    forms = [_refined(seen, camera, numbers, known, lies_on, readout_s, (3.0, 1.5, 1.5)) for numbers in starts]
+    best = max(forms, key=_lock)
     if best.coverage < 0.5:
         raise Refused("driver_not_found", f"only {best.coverage:.0%} of the samples on the stick found an edge")
     if known is None and abs(best.form.slope) > 3 * sigma[3]:
@@ -361,7 +366,7 @@ def equations(
     tilted = geom.quat_to_mat(tilt)
     form = Form(*values[:FORM])
     solid = convex(form.points())
-    at_end = (solid.corners[solid.edges][..., 0] > form.tip - 1e-6).all(1)
+    at_end = (solid.corners[solid.edges][..., 0] > form.tip - END).all(1)
     end = Solid(solid.corners, solid.edges[at_end], solid.normals[at_end])
     unknown = count + 2 + (6 if by_camera else 0)
     H, g, offsets, looked = np.zeros((unknown, unknown)), np.zeros(unknown), [np.zeros(0)], 0

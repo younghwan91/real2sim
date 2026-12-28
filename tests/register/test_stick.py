@@ -2,7 +2,7 @@ from dataclasses import astuple, replace
 
 import numpy as np
 import pytest
-from drawn import photo, state
+from drawn import FROM_THE_FRONT, LIGHT, photo, state
 
 from real2sim.contract import Poses, Refused, geom
 from real2sim.register import stick
@@ -45,9 +45,11 @@ def test_the_tip_runs_on_a_circle_about_the_axis():
     np.testing.assert_allclose(tip[:, 2], tip[0, 2], atol=1e-9)
 
 
+@pytest.mark.parametrize("light", [LIGHT, FROM_THE_FRONT], ids=["even", "front"])
 @pytest.mark.parametrize("taper", [0.012, 0.0005])
-def test_a_stick_ends_where_it_is_seen_to_end(taper):
-    """Pointed or cut off square, on a lid, in ten frames before the contact and five after everything rests."""
+def test_a_stick_ends_where_it_is_seen_to_end(taper, light):
+    """Pointed or cut off square, on a lid, in ten frames before the contact and five after everything rests. Light from the
+    front makes the end of a square stick brighter than its top: the edge between both is not where the stick ends."""
     lid = Disc(0.09, 0.50, 0.06, 0.04, 0.06)
     form = stick.Form(lid.x, lid.y, lid.height + 0.002, 0.0, 0.0, wide=0.004, high=0.0036, tip=0.1, taper=taper)
     scene, made, t = state(lid), form.body()[0], np.r_[np.arange(10), np.arange(80, 90, 2)] / 30
@@ -55,7 +57,7 @@ def test_a_stick_ends_where_it_is_seen_to_end(taper):
     seen, camera = [], scene.view()
     for now, group, pos, quat in zip(t, t > 2, *true.at(t)):
         shown = replace(made, vertices=made.vertices @ geom.quat_to_mat(quat).T + pos)
-        picture = np.round(255 * geom.linear_to_srgb(photo(scene, on_top=(shown, PINE)))).astype(np.uint8)
+        picture = np.round(255 * geom.linear_to_srgb(photo(scene, on_top=(shown, PINE), light=light))).astype(np.uint8)
         there, turned = form.place(true.angle + true.rate * now)
         ends = there + np.outer([0.02, 0.095], geom.quat_to_mat(turned)[:, 0])
         seen.append(stick.Sight(float(now), int(group), Picture(picture, camera.size), camera.project(ends)[0]))
