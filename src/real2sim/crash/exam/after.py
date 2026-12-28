@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 from ...contract import Course, Structure
@@ -23,6 +25,17 @@ STIFF = (
 def compare(car: Structure, course: Course, rules: Rules) -> dict[str, float | None]:
     """The numbers of `[[crash]]` and what is told beside them, at the end of the course, in the frame of the cabin. None where nothing of the car is
     left at a place."""
+    by = shorter(car, course)
+    six, most = [by(y, rules.six_z_m) for y in rules.six_y_m], by(0.0)
+    out = {f"c{n}_mm": x and x * 1e3 for n, x in enumerate(six, 1)}
+    if rules.six_m:
+        out["six_rms_mm"] = None if None in six else float(np.sqrt(np.mean((np.array(six) - rules.six_m) ** 2))) * 1e3
+    out |= {"most_mm": most and most * 1e3, "most_off_mm": None if most is None else abs(most - rules.most_m) * 1e3}
+    return out | _wheelbase(car, car.nodes.astype(float), _own(car, course, float(course.t[-1])))
+
+
+def shorter(car: Structure, course: Course) -> Callable[..., float | None]:
+    """by(y, z): m, how much shorter the car is beside `y` and between the heights `z` when the course ends."""
     end = float(course.t[-1])
     before, after = car.nodes.astype(float), _own(car, course, end)
     faces, _ = (
@@ -30,16 +43,11 @@ def compare(car: Structure, course: Course, rules: Rules) -> dict[str, float | N
     )  # what lies behind the bumper is not seen before, and is what the tape meets when the bumper is gone
     left = faces[_holds(car, course, end, faces)]
 
-    def shorter(y: float, z: tuple[float, float] = ANY) -> float | None:
+    def by(y: float, z: tuple[float, float] = ANY) -> float | None:
         lengths = _length(before, faces, y, z), _length(after, left, y, z)
         return None if None in lengths else lengths[0] - lengths[1]
 
-    six, most = [shorter(y, rules.six_z_m) for y in rules.six_y_m], shorter(0.0)
-    out = {f"c{n}_mm": x and x * 1e3 for n, x in enumerate(six, 1)}
-    if rules.six_m:
-        out["six_rms_mm"] = None if None in six else float(np.sqrt(np.mean((np.array(six) - rules.six_m) ** 2))) * 1e3
-    out |= {"most_mm": most and most * 1e3, "most_off_mm": None if most is None else abs(most - rules.most_m) * 1e3}
-    return out | _wheelbase(car, before, after)
+    return by
 
 
 def _own(car: Structure, course: Course, t: float) -> np.ndarray:

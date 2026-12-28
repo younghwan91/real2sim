@@ -17,8 +17,15 @@ from .verdict import Line, counted
 
 BIG = 2  # drawn at twice the size, then halved
 INK, SOFT, GRID, PAPER = (25, 25, 25), (102, 102, 102), (228, 228, 228), (255, 255, 255)
-HUES = {"real": INK, "computed": (37, 125, 224), "makers": (244, 114, 48), "second": (0, 184, 148)}
-NAMES = {"real": "real car", "computed": "computed", "makers": "the makers' LS-DYNA", "second": "a second real car"}
+BLUE, ORANGE, AQUA = (37, 125, 224), (244, 114, 48), (0, 184, 148)
+HUES = {"real": INK, "computed": BLUE, "makers": ORANGE, "second": AQUA, "guess": ORANGE}
+NAMES = {
+    "real": "real car",
+    "computed": "computed",
+    "makers": "the makers' LS-DYNA",
+    "second": "a second real car",
+    "guess": "the guess without computing",
+}
 WORDS = {
     "kept": ((10, 172, 35), "+"),
     "broken": ((220, 60, 61), "x"),
@@ -45,6 +52,12 @@ MEANT = {  # the lines in the words of somebody who has not read them
     "run/energy_off_share": "energy made or lost by the run",
     "run/hourglass_share": "energy that elements cannot feel",
     "run/added_mass_share": "mass added by the engine",
+    "pole/ahead_share": "how it is slowed down",
+    "pole/turn_share": "how it turns",
+    "pole/aside_share": "how it is pushed aside",
+    "pole/force_share": "force on the pole",
+    "pole/engine_share": "speed of the engine",
+    "pole/crush_share": "largest crush",
 }
 PICTURES_S = (0.03, 0.06, 0.1, 0.29)  # s after the touch
 
@@ -88,6 +101,20 @@ def draw(
             (GAP + 46 + n * (panel + GAP), middle, GAP + n * (panel + GAP) + panel, middle + charts), title, curves
         )
     page.lines(middle + charts + 60, judged, row, not made_up, knew)
+    return page.done()
+
+
+def draw_curves(title: str, below: str, curves: Mapping[str, Mapping], judged: Sequence[Line]) -> np.ndarray:
+    """(H, W, 3): a row of curves and every line beside its limit, for a test of which nobody looks at a film."""
+    panel, charts, row, top = (WIDE - GAP * (len(curves) + 1)) // len(curves), 300, 26, 100
+    page = _Page(top + charts + 70 + row * (len(judged) + 2))
+    page.text(GAP, 16, title, 26)
+    page.text(GAP, 54, below, 15, SOFT)
+    page.legend(WIDE - GAP, 20, list(next(iter(curves.values()))))
+    for n, (name, its) in enumerate(curves.items()):
+        left = GAP + n * (panel + GAP)
+        page.chart((left + 46, top, left + panel, top + charts), name, its)
+    page.lines(top + charts + 60, judged, row, True, {})
     return page.done()
 
 

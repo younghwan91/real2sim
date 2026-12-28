@@ -293,3 +293,60 @@ def cut(job: Job) -> None:
     source = {**clip.source, "cut_after_picture": last}
     job.save("clip", dataclasses.replace(clip, video=video, t=clip.t[:last], holdout=False, source=source))
     job.note(pictures=last)
+
+
+@module(
+    "crash.exam.pole",
+    inputs={"structure": Structure, "course": Course, "channels": Archive, "wall": Archive, "before": Report},
+    outputs={"report": Report},
+    params={
+        "file": "gates-crash-pole.toml",
+        "sha256": "",
+        "course": "",  # "A" or "B"
+        "most_m": 0.0,  # the largest static crush in the record: `python -m real2sim.crash.exam.sealed crush RECORD`
+        "remark": "",
+    },
+    runtime=Runtime(cpu=2.0, memory_gb=6.0),
+    uses=("evaluate",),
+)
+def into_pole(job: Job) -> None:
+    """The one score of a course on the sealed test with a pole: is it worth more than a guess without computing? `channels` are those of that test,
+    `wall` those of test 5677, which the guess is made of. `before` is the last report of `crash.exam.score`: a course that was not scored there with
+    the same settings is refused, and so is a second score."""
+    from ...contract import media
+    from ...evaluate import gates
+    from . import pole, sheet, verdict
+
+    want, car, course = job.params, job.load("structure"), job.load("course")
+    lines = [line | {"clock": 1.0} for line in gates.read(want["file"], want["sha256"], ["pole"])]
+    if not want["most_m"] > 0:
+        raise Refused("no_crush", "the largest static crush of the record is not given")
+    this = {
+        "test": "7145",
+        "course": want["course"],
+        "remark": want["remark"],
+        "engine": course.engine,
+        "settings": course.settings,
+    }
+    earlier = verdict.history(job.load("before").notes)
+    verdict.once(earlier, this)
+    rules, channels = pole.Rules.read(want["file"]), job.load("channels").file
+    sums = {"computed": pole.computed(course, car, rules), "guess": pole.guessed(job.load("wall").file, rules)}
+    real = [pole.measured(channels, touch, rules) for touch in (0.0, -rules.clock_s, rules.clock_s)]
+    crush = pole.crush(car, course, want["most_m"], rules)
+    numbers = [pole.compare(truth, sums["computed"], sums["guess"], rules) | crush for truth in real]
+    judged = verdict.judge(lines, *numbers, rules.clock_s, rules.clock_s, {})
+    said = verdict.counted(judged)
+    notes = [
+        f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *verdict.told(judged, {}, {}),
+        *verdict.listed(earlier, this | {"verdict": said}),
+        "every number is how wrong the computed crash is over how wrong the best guess without computing is: test 5677 against a wall",
+    ]
+    job.save("report", Report(numbers[0], [its.gate for its in judged], notes=notes))
+    shown = pole.curves({"real": real[0]} | sums, rules)
+    image = sheet.draw_curves(
+        "A computed crash into a pole beside the real one", f"{course.engine}; {said}", shown, judged
+    )
+    media.write_image(job.outputs["report"] / "exam.png", image)
+    job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))
