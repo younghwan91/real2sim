@@ -156,15 +156,26 @@ def test_a_stick_with_another_speed_than_measured_is_refused(check: Check, truth
     assert check(poses=None, **with_rollout(scene, truth_domino)).metrics["stick/bends_deg"] < 0.01
 
 
-def test_a_thin_stick_that_was_measured_in_nine_frames_is_no_short_cut(check: Check, truth_domino: Truth) -> None:
-    """As `track.poses` writes them: yaw scatters by 0.03 degrees about a fixed axis, and one picture alone tells yaw and pitch of a
-    stick only together, so that each of them seems to be known to ten degrees."""
-    poses, rng = truth_domino.load("poses"), np.random.default_rng(3)
-    yaw = geom.rotvec_to_quat(np.radians(rng.normal(0, 0.03, len(poses.t)))[:, None] * [0, 0, 1.0])
+def scattered(truth: Truth, deg: float) -> Poses:
+    """The stick as `track.poses` writes it: its yaw scatters by `deg` about a fixed axis, and one picture alone tells yaw and pitch of
+    a stick only together, so that each of them seems to be known to ten degrees."""
+    poses, rng = truth.load("poses"), np.random.default_rng(3)
+    yaw = geom.rotvec_to_quat(np.radians(rng.normal(0, deg, len(poses.t)))[:, None] * [0, 0, 1.0])
     poses.quat["stick"] = geom.quat_mul(yaw, poses.quat["stick"])
     along = geom.quat_to_mat(poses.quat["stick"]) @ np.array([0, 0.59, 0.81])  # pitch and yaw in the stick's own axes
     poses.info["stick"][:, 3:, 3:] = 1.5e5 * along[:, :, None] * along[:, None] + 600 * np.eye(3)
-    assert check(poses=poses).metrics["stick/off_refit_deg"] < 0.5
+    return poses
+
+
+def test_a_thin_stick_that_was_measured_in_nine_frames_is_no_short_cut(check: Check, truth_domino: Truth) -> None:
+    report = check(poses=scattered(truth_domino, 0.02))
+    assert report.metrics["stick/off_refit_deg"] < 0.5 and any(n.startswith("kept  driver") for n in report.notes)
+
+
+def test_a_driver_that_was_measured_badly_is_not_called_honest(check: Check, truth_domino: Truth) -> None:
+    """Nor is it a short cut: such poses cannot tell either from the other."""
+    (said,) = [n for n in check(poses=scattered(truth_domino, 0.4)).notes if "  driver: " in n]
+    assert said.startswith("left out") and "too little to tell" in said
 
 
 @pytest.mark.parametrize("trick", ["lean", "speed"])

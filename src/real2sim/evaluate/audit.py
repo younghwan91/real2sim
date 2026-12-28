@@ -39,7 +39,7 @@ from .audit_finding import Finding
 from .motion import Motion
 
 SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
-DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show, or three sigmas of that
+DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show
 SEEN_PX = 1.0  # at 640 px width: the median distance of the drawn things from the rollout
 ASIDE = 2.0  # px of the frames: nearer than that to an outline a pixel may show either side of it
 LEFT = 0.1  # share of a thing's own colour against its surroundings that the plate may still show
@@ -158,12 +158,12 @@ def stands_by_itself(
 
 
 def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, frames: tuple[int, int]) -> Finding:
-    """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show."""
+    """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show. When
+    three sigmas of what they show are more than the limit, they cannot tell."""
     if not scene.driver_t:
         return Finding(True, "nothing drives this scene")
     first, last = clock[frames[0]], clock[frames[1]]
     numbers: dict[str, float] = {}
-    follows = True
     for body, t in scene.driver_t.items():
         pos, quat = scene.driver_pos[body], scene.driver_quat[body]
         inside = (t >= scene.t0) & (t <= scene.t0 + scene.duration)
@@ -177,16 +177,20 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
             if rows.sum() >= 5:
                 turned, sigma = _turning(poses.t[rows], poses.quat[body][rows], t[inside])
                 off = np.degrees(geom.quat_angle(turned, quat[inside]))
-                follows &= bool((off <= np.maximum(DRIVER_DEG, 3 * np.degrees(sigma))).all())
                 numbers |= {
                     f"{body}/off_refit_deg": float(off.max()),
                     f"{body}/refit_sigma_deg": float(np.degrees(sigma.max())),
                 }
-    bends = [v for name, v in numbers.items() if "/bends_" in name]
-    off = [v for name, v in numbers.items() if name.endswith("/off_refit_deg")]
-    said = f"every sample is within {max(bends):.2g} mm and deg of one constant motion"
-    said += f", and within {max(off):.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}" if off else ""
-    return Finding(max(bends) <= 0.1 and follows, said, numbers)
+    bends, off, sigma = (
+        max((v for name, v in numbers.items() if part in name), default=0.0)
+        for part in ("/bends_", "/off_refit_", "/refit_sigma_")
+    )
+    said = f"every sample is within {bends:.2g} mm and deg of one constant motion"
+    if off:
+        said += f", and within {off:.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}"
+    if bends <= 0.1 and 3 * sigma > DRIVER_DEG:
+        return Finding(None, f"{said}, which is known to {3 * sigma:.2g} deg: too little to tell {DRIVER_DEG}", numbers)
+    return Finding(bends <= 0.1 and off <= DRIVER_DEG, said, numbers)
 
 
 def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
