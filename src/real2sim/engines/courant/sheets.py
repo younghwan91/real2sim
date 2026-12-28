@@ -6,7 +6,7 @@ for something else, and it matters for how a sheet folds:
 - **Hourglass control.** Nine tenths of the shells are Belytschko-Tsay elements (ELFORM 2) with one point in the plane, and `*CONTROL_HOURGLASS`
   gives the shapes that this point does not feel a small stiffness of type 4, 0.02 of E. QEPH gives them the full stiffness of the metal. The
   engine has the same element with the same kind of control (Ishell 1); of a square its coefficient is half of LS-DYNA's: h E t / 8 against
-  QH E t / 4 in the plane, h k G t^3 / 12 A against QH k G t^3 / 6 A out of it.
+  QH E t / 4 in the plane, h k G t^3 / 12 A against QH k G t^3 / 6 A out of it (LS-DYNA Theory Manual R14, equations 9.36 to 9.38).
 - **Points through the thickness.** LS-DYNA takes three Gauss points, the engine three with one on each surface. A sheet that yields all through
   then carries 0.215 and 0.167 of sigma t^2 in bending (exact: 0.25). Five of the engine's points give 0.229.
 - **Thickness.** It stays as it is: `*CONTROL_SHELL` leaves ISTUPD off.

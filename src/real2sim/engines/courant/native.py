@@ -114,14 +114,14 @@ def plastic(number: int, title: str, density: float, young: float, poisson: floa
             rate: float, power: float, curve: int, factor: float, breaks: float = 0.0) -> str:  # fmt: skip
     """Yields at `start` + `hardening` x plastic strain, or on a curve of it, times 1 + (rate of strain / `rate`)^(1 / `power`), and all of it
     times `factor`. An element is gone when one point in it has the plastic strain `breaks`; 0: it holds."""
-    a = (0.0, 0.0) if curve else (factor * start, factor * hardening)
+    a, scale = ((0.0, 0.0), factor) if curve else ((factor * start, factor * hardening), 1.0)
     law = [
         reals(density),
         reals(young, poisson) + whole(0),
         reals(*a, 1, 0, 0),
         reals(rate, power) + whole(1, 1) + reals(0) + " " * 10 + whole(2),
     ]
-    return block(f"/MAT/COWPER/{number}", title, *law, reals(breaks, 0, 0), whole(curve) + " " * 10 + reals(factor))
+    return block(f"/MAT/COWPER/{number}", title, *law, reals(breaks, 0, 0), whole(curve) + " " * 10 + reals(scale))
 
 
 def tears(material: int, strain: float) -> str:
