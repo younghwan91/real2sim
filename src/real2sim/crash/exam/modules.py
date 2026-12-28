@@ -157,6 +157,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
         {"clock": clocked.get(line["metric"], 0.0)} | line for line in lines
     ]  # the sealed ones are lines from above
     car, impact, tracks = (job.load(name) for name in ("structure", "impact", "tracks"))
+    verdict.fits(course, car)
     before = job.load("before") if "before" in job.inputs else None
     earlier = verdict.history(before.notes if before else [])
     this = verdict.entry(course, test, want["course"], want["remark"])
@@ -243,6 +244,8 @@ def steel(job: Job) -> None:
         [job.load(name) for name in ("strongest", "middle", "softest")],
     )
     alike = lambda course: (course.engine, {name: x for name, x in course.settings.items() if name != "change"})
+    for its in courses:
+        verdict.fits(its, car)
     if any(alike(its) != alike(courses[0]) for its in courses):
         raise Refused("other_settings", "the three courses differ in more than their steel")
     change, factors = rule["number"]["change"], rule["number"]["courses"]
@@ -324,6 +327,7 @@ def into_pole(job: Job) -> None:
     from . import pole, sheet, verdict
 
     want, car, course = job.params, job.load("structure"), job.load("course")
+    verdict.fits(course, car)
     lines = [line | {"clock": 1.0} for line in gates.read(want["file"], want["sha256"], ["pole"])]
     if not want["most_m"] > 0:
         raise Refused("no_crush", "the largest static crush of the record is not given")

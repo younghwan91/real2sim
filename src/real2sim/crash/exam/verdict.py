@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from ...contract import Course, Refused
+from ...contract import Course, Refused, Structure
 from ...evaluate.gates import KEPT
 
 Numbers = Mapping[str, float | None]
@@ -96,6 +96,12 @@ def entry(course: Course, test: str, letter: str, remark: str) -> dict:
     """What the list keeps of a course. `letter`: A or B."""
     its = {"engine": course.engine, "origin": course.origin, "settings": course.settings, "told": told_to(course)}
     return {"test": test, "course": letter, "remark": remark} | its
+
+
+def fits(course: Course, car: Structure) -> None:
+    """Refuses the course of another mesh: its rows would be read as other places of this car."""
+    if course.car and course.car != car.digest():
+        raise Refused("other_car", "the course was computed with another mesh")
 
 
 def told_to(course: Course) -> dict:
