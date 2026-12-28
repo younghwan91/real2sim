@@ -42,6 +42,8 @@ def compute(runs: str, scene: str, name: str, original: str) -> None:
             "facts": its.ruler.facts(run, case, was),
             "against": _against(its, run, case, was),
         }
+        if name == original:
+            said["drift"] = its.ruler.apart(run, case, Rollout.load(its.parts["rollout"]))
     seconds = time.perf_counter() - begin
     took(its, seconds)
     write(folder / "done.json", said | {"seconds": round(seconds, 3)})

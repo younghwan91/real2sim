@@ -52,6 +52,7 @@ def test_what_can_be_tried_is_said_and_how_long_it_takes_is_measured(lab: TestCl
     assert said["pace"] is None  # nothing has run yet, so nobody knows, and nobody says a number
     said = until(lab, f"tries?scene={SCENE}", lambda said: said["pace"])
     assert 0 < said["pace"] < 30 and said["original"]["state"] == "done"
+    assert 0 <= said["drift"] < 0.01  # from the run that its film was drawn from
     luck = until(lab, f"tries?scene={SCENE}", lambda said: said["luck"])["luck"]
     assert 0 < luck["way"] < 0.01 and 0 < luck["rest"] < 0.01
 

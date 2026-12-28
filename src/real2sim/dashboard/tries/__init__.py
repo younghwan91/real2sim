@@ -50,7 +50,7 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     return {
         "scene": scene, "here": its.here, "engine": {"name": ENGINES.get(name, name), "version": version},
         "made": {"seconds": its.seconds, "usd": its.usd}, "at_once": line.HANDS, "pace": pace,
-        "original": _short(its, as_it_was), "luck": _luck(its, as_it_was), "measures": _measures(its),
+        "original": _short(its, as_it_was), "luck": _luck(its, as_it_was), "measures": _measures(its), "drift": _drift(its, as_it_was),
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
 
@@ -233,6 +233,12 @@ def _measure_luck(runs: Path, its: Lab, original: str) -> None:
 
 def _luck(its: Lab, original: str) -> dict[str, float] | None:
     return read(its.folder / f"luck-{original}.json")
+
+
+def _drift(its: Lab, original: str) -> float | None:
+    """m by which the scene as it was ends elsewhere today than in the run that its film was drawn from: the engine may have changed since."""
+    far = (read(its.folder / original / "done.json") or {}).get("drift")
+    return far and far["rest"]
 
 
 def _values(knob: Mapping[str, Any], vary: Mapping[str, Any]) -> list[float]:
