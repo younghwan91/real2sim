@@ -4,7 +4,7 @@
 /** One scene in the list. `job`: the run that is making it, or that did not get through. @typedef {{id: string, title: Say, kind: "rigid" | "soft",
  * state: "ready" | "running" | "failed", made: string, preview: string | null, still: string | null, can: string[], known: boolean, drawn: boolean,
  * job: string | null, progress: {say: Say, share: number, seconds_left: number} | null}} Card */
-/** @typedef {{both: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number}} Film */
+/** @typedef {{both: string, first: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number}} Film */
 /** @typedef {{id: string, t: number, say: Say}} Moment */
 /** `real`: the same, measured in the film. @typedef {{id: string, say: Say, value: number, real: number | null, unit: string, measured_by: Say}} Fact */
 /** @typedef {{id: string, label: Say, role: string, kind: string, size_m: number[], mass_kg: number | null, surface: string}} Thing */
