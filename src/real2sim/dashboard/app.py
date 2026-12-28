@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ def build(key: str) -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        work = _fetch_libraries(app), _hold_to_the_cap(), first_scene(), _make_films()
+        work = _fetch_libraries(app), first_scene(), _make_films()
         beside = [asyncio.create_task(one) for one in work]
         yield
         for task in beside:
@@ -93,7 +94,7 @@ async def _fetch_libraries(app: Starlette) -> None:
         try:
             await asyncio.to_thread(libraries.fetch)
             app.state.lost = None
-        except (OSError, ValueError) as error:
+        except (OSError, HTTPException, ValueError) as error:
             LOG.warning("%s", error)
             app.state.lost = error
             await asyncio.sleep(AGAIN_S)
@@ -109,14 +110,11 @@ async def first_scene() -> None:
 async def _make_films() -> None:
     made: set[str] = set()
     while True:
-        await asyncio.to_thread(scenes.prepare, runs(), made)
+        try:
+            await asyncio.to_thread(scenes.prepare, runs(), made)
+        except Exception as error:  # noqa: BLE001 - what is wrong with the runs now may be gone at the next look
+            LOG.warning("no films are made: %r", error)
         await asyncio.sleep(LOOK_S)
-
-
-async def _hold_to_the_cap() -> None:
-    while True:
-        await asyncio.to_thread(jobs.hold_to_the_cap, runs())
-        await asyncio.sleep(jobs.LOOK_S)
 
 
 # --- /api -------------------------------------------------------------------------------------------
@@ -272,6 +270,6 @@ API = [
     ask("/jobs/{id}", of_runs(scenes.on_its_way)),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
-    ask("/jobs/{id}/stop", of_runs(jobs.stop, "person"), "POST"),
+    ask("/jobs/{id}/stop", of_runs(jobs.stop), "POST"),
     Route("/{rest:path}", unknown),
 ]

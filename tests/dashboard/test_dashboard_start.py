@@ -12,6 +12,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urljoin
 
 import made_up_run
 import pytest
@@ -92,17 +93,42 @@ def test_the_films_of_known_scenes_are_there_before_somebody_asks(
     assert scenes.film(runs, known.name, "both.mp4").stat().st_size > 0
 
 
+def test_a_look_that_breaks_is_not_the_last_one(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    looks = []
+
+    def prepare(*_: object) -> None:
+        looks.append(1)
+        if len(looks) == 1:
+            raise FileNotFoundError("a run that somebody has just deleted")
+
+    monkeypatch.setattr(scenes, "prepare", prepare)
+    monkeypatch.setattr(app, "LOOK_S", 0)
+
+    async def watch() -> None:
+        going = asyncio.create_task(app._make_films())
+        while len(looks) < 3 and not going.done():
+            await asyncio.sleep(0)
+        going.cancel()
+
+    asyncio.run(asyncio.wait_for(watch(), 5))
+    assert len(looks) >= 3
+
+
 # --- libraries -------------------------------------------------------------------------------------
 
 
-BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;"}
+BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;", "/torn.js": b"export"}
 ASKED: list[str] = []
 
 
 class Shelf(BaseHTTPRequestHandler):
+    """`/torn.js` breaks off in the middle."""
+
     def do_GET(self) -> None:
         ASKED.append(self.path)
         self.send_response(200 if self.path in BOOKS else 404)
+        if self.path == "/torn.js":
+            self.send_header("content-length", "100")
         self.end_headers()
         self.wfile.write(BOOKS.get(self.path, b""))
 
@@ -144,11 +170,13 @@ def test_another_file_than_the_one_that_was_named_is_not_kept(shelf: str, monkey
     assert libraries.missing() and not [path for path in kept("lib").rglob("*") if path.is_file()]
 
 
-def test_without_a_network_the_page_can_say_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+@pytest.mark.parametrize("address", ["http://127.0.0.1:9/good.js", "/torn.js"], ids=["nobody there", "breaks off"])
+def test_without_a_network_the_page_can_say_so(
+    shelf: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, address: str
+) -> None:
     monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
     monkeypatch.setattr(app, "first_scene", lambda: asyncio.sleep(0))
-    wanted(monkeypatch, "http://127.0.0.1:9/good.js")  # nobody listens there
+    wanted(monkeypatch, urljoin(shelf, address))
     with TestClient(app.build("key"), base_url="http://127.0.0.1:8800") as page:
         page.get("/", params={"key": "key"})
         before = iter(lambda: page.get("/api/here").json()["libraries"], "failed")

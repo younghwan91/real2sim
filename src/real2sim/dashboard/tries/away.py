@@ -61,7 +61,7 @@ def rollout(its: Lab, name: str) -> Path:
 def stop(its: Lab, names: Iterable[str]) -> None:
     """The run that computes these, and with it all that it computes."""
     if (job := jobs.running(_runs(its))) in {_job(its, name) for name in names}:
-        jobs.stop(_runs(its), str(job), "person")
+        jobs.stop(_runs(its), str(job))
 
 
 def left_s(its: Lab, names: Iterable[str]) -> float:
