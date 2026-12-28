@@ -8,6 +8,7 @@ z = 0; it drives along its +x.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -29,9 +30,12 @@ from .artifacts import (
     _file,
     _finite,
     _increasing,
+    _later,
     _motion,
+    _plain,
     _shape,
 )
+from .module import Refused
 
 # What a part looks like to somebody who has to paint it without a photograph of it. The last four are those of a test dummy and what holds it
 Look = Literal[
@@ -39,6 +43,7 @@ Look = Literal[
 ]  # fmt: skip
 LOOKS: tuple[str, ...] = get_args(Look)
 STEP = 1e-4  # m, the unit of `Course.move`
+AT_TOUCH = 0.05  # m between a thing and its obstacle that nobody calls a touch any more
 CHANGE = re.compile(r"(thickness|yield):(.+)")  # of every part of a group, as in "yield:front rails"
 # N on the obstacle, along its axes; m/s^2 of a sensor, along its own, which turn with the car; J; share of the whole mass
 SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_ID}|added_mass")
@@ -95,6 +100,10 @@ class Structure(Artifact):
     axles: list[Axle] = field(default_factory=list)
     sensors: dict[str, int] = field(default_factory=dict)  # "engine_top" -> row of `nodes`
     source: dict = field(default_factory=dict)  # title, version, address, sha256, credit: whom to name
+
+    def digest(self) -> str:
+        """sha256 of nodes and shells: a course fits this structure and no other. Looks, groups and names may change."""
+        return hashlib.sha256(b"".join(x.tobytes() for x in (self.node_ids, self.nodes, self.shells))).hexdigest()
 
     def rows(self, *names: str) -> np.ndarray:
         """Rows of the parts that are in one of these groups or bear one of these names."""
@@ -185,6 +194,14 @@ class Obstacle:
     size_m: list[float]  # wall and block: depth, width, height; pole: diameter, height
     friction: float
 
+    def depth(self, points: np.ndarray) -> np.ndarray:
+        """(N,) m, how far behind its front points (N, 3) of the world are, along its +x: below 0 before it, -inf where they pass beside. Of
+        a thing on its way to it the largest is 0 at the first touch."""
+        x, y, _ = np.moveaxis(geom.transform(geom.invert(self.T_world), points), -1, 0)
+        half = (self.size_m[0] if self.kind == "pole" else self.size_m[1]) / 2
+        front = half - np.sqrt(np.maximum(half**2 - y**2, 0.0)) if self.kind == "pole" else 0.0
+        return np.where(np.abs(y) < half, x - front, -np.inf)
+
     def overlap(self, structure: Structure, T_world_car: np.ndarray) -> float:
         """Share of the car's width that has it straight ahead, 0 to 1."""
         across = geom.transform(geom.invert(self.T_world), geom.transform(T_world_car, structure.nodes))[:, 1]
@@ -227,12 +244,12 @@ class Stance:
 class Impact(Artifact):
     """All that an engine is told beside the thing itself.
 
-    The first touch is the moment at which the foremost point of the thing, going on at its speed, reaches the face of the obstacle. It
-    is found by geometry, never by laying curves over each other. Here and in `Course` it is the time 0; a clip has a clock of its own,
-    and a picture taken at `Camera.t[i]` shows the course at `since(Camera.t[i])`."""
+    The first touch is the moment at which the thing, going on at its speed, reaches the face of the obstacle: at a wall its foremost
+    point does. It is found by geometry, never by laying curves over each other. Here and in `Course` it is the time 0; a clip has a clock
+    of its own, and a picture taken at `Camera.t[i]` shows the course at `since(Camera.t[i])`."""
 
     TYPE: ClassVar[str] = "impact"
-    speed: Quantity | None = None  # m/s, along the floor, the way its +x points, until the first touch
+    speed: Quantity | None = None  # m/s, along the floor, `ahead`, until the first touch
     T_world_car: np.ndarray = _array(default=None)  # (4, 4) own frame of its body -> world, at the first touch
     obstacle: Obstacle | None = None
     load: list[Load] = field(default_factory=list)
@@ -241,32 +258,45 @@ class Impact(Artifact):
     change: dict[str, float] = field(default_factory=dict)
     stance: Stance | None = None  # as it was filmed; None: nobody looked, it stands as in its own frame
     touch_s: Quantity | None = None  # s, the first touch on the clock of the clip; None: there is no film
+    # rad, by how much its way over the floor is turned to its left from where its +x points: some tests let a car come askew
+    askew: float = _later(default=0.0)
+    # carried: it stands on a platform that is towed, whose top is then z = 0, and its wheels do not turn
+    comes: Literal["rolling", "carried"] = _later(default="rolling")
 
     def since(self, t: np.ndarray | float) -> np.ndarray | float:
         """s since the first touch, of times on the clock of the clip."""
         if self.touch_s is None:
-            raise ValueError(
-                "this impact was never filmed: nobody knows when the first touch is on the clock of a clip"
-            )
+            raise ValueError("this impact was never filmed: nobody knows the first touch on the clock of a clip")
         return t - self.touch_s.value
 
+    def plain(self) -> dict:
+        """All of it as plain data, for `Course.told`."""
+        return _plain(self)
+
     def ahead(self) -> np.ndarray:
-        """(3,) the direction in which it drives, world, level."""
-        way = np.asarray(self.T_world_car)[:3, 0] * [1.0, 1.0, 0.0]
-        return way / np.linalg.norm(way)
+        """(3,) the direction in which it goes, world, level."""
+        x, y, _ = np.asarray(self.T_world_car)[:3, 0]
+        way = np.arctan2(y, x) + self.askew
+        return np.array([np.cos(way), np.sin(way), 0.0])
+
+    def rolled(self, structure: Structure, way: float) -> list[float]:
+        """rad, by how much each axle turns on `way` metres over the floor; with its speed for `way`, rad/s."""
+        ahead = way * np.cos(self.askew) if self.comes == "rolling" else 0.0
+        return [ahead / axle.place[2] for axle in structure.axles]
 
     def standing(self, structure: Structure, angles: Iterable[float]) -> np.ndarray:
-        """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles."""
-        x = structure.turned(angles)
-        for axle, higher in zip(structure.axles, self.stance.spring(), strict=True) if self.stance else ():
+        """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles. What rides in the car has no
+        axles and is in its body."""
+        x, sprung = structure.turned(angles), self.stance and structure.axles
+        for axle, higher in zip(structure.axles, self.stance.spring(), strict=True) if sprung else ():
             x[structure.nodes_of(axle.parts), 2] += higher
         return x
 
     def before(self, structure: Structure, t: float) -> np.ndarray:
-        """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls, on tyres that are flat where
-        they stand."""
+        """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls or is carried, on tyres that are
+        flat where they stand."""
         way = self.speed.value * min(t, 0.0)
-        x = self.standing(structure, (way / axle.place[2] for axle in structure.axles))
+        x = self.standing(structure, self.rolled(structure, way))
         x = geom.transform(self.T_world_car, x) + way * self.ahead()
         x[:, 2] = np.maximum(x[:, 2], 0.0)
         return x
@@ -293,6 +323,8 @@ class Impact(Artifact):
         if self.speed is None or self.obstacle is None:
             return ["an impact needs a speed and an obstacle"]
         p += [f"speed: {problem}" for problem in self.speed.check()] + self.obstacle.check()
+        if not abs(self.askew) < np.pi / 2:
+            p.append(f"askew is an angle in radians, not {self.askew}")
         p += [f"touch_s: {problem}" for problem in (self.touch_s.check() if self.touch_s else [])]
         if not self.speed.value > 0 or not self.end_s > 0:
             p.append(f"{self.speed.value} m/s until the touch and {self.end_s} s after it")
@@ -327,6 +359,18 @@ class Course(Artifact):
     engine: str = ""  # name@version; "mock@..." for a course that no engine computed
     settings: dict = field(default_factory=dict)  # everything that changes the result
     terms: str = ""  # under which it may be used
+    car: str = _later(default="")  # `Structure.digest` of the thing that crumples
+    told: dict = _later(default_factory=dict)  # what its engine was told, `Impact.plain`
+    # In words, for whoever sees the film: which engine computed it, when, and whether in this run or long before it
+    origin: str = _later(default="")
+
+    @property
+    def impact(self) -> Impact:
+        """What its engine was told."""
+        if not self.told:
+            raise ValueError("the course does not say what its engine was told")
+        its = {name: Impact._restore(name, value) for name, value in self.told.items()}
+        return Impact(**its | {"T_world_car": np.array(its["T_world_car"])})
 
     @property
     def made_up(self) -> bool:
@@ -348,23 +392,26 @@ class Course(Artifact):
 
     def with_run_up(self, structure: Structure, impact: Impact, times: np.ndarray) -> Course:
         """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
-        then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
+        then the thing comes at its speed as it stands in the first row. Wheels that roll turn about where they are in that row, in their shape
         without a load and flat where they stand."""
-        x, ahead = self.x0.astype(np.float64), impact.ahead()
-        left, turned = np.cross([0.0, 0.0, 1.0], ahead), np.asarray(impact.T_world_car)[:3, :3]
-        wheels = []
-        for axle in structure.axles:
+        if not len(times):
+            return self
+        x, ahead, turned = self.x0.astype(np.float64), impact.ahead(), np.asarray(impact.T_world_car)[:3, :3]
+        left = np.array([-turned[1, 0], turned[0, 0], 0.0]) / np.hypot(turned[0, 0], turned[1, 0])  # the axles, level
+        wheels, turns = [], impact.rolled(structure, 1.0)
+        for axle, per_m in zip(structure.axles, turns, strict=True) if any(turns) else ():
             both = structure.nodes_of(axle.parts)
             for its in (both[structure.nodes[both, 1] > 0], both[structure.nodes[both, 1] <= 0]):
                 if len(its):
                     spokes = (structure.nodes[its] - axle.place) @ turned.T
-                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), axle.place[2]))
+                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), per_m))
 
         def earlier(t: float) -> np.ndarray:
             way = impact.speed.value * (t - self.t[0])
             now = x + way * ahead
-            for its, spokes, axis, radius in wheels:
-                now[its] = spokes @ geom.quat_to_mat(geom.rotvec_to_quat(way / radius * left)).T + axis + way * ahead
+            for its, spokes, axis, per_m in wheels:
+                turn = geom.quat_to_mat(geom.rotvec_to_quat(way * per_m * left))
+                now[its] = spokes @ turn.T + axis + way * ahead
             now[:, 2] = np.maximum(now[:, 2], 0.0)
             return now
 
@@ -376,14 +423,29 @@ class Course(Artifact):
             move[k] = np.clip(row + shift, -32767, 32767)
         return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
-    def into(self, told: Impact, meant: Impact) -> Course:
-        """The same course in the world of another impact: the obstacle of the one that the engine was `told` stands where that of the
-        other does. So a camera that is measured once more moves a course and does not ask for a new one."""
-        T = np.asarray(meant.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
-        move = self.move
-        if not np.allclose(T[:3, :3], np.eye(3), atol=1e-6):
-            move = np.stack([np.clip(np.rint(row @ T[:3, :3].T), -32767, 32767).astype(np.int16) for row in self.move])
-        return replace(self, x0=geom.transform(T, self.x0).astype(np.float32), move=move)
+    def into(self, meant: Impact, within: Course | None = None) -> Course:
+        """The same course in the world of another impact than the one that its engine was told, for a camera that is measured once more.
+
+        It stays upright and on the floor: it is turned about the vertical into the way of the other and shifted beside its car, and along the
+        way it is where it reaches the obstacle at the first touch. How its car stands on its springs stays as the engine has it. Who rides in
+        the car reaches nothing: `within`, the course of the car, says how far to go."""
+        told, touch = self.impact, (within or self).nodes(0.0)
+        if not abs(gap := told.obstacle.depth(touch).max()) < AT_TOUCH:
+            raise Refused(
+                "not_at_touch", f"at its first touch it is {abs(1e2 * gap):.0f} cm from the obstacle of its engine"
+            )
+        was, way = told.ahead(), meant.ahead()
+        c, s = was[:2] @ way[:2], was[0] * way[1] - was[1] * way[0]
+        turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        here = [np.asarray(its.T_world_car)[:3, 3] * [1.0, 1.0, 0.0] for its in (told, meant)]
+        shift, touch = here[1] - turn @ here[0], touch @ turn.T
+        into = way @ np.asarray(meant.obstacle.T_world)[:3, 0]  # share of the way that leads into the obstacle
+        for _ in range(3):  # a round one is reached elsewhere when the car has moved
+            if (gap := meant.obstacle.depth(touch + shift).max()) == -np.inf:
+                raise Refused("passes_by", "in that world it passes beside the obstacle")
+            shift = shift - gap / into * way
+        move = np.stack([np.clip(np.rint(row @ turn.T), -32767, 32767).astype(np.int16) for row in self.move])
+        return replace(self, x0=(self.x0 @ turn.T + shift).astype(np.float32), move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""

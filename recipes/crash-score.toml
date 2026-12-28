@@ -1,0 +1,24 @@
+# How near the computed crash of crash.toml comes to the real one, by limits that were frozen before it was computed.
+#
+#     r2s run crash-score
+#
+# `score` lays the course over the round targets of the film, the outline of the car, the laboratory's channels and its tape measure. Every course that is
+# scored stays in the list: the report of the last one goes in as `before`, `--set` or a line under [steps.score] names it.
+
+extends = "crash.toml"
+
+[inputs]
+channels = "../data/clips/nhtsa-yaris-5677/v05677ISO.zip"
+second = { path = "../data/clips/nhtsa-yaris-6221/v06221ISO.zip", holdout = true } # another car in the same test: how much two real ones differ
+
+[steps.targets] # each found by itself in the last picture before the touch, and followed; nothing computed is looked at
+use = "crash.exam.watch"
+inputs = { clip = "film", impact = "camera" }
+
+[steps.score]
+use = "crash.exam.score"
+inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera", course = "engine", tracks = "targets", channels = "channels", second = "second", appearance = "hall" }
+params = { sha256 = "bb6ff335cc10889482bd7c75d868b36ea8091b3e66c509eeb74b35f563ecc19a" }
+
+[results]
+score = "score"

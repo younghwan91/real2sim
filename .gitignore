@@ -1,5 +1,6 @@
 # caches and environments
 .venv/
+node_modules/
 .cache/
 __pycache__/
 .pytest_cache/
