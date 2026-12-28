@@ -15,11 +15,12 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+from scipy import sparse
 from scipy.interpolate import UnivariateSpline
 from scipy.spatial import cKDTree
 
 from ..car.look import Worn
-from ..contract import Course, Impact, Refused, Rollout, Skin, geom
+from ..contract import Course, Obstacle, Refused, Rollout, Skin, geom
 from ..contract.crash import STEP as TENTH
 from .numbers import Mirror
 
@@ -32,10 +33,8 @@ REACH, ASIDE, GRAIN = (
     0.015,
 )  # m: how deep and how far beside its places the car's surface pushes, and between these
 CLEAR = 0.010  # m before the car: what of a mirror is nearer from the start belongs to its foot
-BEHIND, ABOVE = (
-    0.6,
-    0.45,
-)  # m: the part of the car that a mirror can meet begins so far behind its hinge and so high above the ground
+# m: what a mirror can meet of the car lies so near to its hinge, and so high above the ground
+AROUND, ABOVE = 1.5, 0.45
 POINTS = 48  # places of a piece that may knock against something
 AIR, SLIPS = 1.2, 0.05  # kg/m3; m/s from which on something that rubs slips
 MOVED = 2.0  # degrees
@@ -55,12 +54,12 @@ class Lump:
     faces: np.ndarray  # (T, 3)
 
 
-def folded(skin: Skin, course: Course, n: Mirror) -> tuple[Rollout, dict]:
-    """How housing, glass and cap of every mirror go, at the times of the course. The frame of a body is that of the skin at rest. And per mirror what
-    became of it."""
+def folded(skin: Skin, course: Course, obstacle: Obstacle, n: Mirror) -> tuple[Rollout, dict]:
+    """How housing, glass and cap of every mirror go, at the times of the course and in its world, where `obstacle` stands. The frame of a body is that
+    of the skin at rest. And per mirror what became of it."""
     if not skin.source.get("hinges"):
         raise Refused("no_mirrors", "the skin says of no mirror where its hinge is")
-    worn, side = Worn(skin, course), _Side(skin, course)
+    worn, side = Worn(skin, course), _Side(skin, course, obstacle)
     pos, quat, notes = {}, {}, {}
     for mirror, hinge in skin.source["hinges"].items():
         its, notes[mirror] = _Run(worn, side, mirror, hinge, n).run()
@@ -111,7 +110,7 @@ class _Run:
     def _knocks(self, part: str, now: np.ndarray) -> np.ndarray:
         """(P, 3) in the frame of the body: places that can knock against something, spread evenly."""
         its = np.flatnonzero(self.worn.skin.stiff == self.worn.skin.source["pieces"][f"{self.mirror}_{part}"])
-        its = its[self.side.before(now[its], 0) > CLEAR]
+        its = its[self.side.before(now[its]) > CLEAR]
         return self.worn.skin.rest[its[_spread(self.worn.skin.rest[its], POINTS)]].astype(float) - self.at
 
     def run(self) -> tuple[dict[str, tuple[np.ndarray, np.ndarray]], dict]:
@@ -239,62 +238,56 @@ class _Clips:
 class _Side:
     """The surface of the car over time, the ground, and what the car runs into: how they push at places that come through them."""
 
-    def __init__(self, skin: Skin, course: Course) -> None:
-        self.t, self.first = course.t, int(np.argmin(np.abs(course.t)))
-        self.t0, self.skin, self.course = float(self.t[self.first]), skin, course
+    def __init__(self, skin: Skin, course: Course, obstacle: Obstacle) -> None:
+        self.t, self.first, self.course = course.t, int(np.argmin(np.abs(course.t))), course
+        self.t0 = float(self.t[self.first])
         sheet = skin.faces[(skin.stiff[skin.faces[:, 0]] < 0) & np.isneginf(skin.since) & np.isposinf(skin.until)]
-        behind = min(hinge["at"][0] for hinge in skin.source["hinges"].values()) - BEHIND
-        middle = skin.rest[sheet].mean(1)
-        sheet, middle = (its[(middle[:, 0] > behind) & (middle[:, 2] > ABOVE)] for its in (sheet, middle))
+        middle, hinges = skin.rest[sheet].mean(1), np.array([its["at"] for its in skin.source["hinges"].values()])
+        near = (np.linalg.norm(middle[:, None] - hinges, axis=2).min(1) < AROUND) & (middle[:, 2] > ABOVE)
+        sheet, middle = sheet[near], middle[near]
         _, some = np.unique(np.floor(middle / GRAIN).astype(int), axis=0, return_index=True)
-        self.corners = sheet[some]  # one triangle in each cell of a grid
-        self.used, at = np.unique(self.corners, return_inverse=True)
+        corners, at = np.unique(sheet[some], return_inverse=True)  # of one triangle in each cell of a grid
         self.corner = at.reshape(-1, 3)
+        self.nodes, on = np.unique(skin.on[corners], return_inverse=True)
+        each = np.arange(0, on.size + 1, skin.on.shape[1])
+        shares = skin.shares[corners].ravel().astype(float)
+        self.hang = sparse.csr_matrix((shares, on.ravel(), each), (len(corners), len(self.nodes)))
         self.rows: dict[int, tuple] = {}
-        self.wall = _wall(course.impact) if course.told else None
+        self.wall = _wall(obstacle)
 
     def _row(self, k: int) -> tuple[np.ndarray, np.ndarray, cKDTree]:
         """Places and normals of the triangles in a row of the course, and a tree of the places."""
         if k not in self.rows:
             self.rows = {j: row for j, row in self.rows.items() if j >= k - 1}
-            on = self.skin.on[self.used]
-            x = np.einsum(
-                "vk,vkc->vc",
-                self.skin.shares[self.used],
-                self.course.nodes(self.t[k], on.ravel()).reshape(*on.shape, 3).astype(float),
-            )
+            x = self.hang @ self.course.nodes(self.t[k], self.nodes).astype(float)
             a, b, c = (x[self.corner[:, j]] for j in range(3))
-            out = np.cross(b - a, c - a)
-            middle = (a + b + c) / 3
+            out, middle = np.cross(b - a, c - a), (a + b + c) / 3
             self.rows[k] = middle, out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12), cKDTree(middle)
         return self.rows[k]
 
-    def before(self, x: np.ndarray, k: int) -> np.ndarray:
+    def before(self, x: np.ndarray) -> np.ndarray:
         """(P,) m that places lie before the surface at the touch; as far as one likes where there is none."""
-        middle, out, tree = self._row(self.first + k)
+        middle, out, tree = self._row(self.first)
         far, its = tree.query(x, distance_upper_bound=2 * REACH)
-        near = np.isfinite(far)
-        made = np.full(len(x), np.inf)
+        near, made = np.isfinite(far), np.full(len(x), np.inf)
         made[near] = ((x[near] - middle[its[near]]) * out[its[near]]).sum(1)
         return made
 
     def pushes(self, x: np.ndarray, v: np.ndarray, k: int, t: float, n: Mirror) -> np.ndarray:
         """(P, 3) N on places x with the speeds v, at the time t between the rows k and k + 1."""
-        here, out, tree = self._row(k)
-        there, span = self._row(k + 1)[0], self.t[k + 1] - self.t[k]
-        share, whole = (t - self.t[k]) / span, (there - here).mean(0)
-        far, its = tree.query(x - share * whole, distance_upper_bound=REACH + ASIDE)
-        force, near = np.zeros_like(x), np.flatnonzero(np.isfinite(far))
-        if len(near):
-            its = its[near]
-            way = there[its] - here[its]
-            force[near] = _knock(x[near] - here[its] - share * way, v[near] - way / span, out[its], n)
+        (here, out, tree), there, span = self._row(k), self._row(k + 1)[0], self.t[k + 1] - self.t[k]
+        force, share = np.zeros_like(x), (t - self.t[k]) / span
+        if len(here):
+            far, its = tree.query(x - share * (there - here).mean(0), distance_upper_bound=REACH + ASIDE)
+            near = np.flatnonzero(np.isfinite(far))
+            way = there[its[near]] - here[its[near]]
+            force[near] = _knock(x[near] - here[its[near]] - share * way, v[near] - way / span, out[its[near]], n)
         force += _knock(x * [0, 0, 1], v, np.tile([0.0, 0.0, 1.0], (len(x), 1)), n)
         if self.wall:
             turn, place, (_, wide, high) = self.wall
             own = (x - place) @ turn
             inside = (np.abs(own[:, 1]) < wide / 2) & (own[:, 2] < high)
-            force += _knock(own * [1, 0, 0] @ turn.T, v, np.tile(-turn[:, 0], (len(x), 1)), n) * inside[:, None]
+            force += _knock((own * [1, 0, 0]) @ turn.T, v, np.tile(-turn[:, 0], (len(x), 1)), n) * inside[:, None]
         return force
 
 
@@ -331,11 +324,11 @@ def _smooth(t: np.ndarray, rows: np.ndarray, off: float) -> Callable[..., np.nda
     return lambda at, order=0: np.stack([curve(at, order) for curve in curves], -1)
 
 
-def _wall(impact: Impact) -> tuple[np.ndarray, np.ndarray, tuple] | None:
-    if impact.obstacle.kind != "wall":
+def _wall(obstacle: Obstacle) -> tuple[np.ndarray, np.ndarray, tuple] | None:
+    if obstacle.kind != "wall":
         return None
-    T = np.asarray(impact.obstacle.T_world, float)
-    return T[:3, :3], T[:3, 3], tuple(impact.obstacle.size_m)
+    T = np.asarray(obstacle.T_world, float)
+    return T[:3, :3], T[:3, 3], tuple(obstacle.size_m)
 
 
 def _shape(skin: Skin, name: str) -> tuple[np.ndarray, np.ndarray]:

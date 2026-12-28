@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from real2sim.car.look import Worn
-from real2sim.contract import geom
-from real2sim.debris import mirrors
+from real2sim.contract import Course, Refused, Rollout, call, geom
+from real2sim.debris import mirrors, modules
 from real2sim.debris.numbers import Mirror
 
 PARTS, N = ("housing", "glass", "cap"), Mirror()
@@ -17,7 +17,7 @@ PARTS, N = ("housing", "glass", "cap"), Mirror()
 def folds(slows: float, side: bool = True, numbers: Mirror = N, **course):
     skin, nodes = toys.skin(side)
     way = toys.course(nodes, slows, **course)
-    loose, notes = mirrors.folded(skin, way, numbers)
+    loose, notes = mirrors.folded(skin, way, way.impact.obstacle, numbers)
     return skin, way, loose, notes
 
 
@@ -97,3 +97,39 @@ def test_a_mirror_never_goes_through_the_car():
         for t in way.t[way.t > 0]:
             pos, quat = loose.at(name, t)
             assert (its @ geom.quat_to_mat(quat).T + pos)[:, 1].max() < 5.0 - 0.75 + 0.0254, (part, t)
+
+
+def test_the_module_hands_out_what_the_renderer_takes(tmp_path):
+    skin, nodes = toys.skin()
+    skin.save(tmp_path / "skin")
+    course = toys.course(nodes, 250.0, end=0.05)
+    course.save(tmp_path / "course")
+    course.impact.save(tmp_path / "impact")
+    ran = call(modules.mirrors, {name: tmp_path / name for name in ("skin", "course", "impact")}, tmp_path / "out")
+    loose = Rollout.load(ran.outputs["loose"])
+    assert (
+        set(loose.pos) == {f"mirror_right_{part}" for part in PARTS} and ran.notes["mirror_right"]["most_degrees"] > 20
+    )
+    worn = Worn(skin, Course.load(tmp_path / "course"), loose)
+    its = skin.stiff == skin.source["pieces"]["mirror_right_cap"]
+    away = np.linalg.norm(worn.surface(0.05)[its] - Worn(skin, worn.course).surface(0.05)[its], axis=1)
+    assert away.min() > 0.05
+
+
+def test_a_car_whose_mirrors_have_no_hinge_is_refused():
+    skin, nodes = toys.skin()
+    skin.source = {}
+    with pytest.raises(Refused, match="no_mirrors"):
+        folds_nothing = toys.course(nodes, 100.0, end=0.02)
+        mirrors.folded(skin, folds_nothing, folds_nothing.impact.obstacle, N)
+
+
+def test_in_another_world_the_same_happens():
+    """A film measures again where the car was. Then the course is moved there, and so is the wall."""
+    skin, nodes = toys.skin()
+    course = toys.course(nodes, 250.0, end=0.05)
+    b = np.array([3.0, -2.0, 0.0])
+    moved = replace(course, x0=(course.x0 + b).astype(np.float32))
+    here, there = (mirrors.folded(skin, way, course.impact.obstacle, N)[0] for way in (course, moved))
+    for part in PARTS:
+        assert np.abs(there.pos[f"mirror_right_{part}"] - here.pos[f"mirror_right_{part}"] - b).max() < 2e-3
