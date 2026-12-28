@@ -195,12 +195,11 @@ def test_a_pillow_stands_still_where_it_was_seen(cover: dict, tmp_path: Path) ->
     assert rest.squeeze.min() > 0.3
 
 
-@installed
-def test_a_pillow_carries_another_one(tmp_path: Path) -> None:
-    """Neither falls through the other, 1.2 m in this time. On the round top the upper one creeps, 3 mm in the first run."""
+def two_pillows(folder: Path, aside: float) -> tuple[Scene, Params]:
+    """One on the round top of another, `aside` m from its middle."""
     made = pillow(8)
-    up = lambda x: x + [0.02, 0, 0.097]
-    base = scene(tmp_path, 0.5, made.pop("nodes"), made.pop("cells"), {}, **made)
+    up = lambda x: x + [aside, 0, 0.097]
+    base = scene(folder, 0.5, made.pop("nodes"), made.pop("cells"), {}, **made)
     both = lambda table, move=lambda x: x: table | {"upper": move(table["block"])}
     two = dataclasses.replace(
         base,
@@ -216,10 +215,25 @@ def test_a_pillow_carries_another_one(tmp_path: Path) -> None:
     params = numbers(FOAM | CLOTH, 0.4, density=40.0)
     params.values |= {"/objects/upper:density": params.values["/objects/block:density"]}
     params.values["/pairs/foam__foam:friction"] = params.values["/pairs/foam__support:friction"]
+    return two, params
+
+
+@installed
+def test_a_pillow_carries_another_one(tmp_path: Path) -> None:
+    two, params = two_pillows(tmp_path, 0.0)
     rest = simulate(two, params)
     for name in ("block", "upper"):
         x = rest.cover[name]
-        assert np.linalg.norm(x - x[0], axis=2).max() < 6e-3, name
+        assert np.linalg.norm(x - x[0], axis=2).max() < 1e-3, name
+
+
+@installed
+def test_a_pillow_that_slides_off_has_no_start(tmp_path: Path) -> None:
+    """Two centimetres beside the middle of the round top the upper one comes to rest four to seven centimetres away."""
+    two, params = two_pillows(tmp_path, 0.02)
+    params = Params({k: q for k, q in params.values.items() if "steel" not in k})
+    with pytest.warns(UserWarning, match="a run is given up: no rest"):
+        assert load_engine("superdex", two, params).run([{}]) == [None]
 
 
 @installed
