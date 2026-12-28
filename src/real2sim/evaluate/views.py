@@ -19,10 +19,8 @@ PAGE = HEAD + HIGH + FOOT
 TITLE, SCENE = (34, 700, 240, 48), (22, 400, 165, 80)
 NUMBER, WORDS, SMALL = (30, 700, 240, 0), (22, 400, 165, 0), (19, 400, 150, HEAD + HIGH + 80)
 GAP = 8  # px between two rows of pictures
-COLUMN, EDGE = (
-    420,
-    40,
-)  # px: beside pictures as high as the page all words have at least so much room, and keep so far from the borders
+COLUMN = 420  # px: beside pictures as high as the page, all words have at least so much room
+EDGE = 40  # px that words keep from the borders there
 LEGEND = 1716  # px from the left, where the scale of the strain stands
 RATE, SLOWER = 60, 50  # pages a second. A film of 1000 pictures a second then shows each of them three times
 FIRST, LAST = 0.5, 1.0  # s for which the first and the last picture of a part stay
@@ -178,11 +176,6 @@ class Film:
         cv2.line(made, (low, row), (high, row), (70,) * 3, 2)
         cv2.line(made, (low, row), (place(since), row), (200,) * 3, 4)
         cv2.line(made, (place(0), row - 10), (place(0), row + 10), (150,) * 3, 2)
-
-
-def pages_in_real_time(seconds: float) -> int:
-    """How many pages a part has that shows so much of a film at its true pace."""
-    return max(1, round(seconds * RATE)) + round(FIRST * RATE) + round(LAST * RATE)
 
 
 def view(name: str, clip: Clip, frames: Frames, crop: list[int], event: list[int]) -> View:
