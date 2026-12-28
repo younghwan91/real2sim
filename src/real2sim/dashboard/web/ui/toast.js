@@ -26,22 +26,18 @@ export function said(text) {
 
 function Toast() {
   const strip = useRef(/** @type {any} */ (null));
+  const waiting = useRef(0);
   const now = note.value;
+  const stay = () => clearTimeout(waiting.current);
+  const wait = () => {
+    stay();
+    waiting.current = setTimeout(() => (note.value = null), STAYS_MS);
+  };
   useEffect(() => {
     if (!now) return;
     strip.current.showPopover(); // the top layer: it lies over a dialog, too
-    let waiting = 0;
-    const wait = () => (waiting = setTimeout(() => (note.value = null), STAYS_MS));
-    const stay = () => clearTimeout(waiting);
-    const its = strip.current;
-    for (const event of ["pointerenter", "focusin"]) its.addEventListener(event, stay);
-    for (const event of ["pointerleave", "focusout"]) its.addEventListener(event, wait);
     wait();
-    return () => {
-      stay();
-      for (const event of ["pointerenter", "focusin"]) its.removeEventListener(event, stay);
-      for (const event of ["pointerleave", "focusout"]) its.removeEventListener(event, wait);
-    };
+    return stay;
   }, [now]);
   const act = () => {
     note.value = null;
@@ -49,7 +45,7 @@ function Toast() {
   };
   return html`
     ${now && html`
-      <div ref=${strip} class="toast" popover="manual">
+      <div ref=${strip} class="toast" popover="manual" onPointerEnter=${stay} onPointerLeave=${wait} onFocusIn=${stay} onFocusOut=${wait}>
         <span>${now.text}</span>
         ${now.act && html`<${Button} kind="quiet" onPress=${act}>${now.act.say}<//>`}
       </div>
