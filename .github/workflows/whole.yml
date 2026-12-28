@@ -23,7 +23,7 @@ jobs:
     steps:
       - id: which
         run: |
-          all="synthetic mock-pillow domino-cpu mock-crash" word=${GITHUB_REF_NAME#whole/}
+          all="synthetic mock-pillow domino-cpu" word=${GITHUB_REF_NAME#whole/}
           mine=$(tr ' ' '\n' <<< "$all" | grep -- "${word%%-*}" || tr ' ' '\n' <<< "$all")
           echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
 

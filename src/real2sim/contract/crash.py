@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal, get_args
 
@@ -345,36 +345,6 @@ class Course(Artifact):
         pick = slice(None) if rows is None else rows
         a, b = (self.move[k][..., pick, :].astype(np.float32) for k in (i, i + 1))
         return self.x0[pick] + STEP * (a + (b - a) * share[..., None, None])
-
-    def with_run_up(self, structure: Structure, impact: Impact, times: np.ndarray) -> Course:
-        """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
-        then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
-        without a load and flat where they stand."""
-        x, ahead = self.x0.astype(np.float64), impact.ahead()
-        left, turned = np.cross([0.0, 0.0, 1.0], ahead), np.asarray(impact.T_world_car)[:3, :3]
-        wheels = []
-        for axle in structure.axles:
-            both = structure.nodes_of(axle.parts)
-            for its in (both[structure.nodes[both, 1] > 0], both[structure.nodes[both, 1] <= 0]):
-                if len(its):
-                    spokes = (structure.nodes[its] - axle.place) @ turned.T
-                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), axle.place[2]))
-
-        def earlier(t: float) -> np.ndarray:
-            way = impact.speed.value * (t - self.t[0])
-            now = x + way * ahead
-            for its, spokes, axis, radius in wheels:
-                now[its] = spokes @ geom.quat_to_mat(geom.rotvec_to_quat(way / radius * left)).T + axis + way * ahead
-            now[:, 2] = np.maximum(now[:, 2], 0.0)
-            return now
-
-        first = earlier(times[0]).astype(np.float32)
-        move, shift = np.empty((len(times) + len(self.t), *x.shape), np.int16), np.rint((x - first) / STEP)
-        for k, t in enumerate(times):
-            move[k] = self.way(earlier(t), first)
-        for k, row in enumerate(self.move, len(times)):  # one by one: all of them as floats would fill the memory
-            move[k] = np.clip(row + shift, -32767, 32767)
-        return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""

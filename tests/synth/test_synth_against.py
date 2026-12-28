@@ -18,7 +18,7 @@ RECIPES = Path(__file__).parents[2] / "recipes"
 
 
 def compared(truth: Truth, out: Path, **spoiled: Path) -> dict[str, float]:
-    kinds = [k for k in KINDS if k not in ("frames", "impact", "course")]  # the last two: tests/crash
+    kinds = [k for k in KINDS if k != "frames"]
     inputs = {f"true_{k}": truth.dir(k) for k in kinds} | {f"made_{k}": spoiled.get(k, truth.dir(k)) for k in kinds}
     call(against, inputs, out)
     return Report.load(out / "report").metrics

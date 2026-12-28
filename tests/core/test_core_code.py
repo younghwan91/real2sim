@@ -95,20 +95,3 @@ def test_other_versions_of_the_packages_make_other_results(package: Path, make: 
     image = package / "core" / "image.py"
     image.write_text(image.read_text().replace("mujoco==", "mujoco==9."))
     assert make("own")[0] == "done"
-
-
-def test_an_area_within_another_has_code_of_its_own(package: Path, make: Callable[..., tuple]) -> None:
-    """As crash/camera in crash: what one lane changes there does not make the steps of the area around it run again."""
-    area(package, "own", imports="X = 1.0", shared="Y = 1.0")
-    (package / "own" / "inner").mkdir()
-    (package / "own" / "inner" / "modules.py").write_text("")
-    (package / "own" / "inner" / "work.py").write_text("X = 2.0")
-    assert (make("own")[0], make("own")[0]) == ("done", "cached")
-    (package / "own" / "inner" / "work.py").write_text("X = 3.0")
-    assert make("own") == ("cached", 1.0)
-    (package / "own" / "shared.py").write_text("Y = 2.0")
-    assert make("own")[0] == "done"
-    area(package, "own", imports="from .inner.work import X", shared="Y = 2.0")
-    assert make("own") == ("failed", "RuntimeError: own.make loads own/inner/work.py: name that area in `uses`")
-    area(package, "own", imports="from .inner.work import X", shared="Y = 2.0", uses=("own.inner",))
-    assert make("own") == ("done", 3.0)

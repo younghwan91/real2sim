@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import itertools
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -313,15 +313,15 @@ def _plate(draft: Draft, corner, right, up, picture="", thick=0.002) -> Made:
     ]
 
 
-def _cable(draft: Draft, side, places, width=0.005, group="cable") -> Made:
-    """A cable that lies on the car, in short pieces."""
-    line, normals = lie(draft, side, places)
-    path = pieces.smooth_path(line + 0.5 * width * normals, 0.015)
+def _cable(draft: Draft, places, side="", width=0.005, group="cable") -> Made:
+    """A cable or a bar in short pieces: through places in space, or on a side of the car, by the two coordinates that it shows."""
+    line = np.asarray(places, float)
+    if side:
+        line, normals = lie(draft, side, places)
+        line = line + 0.5 * width * normals
+    path = pieces.smooth_path(line, 0.015)
     cuts = np.linspace(0, len(path) - 1, max(2, round(len(path) / 8))).round().astype(int)
-    return [
-        (path[a : b + 1].mean(0), [(group, pieces.tube(path[a : b + 1], width, sides=8))])
-        for a, b in itertools.pairwise(cuts)
-    ]
+    return [(path[a : b + 1].mean(0), [(group, pieces.tube(path[a : b + 1], width, sides=8))]) for a, b in pairwise(cuts)]
 
 
 MAKE = {"mirror": _mirror, "handle": _handle, "plate": _plate, "cable": _cable}

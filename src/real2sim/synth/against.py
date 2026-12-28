@@ -11,27 +11,10 @@ from typing import Any
 
 import numpy as np
 
-from ..contract import (
-    TYPES,
-    Appearance,
-    Assets,
-    Camera,
-    Course,
-    Impact,
-    Job,
-    Report,
-    Rollout,
-    Runtime,
-    Scene,
-    geom,
-    mesh,
-    module,
-)  # fmt: skip
+from ..contract import TYPES, Appearance, Assets, Camera, Job, Report, Rollout, Runtime, Scene, geom, mesh, module
 from .bending import in_their_rows, rows_of
 
-KINDS = (
-    "masks", "camera", "assets", "poses", "tracks", "scene", "params", "rollout", "appearance", "frames", "impact", "course"
-)  # fmt: skip
+KINDS = ("masks", "camera", "assets", "poses", "tracks", "scene", "params", "rollout", "appearance", "frames")
 TIMES = 5  # moments of the rollout, from first to last, at which whole surfaces are compared
 Metrics = dict[str, float]
 
@@ -245,41 +228,9 @@ def _frames(true: Any, made: Any, whole: dict, _: float) -> Metrics:
     )
 
 
-def _impact(true: Impact, made: Impact, *_: Any) -> Metrics:
-    """Where the car is at the first touch, how it stands and how fast it comes, against the truth."""
-    a, b = true.T_world_car, made.T_world_car
-    turn = geom.quat_to_rotvec(geom.mat_to_quat(b[:3, :3] @ a[:3, :3].T))
-    out = {f"car_off_mm_{axis}": 1e3 * (b[k, 3] - a[k, 3]) for k, axis in enumerate("xyz")}
-    out |= {f"car_turned_deg_{axis}": np.degrees(turn[k]) for k, axis in enumerate("xyz")}
-    out["wall_off_mm"] = 1e3 * (made.obstacle.T_world[0][3] - true.obstacle.T_world[0][3])
-    pairs = {"speed_off_percent": (100 / true.speed.value, true.speed, made.speed)}
-    if true.touch_s and made.touch_s:
-        pairs["touch_off_ms"] = 1e3, true.touch_s, made.touch_s
-    if true.stance and made.stance:
-        for name in ("sink", "flat"):
-            both = zip(getattr(true.stance, name), getattr(made.stance, name))
-            pairs |= {f"{name}_off_mm_{end}": (1e3, *pair) for end, pair in zip(("front", "rear"), both)}
-    for name, (unit, its, found) in pairs.items():
-        out[name] = unit * (found.value - its.value)
-        if found.sigma > 0:
-            out[f"{name}_in_sigmas"] = (found.value - its.value) / found.sigma
-    return out
-
-
-def _course(true: Course, made: Course, *_: Any) -> Metrics:
-    """How far the nodes are from where they are in truth, at some moments between the touch and the end."""
-    ends = min(true.t[-1], made.t[-1])
-    off = [np.linalg.norm(made.nodes(t) - true.nodes(t), axis=1) for t in np.linspace(0, ends, TIMES)]
-    return {
-        "nodes_off_mm_median": 1e3 * max(np.median(x) for x in off),
-        "nodes_off_mm_95th": 1e3 * max(np.quantile(x, 0.95) for x in off),
-        "seconds": ends,
-    }
-
-
 MEASURES: dict[str, Callable[..., Metrics]] = {
     "masks": _masks, "camera": _camera, "poses": _poses, "tracks": _tracks, "scene": _scene, "params": _params,
-    "rollout": _rollout, "appearance": _appearance, "frames": _frames, "impact": _impact, "course": _course,
+    "rollout": _rollout, "appearance": _appearance, "frames": _frames,
 }  # fmt: skip
 
 
