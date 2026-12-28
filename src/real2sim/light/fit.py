@@ -577,7 +577,8 @@ def _delight(b: Bench, look: Appearance, a: Asset, folder: Path) -> tuple[Appear
 
 
 def scrub(b: Bench, look: Appearance, count: int) -> tuple[Appearance, dict[str, Any]]:
-    """The look with a plate from which shadows and reflections of the things are gone, from `count` frames per window."""
+    """The look with a plate from which shadows and reflections of the things are gone, from `count` frames per window. A plate from before any of
+    them came in, or after all had gone, has none."""
     began = time.perf_counter()
     frames = [int(f) for low, high in b.windows for f in np.linspace(low, high - 1, count)]
     rows = {int(f): n for n, f in enumerate(b.masks.frames)}
@@ -585,6 +586,9 @@ def scrub(b: Bench, look: Appearance, count: int) -> tuple[Appearance, dict[str,
     if missing:
         raise Refused("frame_without_mask", f"{missing}: the plate cannot be cleaned with frames nobody segmented")
     covered = [b.masks.mask(name) for name in b.masks.ids("dynamic", "driver")]
+    (begin, end), seen = b.windows[1], np.logical_or.reduce([mask.any((1, 2)) for mask in covered])
+    if not seen[b.masks.frames < end].any() or not seen[b.masks.frames >= begin].any():
+        return look, {}
 
     def shots():
         for n in frames:
