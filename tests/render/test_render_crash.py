@@ -2,16 +2,36 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Light, Material, Refused, geom
+from real2sim import contract
+from real2sim.car.look import Worn
+from real2sim.contract import (
+    Appearance,
+    Camera,
+    CameraProfile,
+    Course,
+    Impact,
+    Light,
+    Material,
+    Obstacle,
+    Quantity,
+    Refused,
+    Skin,
+    Structure,
+    geom,
+)
+from real2sim.contract.look import finish
+from real2sim.render import crash_layers
 from real2sim.render.crash import scene_of
 from real2sim.render.cycles import BLENDER
 from real2sim.render.layers import Moment, bend, lamp, plain, whole
 from real2sim.render.parts import Part
+from real2sim.render.plain import Plain
 
 blender = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 SIZE, FOCAL = (240, 160), 300.0
@@ -164,3 +184,99 @@ def test_the_back_of_a_sheet_has_a_look_of_its_own() -> None:
     assert sorted([round(float(front), 2), round(float(back), 2)]) == [0.0, 1.0]
     # The corners of `upright` go counter-clockwise for somebody who looks along +Y from the camera
     assert front == pytest.approx(0.0, abs=0.01)
+
+
+# ---- a whole crash, of a board that slides towards a wall ----
+
+
+def board() -> tuple[Skin, Course, Impact]:
+    """1.2 m wide and 0.8 high, 5 m ahead of the camera, 10 m/s along +X. Its right half is lost 20 ms after the touch."""
+    rest = np.array([[x, 0.0, z] for x in (-1.2, -0.6, 0.0) for z in (0.0, 0.8)], np.float32)
+    faces = np.array([[0, 2, 3], [0, 3, 1], [2, 4, 5], [2, 5, 3]], np.int32)
+    never = np.full(4, np.inf, np.float32)
+    until = never.copy()
+    until[2:] = 0.02
+    skin = Skin(
+        rest=rest, faces=faces, uv=np.zeros((6, 2), np.float32), group=np.array([0, 0, 1, 1], np.int16), groups=["left", "right"],
+        element=np.full(4, -1, np.int32), on=np.arange(6, dtype=np.int32)[:, None], shares=np.ones((6, 1), np.float32),
+        since=-never, until=until, stiff=np.full(6, -1, np.int16),
+    )  # fmt: skip
+    t = np.array([-0.03, 0.0, 0.05])
+    x = rest + np.array([0.0, 5.0, 0.0]) + 10 * t[:, None, None] * [1, 0, 0]
+    x0 = x[0].astype(np.float32)
+    course = Course(t=t, x0=x0, move=np.stack([Course.way(now, x0) for now in x]), strain=np.zeros((1, 1), np.uint8),
+                    t_strain=np.zeros(1), gone=never[:1], engine="mock@0")  # fmt: skip
+    at = np.eye(4)
+    at[:3, 3] = [0.9, 5.0, 0.0]
+    speed = Quantity(10.0, "m/s", 0.1, 0, 40, "truth", "a test")
+    return skin, course, Impact(speed, np.eye(4), Obstacle("wall", at.tolist(), [0.3, 2.0, 1.2], 0.5), end_s=0.05)
+
+
+def hall(**more: object) -> Appearance:
+    grey = np.full((*SIZE[::-1], 3), 0.2, np.float32)
+    matte = Material([0.4] * 3, roughness=1.0, ior=1.0)
+    materials = {"support": matte, "obstacle": matte, "car/left": WHITE, "car/right": Material([0.6, 0.0, 0.0])}
+    sky = Light("world", [0.2] * 3), Light("area", [30.0] * 3, [-0.6, 5.4, 3.0], size=[0.3, 0.3])
+    return Appearance(materials, list(sky), CameraProfile(shutter_s=0.001), grey, np.ones(SIZE[::-1], int), **more)
+
+
+@pytest.fixture(scope="module")
+def low() -> Camera:
+    """1 m above the floor, looking a little down."""
+    tilt = 0.15
+    down, ahead = [0, -np.sin(tilt), -np.cos(tilt)], [0, np.cos(tilt), -np.sin(tilt)]
+    return eye(axes=((1, 0, 0), down, ahead), at=(0, 0, 1.0))
+
+
+@blender
+def test_the_board_is_where_the_course_has_it_and_throws_a_shadow(low: Camera) -> None:
+    skin, course, impact = board()
+    worn = Worn(skin, course)
+    now = crash_layers(worn, impact, low, hall(), 0.01, samples=64)
+    corners = low.project(worn.surface(0.01)[[0, 4, 5, 1]].astype(float))[0]
+    area = 0.5 * abs(np.linalg.det([corners[2] - corners[0], corners[3] - corners[1]]))
+    assert now.alpha.sum() == pytest.approx(area, rel=0.02)
+    np.testing.assert_allclose(middle(now.alpha), corners.mean(0), atol=1.0)
+    # The lamp stands behind the board and its shadow falls towards the camera, 15 cm of it
+    under = np.round(low.project(np.array([-0.5, 4.93, 0.0]))[0]).astype(int)
+    aside = np.round(low.project(np.array([-1.9, 3.2, 0.0]))[0]).astype(int)
+    dark, open_ = now.shadow[under[1], under[0]].max(), now.shadow[aside[1], aside[0]].min()
+    assert dark < 0.7 and open_ > 0.97
+    alone = crash_layers(worn, impact, low, hall(), 0.01, samples=64, things_only=True)
+    np.testing.assert_allclose(alone.alpha, now.alpha, atol=0.02)
+    later = crash_layers(worn, impact, low, hall(), 0.03, samples=16, things_only=True)
+    assert later.alpha.sum() < 0.6 * now.alpha.sum()  # its right half is lost
+
+
+@blender
+def test_a_camera_below_the_floor_looks_through_it() -> None:
+    skin, course, impact = board()
+    up = eye(axes=((1, 0, 0), (0, 1, 0), (0, 0, 1)), at=(-0.6, 5.0, -3.0))
+    now = crash_layers(Worn(skin, course), impact, up, hall(), 0.0, samples=16)
+    assert now.open[:, :80].max() == 0  # there is no floor; the wall stands on the right
+    picture = finish(now, hall(), 0)
+    np.testing.assert_allclose(geom.srgb_to_linear(picture[4, 4]), 0.2, atol=0.01)
+
+
+@blender
+@pytest.mark.parametrize("dress", ["car", "strain"])
+def test_the_plain_film_needs_nothing_but_the_crash_and_a_camera(low: Camera, dress: str) -> None:
+    nodes = np.array([[x, y, z] for x in (-1.2, 0.0) for y in (-0.3, 0.3) for z in (0.0, 0.8)], np.float32)
+    parts = [
+        contract.Part(1, "doorfrontouter", "paint", True, 0.001, 7890.0, 2e8, 5.0),
+        contract.Part(2, "rail", "bare", False, 0.001, 7890.0, 2e8, 5.0),
+    ]
+    car = Structure(
+        nodes=nodes, node_ids=np.arange(8), shells=np.array([[0, 1, 5, 4], [2, 3, 7, 6]], np.int32), shell_part=np.array([0, 1], np.int32),
+        solids=np.empty((0, 8), np.int32), solid_part=np.empty(0, np.int32), parts=parts,
+    )  # fmt: skip
+    _, course, impact = board()
+    x = nodes + np.array([0.0, 5.0, 0.0]) + 10 * course.t[:, None, None] * [1, 0, 0]
+    course = replace(course, x0=x[0].astype(np.float32), move=np.stack([Course.way(now, x[0]) for now in x]),
+                     strain=np.full((1, 2), 255, np.uint8), gone=np.full(2, np.inf, np.float32))  # fmt: skip
+    drawing = Plain(car, course, impact, low, dress=dress, exposure_s=0.001, samples=16)
+    x, y = np.round(low.project(np.array([-0.55, 4.7, 0.4]))[0]).astype(int)
+    before, after = (drawing.at(t)[y - 3 : y + 3, x - 3 : x + 3].mean((0, 1)) for t in (-0.02, 0.0))
+    print(f"before {before.round()}, after {after.round()}")
+    red = lambda color: color[0] > 1.4 * color[2]  # the paint, with the hall mirrored in its clear coat
+    assert red(before) and red(after) == (dress == "car")  # or the steel behind it, stretched far, in its dark violet
