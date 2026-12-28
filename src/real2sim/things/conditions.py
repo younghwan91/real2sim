@@ -1,5 +1,5 @@
-"""Which scenes can be taken, all in one place: for the page that asks people before they pay, and for the steps, whose refusals say what to film
-instead."""
+"""Which scenes the chain of `recipes/chains/things.toml` takes, all in one place: for the page that asks people before they pay, and for the
+steps, whose refusals say what to film instead."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ class Condition:
     instead: str  # what to do when it is not
     # Who finds out: a look at the video before anything is computed, only somebody who was there, or a step while it runs
     told_by: Literal["look", "person", "run"]
+    must: bool = True  # False: the chain goes without it, and says how much less is known then
 
 
 # The key is the code of the refusal where a step finds out
@@ -33,6 +34,11 @@ CONDITIONS = {
         "All of it happens on one level table or floor. Things may stand on each other, but nothing begins on a slope.",
         "Let things slide or roll on the level, or fall.",
         "run",
+    ),
+    "over_the_edge": Condition(
+        "Nothing falls off the table or the floor on which it all happens.",
+        "Let it come to rest there, or go down to the floor.",
+        "look",
     ),
     "no_kind": Condition(
         "Whatever moves or is touched is a ball, a box, a can or a cup. Any other shape needs its 3D model.",
@@ -58,6 +64,13 @@ CONDITIONS = {
         "The size of one thing that lies on the table is known, or a length on the table; and that of whatever pushes from outside.",
         "Measure them, or lay a ruler or a sheet of A4 paper on the table.",
         "look",
+    ),
+    "lens": Condition(
+        "The lens is known. Without it all that lies into the depth is a guess: in a drawn clip the lens came out 15 % off.",
+        "Say which phone it was, or lay a sheet of A4 paper on the table, whole in the picture, and point at its four corners: that brings it "
+        "to 2 %. A single known length does not tell the lens.",
+        "look",
+        must=False,
     ),
     "nothing_there": Condition(
         "Every thing is large enough in the picture: at least a fortieth of its width.",

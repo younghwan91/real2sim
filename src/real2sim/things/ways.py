@@ -18,7 +18,7 @@ from ..scene.driver import Motion
 from ..track.outline import Pose
 from .bundle import apart
 from .first import WITNESSES, reach
-from .follow import SINKS, Follower, Place, Track
+from .follow import SINKS, USUAL, Follower, Place, Track
 
 # m/s^2 and sigma, before anybody has looked
 SLOWS = {"slides": (3.0, 2.0), "rolls": (0.2, 0.2), "flies": (0.0, 1.0), "pushes": (0.0, 1.0)}
@@ -181,7 +181,7 @@ class Family:
         self, follower: Follower, frames: Sequence[int], t: np.ndarray, x: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, float]:
         """The numbers with which it meets the edges in all of these frames, from some that are right within some px; their covariance, and
-        px^2 that the edges are off."""
+        px^2 that the edges are off. A real ball hops and wobbles on its way: the more it does, the less is the way known."""
         if len(frames) > ENOUGH:
             some = np.unique(np.linspace(0, len(frames) - 1, ENOUGH).round().astype(int))
             frames, t = [frames[k] for k in some], t[some]
@@ -199,7 +199,8 @@ class Family:
             if distance is not None:
                 step = np.linalg.solve(H, g)
                 x = x + step / max(1.0, float(np.abs(step / most).max()))
-        return x, np.linalg.inv(H), float(np.mean(off))
+        misfit = float(np.mean(off))
+        return x, np.linalg.inv(H) * max(1.0, misfit / USUAL), misfit
 
     def _slopes(self, x: np.ndarray, t: np.ndarray, speed: bool = False, h: float = 1e-5) -> np.ndarray:
         """(N, 6, X) how the pose at each time, or its speed, goes along with the numbers."""

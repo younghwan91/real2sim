@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Assets, Camera, Poses, Refused, call, geom, mesh
-from real2sim.things.modules import shapes, track
+from real2sim.things.bundle import Sighting, fit
+from real2sim.things.first import Thing, Told
+from real2sim.things.kinds import body_of
+from real2sim.things.modules import shapes
+from real2sim.track.outline import Film
 
 BOX = {"id": "box", "kind": "box", "size_m": [0.050, 0.042, 0.029], "size_sigma": 0.02}  # true: 50.1, 41.8 and 28.9 mm
 BALL = {"id": "ball", "kind": "sphere"}
@@ -49,6 +53,19 @@ def test_one_known_size_tells_the_others_and_the_camera(truth_slide_bounce, tmp_
     assert not seen[:37].any() and seen[37:].all() and assets.metric and camera.metric
 
 
+def test_a_sheet_of_paper_tells_the_lens(truth_slide_bounce, tmp_path):
+    """Its four corners on the table, clicked to the pixel. The size of nothing else is known."""
+    true, (wide, deep) = truth_slide_bounce.load("camera"), (0.297, 0.210)
+    corners = np.array([[-wide, -deep, 0], [wide, -deep, 0], [wide, deep, 0], [-wide, deep, 0]]) / 2 + [0, 0.62, 0]
+    known = {"px": true.project(corners)[0].round().tolist(), "m": [wide, deep], "sigma": 0.01}
+    things = [{k: v for k, v in BOX.items() if k != "size_m"}, BALL]
+    camera, assets, _, job = _found(truth_slide_bounce, tmp_path, things, rest=[37, 42], known=known)
+    assert camera.K[0, 0] == pytest.approx(true.K[0, 0], rel=0.03) and job.notes["focal_px"][1] < 0.06 * true.K[0, 0]
+    assert np.degrees(np.arccos(camera.T()[:3, 2] @ true.T()[:3, 2])) < 0.5
+    radius = truth_slide_bounce.load("assets").get("ball").collision[0].size[0]
+    assert assets.get("ball").collision[0].size[0] == pytest.approx(radius, rel=0.04)
+
+
 def test_a_can_stands_on_a_bracket_that_somebody_gives(truth_stack_push, tmp_path):
     """The only size that is known is that of the bracket's model; the pusher lies nowhere."""
     camera, assets, poses, _ = _found(truth_stack_push, tmp_path, PUSHED, models=True, still=[0, 9])
@@ -61,18 +78,26 @@ def test_a_can_stands_on_a_bracket_that_somebody_gives(truth_stack_push, tmp_pat
     assert np.isfinite(poses.pos["pusher"][:, 0]).sum() == 1, "a driver moves in the still frames"
 
 
-def test_a_fall_tells_how_large_everything_is(truth_slide_bounce, tmp_path):
-    """The box is said to be 10 % larger than it is, and hardly believed. Gravity pulls the ball down by as many metres as ever."""
-    told = [BOX | {"size_m": [0.0551, 0.0460, 0.0318], "size_sigma": 0.15}, BALL]
-    camera, assets, poses, first = _found(truth_slide_bounce, tmp_path / "first", told, rest=[37, 42])
-    given = {"camera": camera, "assets": assets, "poses": poses}
-    given = {name: artifact.save(tmp_path / name) for name, artifact in given.items()}
-    inputs = {name: truth_slide_bounce.dir(name) for name in ("clip", "masks")}
-    way = call(track, inputs | given, tmp_path / "way").outputs["poses"]
-    second = call(shapes, inputs | {"seen": way}, tmp_path / "second", {"objects": told, "rest": [37, 42]})
-    size = lambda job: job.notes["box_size_m"][0][0]
-    assert size(first) > 1.09 * 0.0501 and size(second) == pytest.approx(0.0501, rel=0.05)
-    assert second.notes["scale_sigma"] < 0.6 * first.notes["scale_sigma"]
+def test_a_fall_tells_how_large_everything_is(truth_slide_bounce):
+    """All of the scene is taken to be 10 % larger than it is, and hardly believed. In the picture nothing changes, but gravity pulls the ball
+    down by as many metres as ever: here between two bounces."""
+    names = ("clip", "masks", "camera", "assets", "poses", "rollout")
+    clip, masks, camera, assets, poses, rollout = (truth_slide_bounce.load(name) for name in names)
+    film = Film(clip, masks, camera, poses.readout_s, last=len(clip) - 1, soft=False)
+    wrong, up, focal = 1.1, camera.T()[2], camera.K[0, 0]
+    bodies = {i: body_of(assets, i) for i in ("box", "ball")}
+    bodies = {i: dataclasses.replace(body, size=body.size * wrong) for i, body in bodies.items()}
+    tilt = [np.arcsin(-up[2]), np.arctan2(-up[0], -up[1])]
+    eye = np.array([np.log(focal), *camera.K[:2, 2], *tilt, np.log(up[3] * wrong)])
+    told = Told(eye, np.array([0.05, 5, 5, np.inf, 0.05, np.inf]))
+    at = lambda i, f: (poses.pos[i][f] * wrong, poses.quat[i][f])
+    (before, after), _ = rollout.at("ball", clip.t[8] + np.array([-1e-3, 1e-3]))
+    speed = np.r_[(after - before) * wrong / 2e-3, 0, 0, 0]
+    still = [Sighting(i, 40, at(i, 40), 0.0) for i in bodies]
+    fall = Sighting("ball", 8, at("ball", 8), None, speed, (9, 10, 11, 12))
+    for sightings, scale in ((still, wrong), ([*still, fall], 1.0)):
+        made = fit(film, [Thing(i, body, 0.15) for i, body in bodies.items()], told, eye, bodies, sightings)
+        assert wrong * made.bodies["box"].size[0] / bodies["box"].size[0] == pytest.approx(scale, abs=0.04)
 
 
 @pytest.mark.parametrize(
@@ -84,6 +109,7 @@ def test_a_fall_tells_how_large_everything_is(truth_slide_bounce, tmp_path):
         ("no_kind", [BOX], {"rest": [37, 42]}),  # nobody says what the ball is
         ("no_model", [BOX, {"id": "ball", "kind": "mesh"}], {"rest": [37, 42]}),
         ("bad_size", [BOX | {"size_m": [0.05, 0.04]}, BALL], {"rest": [37, 42]}),
+        ("bad_size", [BOX, BALL], {"rest": [37, 42], "known": {"px": [[1, 2], [3, 4], [5, 6]], "m": 0.3}}),
         ("no_scale", [{"id": "box", "kind": "box"}, BALL], {"rest": [37, 42]}),
         ("no_scale: box comes from outside", [{"id": "box", "kind": "box"}, BALL], {"rest": [37, 42], "driver": "box"}),
         ("outline_off", [{"id": "box", "kind": "sphere", "size_m": [0.05]}, BALL], {"rest": [37, 42]}),

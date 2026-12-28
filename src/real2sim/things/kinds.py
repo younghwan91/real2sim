@@ -70,7 +70,9 @@ class Body:
     kind: str
     size: np.ndarray  # (P,) see `Kind.sizes`
     rounding: float = 0.0  # of the edges of a box
-    wall: float = WALL  # of a cup
+    wall: float | None = (
+        None  # how thick it is where it is hollow; None: a solid thing, or a cup of which nobody knows it
+    )
     given: Given | None = None
 
     def hull(self) -> tuple[np.ndarray, float]:
@@ -171,9 +173,8 @@ class Body:
 
     def asset(self, object_id: str, role: str, surface: str, folder: Path) -> tuple[Asset, np.ndarray]:
         """The asset, its files in `folder`, and where its centre of mass lies in the frame of this module."""
-        drawn = self.mesh()
-        volume, middle, inertia = mesh.solid(drawn)
-        mesh.write_obj(folder / f"{object_id}.obj", drawn.moved(-middle))
+        volume, middle, inertia = self._weighs()
+        mesh.write_obj(folder / f"{object_id}.obj", self.mesh().moved(-middle))
         for name, piece in self._pieces(object_id).items():
             mesh.write_obj(folder / name, piece.moved(-middle))
         moments, axes = mesh.principal(inertia)
@@ -185,6 +186,15 @@ class Body:
             object_id, role, shapes, f"{object_id}.obj", volume, moments.tolist(), axes.tolist(), symmetry, surface
         )
         return made, middle
+
+    def _weighs(self) -> tuple[float, np.ndarray, np.ndarray]:
+        """m^3, the centre of mass, and the inertia per kg. What is closed all around counts with all that it encloses: its density is what scales
+        and a ruler tell, and only its inertia shows that it is hollow."""
+        volume, middle, inertia = mesh.solid(self.mesh())
+        if self.wall and self.kind in ("sphere", "box", "cylinder"):
+            less, _, within = mesh.solid(replace(self, size=self.size - 2 * self.wall).mesh())
+            inertia = (volume * inertia - less * within) / (volume - less)
+        return volume, middle, inertia
 
     def _shapes(self, object_id: str) -> list[Shape]:
         if self.kind == "sphere":
@@ -217,9 +227,10 @@ class Body:
     def _profile(self) -> np.ndarray:
         """(6, 2) radius and height, from the middle of the foot outside over the rim to the middle of the bottom inside."""
         rim, foot, high = self.size[0] / 2, self.size[1] / 2, self.size[2] / 2
-        floor = -high + self.wall
-        inner = foot + (rim - foot) * self.wall / (2 * high) - self.wall  # radius inside, at the bottom
-        return np.array([[0, -high], [foot, -high], [rim, high], [rim - self.wall, high], [inner, floor], [0, floor]])
+        wall = self.wall or WALL
+        floor = -high + wall
+        inner = foot + (rim - foot) * wall / (2 * high) - wall  # radius inside, at the bottom
+        return np.array([[0, -high], [foot, -high], [rim, high], [rim - wall, high], [inner, floor], [0, floor]])
 
     def _staves(self) -> list[mesh.Mesh]:
         _, foot, rim, lip, inner, _ = self._profile()

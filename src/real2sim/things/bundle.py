@@ -123,10 +123,10 @@ def _equations(film: Film, things: Sequence[Thing], told: Told, state: Fitted, r
         halo = state.halo(thing.id)
         H[halo, halo], g[halo] = 1 / HALO**2, -state.halos[thing.id] / HALO**2
     if told.ruler:
-        off = lambda e: np.log(told.ruler.reads(view(e, film.clip.size)) / told.ruler.m) / told.ruler.sigma
+        off = lambda e: told.ruler.off(view(e, film.clip.size))
         slope = np.array([(off(state.eye + d) - off(state.eye - d)) / (2 * d.max()) for d in np.diag(STEP)])
-        H[:6, :6] += np.outer(slope, slope)
-        g[:6] -= slope * off(state.eye)
+        H[:6, :6] += slope @ slope.T
+        g[:6] -= slope @ off(state.eye)
     by_camera = _by_camera(state.eye, film.clip.size)
     looks = {i: body.look() for i, body in state.bodies.items()}
     for s in state.sightings:

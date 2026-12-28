@@ -21,7 +21,7 @@ from .bundle import HALO, Fitted, Sighting, fit, misfit
 from .conditions import refused
 from .first import LOG_FOCAL, LOG_HEIGHT, PITCH, ROLL, Ruler, Scene, Thing, Told, beside, otherwise, scenes, view
 from .follow import ANYWHERE, LEAST, WORSE, Follower, Track, lying
-from .kinds import KINDS, WALL, Body, Given, usual_rounding
+from .kinds import KINDS, Body, Given, usual_rounding
 from .poses import TRACKED, write
 from .ways import Family
 
@@ -31,13 +31,13 @@ LEVEL = np.radians(2.0)  # sigma of the roll: people hold a camera level
 LOWEST = np.radians(3.0)  # a camera that looks down by less sees no place on the table
 AXIS = 0.01  # of the picture's width: how far the lens looks past the middle of the picture
 OFF = 1.0  # px^2, mean over an outline: a thing whose edges lie further off is not what the recipe says it is
-NEAR = 0.01  # m, so near to the table a thing at rest lies on it
+NEAR = 0.013  # as a share of its distance: so near to the table a thing at rest lies on it
 GUESSED = 0.15  # sigma of the logarithm of a size above which it is a guess more than a measurement
 CLEAR = 0.3  # px^2: in a frame in which a thing moves its edges have to be as near as this, or the frame is left out
 TELLING = 6  # frames in which a thing moves that have a say in the camera and the sizes
 UNSURE = 0.25  # by which share the first camera may put things too near or too far
 APART = 0.05, 0.35  # widths of the picture, rad: two frames tell something new when a thing lies so far apart in them
-ASKEW = 0.02  # m: so much too high or too low a thing on the table may seem to lie while the lens is hardly known
+ASKEW = 0.03  # the same while the lens is hardly known: so far from the table a thing on it may seem to lie
 
 
 def things_of(objects: Sequence[Mapping[str, Any]], masks: Masks, models: Assets | None) -> list[Thing]:
@@ -70,7 +70,7 @@ def things_of(objects: Sequence[Mapping[str, Any]], masks: Masks, models: Assets
             )
         size = np.array(size if known else np.full(count, 0.05), float)
         rounding = float(said.get("rounding_m", usual_rounding(size) if kind == "box" else 0.0))
-        body = Body(kind, size, rounding, float(said.get("wall_m", WALL)), given)
+        body = Body(kind, size, rounding, said.get("wall_m"), given)
         found.append(Thing(i, body, sigma if known else None, said.get("on")))
     if not found:
         raise refused("nothing_there", "no thing that is dynamic, static or a driver has a mask")
@@ -92,7 +92,11 @@ def told_of(size: tuple[int, int], focal_px: Sequence[float], first: Camera | No
         eye[LOG_FOCAL], sigma[LOG_FOCAL] = np.log(focal_px[0]), focal_px[1] / focal_px[0]
     if not known:
         return Told(eye, sigma)
-    return Told(eye, sigma, Ruler(np.array(known["px"], float), float(known["m"]), known.get("sigma", SIZE_SIGMA)))
+    places, size = np.array(known["px"], float), np.atleast_1d(np.array(known["m"], float))
+    if (len(places), len(size)) not in ((2, 1), (4, 2)) or size.min() <= 0:
+        say = "`known` is two places and how far they are apart, or the four corners of a sheet of paper one after the other and its two sides"
+        raise Refused("bad_size", f"{say}, not {len(places)} places and {size.tolist()} m")
+    return Told(eye, sigma, Ruler(places, size, known.get("sigma", SIZE_SIGMA)))
 
 
 class Solver:
@@ -163,7 +167,7 @@ class Solver:
             if place is None or place.misfit > OFF / 2:
                 place = follower.find(frame)
             if place.misfit < OFF:
-                lies = thing.id not in self.free and abs(follower.lowest(place.pose)) < NEAR
+                lies = thing.id not in self.free and abs(follower.lowest(place.pose)) < NEAR * follower.far
                 sightings.append(Sighting(thing.id, frame, place.pose, 0.0 if lies else None))
         things = [thing for thing in self.things if thing.id in bodies]
         bodies = {thing.id: bodies[thing.id] for thing in things}

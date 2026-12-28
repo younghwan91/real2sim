@@ -1,7 +1,7 @@
 """Rigid things of any shape and size: what they are and where they lie, and where they are in every frame.
 
-`things.shapes` and `things.track` take the place of `register.solve` and `track.poses` where things are no row of equal boxes. What cannot be done
-is said in `conditions`, in one place.
+`things.shapes` and `things.track` take the place of `register.solve` and `track.poses` where things are no row of equal boxes.
+What this chain cannot do is said in `conditions`, in one place.
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ SHUTTER = {"exposure_s": None, "readout_s": None}
         "still": None,  # from the beginning on, in which nothing moves but what is moved from outside
         "rest": None,  # up to the end, in which everything lies still again
         "focal_px": None,  # [value, sigma] on the working grid, when the lens is known: worth more than any other cue
-        "known": None,  # {px = [[x, y], [x, y]], m = 0.155, sigma = 0.02}: two places on the table and how far they are apart
+        # {px = [[x, y], [x, y]], m = 0.155, sigma = 0.02}: two places on the table and how far they are apart; or the corners of a sheet of
+        # paper, one after the other, and m = [0.297, 0.210]: they tell the lens as well
+        "known": None,
         **SHUTTER,
     },
     runtime=Runtime(cpu=2, memory_gb=6, timeout_s=900),
