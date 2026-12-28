@@ -44,9 +44,9 @@ COLORS = {"p3": geom.P3_TO_SRGB, "srgb": []}
     runtime=Runtime(cpu=2, memory_gb=6),
 )
 def build(job: Job) -> None:
-    """The scene without things: the end of the clip, filled from its start. With `camera` and `assets` the shadows and the
-    glow of the things at rest are evened out of the table, else they are still in it. Beside it the noise, blur, focus and
-    shutter of the camera; no materials and no lights."""
+    """The scene without things: the end of the clip, filled from its start, or the one of the two that shows none. With `camera`
+    and `assets` the shadows and the glow of the things at rest are evened out of the table, else they are still in it. Beside it
+    the noise, blur, focus and shutter of the camera; no materials and no lights."""
     from .background import background, largest
     from .edges import Edge
     from .focus import Focus, focus
