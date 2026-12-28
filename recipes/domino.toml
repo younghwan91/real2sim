@@ -38,8 +38,9 @@ credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
 # module moves the outlines onto the edges it measures. All in mm, in the frame that turns with the stick: x along the bare wood next to the
 # tape, y to its left, z up from the disc.
 
-[steps.light]
+[steps.light] # the shadow of the stick on the wall, in frames 227 to 239, says 50 mm, give or take 5
 inputs = { assets = "dress" }
+params = { wall_behind_m = 0.05 }
 
 [steps.dress]
 use = "shapes.dress"

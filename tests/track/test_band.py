@@ -84,10 +84,13 @@ def test_a_reading_is_worth_less_where_its_two_ways_disagree(drawn: Drawn, tmp_p
 
 
 def test_one_layer_needs_no_line(tmp_path) -> None:
-    """A band that only goes up shows both edges of the same layer against the wall."""
+    """A band that only goes up shows both edges of the same layer against the wall, and one of its narrow sides when it turns."""
     made = make(tmp_path / "made", layers=1)
-    pull, _ = read(made, tmp_path, layers=1)
+    pull, notes = read(made, tmp_path, layers=1)
     assert (np.abs(pull.share - made.mean(pull.frames, "share")) < 2 * pull.whole_sigma).all()
+    off = np.array(notes["width_mm"]) - 1e3 * made.mean(np.array([pull.free, *pull.frames]), "width")
+    print("width off by, mm:", off.round(3))
+    assert np.abs(off).max() < 0.3  # a third of a pixel
     with pytest.raises(Refused, match="another_band"):
         read(made, tmp_path, layers=1, width_m=[0.0175, 0.0006])
 
@@ -166,6 +169,7 @@ def test_the_drawn_pillow_as_its_recipes_have_it(synth, size, tracked, tmp_path)
         "length_m": [about["strap_m"] / about["stretch"], 0.01],
         "stiffer": [1.0, 0.01],
         "layers": 1,
+        "thick": 0.05,  # 2 of 40 mm, see `bending`
     }
     given = {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets", "poses")}
     if tracked:
