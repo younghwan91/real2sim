@@ -55,6 +55,18 @@ use = "crash.mock"
 inputs = { structure = "car", impact = "staged" }
 params = { rows_hz = 500.0 }
 
+[steps.hall] # hall, skin and paint are still to come, and the pictures are flat
+use = false
+
+[steps.dress]
+use = false
+
+[steps.paint]
+use = false
+
+[steps.skin]
+use = false
+
 [steps.frames]
 use = "crash.draw"
 inputs = { structure = "car", course = "engine", impact = "staged", camera = "staged" }
