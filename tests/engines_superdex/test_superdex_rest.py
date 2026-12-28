@@ -27,6 +27,13 @@ def quantile(moves: np.ndarray, share: float) -> float:
     return float(np.quantile(np.linalg.norm(moves, axis=-1), share))
 
 
+def unturned(nodes: np.ndarray, moves: np.ndarray) -> np.ndarray:
+    """The moves without the small turn of the whole body in them, which no unloaded shape can take back."""
+    arms, moves = nodes - nodes.mean(0), moves - moves.mean(0)
+    turns = np.stack([np.cross(axis, arms).ravel() for axis in np.eye(3)], 1)
+    return moves - (turns @ np.linalg.lstsq(turns, moves.ravel(), rcond=None)[0]).reshape(-1, 3)
+
+
 def test_the_dents_of_folds_are_no_sag() -> None:
     nodes, cells = grid((0.4, 0.4, 0.1), (16, 16, 4))
     sag, dents, high = np.zeros_like(nodes), np.zeros_like(nodes), nodes[:, 2] / 0.1
@@ -87,7 +94,8 @@ def sewn_pillow(folder: Path, seconds: float, things: dict[str, Thing]) -> Scene
 
 @installed
 def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path: Path) -> None:
-    """Before the search went on from where it lay, two of these sixteen were lost."""
+    """Before the search went on from where it lay, two of these sixteen were lost. This small round pillow rolls by up to 0.03 rad, and that
+    aside its sag is 0.1 to 0.8 mm; with five times the iterations the four worst of them keep 0.3 to 0.5 mm. Three times that may be left."""
     from real2sim.engines.superdex.world import World, _nodes
 
     one = sewn_pillow(tmp_path, 0.3, {})
@@ -95,7 +103,7 @@ def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path
     sag, settings, loosest = rest.Sag(one.soft0["block"], one.cells["block"]), Settings(push=2.5), 1.0
     for row in drawn(16):
         found, low = World.start(one, known | row, settings)
-        assert quantile(sag(found["block"][1] - one.soft0["block"]), 0.95) < 4e-3, row
+        assert quantile(sag(unturned(one.soft0["block"], found["block"][1] - one.soft0["block"])), 0.95) < 1.5e-3, row
         world = World(one, known | row, settings, found, low)
         for _ in range(20):
             world.step(1 / 60)
