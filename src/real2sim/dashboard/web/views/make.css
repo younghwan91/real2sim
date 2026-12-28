@@ -179,8 +179,19 @@
   text-align: left;
 }
 
+.make-settled > strong,
+.make-settled > span {
+  flex: 1;
+}
+
 .make-settled > strong {
   font-weight: var(--fw-strong);
+}
+
+.make-settled > img {
+  width: var(--control);
+  height: calc(var(--control) - 2 * var(--s-2));
+  object-fit: contain;
 }
 
 .make-settled > .icon,
@@ -281,6 +292,18 @@
 .make-things img {
   max-height: calc(var(--control) * 1.6);
   object-fit: contain;
+}
+
+.make-things.many {
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--control) * 1.4), 1fr));
+}
+
+.make-things.many > button {
+  min-height: calc(var(--control) * 2);
+}
+
+.make-things.many img {
+  max-height: var(--control);
 }
 
 .make-things > .make-add {

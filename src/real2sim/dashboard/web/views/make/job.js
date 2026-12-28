@@ -10,9 +10,10 @@ import { dollars } from "../../ui/spend.js";
 import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
+/** @typedef {import("../../api.js").Trouble} Trouble */
 /** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
  *   picture: boolean, expected_s: number}} Step */
-/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null, size: [number, number] | null,
+/** @typedef {{state: "running" | "stopping" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null, size: [number, number] | null,
  *   trouble: {code: string, step: string | null, say: Say, next: Say, ask: string | null, detail: string} | null, steps: Step[]}} Told */
 
 const WIDE = 16 / 9;
@@ -64,7 +65,7 @@ export function JobView({ id }) {
             } />`}
       </div>
       <aside class="scene-beside make-beside">
-        ${its.state === "running" && html`<${Going} id=${id} its=${its} now=${now} silent=${silent} />`}
+        ${(its.state === "running" || its.state === "stopping") && html`<${Going} id=${id} its=${its} now=${now} silent=${silent} />`}
         ${its.state === "done" && html`
           <section class="make-open"><h2>${t("make.finished")}</h2><p>${its.usd > 0 ? t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) }) : t("make.took_free", { time: timeLeft(its.seconds) })}</p>
             <div class="acts"><${Button} kind="main" to=${`/scene/${its.scene}/compare`}>${t("make.look_at_it")}<//></div>
@@ -100,11 +101,20 @@ function Finished({ scene }) {
 /** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, now: Step | undefined, silent: boolean}} props */
 function Going({ id, its, now, silent }) {
   const [asked, ask] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   const left = its.left_s ?? 0;
   const stop = () => {
     ask(false);
-    send(`jobs/${id}/stop`);
+    setTrouble(null);
+    setSent(true);
+    send(`jobs/${id}/stop`).catch((what) => {
+      setSent(false);
+      setTrouble(what);
+    });
   };
+  if (sent || its.state === "stopping")
+    return html`<section class="make-open"><h2>${t("make.stopping")}</h2><p>${t("make.stopping_how")}</p></section>`;
   return html`
     <section class="make-open">
       <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("home.starting")}</h2>
@@ -112,6 +122,7 @@ function Going({ id, its, now, silent }) {
       ${now && html`<p>${say(now.now)}</p>`}
       ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}
       <p><small>${its.usd > 0 ? t("make.spent", { usd: dollars(its.usd) }) : ""} ${t("make.leave")}</small></p>
+      ${trouble && html`<${Note} kind="bad"><p><strong>${t("make.not_stopped")}</strong></p><p>${say(trouble.say)}</p><//>`}
       <div class="acts"><${Button} icon="stop" onPress=${() => ask(true)}>${t("common.stop")}<//></div>
       ${asked && html`
         <${Dialog} title=${t("make.stop_title")} onClose=${() => ask(false)}

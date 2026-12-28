@@ -1,15 +1,15 @@
-"""What a run costs and how long it takes, before anything is paid for: the seconds of `measured.toml`, the prices of `spend.py`.
+"""What a run costs and how long it takes, before anything is paid for: the seconds of `measured.toml` at the prices of `core.remote`.
 
-`limits` make the highest price true: a recipe that sets them as the time limits of its containers cannot cost more, whatever happens.
+`limits` make the highest price true: with them as the time limits of its containers a recipe cannot cost more, whatever happens.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import functools
-import runpy
 import tomllib
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -93,32 +93,18 @@ def _seconds(measured: dict[str, Any], part: dict[str, Any], clip: Clip) -> floa
     return part["start"] + part.get("picture", 0.0) * clip.pictures * (clip.area if measured.get("by_area") else 1)
 
 
-def rented(runtime: Runtime, seconds: float) -> Cost:
-    """A container in which something runs that takes so long."""
+def rented(runtime: Runtime, seconds: float, items: Runtime | None = None, items_s: float = 0.0) -> Cost:
+    """A container in which something runs that takes so long, and those of its items, which take `items_s` together."""
     limit = min(runtime.timeout_s, round(max(LEAST_S, PATIENCE * seconds)))
-    usd, most = (time * _per_second(runtime) for time in (seconds, limit + remote.AROUND))
-    return Cost(WAKES_S + seconds, usd, most, limit)
+    own, theirs = dataclasses.asdict(runtime), dataclasses.asdict(items or runtime)
+    usd = seconds * remote.price(own) + items_s * remote.price(theirs)
+    return Cost(WAKES_S + seconds, usd, remote.at_most(own, theirs, limit), limit)
 
 
 def _cost(step: Step, clip: Clip) -> Cost:
-    seconds = took(step.module.name, clip)
+    seconds, items = took(step.module.name, clip), step.module.items
     if step.runtime.where == "local":
         return Cost(seconds, 0.0, 0.0, None)
-    cost, measured = rented(step.runtime, seconds), MEASURED.get(step.module.name, UNKNOWN)
-    if (items := measured.get("items")) and step.module.items:
-        rate = _per_second(step.module.items)
-        usd = cost.usd + _seconds(measured, items, clip) * rate
-        most = cost.at_most_usd + remote.GPUS_AT_ONCE * cost.limit_s * rate
-        return replace(cost, usd=usd, at_most_usd=most)
-    return cost
-
-
-def _per_second(runtime: Runtime) -> float:
-    prices = _prices()
-    gpu = prices["GPU_PER_SECOND"][runtime.gpu or "none"]
-    return gpu + runtime.cpu * prices["CPU_PER_CORE_SECOND"] + runtime.memory_gb * prices["MEMORY_PER_GIB_SECOND"]
-
-
-@functools.cache
-def _prices() -> dict[str, Any]:
-    return runpy.run_path(str(remote.SPEND))
+    measured = MEASURED.get(step.module.name, UNKNOWN)
+    items_s = _seconds(measured, measured["items"], clip) if items and "items" in measured else 0.0
+    return rented(step.runtime, seconds, items, items_s)

@@ -44,10 +44,8 @@ LONG_S = 12.0  # of a longer film only the part is used in which something happe
 LONGEST_S = 180.0
 EXPOSURE_S, READOUT_S = 1 / 60, 0.02  # what a phone does indoors, a guess: nothing in the file says it
 PAGE_CRF = 20  # of the film that the page shows while somebody looks for a moment
-ALONE_S, EVEN_S = (
-    1.0,
-    1.0,
-)  # so long only the starter moves, if it is one; so long a turntable takes until it turns evenly
+EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is the best guess
+BEFORE_HIT_S = 0.5  # so long the stick has to be seen turning before it hits something
 LOOKS = 12  # pictures in which `ingest.clip` looks whether the camera stands still
 WOOD = (8, 48), 0.18  # hue in degrees and least saturation of a table that is probably of wood
 
@@ -117,6 +115,7 @@ def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> 
     _stands_still(seen)
     found |= {
         "changes": usable.changes,
+        "fps": round(seen.fps, 2),  # some of the pictures may be left out
         "clip": usable.clip.name,
         "first": usable.first + seen.first,  # of the clip's pictures; everything below counts from it
         "count": len(seen.frames),
@@ -140,13 +139,14 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
     if any(thing.role == "driver" for thing in event.things) or len(event.things) < 2:
         return None
     starts, hit = sorted(thing.first for thing in event.things)[:2]
-    if hit - starts < ALONE_S * seen.fps:
-        return None
-    begin = starts + min(round(EVEN_S * seen.fps), (hit - starts) // 2)
-    with contextlib.suppress(Refused):
-        again = find_event(seen.small[begin:], seen.fps)
-        if any(thing.role == "driver" for thing in again.things):
-            return begin, again
+    for wait in EVEN_S:  # not from every picture does the finder see it turn
+        begin = starts + round(wait * seen.fps)
+        if hit - begin < BEFORE_HIT_S * seen.fps:
+            continue
+        with contextlib.suppress(Refused):
+            again = find_event(seen.small[begin:], seen.fps)
+            if [thing.role for thing in again.things].count("driver") == 1 and len(again.things) == len(event.things):
+                return begin, again
     return None
 
 

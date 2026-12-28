@@ -16,7 +16,7 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
 /** @typedef {{id: string, role: string, frame: number, box: number[], outline: [number, number][][], pieces: string[], many_colours: boolean, cut_off: boolean,
- *   comes_later: boolean, say: Say, called: Say, picture: string}} Thing */
+ *   comes_later: boolean, like: string | null, say: Say, called: Say, picture: string}} Thing */
 /** @typedef {{id: string, frame: number, box: number[], outline: [number, number][][], small: boolean, picture: string}} Piece */
 /** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[]}} Question */
 /** @typedef {{code: string, say: Say, next: Say, ask: string, things: string[]}} Obstacle */
@@ -134,8 +134,8 @@ function Asking({ its, at, tell, wrong }) {
                   ${wrong && html`<${Note} kind="bad">${say(wrong.say)}<//>`}
                 </section>`
               : one.answered
-                ? html`<${Answered} said=${one.said} title=${kindOf(one).title(one)} icon="pencil" onOpen=${() => goTo(one.id)} />`
-                : html`<button type="button" class="make-settled to-come" onClick=${() => goTo(one.id)}><span>${kindOf(one).title(one)}</span></button>`}
+                ? html`<${Answered} said=${one.said} title=${kindOf(one).title(one)} icon="pencil" onOpen=${() => goTo(one.id)}><${OfWhat} its=${its} question=${one} /><//>`
+                : html`<button type="button" class="make-settled to-come" onClick=${() => goTo(one.id)}><${OfWhat} its=${its} question=${one} /><span>${kindOf(one).title(one)}</span></button>`}
           </li>
         `)}
       </ol>
@@ -154,10 +154,17 @@ function open(list) {
 /** @param {Question} question */
 const kindOf = (question) => QUESTIONS[question.id.split(".")[0]];
 
-/** What was said in one line, and the way to say it otherwise. @param {{said: Say | null, title: string, icon: "pencil" | "down", onOpen: () => void}} props */
-function Answered({ said, title, icon, onOpen }) {
+/** What was said in one line, and the way to say it otherwise. @param {{said: Say | null, title: string, icon: "pencil" | "down", onOpen: () => void, children?: any}} props */
+function Answered({ said, title, icon, onOpen, children }) {
   const line = said ? say(said) : "";
-  return html`<button type="button" class="make-settled" aria-label=${`${title} ${line}`} title=${title} onClick=${onOpen}><strong>${line}</strong><${Icon} name=${icon} /></button>`;
+  return html`<button type="button" class="make-settled" aria-label=${`${title} ${line}`} title=${title} onClick=${onOpen}>${children}<strong>${line}</strong><${Icon} name=${icon} /></button>`;
+}
+
+/** Of several kinds of things the one that a line is about. @param {{its: Draft, question: Question}} props */
+function OfWhat({ its, question }) {
+  const kinds = new Set(its.things.map((thing) => thing.like).filter(Boolean));
+  const thing = kinds.size > 1 && its.things.find(({ id }) => id === question.things?.[0]);
+  return thing && html`<img src=${thing.picture} alt="" />`;
 }
 
 /** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void}} props */

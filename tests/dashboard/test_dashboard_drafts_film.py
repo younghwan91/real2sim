@@ -118,7 +118,7 @@ def test_a_part_of_a_film_leaves_the_film_as_it_is(plain: Path, tmp_path: Path) 
 def test_a_part_of_a_format_that_cannot_be_cut_is_written_anew(plain: Path, tmp_path: Path) -> None:
     ffmpeg("-i", plain, "-c:v", "libvpx", "-b:v", "2M", "-pix_fmt", "yuv420p", tmp_path / "browser.webm")
     its = film.usable(tmp_path / "browser.webm", tmp_path, part=(1.0, 2.0))
-    assert its.film == its.clip == tmp_path / "film.mp4" and its.first == 0
+    assert its.film == its.clip == tmp_path / "clip.mp4" and its.first == 0
     assert np.abs(np.subtract(grey(media.read_video(its.film)), range(30, 60))).max() <= 1  # VP8 is no exact copy
 
 

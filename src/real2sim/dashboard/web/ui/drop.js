@@ -17,8 +17,8 @@ export function Drop({ onVideo, children }) {
   /** @param {File | undefined} file */
   const take = (file) => {
     if (!file) return;
-    if (file.type.startsWith("video/")) onVideo(file);
-    else setRefused(file.name);
+    if (file.type && !file.type.startsWith("video/")) setRefused(file.name);
+    else onVideo(file); // some browsers know no type for the .MOV of a phone; the server looks into the file
   };
   useEffect(() => dropping(setOver, take), [onVideo]);
   return html`

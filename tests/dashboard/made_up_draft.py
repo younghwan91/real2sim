@@ -21,6 +21,7 @@ from real2sim.intake.event import Event, Thing
 from real2sim.synth.truth import Truth
 
 BLOCKS = ("purple", "blue", "green", "pink", "red", "yellow")
+NOBODY = 2**30  # no process has this number
 STILL, END = 8, 50  # the first block moves in frame 9, and from 50 on nothing does
 SAID = {
     "things": {"right": True},
@@ -81,7 +82,7 @@ def run(runs: Path, truth: Truth, draft: Path, until: str | None, ended: str, **
         )
     record |= {"recipe": draft.name, "status": ended, "started": now.isoformat(timespec="seconds"), "cost_usd": 0.04}
     look.write(folder / "run.json", record)
-    asked = {"recipe": draft.name, "draft": draft.name, "at_most_usd": 1.3, "started": record["started"], "pid": 0}
+    asked = {"recipe": draft.name, "draft": draft.name, "at_most_usd": 1.3, "started": record["started"], "pid": NOBODY}
     look.write(folder / "job.json", asked)
     look.write(draft / "about.json", look.read(draft / "about.json") | {"job": folder.name})
     return folder

@@ -1,7 +1,7 @@
 // The first step: a video comes in, or the drawn example. Beside it what works today, said before anybody films, and the films that somebody has begun.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { send, upload } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { handed } from "../../ui/drop.js";
@@ -20,12 +20,14 @@ export function Begin() {
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   useSteps({ name: t("make.title"), here: "video" });
 
+  const here = useRef(true); // whoever has gone elsewhere meanwhile finds the video in the list
+  useEffect(() => () => void (here.current = false), []);
   /** @param {Promise<{id: string}>} coming */
   const open = (coming) => {
     setTrouble(null);
     setSent(0);
     coming.then(
-      ({ id }) => go(`/new/${id}`, { replace: true }),
+      ({ id }) => here.current && go(`/new/${id}`, { replace: true }),
       (what) => {
         setTrouble(what);
         setSent(null);

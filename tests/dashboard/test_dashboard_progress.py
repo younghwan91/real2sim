@@ -125,6 +125,21 @@ def test_a_run_that_was_stopped(run: Path, why: str | None, code: str) -> None:
     assert said["steps"][ORDER.index("fit")]["state"] == "stopped" and said["left_s"] is None
 
 
+def test_a_run_ends_its_containers_before_it_is_over(run: Path) -> None:
+    leave(run, "running", fit={"status": "running"})
+    (run / "stopped.json").write_text(json.dumps({"why": "person"}))
+    said = told(run, alive=True)
+    assert (said["state"], said["trouble"], said["left_s"]) == ("stopping", None, None)
+
+
+def test_a_run_that_was_stopped_before_its_first_step(run: Path) -> None:
+    (run / "run.json").unlink()
+    (run / "stopped.json").write_text(json.dumps({"why": "person"}))
+    assert told(run, alive=True)["state"] == "stopping"
+    said = told(run, alive=False)
+    assert (said["state"], said["trouble"]["code"]) == ("stopped", "person")
+
+
 def test_before_the_first_step_and_when_it_never_comes(run: Path) -> None:
     (run / "run.json").unlink()
     assert told(run, alive=True) == progress.EMPTY | {"state": "running"}

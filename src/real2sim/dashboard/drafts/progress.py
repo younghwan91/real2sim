@@ -44,9 +44,12 @@ EMPTY: dict[str, Any] = {
 def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dict[str, Any]:
     """Everything the page shows about the run in this folder."""
     record, draft = _read(folder / "run.json"), (_read(folder / "job.json") or {}).get("draft")
+    stopped = _read(folder / "stopped.json")
+    going = "stopping" if stopped else "running"  # it ends its containers before it ends itself
     if record is None:
-        trouble = None if alive else says.ended("never_began", _last_words(folder))
-        return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble, "draft": draft}
+        trouble = None if alive else _stopped(stopped) or says.ended("never_began", _last_words(folder))
+        state = going if alive else trouble.pop("state", "failed")
+        return EMPTY | {"state": state, "trouble": trouble, "draft": draft}
     began = datetime.datetime.fromisoformat(record["started"])
     passed = ((now or datetime.datetime.now(datetime.UTC)) - began).total_seconds()
     clip, needs = _clip(folder, record), _needs(record)
@@ -60,17 +63,17 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
                 max(passed - max((since[need] for need in needs[step["step"]]), default=0.0), 0.0), 1
             )
     steps = [next(step for step in steps if step["step"] == name) for name in _in_turn(needs)]
-    trouble = None if alive else _trouble(folder, record, steps)
-    state = "running" if alive else trouble["state"] if trouble else "done"
+    trouble = None if alive else _trouble(record, steps, stopped)
+    state = going if alive else trouble.pop("state") if trouble else "done"
     return {
         "state": state,
         "usd": record["cost_usd"] if "cost_usd" in record else sum(step["usd"] for step in steps),
         "seconds": round(passed if alive else record.get("seconds", 0.0), 1),
-        "left_s": _left(needs, steps) if alive else None,
+        "left_s": _left(needs, steps) if state == "running" else None,
         "scene": folder.name if state == "done" else None,
         "draft": draft,
         "size": list(clip.size),
-        "trouble": trouble and {key: value for key, value in trouble.items() if key != "state"},
+        "trouble": trouble,
         "steps": steps,
     }
 
@@ -137,7 +140,9 @@ def _left(needs: dict[str, set[str]], steps: list[dict[str, Any]]) -> int:
 # --- how it ended ----------------------------------------------------------------------------------
 
 
-def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _trouble(
+    record: dict[str, Any], steps: list[dict[str, Any]], stopped: dict[str, Any] | None
+) -> dict[str, Any] | None:
     """Why the run is over without being through: what the first step in the way says, or who stopped it."""
     for step in steps:
         row = record["steps"][step["step"]]
@@ -149,8 +154,11 @@ def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) 
             return says.ended(how, _public(row["error"]), **values) | {"state": "failed", "step": step["step"]}
     if all(step["state"] in OVER for step in steps):
         return None
-    stopped = _read(folder / "stopped.json")
-    return says.ended(stopped["why"] if stopped else "gone") | {"state": "stopped", "step": None}
+    return _stopped(stopped) or says.ended("gone") | {"state": "stopped", "step": None}
+
+
+def _stopped(stopped: dict[str, Any] | None) -> dict[str, Any] | None:
+    return stopped and says.ended(stopped["why"]) | {"state": "stopped", "step": None}
 
 
 def _whose(error: str) -> tuple[str, dict[str, Any]]:

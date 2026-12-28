@@ -20,8 +20,9 @@ from starlette.testclient import TestClient
 from real2sim.contract import media
 from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
+from real2sim.core.store import digest
 from real2sim.dashboard import drafts
-from real2sim.dashboard.drafts import draft, look
+from real2sim.dashboard.drafts import draft, film, look
 from real2sim.intake.event import Event
 from real2sim.synth.truth import Truth
 
@@ -218,6 +219,30 @@ def test_a_finder_that_is_wrong_does_not_have_the_last_word(
 
 
 @pytest.mark.usefixtures("at_once")
+@pytest.mark.parametrize(
+    ("written", "ending", "fps"), [(filmed.in_hdr, "MOV", 30), (filmed.in_120_pictures_a_second, "mp4", 60)]
+)
+def test_a_film_that_was_converted_reaches_the_run_as_it_was_measured(
+    page: TestClient, video: Path, tmp_path: Path, runs: Path, monkeypatch, written, ending: str, fps: int
+) -> None:
+    made = []
+
+    def usable(*args):
+        made.append(film.usable(*args))
+        made.append(digest(made[0].clip))
+        return made[0]
+
+    monkeypatch.setattr(look, "film", SimpleNamespace(**vars(film) | {"usable": usable}))
+    its = filmed.upload(page, written(video, tmp_path / f"IMG_2041.{ending}"))
+    found = json.loads((runs / "drafts" / its["id"] / "found.json").read_text())
+    clip = runs / "drafts" / its["id"] / found["clip"]
+    assert clip.name == made[0].clip.name and digest(clip) == made[1]  # the film of the page is another file
+    assert found["fps"] == its["film"]["fps"] == pytest.approx(fps, rel=0.01)
+    assert media.probe(clip)["fps"] == pytest.approx(fps, rel=0.01)
+    assert found["count"] <= media.probe(clip)["n_frames"] - found["first"]
+
+
+@pytest.mark.usefixtures("at_once")
 def test_a_film_is_used_from_when_the_stick_turns(
     page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch, runs: Path
 ) -> None:
@@ -244,7 +269,7 @@ def test_a_film_is_used_from_when_the_stick_turns(
     monkeypatch.setattr(look, "find_event", finder)
     its = filmed.upload(page, tmp_path / "late.mp4")
     assert [thing["role"] for thing in its["things"]] == ["driver", *["dynamic"] * 6]
-    begin = 15 + (54 - 15) // 2
+    begin = 15 + 15  # half a second after the stick has begun to turn: one second would be too near to the hit
     found = json.loads((runs / "drafts" / its["id"] / "found.json").read_text())
     assert (found["first"], found["count"], found["still"]) == (begin, 105 - begin, [0, 48 - begin])
     [note] = next(check["notes"] for check in its["checks"] if check["id"] == "event")

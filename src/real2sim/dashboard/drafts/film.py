@@ -72,8 +72,8 @@ class Usable:
 
 
 def usable(video: Path, folder: Path, part: Part | None = None) -> Usable:
-    """The film to go on with. New files lie in `folder`."""
-    its, made = about(video), folder / "film.mp4"
+    """The film to go on with. New files lie in `folder`, and nobody writes over them afterwards: the run reads the clip."""
+    its, made = about(video), folder / "clip.mp4"
     every = math.ceil(its.fps / FASTEST)
     anew = [name for name, needed in (("hdr", its.hdr), ("fps", every > 1)) if needed]
     changes = ["part", *anew] if part else anew
