@@ -196,7 +196,8 @@ def _stage(kept: dict[str, Any], rng: np.random.Generator) -> Stage:
         back = np.array([np.cos(azimuth) * np.cos(up), np.sin(azimuth) * np.cos(up), np.sin(up)])
         views[name] = View(0.95, (0.0, 0.0), geom.look_at(aim + 1.25 * back, aim))
     wall = mesh.box((4.0, 0.02, 3.0)).moved((0, 0.41, 0)), scenes.GREY
-    return Stage("pillow", float(kept["soft_t"][-1]), [cloth, weight, strap], {}, views, scenes._lights(rng, 0.6),
+    lights = scenes._lights(rng, 0.6, height=(18, 26))  # so low that the weight throws its shadow on the wall
+    return Stage("pillow", float(kept["soft_t"][-1]), [cloth, weight, strap], {}, views, lights,
                  scenes._wood(rng), {"wall": wall}, reach=0.55).in_world()  # fmt: skip
 
 

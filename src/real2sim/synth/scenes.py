@@ -171,9 +171,9 @@ def build(name: str, seed: int = 0, take: int = 0) -> Stage:
 # --- light, table, cameras -------------------------------------------------------------------------
 
 
-def _lights(rng: Rng, softness: float = 1.0) -> list[Light]:
-    """Mostly one soft key light from the camera's side, so that shadows fall away from the camera."""
-    azimuth, elevation = np.radians(rng.uniform(215, 240)), np.radians(rng.uniform(48, 60))
+def _lights(rng: Rng, softness: float = 1.0, height: tuple[float, float] = (48, 60)) -> list[Light]:
+    """Mostly one soft key light from the camera's side, so that shadows fall away from the camera; `height` in degrees."""
+    azimuth, elevation = np.radians(rng.uniform(215, 240)), np.radians(rng.uniform(*height))
     z = np.array([np.cos(azimuth) * np.cos(elevation), np.sin(azimuth) * np.cos(elevation), np.sin(elevation)])
     x = np.cross([0.0, 1.0, 0.0], z) / np.linalg.norm(np.cross([0.0, 1.0, 0.0], z))
     angle = softness * rng.uniform(0.12, 0.2)
