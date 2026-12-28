@@ -1,0 +1,179 @@
+"""The routes. What they answer is made elsewhere: scenes, films, the scene for the browser, tries, drafts, jobs."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp
+
+from .. import __version__
+from ..core import runs
+from . import Trouble, drafts, export, guard, jobs, libraries, scenes, tries
+
+LOG = logging.getLogger(__name__)
+WEB = Path(__file__).with_name("web")
+AGAIN_S = 10
+
+
+def build() -> ASGIApp:
+    token = guard.new_token()
+    page = _page(token)
+
+    @contextlib.asynccontextmanager
+    async def life(app: Starlette) -> AsyncIterator[None]:
+        fetching = asyncio.create_task(_fetch_libraries(app))
+        yield
+        fetching.cancel()
+
+    routes = [
+        *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
+        Mount("/api", routes=API),
+        Mount("/web", StaticFiles(directory=WEB)),
+        Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
+    ]
+    app = Starlette(
+        routes=routes,
+        lifespan=life,
+        exception_handlers={Trouble: lambda _, trouble: _refused(trouble), Exception: _broken},
+    )
+    app.state.lost = None
+    return guard.guarded(app, token, _refused)
+
+
+def _page(token: str) -> Callable[[Request], Response]:
+    html = (
+        (WEB / "index.html")
+        .read_text()
+        .replace("%token%", token)
+        .replace("%imports%", json.dumps({"imports": libraries.imports()}))
+    )
+    return lambda _: HTMLResponse(html, headers={"cache-control": "no-store"})
+
+
+def _refused(trouble: Trouble) -> Response:
+    return JSONResponse({"code": trouble.code, "say": trouble.say}, trouble.status)
+
+
+def _broken(_: Request, error: Exception) -> Response:
+    LOG.error("%r", error)
+    return _refused(Trouble(500, "broken", "Something in the dashboard broke.", "대시보드에 문제가 생겼습니다."))
+
+
+async def _fetch_libraries(app: Starlette) -> None:
+    while libraries.missing():
+        try:
+            await asyncio.to_thread(libraries.fetch)
+            app.state.lost = None
+        except (OSError, ValueError) as error:
+            LOG.warning("%s", error)
+            app.state.lost = error
+            await asyncio.sleep(AGAIN_S)
+
+
+# --- /api -------------------------------------------------------------------------------------------
+
+
+def here(request: Request) -> Response:
+    ready = not libraries.missing()
+    return JSONResponse(
+        {
+            "version": __version__,
+            "libraries": "ready" if ready else "failed" if request.app.state.lost else "fetching",
+            "account": (Path.home() / ".modal.toml").exists(),
+            "language": "ko" if request.headers.get("accept-language", "").lower().startswith("ko") else "en",
+        }
+    )
+
+
+def scene_list(_: Request) -> Response:
+    return JSONResponse(scenes.listed(runs()))
+
+
+def scene(request: Request) -> Response:
+    return JSONResponse(scenes.described(runs(), request.path_params["id"]))
+
+
+def scene_file(request: Request) -> Response:
+    scene_id, name = request.path_params["id"], request.path_params["name"]
+    if name in ("real.mp4", "simulated.mp4", "preview.mp4"):
+        return FileResponse(scenes.film(runs(), scene_id, name.removesuffix(".mp4")))
+    return FileResponse(export.file(scenes.parts(runs(), scene_id), name))
+
+
+async def start_try(request: Request) -> Response:
+    return JSONResponse(tries.start(await _body(request)), 201)
+
+
+async def start_sweep(request: Request) -> Response:
+    return JSONResponse(tries.sweep(await _body(request)), 201)
+
+
+def read_try(request: Request) -> Response:
+    return JSONResponse(tries.read(request.path_params["id"]))
+
+
+async def begin_draft(request: Request) -> Response:
+    return JSONResponse(drafts.begin(Path()), 201)
+
+
+async def answer_draft(request: Request) -> Response:
+    return JSONResponse(drafts.answer(request.path_params["id"], await _body(request)))
+
+
+def read_draft(request: Request) -> Response:
+    return JSONResponse(drafts.read(request.path_params["id"]))
+
+
+async def start_job(request: Request) -> Response:
+    return JSONResponse(jobs.start(await _body(request)), 201)
+
+
+def read_job(request: Request) -> Response:
+    return JSONResponse(jobs.read(request.path_params["id"]))
+
+
+def stop_job(request: Request) -> Response:
+    return JSONResponse(jobs.stop(request.path_params["id"]))
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise Trouble(400, "not_understood", "The request could not be read.", "요청을 읽지 못했습니다.")
+    return body
+
+
+def unknown(_: Request) -> Response:
+    raise Trouble(404, "no_such_address", "There is nothing at this address.", "이 주소에는 아무것도 없습니다.")
+
+
+API = [
+    Route("/here", here),
+    Route("/scenes", scene_list),
+    Route("/scenes/{id}", scene),
+    Route("/scenes/{id}/{name:path}", scene_file),
+    Route("/tries", start_try, methods=["POST"]),
+    Route("/tries/sweep", start_sweep, methods=["POST"]),
+    Route("/tries/{id}", read_try),
+    Route("/drafts", begin_draft, methods=["POST"]),
+    Route("/drafts/{id}", answer_draft, methods=["PUT"]),
+    Route("/drafts/{id}", read_draft),
+    Route("/jobs", start_job, methods=["POST"]),
+    Route("/jobs/{id}/events", read_job),
+    Route("/jobs/{id}/stop", stop_job, methods=["POST"]),
+    Route("/{rest:path}", unknown),
+]

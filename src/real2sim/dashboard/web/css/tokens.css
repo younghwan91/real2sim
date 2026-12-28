@@ -1,0 +1,44 @@
+/* Every colour and size of the page, once. Nothing outside this file names a raw one. Lane dash-design goes on here. */
+
+:root {
+  /* colours: light, dark */
+  --page: light-dark(#f4f4f2, #17181b);
+  --card: light-dark(#ffffff, #202125);
+  --layer: light-dark(#ffffff, #2a2c31);
+  --line: light-dark(#dcdcd8, #36383e);
+  --ink: light-dark(#17181b, #f1f1ef);
+  --ink-quiet: light-dark(#5c5e64, #a5a8af);
+  --accent: light-dark(#1f5fe0, #7aa7ff);
+  --accent-ink: light-dark(#ffffff, #0c1220);
+  --bad: light-dark(#b3261e, #ff8a80);
+  /* the stage is near-black in both */
+  --stage: #0c0d0f;
+  --stage-ink: #f1f1ef;
+  --stage-ink-quiet: #a5a8af;
+
+  /* one typeface, three weights */
+  --font: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --fw-text: 400;
+  --fw-strong: 600;
+  --fw-title: 700;
+  --fs-small: 0.8125rem;
+  --fs-text: 1rem;
+  --fs-large: 1.25rem;
+  --fs-title: 1.75rem;
+
+  /* spacing */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2.5rem;
+
+  /* corners, controls, widths */
+  --r-1: 0.5rem;
+  --r-2: 1rem;
+  --control: 2.75rem;
+  --beside: 20rem;
+  --widest: 100rem;
+  --edge: max(var(--s-4), env(safe-area-inset-left), env(safe-area-inset-right));
+}

@@ -1,0 +1,117 @@
+/* What every view shares. Lane dash-design goes on here. */
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: var(--fw-text) var(--fs-text) / 1.5 var(--font);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  line-height: 1.2;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  min-height: var(--control);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+button.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-quiet);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+video,
+canvas,
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.top,
+main {
+  max-width: var(--widest);
+  margin: 0 auto;
+  padding: 0 var(--edge);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+}
+
+.top-name {
+  font-weight: var(--fw-title);
+  text-decoration: none;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--s-1);
+}
+
+.tabs a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-1);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  background: var(--card);
+  color: var(--ink);
+}
+
+.stage {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-2);
+  background: var(--stage);
+  color: var(--stage-ink);
+}
+
+.nothing,
+.wait {
+  padding: var(--s-6) var(--s-4);
+  color: var(--ink-quiet);
+  text-align: center;
+}
+
+.stage .nothing {
+  color: var(--stage-ink-quiet);
+}
