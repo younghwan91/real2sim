@@ -78,23 +78,22 @@ def test_the_line_of_time_goes_to_its_moments_and_picture_by_picture(page: Page)
 
 
 @pytest.mark.parametrize(
-    ("shares", "widths", "room", "rows"),
+    ("shares", "widths", "room", "lefts"),
     [
-        ([0.2, 0.5, 0.8], [60, 60, 60], 1000, [0, 0, 0]),
-        ([0.4, 0.5, 0.9], [90, 90, 60], 340, [0, 1, 0]),
-        ([0.0, 1.0], [80, 80], 300, [0, 0]),
+        ([0.2, 0.5, 0.8], [60, 60, 60], 1000, [170, 470, 770]),  # room enough: each under its mark
+        ([0.5, 0.52, 0.54], [90, 90, 90], 1000, [375, 475, 575]),  # close to each other: apart, around the middle one
+        ([0.0, 1.0], [80, 80], 300, [0, 220]),  # never beyond an end
+        ([0.9, 0.95, 1.0], [60, 60, 60], 300, [100, 170, 240]),
     ],
 )
 def test_no_name_of_a_moment_lies_on_another(
-    page: Page, shares: list[float], widths: list[int], room: int, rows: list[int]
+    page: Page, shares: list[float], widths: list[int], room: int, lefts: list[int]
 ) -> None:
     page.goto("/ui")
-    spots = page.evaluate(
+    placed = page.evaluate(
         "(all) => import('/web/ui/timeline.js').then((its) => its.spread(...all))", [shares, widths, room]
     )
-    assert [spot["row"] for spot in spots] == rows
-    lefts = [share * room - width / 2 + spot["shift"] for share, width, spot in zip(shares, widths, spots, strict=True)]
-    assert min(lefts) >= 0 and max(left + width for left, width in zip(lefts, widths, strict=True)) <= room
+    assert placed == lefts
 
 
 def test_a_menu_is_walked_through_with_the_keys(page: Page) -> None:

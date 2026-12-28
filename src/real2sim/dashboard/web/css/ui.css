@@ -279,6 +279,11 @@ main {
   cursor: default;
 }
 
+.button.film[aria-disabled] {
+  background-color: var(--veil);
+  color: var(--stage-rim);
+}
+
 .button[aria-busy] {
   cursor: progress;
 }
@@ -584,41 +589,37 @@ main {
 
 /* timeline.js */
 
-.timeline ol {
+.timeline > ol {
   position: relative;
-  height: calc(var(--rows) * var(--sign) * 1.4);
-  margin: calc(-1 * var(--s-2)) calc(var(--thumb) / 2) 0;
+  margin: calc(-1 * var(--s-3)) calc(var(--thumb) / 2) 0;
+}
+
+.timeline svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--field);
+  stroke-width: 1.5;
 }
 
 .timeline li {
   position: absolute;
-  top: 0;
-  left: calc(var(--x) * 100%);
-}
-
-.timeline li::before {
-  position: absolute;
-  top: calc(-1 * var(--s-2));
-  left: calc(var(--bold) / -2);
-  width: var(--bold);
-  height: calc(var(--s-2) + var(--row) * var(--sign) * 1.4);
-  background: var(--field);
-  content: "";
+  max-width: calc(100% / var(--count));
 }
 
 .timeline button {
-  position: absolute;
-  top: calc(var(--row) * var(--sign) * 1.4);
-  left: var(--shift);
-  min-height: calc(var(--sign) * 1.4);
+  min-height: calc(1.4 * var(--sign));
   padding: 0 var(--s-1);
   border: 0;
   border-radius: var(--r-1);
   background: none;
   color: var(--ink-quiet);
   font-size: var(--fs-small);
-  white-space: nowrap;
-  translate: -50%;
+  line-height: 1.3;
+  text-wrap: balance;
 }
 
 .timeline button[aria-current] {
