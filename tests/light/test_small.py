@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Clip, geom, media
-from real2sim.light import fit
+from real2sim.light import fit, rays
 
 WINDOWS = [[10, 11], [37, 42]]
 SUN = (298, 18)  # degrees: from low at the side, so that the camera sees the shadows
@@ -31,15 +31,34 @@ def test_the_table_tells_how_much_brighter_the_second_picture_is(seen, tmp_path)
     assert fit.bench(clip, *others, WINDOWS).exposure == pytest.approx(0.97**2.2, abs=0.01)
 
 
-def test_an_empty_table_before_the_event_is_the_other_picture(seen):
+@pytest.fixture(scope="module")
+def later(seen):
     """In the first window nothing has come in yet."""
     clip, masks, camera, assets, poses, look = seen
     bits = {i: np.where(np.arange(len(clip))[:, None, None] < 20, 0, x) for i, x in masks.bits.items()}
     gone = {i: np.where(poses.t[:, None] < poses.t[20], np.nan, x) for i, x in poses.pos.items()}
-    bench = fit.bench(clip, replace(masks, bits=bits), camera, assets, replace(poses, pos=gone), look, WINDOWS)
-    bench.exposure = 0.9
+    return fit.bench(clip, replace(masks, bits=bits), camera, assets, replace(poses, pos=gone), look, WINDOWS)
+
+
+def test_an_empty_table_before_the_event_is_the_other_picture(later):
+    bench = replace(later, exposure=0.9)
     assert bench.windows == [(37, 42), (10, 11)] and bench.stills[0].frame > 36
     assert [bench.brightness(f) for f in (0, 10, 11, 40)] == [0.9, 0.9, 1.0, 1.0]
+
+
+def test_a_table_that_was_seen_empty_is_not_cleaned(seen, later):
+    """Its picture is the plate. Mixed with what the shadows of the other window leave of it, it showed the contours of those shadows."""
+    look = seen[-1]
+    assert fit.scrub(later, look, 3)[0] is look
+
+
+def test_behind_the_end_of_the_table_there_is_none(seen):
+    """What is seen there is a wall that nobody has told us of. Taken for table, its light made the lamps go out."""
+    clip, masks, camera, assets, poses, look = seen
+    end = replace(assets, support=[[1.0, 0.8], [-1.0, 0.8], [-1.0, 0.0], [1.0, 0.0]])
+    shown = fit.bench(clip, masks, camera, end, poses, look, WINDOWS).look(camera.size, {})
+    table = shown.owner == rays.SUPPORT
+    assert table.any() and shown.point[table][:, 1].max() < 0.8 and not table[:20].any()
 
 
 def test_a_small_shadow_tells_where_the_lamp_stands(seen):
