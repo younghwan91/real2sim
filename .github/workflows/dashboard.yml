@@ -11,17 +11,40 @@ on:
       - .github/workflows/dashboard.yml
       - pyproject.toml
       - uv.lock
+  push: # so that the libraries of develop lie in GitHub's cache, where every pull request finds them
+    branches: [develop]
+    paths:
+      - src/real2sim/dashboard/libraries.toml
+      - .github/workflows/dashboard.yml
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env: # their host is overrun now and then
-  LIBRARIES: for _ in 1 2 3 4; do uv run python -c "from real2sim.dashboard import libraries; libraries.fetch()" && exit; sleep 15; done; exit 1
+env:
+  LIBRARIES: ~/.cache/real2sim/dashboard/lib
 
 jobs:
+  libraries: # once for all, so that a bad minute of their hosts stops nobody
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: ${{ env.LIBRARIES }}
+          key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
+      - uses: astral-sh/setup-uv@v5
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          enable-cache: true
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: uv run --all-extras python -c "from real2sim.dashboard import libraries; libraries.fetch()"
+
   types:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -35,6 +58,8 @@ jobs:
       - run: npm run check --prefix tests/dashboard/types
 
   page:
+    needs: libraries
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -47,7 +72,10 @@ jobs:
           enable-cache: true
       - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
       - run: uv sync --all-extras --group browser
-      - run: ${{ env.LIBRARIES }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.LIBRARIES }}
+          key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
       - run: node --test "tests/dashboard/stage/*.test.js"
       - run: uv run --group browser playwright install --with-deps chromium-headless-shell
       - run: uv run --group browser pytest -q -p no:xdist --durations=10 tests/dashboard/browser
@@ -59,6 +87,8 @@ jobs:
           include-hidden-files: true
 
   engines: # the same page in the engines of Firefox and Safari, apart, so that a slow one does not hold the others up
+    needs: libraries
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -74,7 +104,10 @@ jobs:
           enable-cache: true
       - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
       - run: uv sync --all-extras --group browser
-      - run: ${{ env.LIBRARIES }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.LIBRARIES }}
+          key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
       - run: uv run --group browser playwright install --with-deps ${{ matrix.engine }}
       - run: uv run --group browser pytest -q -p no:xdist --durations=10 tests/dashboard/browser
       - uses: actions/upload-artifact@v4
