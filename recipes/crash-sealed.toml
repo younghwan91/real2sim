@@ -18,8 +18,13 @@
 #
 #     --set 'facts.stands={ from_wall = 1.65, beside = 6.19, above = 1.48, sigma = 3.0, f_px = 1900.0 }'
 #
-# If it refuses again there is no sealed test. There is none either when `admitted` finds another speed than the laboratory: then nobody looks for a
-# camera that would pass. Nobody loosens anything after picture 1 has been seen.
+# If it refuses again there is no sealed test.
+#
+# WHEN ELSE THERE IS NONE, decided before anybody has seen the car; the rule says when. If picture 1 shows no round quartered targets on the side
+# of the car, there is no sealed test by this film. Nobody looks for another way to follow the car, and the channels do not take over; the pole test is
+# the exam by channels. And if `admitted` finds another speed than the laboratory, nobody looks for a camera that would pass.
+#
+# Nobody loosens anything after picture 1 has been seen.
 
 extends = "crash-plain.toml" # no hall and no paint: nobody knows yet what this car looks like
 
