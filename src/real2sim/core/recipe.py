@@ -83,51 +83,16 @@ def load(
     _check_objects(raw["objects"], str(path))
     if until is not None and until not in raw["steps"]:
         raise RecipeError(f"--until {until}: there is no such step; there are {', '.join(raw['steps'])}")
+    if both := sorted(set(raw["inputs"]) & set(raw["steps"])):
+        raise RecipeError(f"{path}: {both[0]} is both an input and a step")
 
     problems: list[tuple[str, str]] = []  # (step or source, what is wrong with it)
     gives: dict[str, Outputs | None] = {}  # None: cannot be known, and the reason is already listed
-    sources: dict[str, Source] = {}
-    staged = [ref for step in raw["steps"].values() for ref in step["inputs"].values() if _on_stage(ref)]
-    for name, entry in (raw["inputs"] | {ref: {"path": ref} for ref in staged}).items():
-        gives[name] = None
-        try:
-            sources[name], kind = _source(entry)
-            gives[name] = {kind.TYPE: kind}
-        except (LookupError, ValueError) as error:
-            problems.append((name, str(error)))
-    problems += _twins(sources)
-    modules: dict[str, Module] = {}
-    for name, step in raw["steps"].items():
-        if name in gives:
-            raise RecipeError(f"{path}: {name} is both an input and a step")
-        gives[name] = None
-        try:
-            modules[name] = find(step["use"])
-            gives[name] = modules[name].outputs
-        except LookupError as error:
-            problems.append((name, str(error)))
-
-    steps: dict[str, Step] = {}
-    earlier = list(raw["inputs"])
-    for name, table in raw["steps"].items():
-        if name in modules:
-            wrong: list[str] = []
-            steps[name] = _step(name, modules[name], table, raw, gives, earlier, wrong)
-            problems += [(name, text) for text in wrong]
-        earlier.append(name)
+    sources = _sources(raw, gives, problems)
+    steps = _steps(raw, gives, problems)
     graph = {name: {producer for producer, _ in step.inputs.values()} for name, step in steps.items()}
-    holdout = _reached(graph, {name for name, source in sources.items() if source.holdout})
-    for name in steps:
-        if name in holdout and (made := shielded(modules[name])):
-            seen = " and ".join(sorted(graph[name] & holdout))
-            problems.append((name, f"makes {made} from {seen}, which is held out for scoring"))
-    results: dict[str, Ref] = {}
-    unclear: list[str] = []
-    for name, ref in raw["results"].items():
-        try:
-            results[name] = _named(ref, None, gives)
-        except LookupError as error:
-            unclear.append(f"  [results] {name}: {error}")
+    problems += _held_out(steps, graph, {name for name, source in sources.items() if source.holdout})
+    results, unclear = _results(raw, gives)
 
     # Only what the steps and results reach has to be right: an input that nobody reads may be missing.
     needed = _upstream(graph, [until] if until else [*raw["steps"], *(producer for producer, _ in results.values())])
@@ -142,9 +107,72 @@ def load(
         graphlib.TopologicalSorter(graph).prepare()
     except graphlib.CycleError as error:
         raise RecipeError(f"{path}: these steps wait for each other: {' -> '.join(error.args[1])}") from None
-    sources = {name: source for name, source in sources.items() if name in needed}
-    results = {name: ref for name, ref in results.items() if ref[0] in needed}
-    return Recipe(Path(path).stem, sources, {name: steps[name] for name in graph}, results)
+    return Recipe(
+        Path(path).stem,
+        {name: source for name, source in sources.items() if name in needed},
+        {name: steps[name] for name in graph},
+        {name: ref for name, ref in results.items() if ref[0] in needed},
+    )
+
+
+def _sources(
+    raw: dict[str, Any], gives: dict[str, Outputs | None], problems: list[tuple[str, str]]
+) -> dict[str, Source]:
+    """The inputs, and what steps take from the stage by its place there."""
+    sources: dict[str, Source] = {}
+    staged = [ref for step in raw["steps"].values() for ref in step["inputs"].values() if _on_stage(ref)]
+    for name, entry in (raw["inputs"] | {ref: {"path": ref} for ref in staged}).items():
+        gives[name] = None
+        try:
+            sources[name], kind = _source(entry)
+            gives[name] = {kind.TYPE: kind}
+        except (LookupError, ValueError) as error:
+            problems.append((name, str(error)))
+    problems += _twins(sources)
+    return sources
+
+
+def _steps(raw: dict[str, Any], gives: dict[str, Outputs | None], problems: list[tuple[str, str]]) -> dict[str, Step]:
+    """The steps whose modules there are, connected with what comes before them."""
+    modules: dict[str, Module] = {}
+    for name, table in raw["steps"].items():
+        gives[name] = None
+        try:
+            modules[name] = find(table["use"])
+            gives[name] = modules[name].outputs
+        except LookupError as error:
+            problems.append((name, str(error)))
+    steps: dict[str, Step] = {}
+    earlier = list(raw["inputs"])
+    for name, table in raw["steps"].items():
+        if name in modules:
+            wrong: list[str] = []
+            steps[name] = _step(name, modules[name], table, raw, gives, earlier, wrong)
+            problems += [(name, text) for text in wrong]
+        earlier.append(name)
+    return steps
+
+
+def _held_out(steps: dict[str, Step], graph: dict[str, set[str]], sources: set[str]) -> list[tuple[str, str]]:
+    """The steps that make what must not come from held-out data, and read it, directly or through others."""
+    reached, found = _reached(graph, sources), []
+    for name in reached & set(steps):
+        if made := shielded(steps[name].module):
+            seen = " and ".join(sorted(graph[name] & reached))
+            found.append((name, f"makes {made} from {seen}, which is held out for scoring"))
+    return found
+
+
+def _results(raw: dict[str, Any], gives: dict[str, Outputs | None]) -> tuple[dict[str, Ref], list[str]]:
+    """What the recipe's results stand for, and a line for each that is not clear."""
+    results: dict[str, Ref] = {}
+    unclear: list[str] = []
+    for name, ref in raw["results"].items():
+        try:
+            results[name] = _named(ref, None, gives)
+        except LookupError as error:
+            unclear.append(f"  [results] {name}: {error}")
+    return results, unclear
 
 
 def shielded(mod: Module) -> str:
