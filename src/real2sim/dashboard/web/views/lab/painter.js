@@ -53,6 +53,7 @@ export class Painter {
   constructor(canvas, scene) {
     this.canvas = canvas;
     this.scene = scene;
+    this.kept = document.createElement("canvas"); // the scene draws nothing when nothing has moved, and its own canvas does not keep a picture
     this.took = /** @type {number | null} */ (null); // ms, for one picture of this size
     this.last = 0;
   }
@@ -60,6 +61,7 @@ export class Painter {
   /** @param {[number, number]} size px */
   resize([width, height]) {
     this.scene.resize(width, height, 1);
+    Object.assign(this.kept, { width, height });
     this.took = null;
   }
 
@@ -69,19 +71,20 @@ export class Painter {
     return performance.now() - this.last >= pause;
   }
 
-  /** The picture of a moment; it has to be taken at once. @param {Motion} motion @param {number} t */
+  /** The picture of a moment; it stays until the next one. @param {Motion} motion @param {number} t */
   draw(motion, t) {
     const begin = performance.now();
     this.scene.show(/** @type {any} */ (motion.at(t)));
-    this.scene.draw();
+    if (/** @type {any} */ (this.scene.draw()) === false) return this.kept;
+    this.kept.getContext("2d")?.drawImage(this.canvas, 0, 0);
     if (this.took === null) {
       const probe = /** @type {CanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext("2d"));
-      probe.drawImage(this.canvas, 0, 0);
+      probe.drawImage(this.kept, 0, 0);
       probe.getImageData(0, 0, 1, 1); // waits until the picture is there: only so one learns how long it takes
       this.took = performance.now() - begin;
     }
     this.last = performance.now();
-    return this.canvas;
+    return this.kept;
   }
 
   close() {

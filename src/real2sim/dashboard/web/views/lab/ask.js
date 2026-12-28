@@ -44,7 +44,7 @@ function Question({ its }) {
   const same = its.knobs.filter((knob) => knob.kind === kind);
   const knob = same.find(({ name }) => name === which[kind]) ?? same.find(({ tells }) => tells) ?? same[0];
   const [low, high] = ends[knob.name] ?? [knob.low, knob.high];
-  const seconds = its.pace === null ? null : Math.ceil(count / its.at_once) * its.pace;
+  const seconds = its.pace === null ? null : Math.ceil((count + 1) / its.at_once) * its.pace; // one more for the scene as it was
   const go = () => {
     setRefused(null);
     start(knob, low, high, count).catch(setRefused);

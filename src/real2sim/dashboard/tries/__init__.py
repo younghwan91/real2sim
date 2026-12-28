@@ -2,6 +2,9 @@
 
 Whatever decides a result decides its name (`lab.py`), so the same change is computed once and found again. Two are computed at a time on
 this computer (`desk.py`). A scene whose engine needs another computer is not started here.
+
+The scene as it was exists twice. Its film was computed without the furniture that stands around, and so is the try without any change. Every
+other try has a room that holds things, and is compared with the unchanged scene in such a room: like with like.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ NAME = re.compile(r"[0-9a-f]{16}")
 MANY = 2, 32  # so many values a range may have
 LONG_NAME = 80
 WITHOUT_ASKING_S = 60.0  # what takes longer is not started before somebody asks for it
+
+IN_ROOM = {"room": True}  # no change a person makes, so `asked.plain` does not know it
 
 _desk: line.Desk | None = None
 _opening = threading.Lock()
@@ -71,8 +76,8 @@ def sweep(runs: Path, body: Mapping[str, Any]) -> dict[str, Any]:
     values = _values(knob, vary)
     changes = [plain(varied(base, knob["name"], value, its.case), its.case) for value in values]
     name = name_of(its, base, knob["name"], values)
-    own = {"id": _put(runs, its, base, line.FIRST), "value": value_of(base, knob, its.case)}
-    ids = [_put(runs, its, change, line.LATER) for change in changes]
+    own = {"id": _put(runs, its, base or _unchanged(its), line.FIRST), "value": value_of(base, knob, its.case)}
+    ids = [_put(runs, its, change or _unchanged(its), line.LATER) for change in changes]
     tries = [{"id": i, "value": value} for i, value in zip(ids, values, strict=True)]
     write(its.folder / f"{name}.json", {"changes": base, "vary": knob, "own": own, "tries": tries})
     _measure_luck(runs, its, name_of(its, {}))
@@ -87,7 +92,7 @@ def find(runs: Path, name: str) -> dict[str, Any]:
     return {
         "id": name, "scene": its.id, "changes": changes, "say": told(changes, its.case), "name": _names(its).get(name),
         "state": _state(its, name), "seconds": done.get("seconds"), "why": _why(name, done),
-        "facts": done.get("facts", []), "against": done.get("against"), "new_things": (its.folder / name / "assets").exists(),
+        "facts": done.get("facts", []), "against": done.get("against"), "own_world": _has_own_things(changes),
     }  # fmt: skip
 
 
@@ -163,6 +168,16 @@ def as_table(runs: Path, name: str) -> str:
     return take.table(read(its.folder / f"{name}.json"), swept, tries, its)
 
 
+def as_film(runs: Path, name: str, pictures: Path) -> None:
+    """The pictures that the page has drawn of a try, one for each of the video, become its film."""
+    take.film(_of(runs, name), pictures, film(runs, name))
+
+
+def film(runs: Path, name: str) -> Path:
+    """Where the film of a try lies, when the page has made one."""
+    return _of(runs, name).folder / name / "film.mp4"
+
+
 def close() -> None:
     """End all that is being computed."""
     global _desk
@@ -204,6 +219,11 @@ def _ended(name: str, task: line.Task, whole: bool) -> None:
         _broken.add(name)
 
 
+def _unchanged(its: Lab) -> dict[str, Any]:
+    """The scene as it was, as tries are compared with it."""
+    return IN_ROOM if its.case.room else {}
+
+
 def _put(runs: Path, its: Lab, changes: dict[str, Any], rank: int) -> str:
     """The name of the try with these changes. What is not known yet is checked and put in line, behind the scene as it was."""
     name = name_of(its, changes)
@@ -217,10 +237,11 @@ def _put(runs: Path, its: Lab, changes: dict[str, Any], rank: int) -> str:
             shutil.rmtree(folder, ignore_errors=True)
             here.rename(folder)
     if not (folder / "done.json").exists():
-        original = _put(runs, its, {}, line.FIRST) if changes else name
+        is_original = changes in ({}, IN_ROOM)
+        original = name if is_original else _put(runs, its, _unchanged(its), line.FIRST)
         _broken.discard(name)
         task = {"do": "compute", "runs": str(runs), "scene": its.id, "name": name, "original": original}
-        _open().ask(name, task, rank, after=original if changes else None)
+        _open().ask(name, task, rank, after=None if is_original else original)
     return name
 
 
@@ -233,6 +254,11 @@ def _measure_luck(runs: Path, its: Lab, original: str) -> None:
 
 def _luck(its: Lab, original: str) -> dict[str, float] | None:
     return read(its.folder / f"luck-{original}.json")
+
+
+def _has_own_things(changes: Mapping[str, Any]) -> bool:
+    """Whether it is drawn with other things than the scene: some were added, taken away or enlarged."""
+    return "added" in changes or any({"gone", "scale"} & set(thing) for thing in changes.get("things", {}).values())
 
 
 def _drift(its: Lab, original: str) -> float | None:

@@ -5,6 +5,7 @@ import { useState } from "preact/hooks";
 import { say, t, useAnswer } from "../../state.js";
 import { amount, Button, Dialog, Lost, Menu, Note, Panel, Segmented, timeLeft, toast, Waiting } from "../../ui/parts.js";
 import { apart, Chart } from "./chart.js";
+import { fetchFile, makeFilm, making, stopFilm } from "./film.js";
 import { about, call, choose, leave, measure, range, runs, shown, start, stop, trouble } from "./runs.js";
 import { Strip } from "./strip.js";
 import { named, written } from "./values.js";
@@ -72,35 +73,40 @@ function Verdict({ its, film }) {
   `;
 }
 
-/** What happens in the run on the stage, in the video, and in the scene as it was. @param {{its: Range, film: boolean}} props */
+/** What happens in the run on the stage. @param {{its: Range, film: boolean}} props */
 function Facts({ its, film }) {
   const run = runs.value.find(({ id }) => id === shown.value);
   if (!run) return null;
   if (run.state === "failed") return html`<${Note} kind="warn">${written(its.vary, run.value)}: ${run.why && say(run.why)}<//>`;
-  return run.state === "done" ? html`<${Table} key=${run.id} its=${its} run=${run} film=${film} />` : null;
+  return run.state === "done" ? html`<${Happens} key=${run.id} id=${run.id} title=${written(its.vary, run.value)} own=${run.id === its.own.id} film=${film} />` : null;
 }
 
-/** @param {{its: Range, run: import("./runs.js").Run, film: boolean}} props */
-function Table({ its, run, film }) {
-  const { value } = useAnswer(`tries/${run.id}`);
-  const own = run.id === its.own.id;
-  const written_ = (/** @type {number | null} */ one, /** @type {string} */ unit) => (one === null ? "\u2013" : unit === "s" ? t("unit.s", { n: one.toFixed(2) }) : amount(one, unit));
-  if (!value) return html`<div class="lab-facts"></div>`;
+/** @param {{id: string, title: string, own: boolean, film: boolean}} props */
+function Happens({ id, title, own, film }) {
+  const { value } = useAnswer(`tries/${id}`);
+  return value ? html`<${Table} facts=${value.facts} title=${title} own=${own} film=${film} />` : html`<div class="lab-facts"></div>`;
+}
+
+/** What happens in a try, in the video, and in the scene as it was; `own`: the try is the scene as it was.
+ * @param {{facts: import("./runs.js").Fact[], title: string, own: boolean, film: boolean}} props */
+export function Table({ facts, title, own, film }) {
+  const write = (/** @type {number | null} */ value, /** @type {string} */ unit) =>
+    value === null ? "\u2013" : unit === "s" ? t("unit.s", { n: value.toFixed(2) }) : amount(value, unit);
   return html`
     <table class="lab-facts">
       <thead><tr>
         <th scope="col">${t("lab.happens")}</th>
-        <th scope="col">${written(its.vary, run.value)}</th>
+        <th scope="col">${title}</th>
         ${film && html`<th scope="col">${t("lab.video")}</th>`}
         ${!own && html`<th scope="col">${t("lab.before")}</th>`}
       </tr></thead>
       <tbody>
-        ${value.facts.map((/** @type {any} */ fact) => html`
+        ${facts.map((fact) => html`
           <tr key=${fact.id} title=${say(fact.measured_by)}>
             <th scope="row">${say(fact.say)}</th>
-            <td>${written_(fact.value, fact.unit)}</td>
-            ${film && html`<td>${written_(fact.real, fact.unit)}</td>`}
-            ${!own && html`<td>${written_(fact.original, fact.unit)}</td>`}
+            <td>${write(fact.value, fact.unit)}</td>
+            ${film && html`<td>${write(fact.real, fact.unit)}</td>`}
+            ${!own && html`<td>${write(fact.original, fact.unit)}</td>`}
           </tr>
         `)}
       </tbody>
@@ -108,9 +114,9 @@ function Table({ its, run, film }) {
   `;
 }
 
-/** What one can do next. @param {{its: Range}} props */
+/** What one can do next with a range. @param {{its: Range}} props */
 function Acts({ its }) {
-  const [asks, setAsks] = useState(/** @type {"name" | "table" | null} */ (null));
+  const [table, setTable] = useState(false);
   const near = its.nearest[measure.value];
   const again = (/** @type {number} */ low, /** @type {number} */ high) => start(its.vary, low, high, its.tries.length);
   if (its.state === "running") return html`<div class="acts"><${Button} icon="stop" onPress=${stop}>${t("lab.stop")}<//></div>`;
@@ -119,16 +125,41 @@ function Acts({ its }) {
     <div class="acts">
       ${its.state === "stopped" && html`<${Button} kind="main" onPress=${() => again(its.tries[0].value, its.tries[its.tries.length - 1].value)}>${t("lab.go_on")}<//>`}
       ${next && html`<${Button} kind=${its.state === "stopped" ? "plain" : "main"} onPress=${() => again(next.low, next.high)}>${t(next.say)}<//>`}
-      <${Button} icon=${its.name ? "check" : undefined} onPress=${() => setAsks("name")}>${its.name ?? t("lab.keep")}<//>
-      <${Menu} icon="download" label=${t("lab.take")} items=${[
+      <${Keep} name=${its.name} proposal=${named(its.vary)} />
+      <${Take} more=${[
         { say: t("lab.as_numbers"), onPress: () => fetchFile(`/api/tries/sweep/${its.id}/numbers.csv`) },
-        { say: t("lab.as_scene"), onPress: () => fetchFile(`/api/tries/${shown.value}/scene.zip`) },
-        { say: t("lab.as_table"), onPress: () => setAsks("table") },
+        { say: t("lab.as_table"), onPress: () => setTable(true) },
       ]} />
       <${Button} kind="quiet" onPress=${leave}>${t("lab.other_thing")}<//>
     </div>
-    ${asks === "name" && html`<${Name} its=${its} onClose=${() => setAsks(null)} />`}
-    ${asks === "table" && html`<${Twin} its=${its} onClose=${() => setAsks(null)} />`}
+    ${table && html`<${Twin} its=${its} onClose=${() => setTable(false)} />`}
+  `;
+}
+
+/** Gives what is shown a name, so that one finds it again. @param {{name: string | null, proposal: string}} props */
+export function Keep({ name, proposal }) {
+  const [asks, setAsks] = useState(false);
+  return html`
+    <${Button} icon=${name ? "check" : undefined} onPress=${() => setAsks(true)}>${name ?? t("lab.keep")}<//>
+    ${asks && html`<${Name} name=${name} proposal=${proposal} onClose=${() => setAsks(false)} />`}
+  `;
+}
+
+/** The run on the stage as files. @param {{more?: {say: string, onPress: () => void}[]}} props */
+export function Take({ more = [] }) {
+  return html`
+    <${Menu} icon="download" label=${t("lab.take")} items=${[
+      { say: t("lab.as_film"), onPress: makeFilm },
+      { say: t("lab.as_scene"), onPress: () => fetchFile(`/api/tries/${shown.value}/scene.zip`) },
+      ...more,
+    ]} />
+    ${making.value !== null && html`
+      <div class="lab-making" role="status">
+        <span>${t("lab.making", { n: Math.round(100 * making.value) })}</span>
+        <progress value=${making.value} max="1" aria-label=${t("lab.as_film")}></progress>
+        <${Button} kind="quiet" icon="close" label=${t("common.cancel")} onPress=${stopFilm} />
+      </div>
+    `}
   `;
 }
 
@@ -147,18 +178,12 @@ function closer(its, near) {
   return { say: "lab.closer", low: values[first - 1] ?? low, high: values[last + 1] ?? high };
 }
 
-/** @param {string} address */
-function fetchFile(address) {
-  const link = Object.assign(document.createElement("a"), { href: address, download: "" });
-  link.click();
-}
-
-/** @param {{its: Range, onClose: () => void}} props */
-function Name({ its, onClose }) {
-  const [text, setText] = useState(its.name ?? named(its.vary));
-  const keep = (/** @type {string | null} */ name) => {
+/** @param {{name: string | null, proposal: string, onClose: () => void}} props */
+function Name({ name, proposal, onClose }) {
+  const [text, setText] = useState(name ?? proposal);
+  const keep = (/** @type {string | null} */ to) => {
     onClose();
-    call(name).then(() => toast(name ? t("lab.kept_as", { name }) : t("lab.not_kept")), (error) => toast(say(error.say)));
+    call(to).then(() => toast(to ? t("lab.kept_as", { name: to }) : t("lab.not_kept")), (error) => toast(say(error.say)));
   };
   const submit = (/** @type {Event} */ event) => {
     event.preventDefault();
@@ -166,7 +191,7 @@ function Name({ its, onClose }) {
   };
   return html`
     <${Dialog} title=${t("lab.name_it")} onClose=${onClose} actions=${html`
-      ${its.name && html`<${Button} kind="quiet" onPress=${() => keep(null)}>${t("lab.forget")}<//>`}
+      ${name && html`<${Button} kind="quiet" onPress=${() => keep(null)}>${t("lab.forget")}<//>`}
       <${Button} kind="main" off=${!text.trim()} onPress=${() => keep(text.trim())}>${t("lab.keep")}<//>
     `}>
       <form onSubmit=${submit}><input class="lab-name" type="text" maxlength="80" aria-label=${t("lab.name")} value=${text} onInput=${(/** @type {any} */ event) => setText(event.target.value)} /></form>

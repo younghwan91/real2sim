@@ -17,7 +17,7 @@ from typing import Any
 
 from ...contract import Refused, Rollout, load_engine
 from .changes import Case, with_room
-from .lab import ENGINE, Lab, case_of, lab, paced, rollout_of, took, write
+from .lab import ENGINE, Lab, case_of, lab, paced, read, rollout_of, took, write
 from .words import Say
 
 LUCK_S, LUCK_RUNS = 40.0, (4, 16)
@@ -31,7 +31,8 @@ def compute(runs: str, scene: str, name: str, original: str) -> None:
     """One try, from what its engine is given to what is said about it."""
     begin, its = time.perf_counter(), lab(Path(runs), scene)
     folder = its.folder / name
-    run, why = _roll(case := case_of(its, name))
+    case, unchanged = case_of(its, name), not read(folder / "asked.json")["changes"]
+    run, why = _roll(dataclasses.replace(case, room={}) if unchanged else case)
     said: dict[str, Any] = {"state": "failed", "why": why}
     if run is not None:
         run.save(folder / "rollout")

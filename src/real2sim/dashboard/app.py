@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -19,13 +20,14 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
+from . import Trouble, drafts, export, guard, jobs, kept, libraries, media, quiz, scenes, tries
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
 AGAIN_S = 10  # until the libraries are asked for again
 LOOK_S = 5  # until somebody looks for a new scene again
+MOST_FILM_BYTES = 2 * 1024**3  # of the pictures of a film that the page has drawn
 
 
 def build() -> ASGIApp:
@@ -195,7 +197,23 @@ def try_file(request: Request) -> Response:
     name = request.path_params["id"]
     if request.path_params["name"] == "scene.zip":
         return download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    if request.path_params["name"] == "film.mp4":
+        made = guard.file(tries.film(runs(), name))
+        made.headers["content-disposition"] = f'attachment; filename="try-{name[:6]}.mp4"'
+        return made
     return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+async def try_film(request: Request) -> Response:
+    """The page draws the pictures of a film and sends them all at once."""
+    name = request.path_params["id"]
+    pictures = kept("tries", f"{uuid.uuid4().hex}.pictures")
+    try:
+        await guard.received(request, pictures, MOST_FILM_BYTES)
+        await asyncio.to_thread(tries.as_film, runs(), name, pictures)
+    finally:
+        pictures.unlink(missing_ok=True)
+    return answer({"film": f"/api/tries/{name}/film.mp4"}, 201)
 
 
 def sweep_numbers(request: Request) -> Response:
@@ -295,6 +313,7 @@ API = [
     Route("/tries/{id}", read_try),
     Route("/tries/{id}", keep_try, methods=["PUT"]),
     Route("/tries/{id}/stop", stop_try, methods=["POST"]),
+    Route("/tries/{id}/film", try_film, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
     Route("/drafts", draft_offers),
     Route("/drafts", begin_draft, methods=["POST"]),
