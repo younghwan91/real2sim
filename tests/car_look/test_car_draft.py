@@ -80,7 +80,8 @@ def test_every_shape_is_closed_and_looks_outwards():
 
     line = pieces.smooth_path([[0, 0, 0], [0.1, 0, 0.02], [0.2, 0.03, 0.02]])
     shapes = {
-        "mirror": pieces.swollen([1, 2, 3], [0.13, 0.2, 0.15]),
+        "mirror": pieces.housing([1, 2, 3], [0.13, 0.2, 0.15]),
+        "lock": pieces.swollen([1, 2, 3], [0.014, 0.008, 0.014]),
         "cable": pieces.tube(line, 0.006),
         "handle": pieces.handle([0, 0, 0], [0.2, 0, 0], [0, -1, 0], 0.03, 0.025),
         "plate": pieces.plate([0, 0, 0], [0.3, 0, 0], [0, 0, 0.1], 0.003),
@@ -91,6 +92,15 @@ def test_every_shape_is_closed_and_looks_outwards():
         assert volume > 0, name
         area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         assert np.abs(area.sum(0)).max() < 1e-9, name
+
+
+def test_the_housing_of_a_mirror_is_flat_behind_and_round_in_front():
+    from real2sim.car.look import pieces
+
+    x = pieces.housing([0, 0, 0], [0.18, 0.2, 0.12]).vertices
+    assert np.allclose(np.ptp(x, 0), [0.18, 0.2, 0.12], rtol=0.04) and x[x[:, 0].argmax(), 2] < -0.03
+    high = lambda at: np.ptp(x[np.abs(x[:, 0] - at) < 0.004, 2])
+    assert high(x[:, 0].min() + 0.012) > 0.09 and high(x[:, 0].max() - 0.02) < 0.075
 
 
 def test_bands_and_polygons():
