@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from made_up_run import SCENE
 from starlette.testclient import TestClient
+
+from real2sim.dashboard import media
 
 
 def test_a_run_with_a_film_is_a_scene(page: TestClient) -> None:
@@ -14,8 +17,9 @@ def test_a_run_with_a_film_is_a_scene(page: TestClient) -> None:
     assert {thing["id"] for thing in scene["things"]} == {"purple", "blue", "green", "pink", "red", "yellow", "stick"}
 
 
-def test_its_films_can_be_read_in_parts(page: TestClient) -> None:
-    part = page.get(f"/api/scenes/{SCENE}/simulated.mp4", headers={"range": "bytes=0-99"})
+@pytest.mark.parametrize("name", media.FILES)
+def test_its_films_can_be_read_in_parts(page: TestClient, name: str) -> None:
+    part = page.get(f"/api/scenes/{SCENE}/{name}", headers={"range": "bytes=0-99"})
     assert part.status_code == 206 and len(part.content) == 100
 
 
