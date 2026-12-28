@@ -23,6 +23,12 @@ core = [0.23, 0.18]
 wing = [0.35, 0.25]
 wing_share = 0.065
 
+[pit]  # one soft lamp in place of those that nobody sees. The same places of the car, filmed from below on 0.3 m of their way, are brightest
+# 1.9 m from the wall and have less than half of that at 0.2 and at 4.2 m; `light` gives the yellow of the targets a reflectance of 0.75
+middle = [1.88, 0.0, -2.3]
+size = [1.2, 1.0]
+light = 17.0
+
 # Lamps in rows and columns on a plane. `start` is the middle of the lamp nearest to the wall in the lowest row; `across` leads to the next one
 # in x, `up` is the angle of the plane over the floor, rising towards the hall's middle, and `row` the way to the next row.
 [[banks]]  # behind camera 9: from its mirror images on the car's right side

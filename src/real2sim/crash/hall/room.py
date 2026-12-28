@@ -108,6 +108,14 @@ def banks(hall: dict[str, Any], T_world_hall: np.ndarray, strength: float) -> li
     return [bank(row, hall["lamp"], T_world_hall, strength) for row in hall["banks"]]
 
 
+def panel(lamp: dict[str, Any], T_world_hall: np.ndarray) -> Pane:
+    """One even lamp that lies level and shines upwards."""
+    (long, wide), turn = lamp["size"], T_world_hall[:3, :3]
+    corner = np.array(lamp["middle"]) - [long / 2, wide / 2, 0]
+    light = np.full((4, 4, 3), lamp["light"], np.float32)
+    return Pane("pit", geom.transform(T_world_hall, corner), turn @ [0, wide, 0], turn @ [long, 0, 0], light)
+
+
 def as_light(pane: Pane) -> tuple[Light, np.ndarray]:
     """The pane as a lamp of a look, and its picture: a factor on the radiance. A lamp's columns count the way its back sees them."""
     size = [float(np.linalg.norm(edge)) for edge in (pane.right, pane.down)]
