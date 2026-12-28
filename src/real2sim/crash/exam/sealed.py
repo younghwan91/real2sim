@@ -11,9 +11,9 @@ import numpy as np
 
 DAY = "5 June 2007"  # of the crash, by its record: the caption of the film has to say so too
 TOLD = {  # the only fields of the agency's record that are read out before the score, by the table they stand in
-    "TEST": ("TSTNO", "TSTDAT", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET"),
+    "TEST": ("TSTNO", "TSTDAT", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),
-    "BARRIER": ("BARRIGD", "BARSHPD", "BARANG"),
+    "BARRIER": ("BARRIGD", "BARSHPD", "BARANG", "BARDIA"),
 }
 LARGEST = "CRHDST"  # of `VEHICLE`: the largest static crush, mm. For the score alone
 
