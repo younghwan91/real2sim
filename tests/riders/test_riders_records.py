@@ -81,6 +81,18 @@ def test_the_summary_says_what_belts_and_bags_did(made):
     assert told["added_mass"] == pytest.approx(0.01)
 
 
+def test_what_leaves_a_bag_is_what_goes_through_its_holes(made):
+    """Through 10 cm2 at 400 m/s, thinned by the way out: 1/3 of the density of air at the 800 K that it had inside."""
+    handles, taken, _ = made
+    bag = taken.things["bags", 30]
+    bag[:, 4], bag[:, 5], bag[:, 6] = 800.0, 1e-3, 400.0
+    said = records.vented(taken, handles)["driver"]
+    assert said["ms"][:3] == [0.0, 1.0, 2.0] and {len(row) for row in said.values()} == {51}
+    kelvin = 800 - 400.0**2 / 2 / 1530
+    assert said["kelvin"][25] == pytest.approx(kelvin, abs=1)
+    assert said["kg_s"][25] == pytest.approx(101325 * 0.0247 / 8.314 / kelvin * 1e-3 * 400, rel=0.01)
+
+
 def test_a_rider_who_is_thrown_off_his_seat_is_refused(made):
     """Who sits still has a speed that does not change. 7 m/s2 upwards are 0.7 times the weight more."""
     handles, taken, _ = made

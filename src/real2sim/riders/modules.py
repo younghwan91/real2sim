@@ -94,6 +94,7 @@ def run(job: Job) -> None:
         seen.parts(members, steering_wheel(car)), riders.nodes.astype(float), members, made, went, impact, course
     )
     ride.engine, ride.settings = f"opencourant@{RELEASE}", numbers.plain() | {"fires_s": round(made.fire, 5)}
+    ride.settings["vents"] = records.vented(taken, made.handles)
     ride.signals = records.signals(taken, went, made.handles)
     ride.car, ride.told, ride.terms = riders.digest(), course.told, course.terms
     ride.origin = f"computed in the cabin of: {course.origin or course.engine}"

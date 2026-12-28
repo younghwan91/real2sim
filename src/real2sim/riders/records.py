@@ -14,13 +14,21 @@ from ..engines.courant.files import Histories, read_histories, read_picture
 from .compose import Composed
 from .hybrid3 import BODIES
 from .model import PIECE_KG, Handles
+from .numbers import GAS_HEAT, GAS_KG_MOL
 from .outcome import Went, bodies
 from .press import corners
 from .seen import SENSED
 
 AIR = 101325.0  # Pa
 CAR_KG = 1100.0  # of such a car without its riders
-VOLUME, PRESSURE, HEAT, PULL, LONGER = 1, 2, 4, 1, 7  # columns of a bag's and of a spring's history
+VOLUME, PRESSURE, HEAT, HOLES, SPEED = (
+    1,
+    2,
+    4,
+    5,
+    6,
+)  # columns of a bag's history: m3, Pa, K, and m2 and m/s of the gas that leaves it
+PULL, LONGER = 1, 7  # and of a spring's
 SMOOTH = 0.0005  # s over which a slope is taken
 FIRST, STILL = (
     0.002,
@@ -85,6 +93,19 @@ def at_the_touch(taken: Histories, handles: Handles) -> dict[str, float]:
     }
     if max(made.values()) > STILL:
         raise Refused("thrown_off", f"at the touch the riders are pushed up with {made} times their weight")
+    return made
+
+
+def vented(taken: Histories, handles: Handles) -> dict[str, dict[str, list[float]]]:
+    """Per rider what leaves his bag through vents and cloth, a row each millisecond after the touch: kg/s, and K and m/s in the hole. Whoever draws the
+    smoke of a bag starts from here."""
+    made, ms = {}, np.arange(0, 1e3 * taken.time[-1] + 1e-6)
+    for who, number in handles.volumes.items():
+        inside, holes, speed = (_of(taken, "bags", number)[:, k] for k in (HEAT, HOLES, SPEED))
+        kelvin = inside - speed**2 / 2 / GAS_HEAT
+        flow = AIR * GAS_KG_MOL / 8.314 / kelvin * holes * speed
+        rows = {"ms": 1e3 * taken.time, "kg_s": flow, "kelvin": kelvin, "mps": speed}
+        made[who] = {name: np.interp(ms, rows["ms"], its).round(4).tolist() for name, its in rows.items()}
     return made
 
 
