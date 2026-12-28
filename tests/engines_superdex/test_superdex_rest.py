@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -9,10 +10,11 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "engines"))
+from checks import Thing
 from test_filling import grid
-from test_superdex import CLOTH, FOAM, installed, numbers, scene
+from test_superdex import CLOTH, FOAM, installed, numbers, press, scene
 
-from real2sim.contract import Soft
+from real2sim.contract import Scene, Soft
 from real2sim.engines.superdex import Settings, rest
 from real2sim.softshape import body
 from real2sim.softshape.sewn import sewn
@@ -72,24 +74,28 @@ def drawn(count: int) -> list[dict[str, float]]:
     return [{u.name: u.value(x) for u, x in zip(unknowns, row)} for row in rows]
 
 
-@installed
-def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path: Path) -> None:
-    """A pillow half as wide as a real one, sewn and filled as `softshape` does it. Before the search went on from where it lay, two of these
-    sixteen were lost."""
-    from real2sim.engines.superdex.world import World, _nodes
-
+def sewn_pillow(folder: Path, seconds: float, things: dict[str, Thing]) -> Scene:
+    """`block`, half as wide as a real pillow, sewn and filled as `softshape` does it."""
     shape = sewn((0.254, 0.33), 4.5e-3, (10, 13), 0.08)
     cloth = shape.vertices - [0, 0, shape.vertices[:, 2].min()]
     nodes, cells = body.fill(cloth, shape.faces, 500, radius=0.003, lip=0.35, within=0.002, ridge=cloth[shape.seam])
-    one = scene(
-        tmp_path, 0.3, nodes, cells, {}, soft=Soft("solid", 3e-4, "foam", cover="loose", gathered=0.08),
+    return scene(
+        folder, seconds, nodes, cells, things, soft=Soft("solid", 3e-4, "foam", cover="loose", gathered=0.08),
         cover0={"block": cloth}, cover_faces={"block": shape.faces}, cover_flat={"block": shape.cut},
     )  # fmt: skip
+
+
+@installed
+def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path: Path) -> None:
+    """Before the search went on from where it lay, two of these sixteen were lost."""
+    from real2sim.engines.superdex.world import World, _nodes
+
+    one = sewn_pillow(tmp_path, 0.3, {})
     known = {k: q.value for k, q in numbers(FOAM | CLOTH, 0.4, density=17.0).values.items() if "steel" not in k}
-    sag, settings, loosest = rest.Sag(nodes, cells), Settings(push=2.5), 1.0
+    sag, settings, loosest = rest.Sag(one.soft0["block"], one.cells["block"]), Settings(push=2.5), 1.0
     for row in drawn(16):
         found, low = World.start(one, known | row, settings)
-        assert quantile(sag(found["block"][1] - nodes), 0.95) < 4e-3, row
+        assert quantile(sag(found["block"][1] - one.soft0["block"]), 0.95) < 4e-3, row
         world = World(one, known | row, settings, found, low)
         for _ in range(20):
             world.step(1 / 60)
@@ -98,3 +104,24 @@ def test_every_set_of_the_first_guess_starts_where_it_is_seen_and_stays(tmp_path
         assert quantile(np.concatenate(moved), 0.95) < 5e-4, row
         loosest = min(loosest, row["/objects/block:fluffed_share"])
     assert loosest < 0.03
+
+
+@installed
+def test_eight_iterations_come_close_to_a_converged_run(tmp_path: Path) -> None:
+    """A slab comes down by 6 cm, from one start. With the contact inside as stiff as elsewhere the force was 1.1 N off on average, now 0.2."""
+    from real2sim.engines.superdex.world import World
+
+    pressed, settings = sewn_pillow(tmp_path, 0.6, press(0.1, 0.122)), Settings(push=2.5)
+    known = {
+        k: q.value for k, q in numbers(FOAM | CLOTH, 0.4, density=17.0).values.items() if "steel__support" not in k
+    }
+    values = known | drawn(16)[2]
+    found = World.start(pressed, values, settings)
+    force, cloth = [], []
+    for iterations in (settings.iterations, 40):
+        run = World(pressed, values, dataclasses.replace(settings, iterations=iterations), *found).run()
+        tenths = np.floor((run.t - 0.2) / 0.1 + 1e-9)
+        force.append([run.driver_force["slab"][tenths == k, 2].mean() for k in range(4)])
+        cloth.append(run.cover["block"][-1].astype(float))
+    assert np.abs(np.subtract(*force)).mean() < 0.4
+    assert quantile(cloth[0] - cloth[1], 0.5) < 1e-3

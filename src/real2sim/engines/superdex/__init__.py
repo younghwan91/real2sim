@@ -13,10 +13,12 @@ What this adapter decides:
 - **A tied cover** shares the nodes of the filling's surface. It pulls when it is stretched and hardly pushes: its folds are
   smaller than its triangles.
 - **Contact** is a stiffness per area on points of every triangle of the soft thing against a distance field of the other one. It
-  begins `gap` outside of the surface.
+  begins `gap` outside of the surface. Between a loose cover and its filling it is softer, `inner`: as stiff as elsewhere it kept the
+  solver from coming down, and the force on a weight was up to 5 % off a converged run. Now it is 1 % off (three pillows, 13 mm cloth).
 - **A rope** pulls and turns by the laws of `contract.Rope`, and the hand goes by the plain mean of the pull over 0.1 s.
-- **The start** is found before each run, by steps so long that nothing swings, and kept for candidates with the same numbers: an
-  unloaded shape and a height of the table with which the soft things lie still where they are seen.
+- **The start** is found before each run, and kept for candidates with the same numbers: unloaded shapes and a height of the table with
+  which the soft things lie still where they are seen (`rest.py`). Every search begins at what is seen. One that begins at the rest of
+  another set ends elsewhere, by up to 4 N of 15 on the weight, for a cloth has many ways to lie: a result would hang on the order of runs.
 - **`loss`** is a share of the work of one push. The engine has a damping time, which is 0.1 x loss x the length of the push.
 
 This engine is here for soft things: of a rigid one that moves only the first part of its collision shape touches anything, and
@@ -51,8 +53,10 @@ POSSIBLE = {
 class Settings:
     dt: float = 0.0  # s; 0: one step for each shape that the scene asks for, `Scene.soft_hz`
     iterations: int = 8  # Newton steps at most
+    linear: float = 0.0  # share of the residual that each of them may leave to the linear solver; 0: the engine decides, 0.01 or less
     samples: str = "P1Q6"  # contact points per surface triangle: P1Q3, P1Q6, EXPERIMENTAL_P1Q12
     contact: float = 1e8  # Pa per metre of overlap
+    inner: float = 1e7  # the same between a loose cover and its own filling
     gap: float = 5e-4  # m
     field: float = 0.008  # m, grid of the distance field of a filling under a loose cover
     push: float = 0.0  # s, how long the push lasts that `loss` speaks of; 0: 2.5 on a rope, 0.08 for a thing that falls
