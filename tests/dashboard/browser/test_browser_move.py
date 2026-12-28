@@ -109,6 +109,32 @@ def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callabl
     assert not touched(phone)
 
 
+LANDS = """([x, y]) => {
+  const stage = document.querySelector(".move-stage");
+  stage.setPointerCapture = () => {}; // the browser knows no such finger
+  const finger = (kind, up, more) => new PointerEvent(kind, { pointerId: 7, pointerType: "touch", clientX: x, clientY: y - up, ...more });
+  stage.dispatchEvent(finger("pointerdown", 0));
+  const first = finger("pointermove", 20);
+  window.scrolls = (heard) => {
+    if (heard === "one") stage.dispatchEvent(first);
+    if (heard === "several") stage.dispatchEvent(finger("pointermove", 90, { coalescedEvents: [first] }));
+    stage.dispatchEvent(finger("pointercancel", 0));
+  };
+}"""
+
+
+def test_what_a_slow_page_took_from_a_finger_that_scrolls_it_puts_back(
+    phone: Page, live: Callable[[Page], Locator]
+) -> None:
+    stage = live(phone)
+    for heard in ("nothing", "one", "several"):  # of the movements that were made before the page took the thing
+        phone.evaluate(LANDS, at(stage, *GREEN))
+        look.until(phone, CAN_UNDO)
+        phone.evaluate("(heard) => window.scrolls(heard)", heard)
+        look.until(phone, f"() => !({CAN_UNDO})()")
+        assert not phone.locator(".move-stage.held, .move-grip").locator("visible=true").count(), heard
+
+
 def test_a_finger_takes_a_thing_sideways_or_after_a_rest(phone: Page, live: Callable[[Page], Locator]) -> None:
     stage = live(phone)
     look.swipe(phone, stage, across=60)
