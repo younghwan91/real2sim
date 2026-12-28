@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from test_car_surface import sheet
 
-from real2sim.car.look import skin
+from real2sim.car.look import outside
 from real2sim.car.look.modules import skin as module
-from real2sim.contract import Part, Structure, call
+from real2sim.contract import Axle, Part, Structure, call
 
 
 @pytest.fixture(scope="module")
@@ -88,10 +88,55 @@ def test_what_nobody_knows_is_refused(car, tmp_path):
         made(car, tmp_path, pieces=[{"kind": "spoiler"}])
     with pytest.raises(Refused, match="beside"):
         made(car, tmp_path, pieces=[{"kind": "handle", "side": "right", "start": [3.0, 0.7], "end": [3.2, 0.7]}])
-    assert skin.SIDES.keys() == {"right", "left", "top", "front", "rear"}
+    assert outside.SIDES.keys() == {"right", "left", "top", "front", "rear"}
 
 
 def test_parts_that_were_sprayed_for_the_test_wear_that_colour(car, tmp_path):
     out = made(car, tmp_path, sprayed=[{"color": "white", "parts": ["flo+r"]}])
     assert "spray_white" in out.groups and "floor" not in out.groups
     assert "paint" not in made(car, tmp_path, left_out=[p.name for p in car.parts if p.look == "paint"]).groups
+
+
+def solid_wheel():
+    """The face of a wheel on the right side as rings of elements around an axle, and a pane in two sheets above it."""
+    turn, radius = np.arange(60) * 2 * np.pi / 60, np.linspace(0.03, 0.18, 11)
+    r, a = np.meshgrid(radius, turn, indexing="ij")
+    nodes = np.stack([1 + r * np.cos(a), np.full(r.shape, -0.8), 0.3 + r * np.sin(a)], -1).reshape(-1, 3)
+    k, j = (x.ravel() for x in np.meshgrid(np.arange(10), np.arange(60), indexing="ij"))
+    shells = np.stack([k * 60 + j, k * 60 + 60 + j, k * 60 + 60 + (j + 1) % 60, k * 60 + (j + 1) % 60], 1)
+    flat, faces = sheet(lambda x, y: 0 * x, across=8, along=8)
+    panes = [flat + [0, 0, 1.0], flat + [0, 0, 1.002]]
+    x = np.concatenate([nodes, *panes]).astype(np.float32)
+    all_ = np.concatenate([shells, faces + len(nodes), faces + len(nodes) + len(flat)])
+    part = np.repeat([0, 1, 2], [len(shells), len(faces), len(faces)])
+    named = [("tirefrontriminnerright", "wheel"), ("windshield", "glass"), ("windshield-midlayer", "glass")]
+    return Structure(nodes=x, node_ids=np.arange(len(x)), shells=all_.astype(np.int32), shell_part=part.astype(np.int32),
+                     solids=np.zeros((0, 8), np.int32), solid_part=np.zeros(0, np.int32), axles=[Axle([0], [1.0, 0.0, 0.3])],
+                     parts=[Part(i + 1, n, look, True, 0.002, 7800.0, None, 1.0) for i, (n, look) in enumerate(named)],
+                     source={"title": "a wheel and a pane"})  # fmt: skip
+
+
+def test_a_steel_wheel_gets_its_holes_and_nuts(tmp_path):
+    car = solid_wheel()
+    plain = made(car, tmp_path)
+    out = made(car, tmp_path, wheels=[{"part": "tirefrontriminnerright", "holes": 10.0, "nuts": 0.0}])
+
+    def rim(skin):
+        corners = skin.rest[skin.faces[skin.group == skin.groups.index("rim")]].astype(float)
+        area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1).sum() / 2
+        return area, corners.reshape(-1, 3)
+
+    (before, _), (after, x) = rim(plain), rim(out)
+    assert abs((before - after) / (16 * np.pi * 0.0135**2) - 1) < 0.07
+    middle = np.array([1 + 0.147 * np.cos(np.radians(10)), -0.8, 0.3 + 0.147 * np.sin(np.radians(10))])
+    assert np.linalg.norm(x - middle, axis=1).min() > 0.0125
+    nuts = out.rest[out.stiff == 0]
+    assert out.stiff.max() == 0 and nuts[:, 1].min() < -0.815
+    assert out.uv[out.faces[out.group == out.groups.index("rim")]].max() < 0.5
+
+
+def test_the_sheet_that_holds_shows_the_cracks_of_the_one_in_front(tmp_path):
+    car = solid_wheel()
+    out = made(car, tmp_path)
+    pane = out.element[np.isin(out.group, [k for k, g in enumerate(out.groups) if g in ("window_front", "frit")])]
+    assert (car.shell_part[pane] == 1).all() and len(np.unique(pane)) == (car.shell_part == 1).sum()
