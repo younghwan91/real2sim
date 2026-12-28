@@ -8,7 +8,7 @@ import crash_toys
 import numpy as np
 import pytest
 
-from real2sim.contract import Refused
+from real2sim.contract import Refused, geom
 from real2sim.crash.camera import ground, solve
 from real2sim.crash.camera.film import Film, Marks, hall_moves, pieces, seek
 from real2sim.crash.camera.fit import KIND, PIECE, Evidence, Fit
@@ -183,6 +183,49 @@ def test_a_result_that_hangs_together_is_trusted_and_a_strange_one_is_not() -> N
     ):
         said = solve.doubts(replace(found, **strange))
         assert len(said) == 1 and word in said[0], said
+
+
+def test_a_place_that_is_only_guessed_may_be_farther_off_than_a_measured_one() -> None:
+    true = view()
+    v = np.array([true["x"] + STANDS.from_wall, 0, 0, 0, 0, 0.0])
+    off = replace(
+        STANDS, from_wall=1.3, beside=-true["y"] + 0.3, above=true["z"] - FLOOR.at(true["x"], true["y"]) - 0.3
+    )
+    wall = ground.Wall(v, np.empty((0, 2)), np.empty(0, int), 0.3, 1.004)
+    its, body = certain(true.but(aside=0.0)), body_of(crash_toys.car())
+    found = solve.Found(off, PLATE, body, its, [], FLOOR, wall, 0.006, (0.0, 0.002), 0.002, {"wall": 2e-4}, 0.04)
+    assert len(solve.doubts(found)) == 3
+    assert solve.doubts(replace(found, stands=replace(off, sigma=0.3))) == []
+
+
+def test_at_the_touch_the_model_lies_against_the_wall_even_when_the_real_car_is_a_little_longer() -> None:
+    car, its, v, longer = (
+        crash_toys.car(),
+        view().but(roll=0.0, pitch=0.0, yaw=0.0),
+        np.array([0.5, 0, 0.01, 0, 0, 0]),
+        0.004,
+    )
+    after = (PLATE.gap(FLOOR, v, car.nodes) - longer) / its["speed"]
+    wall = ground.Wall(v, np.empty((0, 2)), np.empty(0, int), 0.3, 1.0)
+    axles = [ground.Axle(0.0, 0.0, 0.0, -0.8, 0.3)] * len(car.axles)
+    found = solve.Found(
+        STANDS,
+        PLATE,
+        body_of(car),
+        certain(its),
+        axles,
+        FLOOR,
+        wall,
+        0.006,
+        (longer, 0.002),
+        after,
+        {"wall": 2e-4},
+        0.04,
+    )
+    want = {"end_s": 0.1, "load": [], "friction": 0.6, "wall": {"depth": 0.5}, "change": {}}
+    told = solve.impact(found, np.arange(40) / 1000, 18, want)
+    before_the_face = geom.transform(geom.invert(np.array(told.obstacle.T_world)), told.before(car, 0.0))
+    assert before_the_face[:, 0].max() == pytest.approx(0.0, abs=1e-4)
 
 
 def test_a_strict_run_takes_no_result_that_doubts_itself() -> None:

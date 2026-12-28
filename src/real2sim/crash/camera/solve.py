@@ -18,6 +18,8 @@ from .view import NAMES, View, looking
 SETTLED = 0.1  # px, the car's median step from round to round
 ROUNDS = 8
 STILL = 0.3  # px, by how much the hall may move
+AHEAD = 0.3  # m; how far before the wall a camera may stand from where it was measured, at least: its housing is long
+TOUCH = 0.0007  # s; the touch has to be known as well as this, `touch_sigma_s` of evaluate/gates-crash.toml
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ def known(stands: Stands, size: tuple[int, int], front: float, under: Floor | No
     return {
         "f": (stands.f_px, stands.f_px / 6), "cx": (size[0] / 2, centre), "cy": (size[1] / 2, centre), "k1": (0, 0.3), "k2": (0, 0.15),
         "turn_x": (0, 1), "turn_y": (0, 1), "turn_z": (0, 1),
-        "x": (x, 0.3), "y": (-stands.beside, stands.sigma),
+        "x": (x, max(AHEAD, stands.sigma)), "y": (-stands.beside, stands.sigma),
         "z": (stands.above + (under.at(x, -stands.beside) if under else 0.02), stands.sigma),
         "speed": (15, 15), "aside": (np.tan(stands.askew), 0.003), "down": (0, 0.03), "roll": (0, 0.02), "pitch": (0, 0.02), "yaw": (0, 0.02),
     }  # fmt: skip
@@ -187,13 +189,15 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
 
 
 def _face(found: Found) -> np.ndarray:
-    """(4, 4) the wall's own frame in the world: on the floor in the middle of its face, +x into it, +z up along it."""
+    """(4, 4) the wall's own frame in the world: on the floor in the middle of its face, +x into it, +z up along it. The face is moved towards
+    the car by as much as the film has the car's front ahead of its model, so that the model meets it when the real car does."""
     ahead, left, *_ = found.wall.values
     side, up = found.plate.turned(found.floor, found.wall.values)
     u, _, v = np.linalg.svd(np.stack([np.cross(side, up), side, up], 1))
     T, to_world = np.eye(4), found.T_world_car
     T[:3, :3] = to_world[:3, :3] @ u @ v
-    T[:3, 3] = geom.transform(to_world, np.array([ahead, left, found.floor.at(ahead, left)]))
+    foot = np.array([ahead, left, found.floor.at(ahead, left)]) - found.front[0] * found.floor.way
+    T[:3, 3] = geom.transform(to_world, foot)
     return T
 
 
@@ -210,7 +214,7 @@ def doubts(found: Found) -> list[str]:
         said.append(f"the wall's lower edge is {1000 * raised:+.0f} mm from where it was measured")
     if abs(found.floor.level) > 0.015:
         said.append(f"the car leans by {1000 * found.floor.level:+.0f} mrad")
-    if abs(off := found.wall.values[0] - view["x"] - stands.from_wall) > 0.15:
+    if abs(off := found.wall.values[0] - view["x"] - stands.from_wall) > max(AHEAD / 2, 3 * stands.sigma):
         said.append(f"the camera stands {off:+.2f} m farther from the wall than was measured")
     for name in ("cx", "cy", "y", "z", "aside", "roll", "pitch", "yaw"):
         value, usual = before[name]
@@ -220,7 +224,7 @@ def doubts(found: Found) -> list[str]:
         said.append("nothing on the paint could be followed: the speed comes from the car's own lines alone")
     if fit.lines_px > 1.5:
         said.append(f"the car's lines are off by {fit.lines_px:.1f} px")
-    if (sigma := float(np.linalg.norm(list(found.touch_sigma.values())))) > 0.0005:
+    if (sigma := float(np.linalg.norm(list(found.touch_sigma.values())))) > TOUCH:
         said.append(f"the touch is known to {1000 * sigma:.2f} ms only")
     return said
 
