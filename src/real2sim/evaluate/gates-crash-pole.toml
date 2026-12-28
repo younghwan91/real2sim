@@ -126,3 +126,22 @@ how = "by how much the front edge of the left front door has come nearer to the 
 guess = "it stays where it is. Against the wall of test 5677 it moved by 6 and 5 mm"
 expect = "breaks"
 source = "as above"
+
+# === ADDED BEHIND WHAT IS FROZEN ================================================================================================================
+# No line above and no limit is changed by it.
+#
+# PICTURE 1 OF THE FILM FROM ABOVE was opened on 28 December 2026 at 18:18 by the lead, out of the first million bytes of v07145C006.wmv. Its caption says
+# "Frame-0050" and names no day. It was read off by whoever wrote this file, on that day at 18:46, before any course of this test was computed:
+#   the turn of the car    6.8 degrees, sigma 0.3. The record's 7 stands
+#   the place of the pole  its middle passes the front axle 580 mm to the left of the car's middle, sigma 15 mm, and the front end 680 mm. The set-up above says 615
+#                          and 715. So the pole does not pass 2 cm outside of the front end of the rail: it meets the outermost 1 to 2 cm of it, give or take 1.5
+# By the rule above the picture counts, and the engine is told 580 mm at the front axle and 7 degrees.
+#   How it was read. The camera is that of test 7144, to the pixel. In that test's film the car goes at a known speed until the touch, on a platform with a
+# straight edge, towards the same upright pole, which gives the camera's height, tilt and lens. With them the bonnet, the roof and the outermost line of the
+# left side of the car model were laid over picture 1, where they lie within 2 pixels of 4 mm. The pole's place was taken from its outlines and from the slot in the
+# floor in which it stands, which differ by 13 mm. Left out one after the other, none of the things that were measured moves the place by more than 15 mm, but for the
+# side of the car: without it, 580 becomes 550. The same reading puts the pole of test 7144 within 1 cm of where the set-up above has it.
+
+[opened]
+pole_left_mm = [580, 15]                # of the car's middle, at its front axle, and one sigma
+turned_deg = [7.0, 0.3]                 # the car against its way, its nose to its own right
