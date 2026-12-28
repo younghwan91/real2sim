@@ -44,7 +44,7 @@ use = "things.shapes"
 inputs = { clip = "film", masks = "masks", first = false, models = false, seen = false }
 params = { focal_px = "$focal_px", known = "$known", still = "$still", rest = "$rest" }
 
-[steps.look] # every thing in every frame: two balls through 160 frames are two minutes of four cores
+[steps.look] # every thing in every frame: two balls through 160 frames are half a minute of two cores
 use = "things.track"
 inputs = { clip = "film", masks = "masks", camera = "still", assets = "still", poses = "still" }
 runtime = { where = "modal", cpu = 4 }
