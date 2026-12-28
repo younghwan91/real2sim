@@ -70,11 +70,11 @@ def test_the_mask_tells_an_edge_in_the_shade(film, truth_slide_bounce):
     assert abs(beside) < 0.08 and light > 0.2
 
 
-@pytest.mark.parametrize("frame", [3, 4, 5, 6])
+@pytest.mark.parametrize("frame", range(7))
 def test_an_edge_is_an_outline_even_if_a_crease_lies_beside_it(film, truth_slide_bounce, frame):
-    """The box passes the middle of the picture, where its sides are seen from their edge."""
+    """The box passes the middle of the picture, where its sides are seen from their edge, and its upright edges and corners are smeared."""
     pixel, far = _off(film, truth_slide_bounce, "box", frame, _found(film, truth_slide_bounce, "box", frame))
-    assert np.abs(pixel).max() < 0.5 and abs(far) < 0.01
+    assert np.abs(pixel).max() < 0.35 and abs(far) < 0.01
 
 
 def test_a_thing_that_seems_to_stand_too_far_to_one_side_is_brought_back(film, truth_slide_bounce):

@@ -38,6 +38,8 @@ MASK_SIGMA = 1.5  # px: how far a whole piece of a mask's outline may be off
 MASK_REACH = 10.0  # px: a mask has one edge only, so it may be far away
 # px: an edge of the picture is looked for so far from the mask's outline, and then again from where it was found
 BESIDE_MASK = 3.0, 2.0
+FAINT = 4.0  # px of smear across it, beyond which a crease is not trusted
+ROUND = 1.0  # rad, by which an outline turns over the length of its smear: what turns by more is a corner
 # Share of the step from one side to the other that lies within 1 px of an edge. Shade that runs out has 0.4, and is taken for an edge 0.7 px too
 # far in
 SHARP = 0.55
@@ -170,11 +172,9 @@ class Seen:
 
 def fit(film: Film, i: str, shape: Look, f: int, pose: Pose, speed: np.ndarray, *, paint: Paint | None = None,
         reach: Iterable[float] = (4.0, 2.5, 2.5), steps: int = 2, free: np.ndarray | None = None,
-        by: By = "picture", prior: Callable[[Pose], tuple[np.ndarray, np.ndarray]] | None = None,
-        change: np.ndarray | None = None) -> Seen:  # fmt: skip
+        by: By = "picture", change: np.ndarray | None = None) -> Seen:  # fmt: skip
     """The pose of thing i in frame f, from one that is right within some px. `free` (6, M): the directions in which it may
-    change; None: all. `prior`: what is known besides the picture, at a pose, as (information, information @ wanted change);
-    it is no part of `Seen.info`. `change`: m/s^2 and rad/s^2, of the speed while the picture is read."""
+    change; None: all. `change`: m/s^2 and rad/s^2, of the speed while the picture is read."""
     free = np.eye(6) if free is None else free
     reach = tuple(reach)
     for distance in reach:
@@ -183,11 +183,7 @@ def fit(film: Film, i: str, shape: Look, f: int, pose: Pose, speed: np.ndarray, 
             if seen.system is None:
                 break
             rows, residual, weight = seen.system
-            pull = None
-            if prior is not None:
-                known, toward = prior(pose)
-                pull = free.T @ known @ free, np.linalg.lstsq(free.T @ known @ free, free.T @ toward, rcond=None)[0]
-            delta, _ = solve(rows @ free, residual, weight, prior=pull)
+            delta, _ = solve(rows @ free, residual, weight)
             pose = moved(*pose, free @ delta)
             if np.abs(free @ delta).max() < STILL:
                 break
@@ -227,13 +223,15 @@ def look(
     change: np.ndarray | None = None,
 ) -> Sight:
     """Where the lines of thing i are in frame f, within `reach` px of where they are drawn for this pose."""
-    lines = _in_time(film, shape.lines(film.camera, *pose), pose, speed, change)
+    lines, vague = _in_time(film, shape.lines(film.camera, *pose), pose, speed, change)
     # Only the light alone takes a crease beside the outline for the outline
     alone = (lines.room > 1.5 * reach) | (~lines.crease & (by != "picture"))
-    lines = lines[~_covered(film, i, f, lines, by) & alone]
+    shown = ~_covered(film, i, f, lines, by) & alone
+    lines, vague = lines[shown], vague[shown]
     if not len(lines):
         return Sight(lines, Found(np.zeros(0), np.zeros(0), np.zeros((0, 3)), np.zeros(0)), np.zeros(0), np.nan, None)
     found = _edges(film, i, f, lines, reach, by)
+    found.doubt = np.maximum(found.doubt, MASK_SIGMA * vague)
     own, certain = pose_rows(film.camera, lines, *pose), weights(lines, found)
     certain = certain * _fair(_left_over(own, found.offset, certain) if by == "both" else found.offset)
     rows, residual, weight = [own], [-found.offset], [certain]
@@ -348,11 +346,15 @@ def _flow(film: Film, local: np.ndarray, pose: Pose, speed: np.ndarray) -> np.nd
     return np.stack([(slopes(film.camera, arm + pose[0], n) * velocity).sum(1) for n in across], -1)
 
 
-def _in_time(film: Film, lines: Lines, pose: Pose, speed: np.ndarray, change: np.ndarray | None) -> Lines:
+def _in_time(
+    film: Film, lines: Lines, pose: Pose, speed: np.ndarray, change: np.ndarray | None
+) -> tuple[Lines, np.ndarray]:
     """The samples where they are seen: each at the time at which its row was read, and halfway through its smear. What is straight has its
-    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower."""
+    middle there. What is round and goes along itself covers the places at its rim for a moment only and looks narrower. What bends more sharply
+    than its smear is long, like the corner of a box, is hardly found in it, nor is a crease among the pattern beside it: those come second,
+    (N,) bool."""
     if not len(lines) or not (np.any(speed) or change is not None):
-        return lines
+        return lines, np.zeros(len(lines), bool)
     flow = _flow(film, lines.local, pose, speed)
     bow = 0.0 if change is None else _flow(film, lines.local, pose, change)
     pixel = lines.pixel
@@ -360,10 +362,13 @@ def _in_time(film: Film, lines: Lines, pose: Pose, speed: np.ndarray, change: np
         late = film.late(pixel)[:, None]
         pixel = lines.pixel + flow * late + bow * late**2 / 2
     across = (flow * lines.normal).sum(1)
-    along = (flow**2).sum(1) - across**2
-    open_ = np.linspace(-0.5, 0.5, 9) * (film.clip.exposure_s or 0.0)
-    rim = across[:, None] * open_ - (lines.bend * along)[:, None] * open_**2 / 2
-    return replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal)
+    along = np.maximum((flow**2).sum(1) - across**2, 0)
+    exposure = film.clip.exposure_s or 0.0
+    corner = np.abs(lines.bend) * np.sqrt(along) * exposure > ROUND
+    bend, faint = np.where(corner, 0, lines.bend), lines.crease & (np.abs(across) * exposure > FAINT)
+    open_ = np.linspace(-0.5, 0.5, 9) * exposure
+    rim = across[:, None] * open_ - (bend * along)[:, None] * open_**2 / 2
+    return replace(lines, pixel=pixel + np.median(rim, 1)[:, None] * lines.normal), corner | faint
 
 
 def _covered(film: Film, i: str, f: int, lines: Lines, by: By) -> np.ndarray:
