@@ -1,10 +1,21 @@
-# The steps of the domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
+# The domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
 #
-# Only what belongs to the clip is said here; modules, inputs and objects are those of domino.toml. It needs a Modal account, and it has not
-# run since the last stand-ins gave way to modules. offline.toml puts stand-ins that hand on the truth in the place of whatever needs an
+# Things, steps and scores are those of domino-score.toml; only what belongs to the drawn clip is said here. It needs a Modal account, and it has
+# not run since the last stand-ins gave way to modules. offline.toml puts stand-ins that hand on the truth in the place of whatever needs an
 # account or a graphics card; tests/e2e runs that one and compares what every step made with the truth.
 
-extends = "domino.toml"
+extends = "domino-score.toml"
+
+[facts] # the stick arrives in frame 9, and all lies still from 54 on
+exposure_s = 0.015
+readout_s = 0.030
+still = [0, 8]
+driver = [0, 8]
+rest = [54, 60]
+wall = false
+event = [8, 48]
+sheet = [8, 10, 12, 14, 17, 20, 30, 59]
+credit = "Not a real video: a drawn film whose truth is known"
 
 [steps.truth]
 use = "synth.film"
@@ -12,27 +23,11 @@ use = "synth.film"
 [steps.film]
 inputs = { clip = "truth" }
 
-[steps.register]
-params = { still = [0, 8], driver = [0, 8], rest = [54, 60], wall = false } # the stick arrives at frame 9, all rests from 54 on
-
-[steps.track]
-params = { still = [0, 8], driver = [0, 8], rest = [54, 60], exposure_s = 0.015, readout_s = 0.030 }
-
-[steps.scene]
-params = { driver_frames = [0, 8] }
-
 [steps.dress] # no tape holds this stick
 use = false
 
 [steps.light]
 inputs = { assets = "register" }
-params = { still = [[0, 8], [54, 60]] }
-
-[steps.compare]
-params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59], event = [8, 48], credit = "Not a real video: a drawn film whose truth is known" }
-
-[steps.audit]
-params = { driver_frames = [0, 8] }
 
 # ---- the second take, held out: predicted from its first 0.3 s ----
 # Take 6, because its end does not hang on a hair. In take 1 purple falls flat or stays leaning on blue when the blocks start a
@@ -45,12 +40,6 @@ params = { take = 6 }
 [steps.start2]
 inputs = { clip = "truth2" }
 params = { duration_s = 0.3 }
-
-[steps.place2]
-params = { still = [0, 8], driver = [0, 8] }
-
-[steps.scene2]
-params = { driver_frames = [0, 8] }
 
 # ---- its score: from here on the whole take, for the evaluation alone. These steps move to domino-exam.toml ----
 

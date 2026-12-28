@@ -1,0 +1,51 @@
+# How close the film of the pillow is, line by line.
+#
+#     r2s run pillow-score
+#
+# The lines were frozen twice, because the first ones took the band for a stiff strap. Both stay in force, and a result shows both. `bends` asks
+# the engine for up to nine more runs, with another hand and with wrong numbers that have to break something, and `audit` for two. One after
+# the other on one core that lasts an hour and more.
+
+extends = "pillow.toml"
+
+[steps.bends_first] # outline, piping, places and depth against the clip
+use = "evaluate.bends"
+inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape", tracks = "tied", scene = "scene", params = "fit.params", left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+params = { file = "gates-weight-on-pillow.toml", engine = "superdex" }
+runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 7200 }
+
+[steps.bends]
+use = "evaluate.bends"
+inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape", tracks = "tied", scene = "scene", params = "fit.params", left_clip = false, left_camera = false, right_clip = false, right_camera = false }
+params = { file = "gates-weight-on-pillow-2.toml", engine = "superdex" }
+runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 7200 }
+
+[steps.cloth] # light, folds, what comes into view and shadows: 15 lines, alike in both versions
+use = "evaluate.cloth"
+inputs = { rollout = "roll", clip = "film", frames = "frames", masks = "masks", poses = "follow", camera = "shape", assets = "shape", scene = "scene" }
+runtime = { where = "modal", cpu = 2 }
+
+[steps.speed] # with the first guess, as for the domino
+use = "evaluate.speed"
+inputs = { scene = "scene", params = "prior" }
+params = { engine = "superdex", repeats = 1 }
+runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 3600 }
+
+[steps.audit]
+use = "evaluate.audit"
+inputs = { scene = "scene", params = "fit.params", rollout = "roll", camera = "shape", assets = "shape", poses = "follow", clip = "film", masks = "masks", frames = "frames", appearance = "skin", dressed = "light" }
+params = { engine = "superdex", rope_frames = ["$lowers_from", "$lowers_to"], fit_until = "$fit_until", declared = ["the frame of the first contact, 88.5: the height of the crest under the foot", "the pillow's top before the weight, 7 mm lower than frame 0 lets one guess: the fit on frames up to 130", "the band's share of the weight, from its width in all frames"] }
+runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 8, timeout_s = 3600 }
+
+[steps.first]
+use = "evaluate.summary"
+inputs = { bends = "bends_first", speed = "speed", look = "cloth", physics = false, audit = false, compare = false, earlier = false }
+params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354" }
+
+[steps.lines]
+use = "evaluate.summary"
+inputs = { bends = "bends", speed = "speed", look = "cloth", compare = "compare", earlier = "first", physics = false, audit = false }
+params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b" }
+
+[results]
+report = "lines"

@@ -31,7 +31,7 @@ inputs = { poses = "truth" }
 [steps.place2]
 use = "synth.place"
 inputs = { poses = "truth2" }
-params = { frames = [0, 8] }
+params = { frames = "$driver" }
 
 [steps.fit]
 use = "synth.fit"
