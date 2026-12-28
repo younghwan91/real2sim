@@ -139,7 +139,7 @@ def test_colours_and_sizes_stand_in_the_tokens_alone():
     assert not re.search(r"#[0-9a-f]{3,8}\b|rgb\(", sheet.replace(ramp, ""))
     used = set(re.findall(r"var\((--[\w-]+)", sheet))
     known = set(re.findall(r"^\s+(--[\w-]+):", libraries.TOKENS.read_text() + sheet, re.MULTILINE))
-    assert used - known == {"--at", "--share"}  # these two the page sets itself
+    assert used - known == {"--at", "--share", "--aspect"}  # these the page sets itself
 
 
 def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_path, monkeypatch):
@@ -195,7 +195,7 @@ def test_the_film_is_straightened_and_keeps_its_clock(tmp_path, crash):
     )
     impact: Impact = crash(15.0)[0]
     impact.touch_s = impact.speed.__class__(0.004, "s", 0.0, 0.0, 1.0, "measured", "a test")
-    said = film.write(tmp_path, clip, camera, impact)
+    said = film.write(tmp_path, "film", clip, camera, impact)
     assert said["t"][0] == -0.004 and len(said["t"]) == 12
     assert media.probe(tmp_path / said["file"])["n_frames"] == 12
     assert said["K"][0][0] == pytest.approx(100.0 * said["size"][0] / wide)

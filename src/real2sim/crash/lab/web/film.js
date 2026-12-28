@@ -38,7 +38,7 @@ export function Film({ film }) {
     };
   }, []);
   return html`
-    <figure class="lab-film" style=${`--share: ${share}`}>
+    <figure class="lab-film" style=${`--share: ${share}; --aspect: ${film.size[0] / film.size[1]}`}>
       <video ref=${video} muted playsinline preload="auto" aria-label=${t("real")}></video>
       <figcaption class="stage-tag">${t("real")}</figcaption>
       <span class="stage-tag lab-ours">${t(known())}</span>

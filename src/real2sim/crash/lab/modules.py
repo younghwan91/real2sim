@@ -134,9 +134,18 @@ def rehearse(job: Job) -> None:
 
 @module(
     "crash.lab.export",
-    inputs={"structure": Structure, "library": Library, "plan": Plan, "clip": Clip, "camera": Camera, "impact": Impact},
+    inputs={
+        "structure": Structure,
+        "library": Library,
+        "plan": Plan,
+        "clip": Clip,
+        "camera": Camera,
+        "impact": Impact,
+        "clip_below": Clip,
+        "camera_below": Camera,  # a second film, through a floor of glass; both began at the same moment
+    },
     outputs={"page": Page},
-    optional=("clip", "camera", "impact"),
+    optional=("clip", "camera", "impact", "clip_below", "camera_below"),
     params={
         "film": "5677",  # the number of the real crash that the clip shows
         "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
@@ -165,10 +174,10 @@ def export(job: Job) -> None:
     ]
     library = job.load("library")
     about = {"tests": tests, "credit": _credit(want["credit"], library.runs), "other": want["other"]}
-    if clip := job.load("clip"):
-        about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
-            "test": want["film"]
-        }
+    for name, which in (("film", ""), ("film_below", "_below")):
+        if clip := job.load(f"clip{which}"):
+            about[name] = film.write(folder / "data", name, clip, job.load(f"camera{which}"), job.load("impact"))
+            about[name]["test"] = want["film"]
     said = page.write(folder, job.load("structure"), library, about)
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])

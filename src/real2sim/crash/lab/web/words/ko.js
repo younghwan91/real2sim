@@ -19,6 +19,7 @@ export default {
   above: "위",
   below: "아래",
   film: "영상",
+  film_below: "아래 영상",
 
   pushed: "찌그러진 깊이",
   hardest: "가장 센 충격",

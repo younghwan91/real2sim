@@ -4,7 +4,7 @@
     patches-<piece>.bin      vertices at rest, faces, and how the knots of each patch move them, see patches.py
     run-<run>-<piece>.bin    the knots of one run at the rows of its digest, and the faces that it loses
     runs.bin                 for every run its rows: time, way and place of the cabin; and its curves over time
-    film.mp4, film.jpg       the real film, and one picture of it, see film.py
+    film.mp4, film.jpg       the real film, and one picture of it, see film.py; `film_below` the one through the floor
 
 The outside of the car is the first piece, so that something is to be seen before the rest has come. The programs lie beside `data/`, and what others
 wrote for them under `lib/`, so that the folder is whole.

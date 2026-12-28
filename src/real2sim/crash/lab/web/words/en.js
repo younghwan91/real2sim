@@ -19,6 +19,7 @@ export default {
   above: "Above",
   below: "Below",
   film: "Film",
+  film_below: "Film from below",
 
   pushed: "pushed in",
   hardest: "hardest moment",

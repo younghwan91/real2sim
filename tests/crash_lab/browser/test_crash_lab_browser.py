@@ -46,7 +46,7 @@ def filmed(folder: Path, impact: Impact) -> dict:
     camera = Camera((96, 64), lens, beside, clip.t[:5], scale_anchor="a test", metric=True)
     touch = Quantity(0.004, "s", 0.0, 0.0, 1.0, "measured", "a test")
     (folder / "data").mkdir()
-    return film.write(folder / "data", clip, camera, replace(impact, touch_s=touch)) | {"test": "15.0"}
+    return film.write(folder / "data", "film", clip, camera, replace(impact, touch_s=touch)) | {"test": "15.0"}
 
 
 @pytest.fixture(scope="module")

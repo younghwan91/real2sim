@@ -19,7 +19,8 @@ CRF = 27
 STILL_S, STILL_WIDTH = 0.06, 320  # the picture that stands for the film: the front is folded up
 
 
-def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str, Any]:
+def write(folder: Path, name: str, clip: Clip, camera: Camera, impact: Impact) -> dict[str, Any]:
+    """`impact` has the first touch on the clock of the clip."""
     import cv2
 
     wide, high = camera.size
@@ -31,17 +32,17 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
         media.write_video(Path(scratch) / "whole.mp4", straight, SHOWN_HZ, crf=10)
         subprocess.run([
             "ffmpeg", "-v", "error", "-y", "-i", f"{scratch}/whole.mp4", "-c:v", "libx264", "-preset", "slow",
-            "-crf", str(CRF), "-g", str(KEY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / "film.mp4"),
+            "-crf", str(CRF), "-g", str(KEY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / f"{name}.mp4"),
         ], check=True)  # fmt: skip
     since, to_page = impact.since(clip.t), geom.invert(level(impact))
     still = straight[int(np.argmin(np.abs(since - STILL_S)))]
     media.write_image(
-        folder / "film.jpg",
+        folder / f"{name}.jpg",
         cv2.resize(still, (STILL_WIDTH, round(STILL_WIDTH * size[1] / size[0])), interpolation=cv2.INTER_AREA),
     )
     return {
-        "file": "film.mp4",
-        "still": "film.jpg",
+        "file": f"{name}.mp4",
+        "still": f"{name}.jpg",
         "size": list(size),
         "shown_hz": SHOWN_HZ,
         "t": [round(float(t), 5) for t in since],

@@ -391,8 +391,8 @@ a.note {
 .lab-film {
   position: absolute;
   inset: 0;
-  width: min(100cqw, 150cqh);
-  aspect-ratio: 3 / 2;
+  width: min(100cqw, 100cqh * var(--aspect));
+  aspect-ratio: var(--aspect);
   margin: auto;
   container-type: size;
   pointer-events: none;

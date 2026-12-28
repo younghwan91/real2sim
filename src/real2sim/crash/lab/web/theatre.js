@@ -12,6 +12,9 @@ import { about, bent, come, crash, cut, from_left, known, open, peel, setting, t
 
 const TURN = 0.12; // rad for a press of a key
 const PLACES = ["corner", "side", "front", "above", "below"];
+const FILMS = ["film", "film_below"];
+/** The film through whose camera one looks, if one does. */
+const filmed = () => (FILMS.includes(view.value) && about.value?.[view.value]) || null;
 
 export function Theatre() {
   const place = useRef(/** @type {any} */ (null));
@@ -31,13 +34,12 @@ export function Theatre() {
     act(open.value.orbit);
     view.value = "";
   };
-  const film = about.value?.film;
-  const places = [...PLACES, ...(film ? ["film"] : [])].map((name) => ({ value: name, say: t(name) }));
-  const beside = view.value === "film" && film;
+  const places = [...PLACES, ...FILMS.filter((name) => about.value?.[name])].map((name) => ({ value: name, say: t(name) }));
+  const beside = filmed();
   return html`
     <div class=${`stage lab-stage${beside ? " beside" : ""}${known() === "unknown" ? " unknown" : ""}`}>
       <div ref=${place} class="lab-car" tabindex="0" role="group" aria-label=${t("stage")} onKeyDown=${key}><canvas></canvas></div>
-      ${beside && html`<${Film} film=${film} />`}
+      ${beside && html`<${Film} key=${view.value} film=${beside} />`}
       <${Numbers} />
       ${bent.value && html`<${Scale} />`}
       <${Sentence} />
@@ -88,7 +90,7 @@ function look() {
   const stage = open.value;
   if (!stage) return;
   stage.orbit.taken = () => (view.value = "");
-  stage.film = view.value === "film" ? about.value.film : null;
+  stage.film = filmed();
   const to = LOOKS[view.value];
   if (to) stage.orbit.go(from_left.value ? { ...to, around: -to.around } : to, matchMedia("(prefers-reduced-motion: reduce)").matches);
   else stage.ask();
