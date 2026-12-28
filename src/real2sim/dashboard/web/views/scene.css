@@ -33,6 +33,11 @@
   grid-area: beside;
 }
 
+.scene-foot {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
 @media (max-width: 60rem) {
   .scene {
     grid-template: "stage" auto "under" auto "beside" auto / minmax(0, 1fr);

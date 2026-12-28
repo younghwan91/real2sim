@@ -40,11 +40,11 @@ def build() -> ASGIApp:
         await asyncio.to_thread(tries.close)
 
     routes = [
-        *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
         Route("/ui", _page(token, "ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
+        Route("/{address:path}", page),  # which view it is the page itself knows, and also when there is none
     ]
     app = Starlette(
         routes=routes,

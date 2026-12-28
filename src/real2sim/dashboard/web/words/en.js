@@ -67,6 +67,8 @@ export default {
     compare: "Compare",
     move: "Move",
     lab: "Try out",
+    reading: "Reading the scene",
+    terms: "This result is bound by: {terms}",
   },
   compare: {},
   move: {
