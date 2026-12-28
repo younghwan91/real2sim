@@ -17,7 +17,7 @@ from typing import Any
 
 from .contract import REGISTRY, Refused, Report
 from .core import PROJECT, clips, discover, remote, runner, runs, stage
-from .core.recipe import Recipe, RecipeError, load
+from .core.recipe import Recipe, RecipeError, is_draft, load
 from .core.store import Store
 
 
@@ -100,18 +100,20 @@ def _parser() -> argparse.ArgumentParser:
 
 def _load(args: argparse.Namespace) -> Recipe:
     recipe = _recipe(args.what)
-    if gaps := _gaps(recipe):
+    if is_draft(recipe) and (gaps := _gaps(recipe)):
         raise RecipeError(gaps)
     return load(recipe, args.clip, args.sets, args.until)
 
 
 def _recipe(what: str) -> Path:
     """The recipe that a word of the command stands for: its file, its name, or a video, which gets a draft when it has none."""
-    from .intake import drafted
-
     given, recipes = Path(what).expanduser(), PROJECT / "recipes"
+    if given.is_file() and given.suffix != ".toml":
+        from .intake import drafted
+
+        return drafted(given, recipes) or _draft(given)
     if given.is_file():
-        return given if given.suffix == ".toml" else drafted(given, recipes) or _draft(given)
+        return given
     if (named := recipes / f"{what}.toml").is_file():
         return named
     names = ", ".join(sorted(file.stem for file in recipes.glob("*.toml")))

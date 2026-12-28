@@ -51,7 +51,6 @@ def test_a_draft_names_what_it_lacks(draft):
     wanted = [name for name in SEEN if name != "rest" or not draft.facts["rest"]]  # it lies still for six frames only
     assert gaps[3:] == [f"{name}: {asks[name]}" for name in wanted]
     assert missing(completed(draft.recipe)) == []
-    assert all(missing(path) == [] for path in (PROJECT / "recipes").glob("*.toml"))
 
 
 def test_a_completed_draft_is_the_chain_with_the_things_of_the_clip(draft):

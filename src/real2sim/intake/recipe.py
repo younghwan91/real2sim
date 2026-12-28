@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ..core import PROJECT
-from ..core.recipe import read
+from ..core.recipe import DRAFTED, is_draft, read
 
 CHAIN = "chains/rigid.toml"
 BESIDE_S = 0.2  # s before and after the event that the film shows slowly as well
 
-DRAFTED = "# Drafted by `r2s new`"
 HEAD = f"""\
 {DRAFTED}. `r2s check` names what is still missing: nobody can tell it without looking at the pictures. Only what
 # moves is listed: whatever stands still and could be touched has to be added.
@@ -46,8 +45,6 @@ def recipe_text(video: Path, folder: Path, facts: dict[str, Any]) -> str:
 
 def missing(recipe: Path) -> list[str]:
     """What a person or an agent still has to say in a draft before it can run."""
-    if not _is_draft(recipe):
-        return []
     raw, wanting = read(recipe), {}
     for thing in raw["objects"]:
         needed = {"label": "what it is and what it is made of"}
@@ -63,12 +60,8 @@ def missing(recipe: Path) -> list[str]:
 
 def drafted(video: Path, recipes: Path) -> Path | None:
     """The draft that was made of this video, whatever its name."""
-    drafts = (recipe for recipe in sorted(recipes.glob("*.toml")) if _is_draft(recipe))
+    drafts = (recipe for recipe in sorted(recipes.glob("*.toml")) if is_draft(recipe))
     return next((d for d in drafts if Path(read(d)["inputs"]["clip"]["path"]).resolve() == video.resolve()), None)
-
-
-def _is_draft(recipe: Path) -> bool:
-    return recipe.read_text().startswith(DRAFTED)
 
 
 def _path(video: Path, folder: Path) -> str:

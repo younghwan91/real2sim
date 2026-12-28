@@ -36,6 +36,7 @@ STEP = {"use": str, "params": dict, "inputs": dict, "runtime": dict, "seed": int
 INPUT = {"path": str, "holdout": bool}
 NAME = r"[A-Za-z0-9_-]+"
 FACT = re.compile(rf"\$({NAME})")  # in a param, also inside of a list or a table: the fact of that name
+DRAFTED = "# Drafted by `r2s new`"  # begins a recipe that `intake` has written and somebody has to complete
 SHIELDED = {"params", "appearance", "camera", "assets"}  # never made from held-out data (docs/contract.md, rule 3)
 EXEMPT = {"plate.regain"}  # three colour gains, see rule 3
 
@@ -173,6 +174,10 @@ def _results(raw: dict[str, Any], gives: dict[str, Outputs | None]) -> tuple[dic
         except LookupError as error:
             unclear.append(f"  [results] {name}: {error}")
     return results, unclear
+
+
+def is_draft(path: Path) -> bool:
+    return path.read_text().startswith(DRAFTED)
 
 
 def shielded(mod: Module) -> str:
