@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from real2sim.bench.soft import foam, scenes, truth
-from real2sim.bench.soft.scene import volume
+from real2sim.bench.soft.scene import Run, volume
+from real2sim.contract import geom
 
 
 def foams(task: str) -> object:
@@ -46,6 +47,16 @@ def test_the_scenes_have_sound_cells(name: str) -> None:
     soft = scenes.make(name).soft
     assert volume(soft.x, soft.cells).min() > 0
     assert soft.mass.sum() > 0
+
+
+def test_a_cube_that_turns_is_not_wider_for_it() -> None:
+    """Between two plates without friction nothing holds it."""
+    scene, wide = scenes.make("cube"), 1.09
+    degrees, squeezed = np.array([0.0, 10, 20, 30, 40]), 0.6 + 0.002 * np.arange(-2, 3)
+    turns = geom.quat_to_mat(geom.rotvec_to_quat(np.radians(degrees)[:, None] * [0, 0, 1]))
+    x = np.stack([scene.soft.x * [wide, wide, 1 - s] @ turn.T for s, turn in zip(squeezed, turns, strict=True)])
+    seen = scenes.measure(scene, Run(np.arange(5.0), x, np.zeros((5, 2)), np.ones((5, 2)), np.zeros((5, 2))))
+    assert [row["wide"] for row in seen["rows"]] == pytest.approx([wide]) and seen["turned_deg"] == pytest.approx(40)
 
 
 @pytest.mark.parametrize("task", [foams("stretching"), foams("bending"), foams("shearing")])

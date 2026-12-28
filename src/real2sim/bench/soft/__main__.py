@@ -7,7 +7,10 @@ MuJoCo runs in the project's own environment. The others are third-party code an
     uv run python scripts/dev/offload.py --cpu 1 --pip superdex-physics==1.2.0 -- src/real2sim/bench/soft/__main__.py superdex pillow
     uv run python scripts/dev/offload.py --cpu 1 --pip newton==1.9.0,warp-lang==1.20.1 -- src/real2sim/bench/soft/__main__.py newton cube
 
-ZOZO's solver has commands of its own (`on_zozo`).
+ZOZO's solver needs the image of `engines.zozo`, which any computer with Docker can build, without a graphics card as well:
+
+    docker build --build-arg BACKEND=cpu -t zozo src/real2sim/engines/zozo
+    docker run --rm -v "$PWD/src:/src" -e PYTHONPATH=/src:/opt/ppf zozo python -m real2sim.bench.soft zozo cube '{"law": "log", "poisson": 0.1}'
 """
 
 import argparse
@@ -16,7 +19,7 @@ import json
 
 from real2sim.bench.soft import scenes
 
-ENGINES = ("mujoco", "superdex", "newton")
+ENGINES = ("mujoco", "superdex", "newton", "zozo")
 
 
 def one(engine: str, name: str, choices: dict, settings: dict) -> dict:
