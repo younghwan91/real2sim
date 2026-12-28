@@ -34,6 +34,10 @@ none yet.
   `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
   laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
+- **Whole recipes.** `git push origin HEAD:whole/all` runs both drawn clips and the first real one from the video to the film and its scores
+  (`.github/workflows/whole.yml`), with Blender and SuperDex on the processor and stand-ins for what needs a graphics card; `whole/synthetic`, `whole/pillow` or
+  `whole/domino` only that one. Each run hands out its folder, without the store, for five days: `gh run download <id> -n synthetic`. Look at `sheet.png` in
+  it before you believe the numbers. A branch that is pushed again goes on from its finished steps, a new name (`whole/domino-2`) begins with an empty store.
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
   the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
