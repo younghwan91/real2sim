@@ -31,7 +31,7 @@ SHUTTER = {"exposure_s": None, "readout_s": None}
         **SHUTTER,
     },
     runtime=Runtime(cpu=2, memory_gb=6, timeout_s=900),
-    uses=("register", "track"),
+    uses=("register", "scene", "track"),
     reads=("id", "kind", "size_m", "size_sigma", "rounding_m", "wall_m", "on", "surface"),
 )
 def shapes(job: Job) -> None:
@@ -70,7 +70,7 @@ def shapes(job: Job) -> None:
     outputs={"poses": Poses},
     params=dict(SHUTTER),
     runtime=Runtime(cpu=4, memory_gb=6, timeout_s=1800),
-    uses=("register", "track"),
+    uses=("register", "scene", "track"),
 )
 def track(job: Job) -> None:
     """Every thing in every frame that shows it, from the `poses` in which `things.shapes` has seen it lie still. For the fit and the scores, and up
