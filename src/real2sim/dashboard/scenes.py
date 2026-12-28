@@ -161,7 +161,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
             if soft
             else ["compare", "move", "lab"],  # the browser draws and moves nothing that bends yet
             "known": _known(folder, record["recipe"]),
-            "drawn": _drawn(record, refs["clip"]),
+            "drawn": _origin(record, refs["clip"]) in record["steps"],
             "job": None,
             "progress": None,
         }
@@ -231,15 +231,6 @@ def _known(folder: Path, recipe: str) -> bool:
     return recipe in TITLES or (folder / "job.json").exists() or (file.exists() and is_draft(file))
 
 
-def _drawn(record: Record, clip: str) -> bool:
-    """Whether the film itself was made by a program: it comes from a step and not from outside."""
-    while (producer := clip.partition(".")[0]) in record["steps"]:
-        if not (before := record["steps"][producer]["inputs"].get("clip")):
-            return True
-        clip = before
-    return False
-
-
 # --- what belongs to a scene -----------------------------------------------------------------------
 
 
@@ -292,11 +283,33 @@ def _kept_back(folder: Path, record: Record, ref: str) -> bool:
     return source.get("holdout", False) or is_holdout(path) or not path.exists()
 
 
+def _origin(record: Record, clip: str) -> str:
+    """Where a film comes from: an input of the recipe, or the step that drew it."""
+    producer = clip.partition(".")[0]
+    while before := record["steps"].get(producer, {"inputs": {}})["inputs"].get("clip"):
+        producer = before.partition(".")[0]
+    return producer
+
+
 def _measured(record: Record, refs: dict[str, str]) -> set[str]:
-    """All poses that a step read together with this film or this simulation: so they are not those of another take."""
-    ours = {refs["clip"], refs["rollout"]}
-    steps = [step["inputs"] for step in record["steps"].values()]
-    return {inputs["poses"] for inputs in steps if "poses" in inputs and ours & set(inputs.values())}
+    """All poses of the scene's own take: those that a step read together with this film or this simulation. When none did, those that
+    hang on the same film."""
+    ours, inputs = {refs["clip"], refs["rollout"]}, [step["inputs"] for step in record["steps"].values()]
+    if together := {its["poses"] for its in inputs if "poses" in its and ours & set(its.values())}:
+        return together
+    hanging, more = set(), {_origin(record, refs["clip"])}
+    while more:
+        hanging |= more
+        needs = {
+            name: {ref.partition(".")[0] for ref in step["inputs"].values()} for name, step in record["steps"].items()
+        }
+        more = {name for name, its in needs.items() if its & hanging} - hanging
+    made = [
+        (name, output, its)
+        for name in hanging
+        for output, its in (record["steps"].get(name, {}).get("outputs") or {}).items()
+    ]
+    return {f"{name}.{output}" for name, output, its in made if its["type"] == Poses.TYPE}
 
 
 def _followed(folder: Path, record: Record, refs: dict[str, str]) -> Path | None:
