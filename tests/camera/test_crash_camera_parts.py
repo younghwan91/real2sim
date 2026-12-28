@@ -251,6 +251,13 @@ def test_a_camera_that_moves_is_noticed() -> None:
     assert hall_moves(Film(frames[[0, 0, 0]], t), its, body) < 0.05
     assert hall_moves(Film(frames, t), its, body) == pytest.approx(2.0, abs=0.1)
     assert hall_moves(Film(np.full_like(frames, 90), t), its, body) is None
+    grain = np.clip(90 + chance.normal(0, 3, frames.shape), 0, 255).astype(
+        np.uint8
+    )  # nothing but this to hold on to, and it is new in every picture
+    assert hall_moves(Film(grain, t), its, body) is None
+    few = grain.copy()
+    few[:, :300, ::300], few[:, ::100, :] = 200, 200  # and a few things of the hall in it, which stand still
+    assert hall_moves(Film(few, t), its, body) < 0.1
 
 
 def test_a_piece_is_the_same_one_in_every_picture() -> None:

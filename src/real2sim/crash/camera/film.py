@@ -25,6 +25,7 @@ FEW = 6  # marks, at the least
 WINDOW = 23  # px, the side of the square around a mark
 NOISE = 4.0  # levels of 255: what the codec does to a place that does not change
 FAINT = 150.0  # squared levels in a window: the least contrast of a mark in its weakest direction
+HOLDS = 12  # things of the hall that have to move alike to say whether the camera stood still
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,11 @@ def hall_moves(film: Film, view: View, body: Body) -> float | None:
     there, ok, _ = cv2.calcOpticalFlowPyrLK(first, last, corners, None, winSize=(21, 21))
     back, again, _ = cv2.calcOpticalFlowPyrLK(last, first, there, None, winSize=(21, 21))
     sure = (ok[:, 0] == 1) & (again[:, 0] == 1) & (np.linalg.norm(back - corners, axis=-1)[:, 0] < 0.5)
-    if sure.sum() < 12:
+    if sure.sum() < HOLDS:
         return None
-    return float(np.median(np.linalg.norm((there - corners)[sure], axis=-1)))
+    # A camera moves all of them alike. Where the hall is dark and the film coarse, most are corners of the grain, and each goes its own way
+    motion, alike = cv2.estimateAffinePartial2D(corners[sure], there[sure], ransacReprojThreshold=0.5)
+    if motion is None or alike.sum() < max(HOLDS, sure.sum() / 5):
+        return None
+    ends = np.array([[x, y, 1] for x in (0, first.shape[1]) for y in (0, first.shape[0])])
+    return float(np.linalg.norm(ends @ motion.T - ends[:, :2], axis=1).mean())
