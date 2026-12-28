@@ -120,9 +120,9 @@ track, and a look put together by a script. It was not drawn again.
   With a trace of noise in the pictures (1 in 10,000) the answer moves inside of its own sigma: the roll comes out at 0.07 or at 0.21°, the focal length at 1599 or
   1582 px, and the stick stays the same.
 - **The wall of this clip stands 50 ± 5 mm behind the line that `register.solve` takes for its foot.** That line is the end of the table. The shadow of the stick on
-  the wall says so, in frames 227 to 239, with the lamps that the shadows on the table told. In the drawing it falls beside its place: 0.029 of
-  the 0.046 that `driver_off_share` has in frame 239 (0.025 allowed). The repair has to let the table end there, in the look only, or the shadow falls on a table
-  that is not there.
+  the wall says so, in frames 227 to 239 of take 1, with the lamps that the shadows on the table told. `light.fit` sets the wall back by `wall_behind_m` and ends the
+  table there, in the look alone. Pixels around the stick that are off in frame 239 (`driver_off_share`, 0.025 allowed): 0.019, and 0.046 without it. No module
+  reads the distance off a film yet; it takes a shadow on the wall and a few lines of a script.
 - **Whether the stick has a point, the recipe says** (`square_end` of `register.solve`). To let the better fit decide hung on rounding: one computer solved a clip that
   another refused.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
