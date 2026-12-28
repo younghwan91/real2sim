@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import re
 from pathlib import Path
 
+import anyio
 import pytest
 from made_up_run import SCENE
 from starlette.applications import Starlette
@@ -97,4 +99,14 @@ def test_a_film_that_is_too_large_leaves_nothing(
 ) -> None:
     answer = receiver.post("/", content=body if isinstance(body, bytes) else iter(body))
     assert answer.status_code == 413 and answer.json()["code"] == "too_large"
+    assert not [path for path in tmp_path.iterdir() if path.is_file()]
+
+
+def test_a_full_disk_is_said(receiver: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def full(*_: object) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(anyio.AsyncFile, "write", full)
+    answer = receiver.post("/", content=b"a" * 600)
+    assert answer.status_code == 507 and answer.json()["code"] == "disk_full"
     assert not [path for path in tmp_path.iterdir() if path.is_file()]
