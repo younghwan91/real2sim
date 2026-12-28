@@ -1,5 +1,5 @@
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { t } from "../state.js";
 import { Button } from "./button.js";
 
@@ -19,7 +19,7 @@ export function Spend({ say, usd, minutes, most, busy = false, off = false, onSt
   const [asked, setAsked] = useState(0);
   const yes = useRef(/** @type {any} */ (null));
   const time = timeLeft(minutes * 60);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (asked) yes.current?.querySelector("button").focus();
   }, [asked]);
   const start = () => {

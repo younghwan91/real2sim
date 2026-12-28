@@ -5,7 +5,6 @@ Moments and facts come from the detectors with which `tries` reads the film and 
 from __future__ import annotations
 
 import functools
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,7 @@ import numpy as np
 
 from ..contract import Asset, Assets, Camera, Clip, Frames, Masks, Params, Poses, Rollout, Scene, mesh
 from ..core import clips
-from . import media, names
+from . import media, names, notes
 from .tries.changes import Case
 from .tries.happens import BY_THE_ENGINE, IN_FILM_AND_RUN
 from .tries.knobs import knobs
@@ -23,6 +22,7 @@ from .tries.measures import Ruler
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
 MOST = 5  # facts
+GUESSED = 0.08  # `Camera.scale_sigma` from which on nobody has measured anything: `drafts` hands a guess on with 0.1, a measured size with 0.05 at most
 AT_ONCE = 3  # pictures
 BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
 WAY = {"en": "Average distance from the video while things move", "ko": "움직이는 동안 영상과의 평균 거리"}
@@ -54,6 +54,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
     address = f"api/scenes/{scene_id}"
     things = [_thing(case, i) for i in case.scene.roles]
     return {
+        "guessed": camera.scale_sigma >= GUESSED,
         "film": {
             "both": f"{address}/both.mp4",
             "first": f"{address}/both.jpg",
@@ -89,13 +90,15 @@ def _middle(run: Rollout, case: Case, camera: Camera, size: tuple[int, int]) -> 
 
 
 def _moments(happens: Mapping[str, Record], begun: float) -> list[Record]:
-    """When something happens in the simulation that one would point at, in the time of the film. What moves before `begun` moves from the start."""
+    """When something happens that one would point at, in the time of the film: in the video, whose time the page says beside it, and in the
+    simulation where nobody can see it in a video. What moves before `begun` moves from the start."""
     times = {name: fact for name, fact in happens.items() if fact["unit"] == "s" and fact["value"] is not None}
     if "touches" in times or times.get("moves", {"value": begun})["value"] < begun:
         times.pop("moves", None)  # that is what the touch does, or everything moves from the start
     if "last_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
         del times["last_falls"]
-    made = [{"id": name, "t": round(fact["value"], 5), "say": fact["say"]} for name, fact in times.items()]
+    when = {name: fact["value"] if fact["real"] is None else fact["real"] for name, fact in times.items()}
+    made = [{"id": name, "t": round(when[name], 5), "say": fact["say"]} for name, fact in times.items()]
     return sorted(made, key=lambda moment: moment["t"])
 
 
@@ -182,9 +185,9 @@ def _size(assets: Assets, asset: Asset) -> list[float]:
 
 def _credit(beside: Path, its: Parts) -> str | None:
     """Whose film it is: what the recipe says, else what the project's own clips say about this very file."""
-    if said := json.loads((beside.resolve().parent / "step.json").read_text())["params"].get("credit"):
+    if said := notes.read(beside.resolve().parent / "step.json")["params"].get("credit"):
         return said
-    return _known_films().get(Clip.load(its["clip"]).source.get("sha256"))
+    return _known_films().get(Clip.load(its["clip"]).source.get("sha256", ""))
 
 
 @functools.cache
@@ -195,5 +198,6 @@ def _known_films() -> dict[str, str]:
         by = {
             source["id"]: f"{source['name']}, {source['licence']['name'].split(' (')[0]}" for source in said["sources"]
         }
-        found |= {file["sha256"]: by[file["source"]] for file in said["files"]}
+        fetched = [file for file in said["files"] if file["sha256"]]  # the others have no hash yet
+        found |= {file["sha256"]: by[file["source"]] for file in fetched}
     return found

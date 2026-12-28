@@ -273,14 +273,30 @@ export class Scene3D {
   /** The part of the stage that a thing takes up. @param {string} id */
   frame(id) {
     const { thing } = this.its[id];
-    const { min, max } = /** @type {THREE.Box3} */ (thing.geometry.boundingBox);
     thing.updateMatrixWorld(true);
-    const seen = Array.from({ length: 8 }, (_, k) => {
+    return this.extent(/** @type {THREE.Box3} */ (thing.geometry.boundingBox), thing.matrixWorld);
+  }
+
+  /** The same of any box. @param {{min: THREE.Vector3, max: THREE.Vector3}} box @param {THREE.Matrix4} pose */
+  extent({ min, max }, pose) {
+    const corners = Array.from({ length: 8 }, (_, k) => {
       const corner = new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z);
-      return corner.applyMatrix4(thing.matrixWorld).applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
+      return corner.applyMatrix4(pose).applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
     });
-    const [across, down] = [seen.map(({ x }) => (x + 1) / 2), seen.map(({ y }) => (1 - y) / 2)];
+    const [across, down] = [corners.map(({ x }) => (x + 1) / 2), corners.map(({ y }) => (1 - y) / 2)];
     return { left: Math.min(...across), right: Math.max(...across), top: Math.min(...down), below: Math.max(...down) };
+  }
+
+  /** Whether nothing stands between the eye and something of that size on the table there. @param {{x: number, y: number}} at @param {number} wide m to
+   * each side @param {number} high m */
+  clear({ x, y }, wide, high) {
+    const own = this.extent(new THREE.Box3(new THREE.Vector3(x - wide, y - wide, 0), new THREE.Vector3(x + wide, y + wide, high)), new THREE.Matrix4());
+    const far = this.eye.position.distanceTo(new THREE.Vector3(x, y, high / 2));
+    return Object.entries(this.its).every(([id, { thing }]) => {
+      if (!thing.visible || this.eye.position.distanceTo(thing.position) > far) return true;
+      const other = this.frame(id);
+      return other.right < own.left || other.left > own.right || other.below < own.top || other.top > own.below;
+    });
   }
 
   // --- every picture ---

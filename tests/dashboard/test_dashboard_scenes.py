@@ -7,6 +7,7 @@ import json
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import made_up_run
 import numpy as np
@@ -15,7 +16,7 @@ from made_up_run import SCENE
 from starlette.testclient import TestClient
 
 from real2sim.contract import Frames
-from real2sim.dashboard import Trouble, drafts, jobs, scenes, tries
+from real2sim.dashboard import Trouble, about, drafts, jobs, scenes, tries
 from real2sim.synth.truth import Truth
 
 BLOCKS = ["purple", "blue", "green", "pink", "red", "yellow"]
@@ -273,6 +274,20 @@ def test_the_moments_are_those_of_the_simulation(page: TestClient) -> None:
     assert moments[0]["t"] == pytest.approx(0.30, abs=0.03) and set(moments[0]["say"]) == {"en", "ko"}
 
 
+def test_a_moment_that_the_video_shows_is_that_of_the_video() -> None:
+    """The line of time said 4.10 for "all are at rest", beside "4.2 s, video 4.3 s"."""
+
+    def fact(value: float, real: float | None) -> dict[str, Any]:
+        return {"unit": "s", "value": value, "real": real, "say": {"en": "", "ko": ""}}
+
+    happens = {"touches": fact(2.91, None), "first_falls": fact(3.31, 3.3), "rests": fact(4.1, 4.3)}
+    assert {one["id"]: one["t"] for one in about._moments(happens, 0.1)} == {
+        "touches": 2.91,
+        "first_falls": 3.3,
+        "rests": 4.3,
+    }
+
+
 def test_that_something_moves_from_the_start_is_no_moment(
     page: TestClient, runs: Path, synth: Callable[..., Truth]
 ) -> None:
@@ -308,6 +323,13 @@ def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> N
     (folder / "run.json").write_text(json.dumps(record))
     scene = page.get("/api/scenes/bound-20261228T020000.000Z").json()
     assert scene["terms"] == ["for research only"] and scene["credit"] == "Drawn, its truth is known"
+
+
+def test_a_drawn_film_borrows_nobody_elses_name(page: TestClient, runs: Path) -> None:
+    """Some of the project's clips name their source and have no hash yet, because nobody has fetched them. A drawn film has none either."""
+    report = (runs / SCENE / "artifacts" / "compare.report").resolve()
+    (report.parent / "step.json").write_text(json.dumps({"params": {}, "holdout": False}))
+    assert page.get(f"/api/scenes/{SCENE}").json()["credit"] is None
 
 
 # --- its files -------------------------------------------------------------------------------------

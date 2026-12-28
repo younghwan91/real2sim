@@ -197,6 +197,10 @@ def test_extends_and_set(write: Callable[..., Path], tmp_path: Path, video: Path
     assert load(tmp_path / "sub/child.toml", until="make").results == {"first": ("make", "rollout")}
     less = 'extends = "base.toml"\nresults = { last = "make" }\n[steps.pair]\nuse = false'
     assert list(load(write(less, "less.toml")).steps) == ["make"]
+    fewer = 'extends = "base.toml"\nresults = { %s = false }\n[steps.pair]\nuse = false'
+    assert load(write(fewer % "last", "fewer.toml")).results == {"first": ("make", "rollout")}
+    with pytest.raises(RecipeError, match="there is no result 'none' to leave out; so far: first, last"):
+        load(write(fewer % "none", "fewer.toml"))
     sets = ["make.x=4.5", "seed = 9", "make.samples=6", "pair.seed=2", "pair.factor=1e-3"]
     steps = load(tmp_path / "sub/child.toml", sets=sets).steps
     assert steps["make"].params == {"x": 4.5, "samples": 6} and steps["pair"].params == {"factor": 1e-3}

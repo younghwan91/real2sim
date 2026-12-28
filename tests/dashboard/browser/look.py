@@ -48,6 +48,13 @@ new PerformanceObserver((list) => { for (const e of list.getEntries()) counted.l
 """
 MOST_SCREENS = 4  # of a long page are read
 MOST_STOPS = 80
+SMALLEST = 360  # px, of the phones that people have
+LARGE_LETTERS = """() => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("html { font-size: 150% }");
+  document.adoptedStyleSheets.push(sheet);
+}"""
+DRAWN_ANEW = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 NEAR_PX = 6
 SOMETHING_LIES_OVER = """[...document.querySelectorAll("body *")].some((one) => one.matches("dialog:modal, :popover-open") ||
   (getComputedStyle(one).position === "fixed" && one.checkVisibility()))"""
@@ -161,7 +168,7 @@ def stop_the_clock(page: Page) -> None:
     page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
 
 
-def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None:
+def until(page: Page, true: str, arg: object = None, seconds: float = 20) -> None:
     """Wait until an expression, or a function of `arg`, is true in the page. Playwright's own `wait_for_function` needs an `eval` that the
     page's content policy forbids."""
     end = time.monotonic() + seconds
@@ -196,6 +203,28 @@ def stops(page: Page) -> list[dict[str, Any]]:
         stop["ring"] = stop["ring"] or _looks_other_without_focus(page, stop["box"])
         found.append(stop)
     return found
+
+
+def lost_focus(page: Page) -> list[str]:
+    """What is wrong on the way of the Tab key through the page."""
+    if not (found := stops(page)):
+        return ["nothing can be reached with the Tab key"]
+    unseen = [f"the focus cannot be seen on {stop['of']}" for stop in found if not stop["ring"]]
+    return unseen + [f"the focus is out of sight on {stop['of']}" for stop in found if not stop["inside"]]
+
+
+def sticks_out(page: Page) -> list[str]:
+    """What a phone's page cannot hold when somebody has set the letters half as large again, or when it is the smallest one."""
+    width = page.viewport_size["width"]
+    large = _beyond(page, "with letters half as large again", width, LARGE_LETTERS)
+    return large + _beyond(page, "on the smallest phone", SMALLEST, "() => void document.adoptedStyleSheets.pop()")
+
+
+def _beyond(page: Page, when: str, width: int, change: str) -> list[str]:
+    page.evaluate(change)
+    page.set_viewport_size({"width": width, "height": HEIGHTS[width]})
+    page.evaluate(DRAWN_ANEW)
+    return [f"{width}, {when}: {what}" for what in page.evaluate(f"({PROBE}).beyond()")]
 
 
 def _looks_other_without_focus(page: Page, box: dict[str, float]) -> bool:

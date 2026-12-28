@@ -22,6 +22,8 @@ COLOURS = {  # sRGB, 0 to 1
 }  # fmt: skip
 FLOOR, SHEET, EDGE, BARRIER = (0.58, 0.57, 0.54), (0.78, 0.84, 0.84), (0.71, 0.51, 0.39), (0.72, 0.76, 0.76)
 THICK, ABOVE = 0.019, 0.153  # m, of the plywood on the wall, and how high over the floor it begins
+# A dark line above the sheet, m, and shade below it. In a small film its edges stand out by 67 to 236 levels, in one of a real test by 56 to 114
+SLIT, SHADE = 0.003, (0.42, 0.42, 0.40)
 LIGHT = np.array([0.15, -0.45, 0.88])  # from above and a little from the camera's side
 # On both sides of the car, x and z in its own frame, m: round targets in a row, and labels, each its middle and its size
 TARGETS, RADIUS = [(-3.81 + 0.3048 * k, 0.757) for k in range(10)], 0.0625
@@ -159,10 +161,13 @@ def hall(impact: Impact) -> tuple[np.ndarray, np.ndarray]:
         stands = [(sides(rim, 0, size[1]), SHEET, SHEET)]
     else:
         deep, wide, high = size
-        sheet, behind = (_rim(a, b, w) for a, b, w in ((0, THICK, wide), (THICK, THICK + deep, wide + 0.8)))
+        low, depths = min(ABOVE, high / 2), ((0, THICK), (THICK - 1e-3, THICK), (THICK, THICK + deep))
+        sheet, slit, behind = (_rim(*depth, wide) for depth in depths)
         stands = [
-            (sides(sheet, min(ABOVE, high / 2), high), SHEET, EDGE),
-            (sides(behind, 0, high + 0.7), BARRIER, BARRIER),
+            (sides(sheet, low, high), SHEET, EDGE),
+            (sides(slit, high, high + SLIT), SHADE, SHADE),
+            (sides(behind, 0, low), SHADE, SHADE),
+            (sides(behind, low, high + 0.7), BARRIER, BARRIER),
         ]
     for corners, front, beside in stands:
         ahead = np.abs(np.cross(corners[:, 1] - corners[:, 0], corners[:, 3] - corners[:, 0])[:, 0]) > 1e-9

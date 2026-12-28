@@ -297,6 +297,17 @@ test("whatever one adds stands or lies on the table, as large as suits the other
   }
 });
 
+test("what one adds comes where nothing hides it", () => {
+  const [behind, before] = [{ x: 0, y: 0.2 }, { x: 0, y: -0.2 }];
+  const world = { things: ROW, engine: {} };
+  const asked = [];
+  const clear = (at, wide, high) => asked.push([wide, high]) && at === before;
+  const thing = added("box", world, NOTHING, [], [behind, before], clear);
+  assert.deepEqual(thing.pos.slice(0, 2), [0, -0.2]);
+  assert.ok(asked.every(([wide, high]) => wide > 0.01 && high > 0.01));
+  assert.deepEqual(added("box", world, NOTHING, [], [behind, before], () => false).pos.slice(0, 2), [0, 0.2]);
+});
+
 test("the course from a start is the one that was seen", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.play();

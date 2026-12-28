@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+import look
 import pytest
 from states import ELSEWHERE, FRICTION, made_up_range
 
@@ -40,7 +41,9 @@ def in_address(page: Page, name: str) -> str | None:
 def test_from_the_question_to_what_one_takes_along(page: Page, scene: str) -> None:
     asked(page, scene)
     answered(page)
-    assert "Nearest to the video: 0.251" in page.locator(".lab-verdict").inner_text()  # the truth of this drawn scene
+    happened = page.locator(".lab-verdict").inner_text().replace("\xa0", " ")
+    assert "\nWhile they move, things are" in happened and "The scene as it was: 0.29 mm." in happened
+    page.get_by_role("heading", name="Nearest to the video: 0.251").wait_for()  # the truth of this drawn scene
     points = page.locator(".lab-chart [role=radio]")
     assert points.count() == 5  # the scene's own value is one of them
     assert page.locator(".lab-chart [aria-checked=true]").count() == 1
@@ -50,6 +53,7 @@ def test_from_the_question_to_what_one_takes_along(page: Page, scene: str) -> No
     page.keyboard.press("End")
     last = points.last.get_attribute("aria-label").split(":")[0]
     page.locator(".lab-side .stage-tag", has_text=last).wait_for()
+    page.locator(".lab-verdict", has_text=f"With {last}:").wait_for()
     assert in_address(page, "run") == points.last.get_attribute("data-run")
 
     # another run takes the place of the video, and the table compares the two
@@ -69,6 +73,44 @@ def test_from_the_question_to_what_one_takes_along(page: Page, scene: str) -> No
 
     page.reload()  # a copied link leads to the same picture
     page.locator(".lab-side .stage-tag", has_text=last).wait_for(timeout=DONE_MS)
+
+
+def test_first_comes_what_happened(page: Page, scene: str) -> None:
+    """Which value is nearest to the video comes second: that is mostly the one that the scene has anyway."""
+    page.goto(f"/scene/{scene}/lab")
+    page.locator(".chips label", has_text="Gravity").click()
+    page.get_by_role("textbox", name="Lowest value").fill("1")
+    page.keyboard.press("Enter")
+    begun(page, count=3)
+    verdict = page.locator(".lab-verdict")
+    page.locator(".lab-verdict", has_text="With 1 m/s²: Not everything comes to rest by the end.").wait_for(
+        timeout=DONE_MS
+    )
+    page.locator(".lab-chart [role=radio][tabindex='0']").focus()
+    for key in ("End", "ArrowLeft"):
+        page.keyboard.press(key)
+    page.locator(".lab-verdict", has_text="With 9.81 m/s²: the scene as it was.").wait_for()
+
+    page.get_by_role("button", name="Change something else").click()
+    page.locator(".chips label", has_text="Weight").click()
+    begun(page, count=3)
+    page.locator(".lab-verdict", has_text="Weight makes no difference here.").wait_for(timeout=DONE_MS)
+    assert "So this video cannot tell the right value." in verdict.inner_text()
+    assert page.get_by_role("heading", name="Nearest").count() == 0
+
+
+def test_what_was_changed_in_move_is_not_in_it_and_the_page_says_so(page: Page, scene: str) -> None:
+    page.goto(f"/scene/{scene}/lab")
+    page.locator(".spend .button.main").wait_for()
+    said = page.get_by_text("What you have changed in Move is not in it.")
+    assert said.count() == 0
+    page.goto(f"/scene/{scene}/move")
+    page.locator(".move-stage.ready").wait_for()
+    page.get_by_role("button", name="Red wooden block").click()
+    page.get_by_role("button", name="Take away").click()
+    look.until(page, "() => sessionStorage.length > 0")
+    page.locator("a[href$='/lab']").click()
+    said.wait_for()
 
 
 def held(page: Page, address: str) -> list[Route]:
