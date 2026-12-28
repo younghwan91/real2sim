@@ -12,9 +12,6 @@ import numpy as np
 
 from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, module
 
-# How long the shutter was open, and how much later the last row was read than the first; None: what the clip says
-SHUTTER = {"exposure_s": None, "readout_s": None}
-
 
 @module(
     "things.shapes",
@@ -32,7 +29,6 @@ SHUTTER = {"exposure_s": None, "readout_s": None}
         # {px = [[x, y], [x, y]], m = 0.155, sigma = 0.02}: two places on the table and how far they are apart; or the corners of a sheet of
         # paper, one after the other, and m = [0.297, 0.210]: they tell the lens as well
         "known": None,
-        **SHUTTER,
     },
     runtime=Runtime(cpu=2, memory_gb=6, timeout_s=900),
     uses=("register", "scene", "track"),
@@ -53,7 +49,7 @@ def shapes(job: Job) -> None:
         raise refused("never_at_rest", "name the frames before the event or after it in which everything lies still")
     if any(not 0 <= a < b <= len(clip) for a, b in windows):
         raise Refused("no_such_frames", f"the clip has {len(clip)} frames, not {windows}")
-    shutter = shutter_of(clip, want["exposure_s"], want["readout_s"])
+    shutter = shutter_of(clip, None, None)
     things = things_of(want["objects"], masks, models)
     told = told_of(tuple(clip.size), want["focal_px"], first, want["known"])
     film = Film(clip, masks, view(told.eye, clip.size), shutter.readout_s, len(clip) - 1, soft=False)
@@ -72,7 +68,6 @@ def shapes(job: Job) -> None:
     "things.track",
     inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
     outputs={"poses": Poses},
-    params=dict(SHUTTER),
     runtime=Runtime(cpu=4, memory_gb=6, timeout_s=1800),
     uses=("register", "scene", "track"),
 )
@@ -83,7 +78,7 @@ def track(job: Job) -> None:
     from .poses import tracked
 
     clip, masks, camera, assets, still = (job.load(name) for name in job.module.inputs)
-    shutter = shutter_of(clip, job.params["exposure_s"], job.params["readout_s"])
+    shutter = shutter_of(clip, None, None)
     poses, notes = tracked(clip, masks, camera, assets, still, shutter)
     job.save("poses", poses)
     job.note(**notes)

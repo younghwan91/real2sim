@@ -9,7 +9,7 @@ import pytest
 from real2sim.contract import Params, Refused, call, load_engine
 from real2sim.synth.truth import Truth
 from real2sim.sysid.modules import priors
-from real2sim.sysid.priors import DENSITY, OTHER, PAIRS, guess, material
+from real2sim.sysid.priors import DENSITY, OTHER, PAIRS, density, guess, material
 
 
 def made(truth: Truth, out: Path, **params) -> Params:
@@ -52,6 +52,21 @@ def test_the_engine_takes_the_guesses(truth_domino: Truth, tmp_path: Path) -> No
     assert load_engine("mujoco", truth_domino.load("scene"), params).run([{}])[0] is not None
 
 
+def test_what_is_hollow_weighs_what_its_wall_weighs(truth_slide_bounce: Truth, tmp_path: Path) -> None:
+    ball, box = (truth_slide_bounce.load("assets").get(i) for i in ("ball", "box"))
+    objects = [{"id": "ball", "wall_m": 0.002}, {"id": "box", "wall_m": 0.001, "mass_kg": 0.01}]
+    solid = made(truth_slide_bounce, tmp_path / "solid").values["/objects/ball:density"]
+    values = made(truth_slide_bounce, tmp_path / "hollow", objects=objects).values
+    hollow = values["/objects/ball:density"]
+    assert hollow.value / solid.value == pytest.approx(1 - (1 - 0.002 / ball.collision[0].size[0]) ** 3)
+    assert hollow.lo < solid.value / 20 and hollow.hi > solid.value, "hardly anybody knows how thick a wall is"
+    assert values["/objects/box:density"].value == pytest.approx(0.01 / box.volume), "who has weighed it knows better"
+    assert density(ball, "tennis ball", {"wall_m": 0.0065}).value == DENSITY["tennis ball"][0], (
+        "that is one of a whole ball"
+    )
+    assert density(box, "paper", {"wall_m": 0.001}).value < 0.15 * DENSITY["paper"][0]
+
+
 def test_the_recipe_names_what_no_label_says(truth_domino: Truth, tmp_path: Path) -> None:
     before = made(truth_domino, tmp_path / "a").values["/pairs/block__support:friction"]
     after = made(truth_domino, tmp_path / "b", materials={"support": "rubber"}).values["/pairs/block__support:friction"]
@@ -68,6 +83,7 @@ def test_the_recipe_names_what_no_label_says(truth_domino: Truth, tmp_path: Path
         ("pointed wooden stick, held by black tape on a turning black disc", "wood"),
         ("glass", "glass"),
         ("old tennis ball", "tennis ball"),
+        ("white table tennis ball", "plastic"),
         ("left white pillow with dark piping", "pillow"),
         ("black kettlebell, 30 LB", "metal"),
         ("thing", "unknown"),

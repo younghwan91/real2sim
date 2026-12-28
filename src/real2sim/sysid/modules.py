@@ -18,7 +18,7 @@ from ..contract import Assets, Camera, Job, Masks, Params, Poses, Pull, Runtime,
     optional=("known", "pull"),
     params={
         "materials": {},
-        "objects": [],  # the recipe's list; `mass_kg` where somebody knows it
+        "objects": [],  # the recipe's list; `mass_kg` where somebody knows it, `wall_m` of what is hollow
         "fluffed": [],  # soft things that were shaken up before the take, so that their top is loose
     },
 )

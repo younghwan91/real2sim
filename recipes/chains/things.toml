@@ -9,7 +9,7 @@
 
 # Frames are counted from the start of the clip, and [first, stop) leaves the second number out.
 [asks]
-exposure_s = "how long the shutter was open, in seconds: the smear of fast edges shows it"
+exposure_s = "how long the shutter was open, in seconds: the smear of fast edges shows it. A guess is enough to follow things, only the blur of the film depends on it"
 readout_s = "how much later the last row was read than the first, in seconds: the bend of fast edges shows it"
 focal_px = "[pixels, sigma] of the lens in the picture of the first step, 720 on the shorter side: the phone's model tells it; [] when nobody knows, and then a sheet of paper under `known` helps"
 known = "a length on the table: { px = [[x, y], [x, y]], m = 0.155, sigma = 0.02 }, or better a sheet of paper, whose corners one after the other tell the lens as well: { px = [[x, y], [x, y], [x, y], [x, y]], m = [0.297, 0.210], sigma = 0.01 }; {} when the size of a thing is known"
