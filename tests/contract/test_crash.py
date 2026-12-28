@@ -18,7 +18,9 @@ from real2sim.contract import (
     Part,
     Quantity,
     Skin,
+    Stance,
     Structure,
+    geom,
 )  # fmt: skip
 
 
@@ -61,7 +63,7 @@ def told(**change: object) -> Impact:
 
 def crash(**change: object) -> Course:
     car, t = cart(), np.array([-0.02, 0.0, 0.01, 0.02])
-    x = told().before(car, t)
+    x = np.stack([told().before(car, now) for now in t])
     x[2:] += np.array([0.05, 0.08])[:, None, None] * [1, 0, 0]
     course = Course(
         t=t, x0=x[0].astype(np.float32), move=Course.way(x, x[0]), strain=np.array([[0, 0, 0, 0], [255, 51, 0, 0]], np.uint8),
@@ -77,7 +79,7 @@ def test_they_come_back_as_they_were_saved(tmp_path: Path) -> None:
     for given in (
         Deck(tmp_path / "car.zip", {"sha256": "a"}),
         cart(),
-        told(change={"yield:body": 0.8}),
+        told(change={"yield:body": 0.8}, touch_s=told().speed, stance=Stance([told().speed] * 2, [told().speed] * 2)),
         crash(),
         skin(),
     ):
@@ -119,17 +121,42 @@ def test_what_can_be_seen_of_solids_is_their_outer_sides() -> None:
 
 def test_it_rolls_until_the_first_touch() -> None:
     """The place where a wheel stands on the floor does not slide, and a full turn brings it back to its shape."""
-    car, around = cart(), 2 * np.pi * 0.3
-    x = car.rolled(np.array([0.0, 1e-4, around]))
-    np.testing.assert_allclose(x[0], car.nodes)
-    np.testing.assert_allclose(x[1, 11], car.nodes[11], atol=1e-7)  # the lowest node of the front wheel
-    np.testing.assert_allclose(x[1, 9] - car.nodes[9], [2e-4, 0, 0], atol=1e-7)  # the highest one
-    np.testing.assert_allclose(x[2], car.nodes + [around, 0, 0], atol=1e-6)
-    impact = told()
-    before = impact.before(car, np.array([-0.02, 0.0, 0.3]))
-    np.testing.assert_allclose(before[1], car.nodes + [0, 6, 0], atol=1e-6)
-    np.testing.assert_allclose(before[0, :8], before[1, :8] - [0.3, 0, 0], atol=1e-6)
-    np.testing.assert_allclose(before[2], before[1])  # what comes after the touch is the engine's to say
+    car, impact, around = cart(), told(), 2 * np.pi * 0.3
+    np.testing.assert_allclose(car.turned([0, 0]), car.nodes)
+    np.testing.assert_allclose(car.turned([2 * np.pi, 0]), car.nodes, atol=1e-6)
+    touch = impact.before(car, 0.0)
+    np.testing.assert_allclose(touch, car.nodes + [0, 6, 0], atol=1e-6)
+    np.testing.assert_allclose(impact.before(car, 0.3), touch)  # what comes after the touch is the engine's to say
+    earlier = impact.before(car, -1e-5)
+    np.testing.assert_allclose(earlier[11], touch[11], atol=1e-7)  # the lowest node of the front wheel
+    np.testing.assert_allclose(touch[9] - earlier[9], [2 * 15e-5, 0, 0], atol=1e-7)  # the highest one
+    np.testing.assert_allclose(impact.before(car, -around / 15), touch - [around, 0, 0], atol=1e-6)
+
+
+def test_it_stands_as_it_was_measured() -> None:
+    """Nose up by 0.05 / 1.2: the body is lower in the rear, the wheels are higher in it, and no tyre goes into the floor."""
+    car, tilt = cart(), np.arctan(0.05 / 1.2)
+    sink, flat = (
+        [Quantity(x, "m", 0.003, 0, 0.1, "measured", "a test") for x in pair] for pair in ((0.0, 0.05), (0.0, 0.02))
+    )
+    at = np.eye(4)
+    at[:3, :3] = geom.quat_to_mat(geom.rotvec_to_quat([0, -tilt, 0]))
+    at[2, 3] = 0.4 * np.sin(tilt)
+    impact = told(T_world_car=at, stance=Stance(sink, flat))
+    touch, earlier = impact.before(car, 0.0), impact.before(car, -0.01)
+    front, rear = touch[8:12], touch[12:16]
+    assert front[:, 2].min() == pytest.approx(0, abs=1e-3) and front[1, 2] == pytest.approx(0.6, abs=1e-3)
+    assert rear[1, 2] == pytest.approx(0.6 - 0.02, abs=1e-3) and rear[:, 2].min() == 0
+    np.testing.assert_allclose(
+        earlier[:8], touch[:8] - [0.15, 0, 0], atol=1e-9
+    )  # along the floor and not along its nose
+
+
+def test_the_film_has_a_clock_of_its_own() -> None:
+    touch = Quantity(0.0233, "s", 0.0015, 0.0, 0.1, "measured", "a test")
+    np.testing.assert_allclose(told(touch_s=touch).since(np.array([0.0, 0.1233])), [-0.0233, 0.1])
+    with pytest.raises(ValueError, match="never filmed"):
+        told().since(0.0)
 
 
 def test_how_much_of_the_car_has_the_obstacle_ahead() -> None:
@@ -168,7 +195,7 @@ def skin(**change: object) -> Skin:
     one = np.zeros((4, 2), np.float32) + [1, 0]
     made = Skin(
         rest=cart().nodes[:4], faces=np.array([[0, 1, 2], [0, 2, 3]], np.int32), uv=np.zeros((4, 2), np.float32),
-        group=np.array([0, 0], np.int16), groups=["plate"], on=np.array([[0, 1], [1, 0], [2, 0], [3, 0]], np.int32),
+        group=np.array([0, 0], np.int16), groups=["plate"], element=np.array([0, -1], np.int32), on=np.array([[0, 1], [1, 0], [2, 0], [3, 0]], np.int32),
         shares=one.astype(np.float32), since=np.full(2, -np.inf, np.float32), until=np.full(2, np.inf, np.float32),
         stiff=np.full(4, -1, np.int16),
     )  # fmt: skip
@@ -188,6 +215,7 @@ def skin(**change: object) -> Skin:
         (lambda: replace(cart(), parts=[replace(cart().parts[0], look="gold"), *cart().parts[1:]]), "look is 'gold'"),
         (lambda: told(obstacle=None), "needs a speed and an obstacle"),
         (lambda: told(obstacle=wall(size_m=[1.0, 2.0])), "a wall of"),
+        (lambda: told(stance=Stance([told().speed], [])), "stance needs both numbers for every axle"),
         (lambda: told(T_world_car=np.eye(4) * 2), "T_world_car is no rigid transform"),
         (lambda: told(load=[Load("dummy", 0.0, [0, 0, 0])]), "load dummy: 0.0 kg"),
         (lambda: told(change={"colour:body": 2.0}), "change 'colour:body'"),

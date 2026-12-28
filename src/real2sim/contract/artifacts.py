@@ -1588,6 +1588,9 @@ class Light:
     pos: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     quat: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 0.0])  # emits along its -z axis
     size: list[float] = field(default_factory=lambda: [1.0, 1.0])  # m; sun: (its full diameter in rad,)
+    # `.npy` file in `textures/`, (H, W, 3) float32, a factor on `radiance` from place to place. `area`: rows go along -y of the
+    # rectangle and columns along +x. `world`: the picture all around, up in the first row, +Y in the middle column, +X right of it
+    picture: str = _later(default="")
 
 
 @dataclass
@@ -1657,6 +1660,10 @@ class Appearance(Artifact):
     # that changes in time: the scene without the moving objects, their shadows and their reflections
     plate_count: np.ndarray | None = _array(default=None)  # (H, W) int: frames that showed the pixel; 0 = filled in
     textures: Path | None = _file(default=None)  # directory named `textures`
+    # (H, W) factor on the light that `support` and whatever else the plate shows mirrors, where they are not alike all over; None: 1
+    shine: np.ndarray | None = _array(default=None)
+    # (H, W, 4) linear, as the camera saw it: light times cover, and cover, of what stands still before everything that moves
+    front: np.ndarray | None = _array(default=None)
     # object id -> `Assets.mesh_sha256` of the mesh its textures were painted on: on another mesh every piece of them would lie
     # in the wrong place, so a renderer refuses that
     painted_on: dict[str, str] = field(default_factory=dict)
@@ -1674,6 +1681,9 @@ class Appearance(Artifact):
         if self.plate is not None:
             _shape(p, "plate", self.plate, None, None, 3)
             _shape(p, "plate_count", self.plate_count, *self.plate.shape[:2])
+            for name, table, more in (("shine", self.shine, ()), ("front", self.front, (4,))):
+                if table is not None:
+                    _finite(p, name, table, *self.plate.shape[:2], *more)
         p += [f"bad material name {k!r}" for k in self.materials if not MATERIAL_NAME.fullmatch(k)]
         curve = self.camera.curve
         if curve and (len(curve) != 256 or np.any(np.diff(curve) <= 0)):

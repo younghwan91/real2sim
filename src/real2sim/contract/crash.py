@@ -121,17 +121,14 @@ class Structure(Artifact):
         used[self.solids[np.isin(self.solid_part, rows)]] = True
         return np.flatnonzero(used)
 
-    def rolled(self, way: np.ndarray | float) -> np.ndarray:
-        """(*way.shape, N, 3) m, own frame at rest: the nodes after the thing has rolled this far along +x, its wheels turning."""
-        way = np.asarray(way, dtype=np.float64)
-        x = np.broadcast_to(self.nodes, (*way.shape, *self.nodes.shape)).astype(np.float64)
-        for axle in self.axles:
+    def turned(self, angles: Iterable[float]) -> np.ndarray:
+        """(N, 3) m, own frame at rest: the nodes with every axle turned by its angle, rad, above 0 as when the thing rolls ahead."""
+        x = self.nodes.astype(np.float64)
+        for axle, angle in zip(self.axles, angles, strict=True):
             its = self.nodes_of(axle.parts)
-            turn = way[..., None] / axle.place[2]
-            ahead, up = x[..., its, 0] - axle.place[0], x[..., its, 2] - axle.place[2]
-            x[..., its, 0] = axle.place[0] + np.cos(turn) * ahead + np.sin(turn) * up
-            x[..., its, 2] = axle.place[2] - np.sin(turn) * ahead + np.cos(turn) * up
-        x[..., 0] += way[..., None]
+            ahead, up = x[its, 0] - axle.place[0], x[its, 2] - axle.place[2]
+            x[its, 0] = axle.place[0] + np.cos(angle) * ahead + np.sin(angle) * up
+            x[its, 2] = axle.place[2] - np.sin(angle) * ahead + np.cos(angle) * up
         return x
 
     @classmethod
@@ -211,21 +208,66 @@ class Load:
 
 
 @dataclass
+class Stance:
+    """How a loaded thing stands on its springs and tyres before anything touches it: one number for each of `Structure.axles`, in metres,
+    against the own frame, where its unloaded tyres stand on z = 0. Measured, and for whoever lets it settle by itself something to
+    compare with."""
+
+    sink: list[Quantity]  # by how much the body above this axle is lower
+    flat: list[Quantity]  # how much of that the tyres give: the axis is nearer to the floor than its rolling radius
+
+    def spring(self) -> list[float]:
+        """m, what the springs give: by so much the wheels are higher in the body."""
+        return [sink.value - flat.value for sink, flat in zip(self.sink, self.flat, strict=True)]
+
+
+@dataclass
 class Impact(Artifact):
-    """All that an engine is told beside the thing itself. Clip time 0 is the first touch."""
+    """All that an engine is told beside the thing itself.
+
+    The first touch is the moment at which the foremost point of the thing, going on at its speed, reaches the face of the obstacle. It
+    is found by geometry, never by laying curves over each other. Here and in `Course` it is the time 0; a clip has a clock of its own,
+    and a picture taken at `Camera.t[i]` shows the course at `since(Camera.t[i])`."""
 
     TYPE: ClassVar[str] = "impact"
-    speed: Quantity | None = None  # m/s, along the thing's own +x until the first touch
-    T_world_car: np.ndarray = _array(default=None)  # (4, 4) own frame -> world, at the first touch
+    speed: Quantity | None = None  # m/s, along the floor, the way its +x points, until the first touch
+    T_world_car: np.ndarray = _array(default=None)  # (4, 4) own frame of its body -> world, at the first touch
     obstacle: Obstacle | None = None
     load: list[Load] = field(default_factory=list)
     end_s: float = 0.0  # how long the engine goes on after the first touch
     # An experiment: "thickness:front rails" -> 1.2 makes all parts of that group 1.2 times as thick. Empty: the thing as it is
     change: dict[str, float] = field(default_factory=dict)
+    stance: Stance | None = None  # as it was filmed; None: nobody looked, it stands as in its own frame
+    touch_s: Quantity | None = None  # s, the first touch on the clock of the clip; None: there is no film
 
-    def before(self, structure: Structure, t: np.ndarray | float) -> np.ndarray:
-        """(*t.shape, N, 3) m, world: the nodes at times up to the first touch. Nothing acts on the thing yet: it rolls."""
-        return geom.transform(self.T_world_car, structure.rolled(self.speed.value * np.minimum(t, 0.0)))
+    def since(self, t: np.ndarray | float) -> np.ndarray | float:
+        """s since the first touch, of times on the clock of the clip."""
+        if self.touch_s is None:
+            raise ValueError(
+                "this impact was never filmed: nobody knows when the first touch is on the clock of a clip"
+            )
+        return t - self.touch_s.value
+
+    def ahead(self) -> np.ndarray:
+        """(3,) the direction in which it drives, world, level."""
+        way = np.asarray(self.T_world_car)[:3, 0] * [1.0, 1.0, 0.0]
+        return way / np.linalg.norm(way)
+
+    def standing(self, structure: Structure, angles: Iterable[float]) -> np.ndarray:
+        """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles."""
+        x = structure.turned(angles)
+        for axle, higher in zip(structure.axles, self.stance.spring(), strict=True) if self.stance else ():
+            x[structure.nodes_of(axle.parts), 2] += higher
+        return x
+
+    def before(self, structure: Structure, t: float) -> np.ndarray:
+        """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls, on tyres that are flat where
+        they stand."""
+        way = self.speed.value * min(t, 0.0)
+        x = self.standing(structure, (way / axle.place[2] for axle in structure.axles))
+        x = geom.transform(self.T_world_car, x) + way * self.ahead()
+        x[:, 2] = np.maximum(x[:, 2], 0.0)
+        return x
 
     def factors(self, structure: Structure) -> dict[str, np.ndarray]:
         """By what the experiment multiplies the `thickness` and the `yield` of every part, (P,) each."""
@@ -239,18 +281,25 @@ class Impact(Artifact):
     def _restore(cls, name: str, value: Any) -> Any:
         if name == "load":
             return [Load(**item) for item in value]
-        made = {"speed": Quantity, "obstacle": Obstacle}.get(name)
-        return made(**value) if made else value
+        if name == "stance":
+            return value and Stance(*([Quantity(**q) for q in value[key]] for key in ("sink", "flat")))
+        made = {"speed": Quantity, "touch_s": Quantity, "obstacle": Obstacle}.get(name)
+        return made(**value) if made and value else value
 
     def check(self) -> list[str]:
         p: list[str] = []
         if self.speed is None or self.obstacle is None:
             return ["an impact needs a speed and an obstacle"]
         p += [f"speed: {problem}" for problem in self.speed.check()] + self.obstacle.check()
+        p += [f"touch_s: {problem}" for problem in (self.touch_s.check() if self.touch_s else [])]
         if not self.speed.value > 0 or not self.end_s > 0:
             p.append(f"{self.speed.value} m/s until the touch and {self.end_s} s after it")
         if not _rigid(np.asarray(self.T_world_car)):
             p.append("T_world_car is no rigid transform (4, 4)")
+        if self.stance:
+            p += [f"stance: {problem}" for q in (*self.stance.sink, *self.stance.flat) for problem in q.check()]
+            if len(self.stance.sink) != len(self.stance.flat):
+                p.append("stance needs both numbers for every axle")
         p += [f"load {x.name}: {x.kg} kg at {x.place}" for x in self.load if not x.kg > 0 or np.shape(x.place) != (3,)]
         p += [f"change {n!r}: {f}" for n, f in self.change.items() if not CHANGE.fullmatch(n) or not f > 0]
         return p
@@ -339,6 +388,7 @@ class Skin(Artifact):
     faces: np.ndarray = _array(default=None)  # (T, 3) int32, counter-clockwise seen from outside
     uv: np.ndarray = _array(default=None)  # (V, 2) float32
     group: np.ndarray = _array(default=None)  # (T,) int16, rows of `groups`
+    element: np.ndarray = _array(default=None)  # (T,) int32, the row of `Structure.shells` that it shows, or -1
     groups: list[str] = field(default_factory=list)  # each has one material, `Appearance.materials["car/<group>"]`
     on: np.ndarray = _array(default=None)  # (V, K) int32, rows of `Structure.nodes`
     shares: np.ndarray = _array(default=None)  # (V, K) float32, of these nodes, sum 1; single ones may be below 0
@@ -357,6 +407,8 @@ class Skin(Artifact):
         whole = _numbers(p, "faces", self.faces, many) and _finite(p, "uv", self.uv, many, 2)
         if whole and _shape(p, "group", self.group, triangles):
             _numbers(p, "group", self.group, len(self.groups))
+        if _shape(p, "element", self.element, triangles) and self.element.dtype.kind != "i":
+            p.append("element must be rows of shells, or -1")
         p += [f"bad group {name!r}" for name in self.groups if not OBJECT_ID.fullmatch(name)]
         if _shape(p, "on", self.on, many, None) and _finite(p, "shares", self.shares, *self.on.shape):
             if self.on.dtype.kind not in "iu" or self.on.min(initial=0) < 0:
