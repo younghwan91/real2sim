@@ -3,6 +3,8 @@
 #
 #     r2s run crash-unseal
 #
+# Course B, if there is one: `--set score.course=B`, with its own files as `course` and `before`.
+#
 # `most_m` is read out of the record right before: `python -m real2sim.crash.exam.sealed crush RECORD`. A course that crash-score.toml has not scored
 # on test 5677 with the same settings is refused, and so is a second score.
 
@@ -13,7 +15,7 @@ most_m = "the largest crush that the laboratory measured after the test, m"
 
 [inputs]
 course = "../data/clips/nhtsa-yaris-6059/course-1"
-before = "stage:nhtsa-yaris-5677/report" # the last one of crash-score.toml
+before = "stage:nhtsa-yaris-5677/report" # the last one of crash-score.toml. For course B it is the report that this recipe gave for A
 
 [facts]
 most_m = 0.0

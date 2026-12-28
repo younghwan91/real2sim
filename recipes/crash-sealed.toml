@@ -1,13 +1,15 @@
 # The sealed test: a car of the same kind runs into the same kind of wall at 39.8 km/h, NHTSA tests 6059 (its films) and 6069 (its channels). Nobody
 # here has seen it. Camera, place and speed come from the pictures before the trigger, and the motion from one run of the engine.
 #
-#     r2s run crash-sealed --until first      1. picture 1 of the film and no other. Its caption says the three facts below
+#     r2s run crash-sealed --until first      1. picture 1 of the film and no other. Its caption says the first four facts below
 #     r2s run crash-sealed --until admitted   2. camera and speed, from a copy that ends two pictures before the trigger
 #     r2s run crash-sealed                    3. the motion, for hours. It is published, and its sha256 written down, before anybody goes on
 #     r2s run crash-unseal                    4. the whole film and the score, once for each course, by whoever leads the project
 #
+# Course B, if there is one, is step 3 once more with the strength of steel that the rule found: `--set 'camera.change={ "yield:steel" = 0.85 }'`.
+#
 # The rule stands in src/real2sim/evaluate/gates-crash.toml. What is not named here is as in crash.toml: the car, its springs, the way of measuring.
-# This file was written before anything was opened. After step 1 the three facts are filled in, and nothing else in it changes any more.
+# This file was written before anything was opened. After step 1 the four facts are filled in, and nothing else in it changes any more.
 #
 # WHAT IS ASSUMED. The report that says where the camera stood stays closed. Both tests were made by the same laboratory within thirteen months,
 # and both films are called the right side of the whole car, so `stands` and `wall` are those of film 9 of test 5677, the place of the camera with a
@@ -29,15 +31,15 @@ trigger_picture = "the picture of the laboratory's trigger, which the caption ca
 clip = { path = "../data/clips/nhtsa-yaris-6059/films/v06059C012.avi", holdout = true }
 
 [facts]
-# The three off picture 1
+# The four off picture 1
 day = ""
 trigger_picture = 0
 rate_hz = 1000.0
+letters = [[0, 960, 1240, 1024]] # where the caption stands, in px of a picture of 1536 x 1024: a guess, by the small films of test 5677
 
 free = [] # all pictures of the copy: it ends two before the trigger
 # Assumed, see above. The file is small, so perhaps it has half as many pixels across: then `film` enlarges it, and a px means what it means in film 9
 stands = { from_wall = 1.65, beside = 6.19, above = 1.48, sigma = 0.3, f_px = 1900.0 }
-letters = [[0, 960, 1240, 1024]] # the caption, which is wider in the small films of test 5677
 # The record says 1212 kg, with two small dummies of 49 kg. The model weighs 1253.3 kg with two of 76, of which its makers' switches take away 75 each
 parameters = { DUM_1 = 0.0, DUM_2 = 0.0 }
 load = [
