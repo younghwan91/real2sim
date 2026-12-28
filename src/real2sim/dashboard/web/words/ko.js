@@ -164,6 +164,7 @@ export default {
     whole_kind: "마찰과 튀는 정도는 같은 종류의 물건에 모두 적용됩니다.",
     changed: "바꾼 장면입니다. 영상의 순간은 맞지 않습니다.",
     stand: "세우기",
+    no_room: "여기에는 세울 자리가 없습니다. 먼저 빈 곳으로 옮겨 주세요.",
     take_away: "치우기",
     taken_away: "치웠습니다: {thing}",
     exact: "정확히 계산",

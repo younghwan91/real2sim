@@ -164,6 +164,7 @@ export default {
     whole_kind: "Grip and bounce hold for all things of this kind.",
     changed: "You have changed the scene: the moments of the video no longer fit.",
     stand: "Stand it up",
+    no_room: "There is no room to stand it up here. Move it to a free place first.",
     take_away: "Take away",
     taken_away: "Taken away: {thing}",
     exact: "Compute exactly",

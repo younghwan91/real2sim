@@ -158,6 +158,21 @@ def _rest_then_down(page: Page, x: float, y: float) -> None:
     session.detach()
 
 
+def test_what_has_fallen_over_stands_up_again(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role(
+        "button", name="All are at rest"
+    ).click()  # which stops the clock there, as somebody does who looks around
+    for color in ("Red", "Blue"):
+        page.get_by_role("button", name=f"{color} wooden block").click()
+        page.get_by_role("button", name="Stand it up").click()
+        page.get_by_role("button", name="Stand it up").wait_for(state="detached")
+        page.get_by_role("button", name="Close").click()
+    page.locator(UNDO).click()
+    page.get_by_role("button", name="Blue wooden block").click()
+    page.get_by_role("button", name="Stand it up").wait_for()
+
+
 def test_letting_go_lets_go_and_undo_stays_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
     stage, undo = live(page), page.locator(UNDO)
     before = undo.bounding_box()

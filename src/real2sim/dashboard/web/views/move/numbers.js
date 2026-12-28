@@ -25,6 +25,9 @@ export function Numbers({ scene, id, name, children }) {
     live.change(how, !sliding.current);
     sliding.current = !ends;
   };
+  const standUp = async () => {
+    if (!(await grab.stand(id))) toast(t("move.no_room"));
+  };
   const film = scene.things.find((thing) => thing.id === id);
   const own = picture.world.things.find((/** @type {any} */ thing) => thing.id === id) ?? body;
   const scale = changes.things[id]?.scale ?? 1;
@@ -41,7 +44,7 @@ export function Numbers({ scene, id, name, children }) {
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), true)} />
       <div class="acts">
-        ${lies.value && html`<${Button} icon="lift" onPress=${() => grab.stand(id)}>${t("move.stand")}<//>`}
+        ${lies.value && html`<${Button} icon="lift" onPress=${standUp}>${t("move.stand")}<//>`}
         <${Button} icon="remove" onPress=${() => gone(id, name)}>${t("move.take_away")}<//>
       </div>
       <p class="move-note">${t("move.whole_kind")}</p>

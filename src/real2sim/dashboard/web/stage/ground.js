@@ -4,6 +4,7 @@ const CELL = 2e-3; // m
 const STEP = 2e-3; // m along the line of sight
 const FINER = 12; // halvings of the last step
 const APART = 2e-3; // m between a wall and what a hand brings there
+const LEVEL = 1e-3; // m
 
 /** @typedef {{x: number, y: number, z: number}} Point */
 /** Something upright that a table ends at. `normal` looks towards the things. @typedef {{normal: Point, point: Point}} Wall */
@@ -64,6 +65,11 @@ export class Ground {
     let most = this.at(x, y);
     for (const [dx, dy] of foot) most = Math.max(most, this.at(x + dx, y + dy));
     return most;
+  }
+
+  /** Whether a thing could stand there with all of its foot. @param {number} x of its origin @param {number} y @param {number[][]} foot as in `under` */
+  level(x, y, foot) {
+    return foot.every(([dx, dy]) => Math.abs(this.at(x + dx, y + dy) - this.at(x, y)) < LEVEL);
   }
 
   /** Where a line of sight first comes to a place that lies `above` the ground below a thing whose origin is `off` from it: on the level, or in
