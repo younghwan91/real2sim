@@ -47,11 +47,11 @@ def whole(inputs, tmp_path_factory) -> Job:
     return call(run, inputs, tmp_path_factory.mktemp("whole"), RANKS)
 
 
-def way(job: Job, t: float) -> float:
-    """m that the block has gone since the touch."""
+def way(job: Job, t: float, part: str = "mass") -> float:
+    """m that a part, the block or the tube, has gone since the touch."""
     course, car = Course.load(job.outputs["course"]), Structure.load(job.inputs["structure"])
-    block = car.nodes_of([[part.name for part in car.parts].index("mass")])
-    return float((course.nodes(t, block) - course.nodes(0.0, block))[:, 0].mean())
+    its = car.nodes_of(car.rows(part))
+    return float((course.nodes(t, its) - course.nodes(0.0, its))[:, 0].mean())
 
 
 def force(job: Job) -> float:
@@ -61,7 +61,7 @@ def force(job: Job) -> float:
 
 
 def test_it_ends_where_it_should_and_keeps_its_energy(whole):
-    assert whole.notes["finished"] and abs(whole.notes["reached_s"] - END) < 1e-3
+    assert whole.notes["finished"] and abs(whole.notes["reached_s"] - END) < 1e-4
     assert whole.notes["energy_off"] < 0.02, whole.notes
 
 
@@ -70,10 +70,13 @@ def test_the_tube_folds_as_hard_as_the_formula_says(whole):
     np.testing.assert_allclose(force(whole), MEAN, rtol=0.2)
 
 
-def test_the_wall_takes_up_what_the_block_loses(whole):
+def test_the_wall_takes_up_what_the_car_loses(whole):
     t, push = Course.load(whole.outputs["course"]).signals["wall_force_x"]
-    lost = 1e3 * MASS * (SPEED - (way(whole, END) - way(whole, END - 1e-3)) / 1e-3)
-    np.testing.assert_allclose(np.trapezoid(push, t), lost, rtol=0.02)
+    until = t <= END - 5e-4  # when both have the mean speed of the last millisecond
+    lost = 0.0
+    for part in Structure.load(whole.inputs["structure"]).parts:
+        lost += part.mass_kg * (SPEED - (way(whole, END, part.name) - way(whole, END - 1e-3, part.name)) / 1e-3)
+    np.testing.assert_allclose(np.trapezoid(push[until], t[until]), lost, rtol=0.02)
 
 
 def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
@@ -82,7 +85,7 @@ def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
 
 
 def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
-    first = call(run, inputs, tmp_path / "first", RANKS | {"hours": 0.005})
+    first = call(run, inputs, tmp_path / "first", RANKS | {"hours": 0.002})
     assert not first.notes["finished"] and 0 < first.notes["reached_s"] < END - 1e-3, first.notes
     second = call(run, inputs | {"state": first.outputs["state"]}, tmp_path / "second", RANKS)
     course, all_at_once = (Course.load(job.outputs["course"]) for job in (second, whole))

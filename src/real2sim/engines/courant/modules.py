@@ -45,7 +45,8 @@ def run(job: Job) -> None:
         state = State(params["ranks"], [])
     step = 1e-6 * params["step_us"] if params["step_us"] else planned.step
     this = state.runs + 1
-    solve.orders(folder, this, planned.touch + impact.end_s, planned.first_picture, EVERY, SAMPLE, step)
+    end = planned.touch + impact.end_s + 5 * step  # a little later, so that the last picture is still taken
+    solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
     finished = solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
     cores = int(
