@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from courant_toys import MASS, SHEET, STRENGTH, WIDTH, rim, tube
+from courant_toys import MASS, Tube, rim, tube
 
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
@@ -20,9 +20,6 @@ pytestmark = pytest.mark.skipif(
     not shutil.which("starter_sp"), reason="runs in the image engines.courant, see .github/workflows/courant.yml"
 )
 SPEED, END = 10.0, 0.012  # m/s, s: a tenth of a metre
-MEAN = (
-    13.06 * STRENGTH * SHEET ** (5 / 3) * WIDTH ** (1 / 3)
-)  # N, Abramowicz and Wierzbicki 1989, folds that do not stretch
 RANKS = {"ranks": 4}
 
 
@@ -68,8 +65,8 @@ def test_it_ends_where_it_should_and_keeps_its_energy(whole):
 
 
 def test_the_tube_folds_as_hard_as_the_formula_says(whole):
-    print(f"mean force {force(whole) / 1e3:.1f} kN, by the formula {MEAN / 1e3:.1f}")
-    np.testing.assert_allclose(force(whole), MEAN, rtol=0.2)
+    print(f"mean force {force(whole) / 1e3:.1f} kN, by the formula {Tube().mean_force / 1e3:.1f}")
+    np.testing.assert_allclose(force(whole), Tube().mean_force, rtol=0.2)
 
 
 def taken_up_and_lost(job: Job) -> tuple[float, float]:
