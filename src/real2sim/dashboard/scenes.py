@@ -148,16 +148,18 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
         refs = _refs(record)
         if not NEEDED <= set(refs) or any(_kept_back(folder, record, ref) for ref in _shown(record, refs)):
             return None
-        scene = json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text())
+        soft = bool(json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text()).get("soft"))
         return {
             "id": folder.name,
             "recipe": record["recipe"],
-            "kind": "soft" if scene.get("soft") else "rigid",
+            "kind": "soft" if soft else "rigid",
             "state": "ready",
             "made": record["started"],
             "preview": f"/api/scenes/{folder.name}/preview.mp4",
             "still": f"/api/scenes/{folder.name}/preview.jpg",
-            "can": ["compare", "move", "lab"],
+            "can": ["compare"]
+            if soft
+            else ["compare", "move", "lab"],  # the browser draws and moves nothing that bends yet
             "known": _known(folder, record["recipe"]),
             "drawn": _drawn(record, refs["clip"]),
             "job": None,

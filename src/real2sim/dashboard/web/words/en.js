@@ -77,6 +77,7 @@ export default {
     move: "Move",
     lab: "Try out",
     terms: "This result is bound by: {terms}",
+    not_yet: "A scene with things that bend can only be compared so far.",
   },
   both: {
     picture: "The video and its simulation. Plus and minus zoom, the arrow keys move the view.",
