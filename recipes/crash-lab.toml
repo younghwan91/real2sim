@@ -1,0 +1,36 @@
+# The page on which anybody changes the crash: speed, how much of the front hits, wall or pole, the steel of the front rails.
+#
+#     r2s run crash-lab
+#     python -m real2sim.crash.lab runs/crash-lab-<time>/artifacts/page.page/page
+#
+# So far with crashes that are made up by a formula, one for each run of the plan, and the page says so everywhere. With computed ones
+# `library` becomes `crash.lab.reduce` over a `crash.lab.digest` of each, and `clip`, `camera` and `impact` of crash.toml bring the film.
+
+[inputs]
+model = "../data/clips/nhtsa-yaris-5677/2010-toyota-yaris-coarse-v1l.zip"
+
+[steps.car]
+use = "car.read"
+inputs = { deck = "model" }
+params = { source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" } }
+
+[steps.staged]
+use = "crash.staged"
+inputs = { structure = "car" }
+
+[steps.plan] # which crashes, in which order, up to this much money
+use = "crash.lab.plan"
+inputs = { structure = "car" }
+params = { usd = 15.0 }
+
+[steps.library] # eight minutes
+use = "crash.lab.rehearse"
+inputs = { structure = "car", plan = "plan", impact = "staged" }
+
+[steps.page]
+use = "crash.lab.export"
+inputs = { structure = "car", library = "library", plan = "plan" }
+params = { credit = ["Car model: CCSA, George Mason University, for FHWA."] }
+
+[results]
+page = "page"

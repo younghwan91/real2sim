@@ -68,7 +68,7 @@ export default {
   place: "기둥이 선 자리",
   place_middle: "한가운데",
   place_aside: "왼쪽으로 {n}cm",
-  real_ones: "실제로 부딪쳐 본 시험 {n}건",
+  real_ones: "실제로 부딪쳐 본 시험",
   see_film: "영상 보기",
   is_sealed: "결과 봉인",
 

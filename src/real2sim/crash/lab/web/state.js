@@ -22,11 +22,11 @@ export const setting = signal(home.peek());
 /** What the page opens with, and what the address says otherwise. @param {import("./model.js").Setting[]} runs the first is that of the film */
 export function start(runs) {
   home.value = runs[0];
-  const obstacle = asked.get("obstacle") === "pole" ? "pole" : "wall";
-  const first = runs.find((run) => (run.obstacle === "pole") === (obstacle === "pole")) ?? runs[0];
+  const pole = asked.get("obstacle") === "pole" && runs.find((run) => run.obstacle === "pole");
+  const first = pole || runs[0];
   setting.value = {
     ...runs[0],
-    obstacle,
+    obstacle: first.obstacle,
     speed_mps: number("speed", 10, 100, first.speed_mps * 3.6) / 3.6,
     overlap: number("overlap", 0, 100, first.overlap * 100) / 100,
     thickness: number("steel", 50, 200, 100) / 100,

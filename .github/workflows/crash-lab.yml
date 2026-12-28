@@ -1,0 +1,70 @@
+name: crash lab
+# The page on which anybody changes the crash: the types of its JavaScript, the page in a real browser with a small car, and the whole way of
+# recipes/crash-lab.toml with the real one: made-up crashes for every run of the plan, their library, the page and pictures of it. By hand, or:
+#   git push origin HEAD:slow/crash-lab && gh run watch -i 60
+# The page is kept as an artifact: unpack it and `python -m real2sim.crash.lab page`.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["slow/crash-lab*"]
+  pull_request:
+    paths:
+      - src/real2sim/crash/lab/**
+      - tests/crash_lab/**
+      - .github/workflows/crash-lab.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund --prefix tests/crash_lab/types && npm run --prefix tests/crash_lab/types check
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras && uv pip install "playwright==1.65.*" && uv run --no-sync playwright install --with-deps chromium-headless-shell
+      - run: uv run --no-sync pytest -q -p no:xdist --durations=5 tests/crash_lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-small-car
+          path: .cache/browser
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  whole:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: uv sync --all-extras && uv pip install "playwright==1.65.*" && uv run --no-sync playwright install --with-deps chromium-headless-shell
+      - run: uv run --no-sync r2s run crash-lab
+      - run: |
+          mv runs/crash-lab-*/artifacts/page.page/page page
+          uv run --no-sync r2s show "$(basename runs/crash-lab-*)" | tail -40
+          du -sh page/data page/lib && ls -l page/data | sort -n -k5 | tail -5
+      - run: CRASH_LAB_PAGE=page uv run --no-sync pytest -q -p no:xdist tests/crash_lab/browser -k "stage or pictures or turned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page
+          path: |
+            page
+            .cache/browser
+          include-hidden-files: true
+          retention-days: 7

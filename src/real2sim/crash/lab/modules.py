@@ -9,10 +9,13 @@ crash.lab.export    the page as a folder; `python -m real2sim.crash.lab FOLDER` 
 
 from __future__ import annotations
 
+import numpy as np
+
 from ...contract import Camera, Clip, Course, Impact, Job, Refused, Runtime, Structure, module
 from .types import Digest, Library, Page, Plan
 
 MOST = 40  # runs that one library can take
+LONGER_S = 0.03  # than the plan says: a formula takes no hours
 RUNS = tuple(f"run{number:02d}" for number in range(1, MOST + 1))
 
 
@@ -96,26 +99,68 @@ def reduce(job: Job) -> None:
 
 
 @module(
+    "crash.lab.rehearse",
+    inputs={"structure": Structure, "plan": Plan, "impact": Impact},
+    outputs={"library": Library},
+    params={"rows_hz": 500.0},
+    runtime=Runtime(cpu=4.0, memory_gb=16.0, timeout_s=3600),
+)
+def rehearse(job: Job) -> None:
+    from dataclasses import replace
+
+    from ..mock import course
+    from ..modules import MADE_UP
+    from .digest import digest
+    from .library import build
+    from .plan import impact
+
+    car, film, step = job.load("structure"), job.load("impact"), 1 / job.params["rows_hz"]
+    runs, planned = {}, job.load("plan").runs
+    for run in planned:
+        told = replace(impact(car, film, run), end_s=run.end_s + LONGER_S)
+        rows = np.round(np.arange(-0.02, told.end_s + step / 2, step), 9)
+        runs[run.name] = digest(car, told, course(car, told, rows, rows[rows >= 0][:: round(0.01 / step)]))
+        runs[run.name].terms = MADE_UP
+    made = build(car, runs, tuple(run.name for run in planned if run.use == "check"))
+    job.save("library", made)
+    job.note(
+        runs=len(runs), patches=len(made.count), knots=int(made.knots.sum()), off=made.errors["off"], terms=MADE_UP
+    )
+
+
+@module(
     "crash.lab.export",
-    inputs={"structure": Structure, "library": Library, "clip": Clip, "camera": Camera, "impact": Impact},
+    inputs={"structure": Structure, "library": Library, "plan": Plan, "clip": Clip, "camera": Camera, "impact": Impact},
     outputs={"page": Page},
     optional=("clip", "camera", "impact"),
     params={
-        "tests": [],  # crashes of a real car: id, speed_mps, overlap, obstacle, kg, sealed, measured {shorter, hardest, feet, stopped}
-        "test": "",  # the id of the one that the film shows
+        "film": "5677",  # the number of the real crash that the clip shows
+        "measured": {},  # {number: {shorter, hardest, feet, stopped}} of the real crashes that somebody here has looked at
         "credit": [],  # lines that name whose car and film it is
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
 )
 def export(job: Job) -> None:
+    from dataclasses import asdict
+
     from . import film, page
 
     want, folder = job.params, job.scratch / "page"
     (folder / "data").mkdir(parents=True, exist_ok=True)
-    about = {"tests": want["tests"], "credit": want["credit"]}
+    real = [run for run in job.load("plan").runs if run.test]
+    tests = [
+        {
+            "id": run.test,
+            **asdict(run.setting),
+            "measured": want["measured"].get(run.test),
+            "sealed": run.test not in (want["film"], *want["measured"]),
+        }
+        for run in real
+    ]
+    about = {"tests": tests, "credit": want["credit"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
-            "test": want["test"]
+            "test": want["film"]
         }
     said = page.write(folder, job.load("structure"), job.load("library"), about)
     job.save("page", Page(folder))

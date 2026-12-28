@@ -68,7 +68,7 @@ export default {
   place: "Where the pole stands",
   place_middle: "in the middle",
   place_aside: "{n} cm to the left",
-  real_ones: "{n} real crashes of this car",
+  real_ones: "Real crashes of this car",
   see_film: "see the film",
   is_sealed: "result sealed",
 

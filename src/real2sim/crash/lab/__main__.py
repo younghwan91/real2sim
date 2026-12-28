@@ -11,7 +11,7 @@ import http.server
 from pathlib import Path
 
 
-class _Plain(http.server.SimpleHTTPRequestHandler):
+class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = http.server.SimpleHTTPRequestHandler.extensions_map | {
         ".js": "text/javascript",
         ".mjs": "text/javascript",
@@ -33,7 +33,7 @@ def main() -> None:
     asked.add_argument("--port", type=int, default=8810)
     said = asked.parse_args()
     with http.server.ThreadingHTTPServer(
-        ("127.0.0.1", said.port), functools.partial(_Plain, directory=str(said.folder))
+        ("127.0.0.1", said.port), functools.partial(Quiet, directory=str(said.folder))
     ) as server:
         print(f"The page is at http://127.0.0.1:{said.port}  (Ctrl-C ends it)", flush=True)
         server.serve_forever()

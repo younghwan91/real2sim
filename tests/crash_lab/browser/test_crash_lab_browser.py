@@ -1,0 +1,169 @@
+"""The page in a real browser, with the car of a few plates, or with the page that $CRASH_LAB_PAGE names. Left out where Playwright is missing:
+
+    uv run --with "playwright==1.65.*" playwright install chromium-headless-shell
+    uv run --with "playwright==1.65.*" pytest -q tests/crash_lab/browser
+
+The pictures lie in .cache/browser afterwards.
+"""
+
+from __future__ import annotations
+
+import functools
+import http.server
+import io
+import os
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from real2sim.crash.lab import page as writer
+from real2sim.crash.lab.__main__ import Quiet
+from real2sim.crash.lab.library import build
+
+playwright = pytest.importorskip("playwright.sync_api")
+PICTURES = Path(__file__).parents[3] / ".cache" / "browser"
+WHOLE = "!document.querySelector('.lab-wait')"
+SIZES = {"desk": (1440, 900), "phone": (390, 844), "narrow": (360, 740)}
+
+
+@pytest.fixture(scope="module")
+def address(car, digested, tmp_path_factory) -> Iterator[str]:
+    folder = os.environ.get("CRASH_LAB_PAGE")
+    if not folder:
+        folder = tmp_path_factory.mktemp("page")
+        runs = {
+            "film": digested(15.0),
+            "fast": digested(22.0),
+            "narrow": digested(15.0, 0.4),
+            "narrow-fast": digested(22.0, 0.4),
+        }
+        tests = [
+            {
+                "id": "1",
+                "speed_mps": 15.0,
+                "overlap": 1.0,
+                "obstacle": "wall",
+                "thickness": 1.0,
+                "kg": 1200.0,
+                "sealed": True,
+                "measured": None,
+            }
+        ]
+        writer.write(folder, car, build(car, runs), {"tests": tests, "credit": ["a car of plates"]})
+    serve = functools.partial(Quiet, directory=str(folder))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+        server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[playwright.Browser]:
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def opened(browser, address):
+    """A page in a window of some size and language, whole; whatever it reports as an error fails the test."""
+    contexts, errors = [], []
+
+    def go(size: str = "desk", asked: str = "", locale: str = "en-US", theme: str = "light"):
+        wide, high = SIZES[size]
+        touched = size != "desk"
+        context = browser.new_context(
+            viewport={"width": wide, "height": high},
+            locale=locale,
+            color_scheme=theme,
+            is_mobile=touched,
+            has_touch=touched,
+            reduced_motion="reduce",
+        )
+        contexts.append(context)
+        page = context.new_page()
+        page.on("console", lambda said: said.type == "error" and errors.append(said.text))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(address + asked)
+        page.wait_for_function(WHOLE, timeout=60_000)
+        stand_at(page, 0.05)
+        return page
+
+    yield go
+    for context in contexts:
+        context.close()
+    assert not errors, "\n".join(errors)
+
+
+def stand_at(page, t: float) -> None:
+    page.evaluate(f"import('./state.js').then((s) => {{ s.playing.value = false; s.at.value = {t}; }})")
+    settle(page)
+
+
+def settle(page) -> None:
+    page.evaluate(
+        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 60))))"
+    )
+
+
+def car_of(page) -> np.ndarray:
+    return np.asarray(Image.open(io.BytesIO(page.locator(".lab-car").screenshot())).convert("RGB")).astype(int)
+
+
+def red(picture: np.ndarray) -> float:
+    return float(((picture[..., 0] > 50) & (picture[..., 0] > 2 * picture[..., 1:].max(-1))).mean())
+
+
+def test_the_car_is_on_its_stage(opened):
+    page = opened()
+    assert red(car_of(page)) > 0.005
+    assert page.locator(".lab-numbers dd b").count() == 4
+
+
+def test_the_speed_slider_crumples_the_car_and_says_what_comes_of_it(opened):
+    page = opened()
+    before = car_of(page)
+    slider = page.get_by_role("slider", name="Speed")
+    slider.fill(str(float(slider.get_attribute("max")) - 4))
+    settle(page)
+    assert np.abs(car_of(page) - before).mean() > 0.3
+    assert "shorter" in page.locator(".lab-said").inner_text()
+
+
+def test_it_can_be_turned_taken_apart_and_cut_open(opened):
+    page = opened()
+    before = car_of(page)
+    page.locator(".lab-car").press("ArrowLeft")
+    settle(page)
+    turned = car_of(page)
+    assert np.abs(turned - before).mean() > 0.3
+    page.get_by_role("slider", name="Take apart").fill("3")
+    settle(page)
+    assert red(car_of(page)) < 0.3 * red(turned)
+
+
+def test_far_from_all_runs_it_does_not_know(opened):
+    page = opened(asked="?speed=99")
+    assert page.locator(".lab-numbers dd b").all_inner_texts() == ["?"] * 4
+
+
+@pytest.mark.parametrize("size", ["phone", "narrow"])
+def test_nothing_is_wider_than_a_phone(opened, size):
+    page = opened(size)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize(
+    "asked", ["", "?view=side&peel=3", "?view=front&colour=bent&peel=1", "?view=side&cut=0", "?overlap=55&speed=70"]
+)
+@pytest.mark.parametrize(("size", "locale", "theme"), [("desk", "en-US", "light"), ("phone", "ko-KR", "dark")])
+def test_pictures_for_whoever_looks_at_them(opened, asked, size, locale, theme):
+    page = opened(size, asked, locale, theme)
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    name = "".join(c if c.isalnum() else "-" for c in asked.lstrip("?")) or "first"
+    page.screenshot(path=PICTURES / f"crash-lab-{size}-{name}.png")

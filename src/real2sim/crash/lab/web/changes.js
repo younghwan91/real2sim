@@ -89,7 +89,7 @@ function Tests() {
   const here = tested();
   return html`
     <section class="panel">
-      <h2>${t("real_ones", { n: all.length })}</h2>
+      <h2>${t("real_ones")}</h2>
       <div class="tests">
         ${all.map((test) => {
           const filmed = film && test.id === film.test;
