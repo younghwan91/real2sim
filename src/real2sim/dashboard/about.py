@@ -28,7 +28,7 @@ WAY = {"en": "Average distance from the real ones while they move", "ko": "움�
 REST = {"en": "Average distance from the real ones at the end", "ko": "멈춘 자리에서 실제와의 평균 거리"}
 OVERLAP = {"en": "The deepest that two things go into each other", "ko": "두 물건이 가장 깊이 겹친 정도"}
 PLATE = {
-    "en": "Part of the picture that is the film itself, the empty room",
+    "en": "Part of the picture that is the video itself, the empty room",
     "ko": "화면에서 영상의 빈 방을 그대로 쓴 부분",
 }
 

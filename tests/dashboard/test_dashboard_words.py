@@ -46,6 +46,9 @@ def _words(language: str) -> dict[str, str]:
 
 
 EN, KO = _words("en"), _words("ko")
+A_FILM = (
+    r"(?i)\b(the|a|this|your|that|one|both|drawn|new|another|these|of|no|whole|in|two)\s+(\w+\s+)?films?\b|\bfilm’s\b"
+)
 
 
 def test_both_languages_have_the_same_words_in_the_same_order() -> None:
@@ -99,6 +102,27 @@ def _korean() -> list[tuple[str, str]]:
             if HANGUL.search(text)
         ]
     return found
+
+
+def _english() -> list[tuple[str, str]]:
+    """The same in English."""
+    found = list(EN.items())
+    for path in sorted(HOME.rglob("*.py")):
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            shown = re.findall(r'"en": f?"([^"]*)"', line) + re.findall(r'Trouble\(\d+, "\w+", f?"([^"]*)"', line)
+            found += [(f"{path.name}:{number}", text) for text in shown]
+    for path in sorted(HOME.rglob("*.toml")):
+        found += [
+            (f"{path.name}: {where}", text)
+            for where, text in _leaves(tomllib.loads(path.read_text()))
+            if where.endswith("en")
+        ]
+    return found
+
+
+def test_a_recording_is_a_video() -> None:
+    """In what somebody reads; "film" is only what one does with a camera."""
+    assert not [f"{where}: {text}" for where, text in _english() if re.search(A_FILM, text)]
 
 
 def _leaves(value: object, where: str = "") -> list[tuple[str, str]]:
