@@ -124,10 +124,13 @@ def density(asset: Asset, made_of: str, mass_kg: float | None) -> Quantity:
 
 
 def better(
-    params: Params, known: Params | None = None, measured: Mapping[str, Sequence[float]] | None = None
+    params: Params,
+    known: Params | None = None,
+    measured: Mapping[str, Sequence[float]] | None = None,
+    source: str = "the recipe",
 ) -> Params:
     """The first guesses with what is known better: numbers of another clip of the same things, as far as this scene has them,
-    without what belonged to that take; and on top `measured`, {name: [value, sigma]}, read off this one."""
+    without what belonged to that take; and on top `measured`, {name: [value, sigma]}, read off this one by `source`."""
     values = dict(params.values)
     if known is not None:
         values |= {name: q for name, q in known.shared().values.items() if name in values}
@@ -142,7 +145,7 @@ def better(
         low, high = (value * np.exp(k * sigma) if was.log else value + k * sigma for k in (-3, 3))
         values[name] = dataclasses.replace(
             was, value=float(value), sigma=float(sigma), lo=float(max(low, was.lo)), hi=float(min(high, was.hi)),
-            provenance="measured", source="the recipe: measured in this take",
+            provenance="measured", source=f"{source}: measured in this take",
         )  # fmt: skip
     return Params(values)
 

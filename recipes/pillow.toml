@@ -89,8 +89,5 @@ event = [84, 134]
 sheet = [60, 88, 100, 112, 124, 140, 160, 239]
 credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
 rope_width = "bar"
-rope_m = 0.66
-rope_stretch = 1.34
-measured = { "/ropes/strap:let_go" = [0.64, 0.085] }
-scale = [[89, 91, 3.6, 2.5], [92, 96, 6.8, 2.7], [97, 99, 3.4, 3.5], [100, 106, 2.8, 2.4], [107, 111, 6.7, 2.5], [112, 117, 11.4, 2.7], [118, 123, 20.6, 2.1], [124, 130, 25.8, 1.9]]
-lag = 13.0
+band_width = [0.0210, 0.0006] # the same band in another clip, weight-on-paper: 20.4 +- 0.4 mm at its end and still getting wider; sold are 21 to 22
+band_length = [0.49, 0.03] # an exercise loop of 41 inches laid double, less what the hand holds
