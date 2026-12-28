@@ -124,8 +124,9 @@ def keep(job: Job, camera: Camera, numbers: list[int], mode: str, done: list[dic
         (images / f"{k:06d}.png").write_bytes(picture["png"])
     seconds = sum(part["seconds"] for part in done) / len(numbers)
     share, relit = (float(np.mean([picture[name] for picture in pictures])) for name in ("plate_share", "relit_share"))
-    renderer = done[0]["renderer"]
-    job.save("frames", Frames(images, camera.size, camera.t[numbers], mode, share, relit, renderer, seconds))
+    made = Frames(images, camera.size, camera.t[numbers], mode, share, relit, done[0]["renderer"], seconds)
+    made.about = done[0]["about"]
+    job.save("frames", made)
     job.note(
         device=done[0]["device"], seconds_per_frame=round(seconds, 2), frames=len(numbers), pictures=done[0]["took"]
     )
@@ -162,15 +163,16 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
         pictures = [picture.result() for picture in waiting]
     if paint:  # no pixel is a real one
         pictures = [picture | {"plate_share": 0.0, "relit_share": 0.0} for picture in pictures]
-    return drawn(pictures, began)
+    return answer(pictures, began)
 
 
-def drawn(pictures: list[dict[str, Any]], began: float) -> dict[str, Any]:
+def answer(pictures: list[dict[str, Any]], began: float, about: str = "") -> dict[str, Any]:
+    """`about`: what whoever sees the film has to know."""
     from .layers import studio
 
-    about = studio().blender.about
-    return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": about["device"],
-            "renderer": f"cycles@{about['blender']}", "took": studio().took[:4]}  # fmt: skip
+    blender = studio().blender.about
+    return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": blender["device"],
+            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": [about] if about else []}  # fmt: skip
 
 
 def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
@@ -225,7 +227,7 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     for n in numbers:
         now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), samples=job.params["samples"])
         pictures.append(develop(now, look, n))
-    return drawn(pictures, began)
+    return answer(pictures, began, course.origin)
 
 
 @module(
@@ -259,4 +261,4 @@ def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
     want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
     scene = Plain(structure, course, impact, camera, **want)
     pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
-    return drawn([{"png": picture, "plate_share": 0.0, "relit_share": 0.0} for picture in pictures], began)
+    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course.origin)

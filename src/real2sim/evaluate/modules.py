@@ -60,7 +60,8 @@ def compare(job: Job) -> None:
     } | dict(zip(("crop_x", "crop_y", "crop_width", "crop_height"), map(float, crop)))
     order = ("simulated", "real") if job.params["swap"] else ("real", "simulated")
     notes = [
-        f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})"
+        f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})",
+        *frames.about,
     ]
     if crop:
         notes.append(
@@ -130,7 +131,8 @@ def views(job: Job) -> None:
     path = job.scratch / "show.mp4"
     media.write_video(path, film.pages(), shown.RATE, 17)
     metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}
-    job.save("report", Report(metrics, compare=path, notes=[f"show.mp4: the film of the test beside {course.engine}"]))
+    notes = [f"show.mp4: the film of the test beside {course.engine}", *([course.origin] if course.origin else [])]
+    job.save("report", Report(metrics, compare=path, notes=notes))
     for name, one in seen.items():
         if want["sheet"]:
             media.write_image(job.outputs["report"] / f"{name}.png", video.sheet(one.clip, one.frames, want["sheet"]))

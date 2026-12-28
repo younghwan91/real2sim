@@ -22,6 +22,7 @@ BAR = (560, 1360, HEAD + HIGH + 56)  # px: from, to, row of the line on which th
 RATE, SLOWER = 60, 50  # pages a second. A film of 1000 pictures a second then shows each of them three times
 FIRST, LAST = 0.5, 1.0  # s for which the first and the last picture of a part stay
 CROSSING = 3.0  # s in which the line crosses the picture
+READING = 5.0  # s for the last page, if there is something to say about the drawing
 REAL, COMPUTED, MADE_UP = "Real crash test", "Simulation", "Made up by a formula, not computed"
 
 
@@ -61,6 +62,9 @@ class Film:
             yield from self._opened(first.slow)
         if len(self.views) > 1:
             yield from self._pairs(self.views, first.slow, SLOWER, f"all cameras at once, {SLOWER} times slower")
+        about = list(dict.fromkeys(line for view in self.views for line in view.frames.about))
+        if about:
+            yield from [page.said(about, HEAD + HIGH + FOOT)] * round(READING * RATE)
 
     def _pairs(self, views: list[View], rows: np.ndarray, slower: int, scene: str) -> Iterator[np.ndarray]:
         """Real left, simulated right, every camera in a row of its own."""

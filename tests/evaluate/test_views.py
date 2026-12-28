@@ -110,6 +110,18 @@ def test_there_is_a_part_for_each_camera_that_is_there(given: dict[str, Path], p
     assert lengths[0] < lengths[1] < lengths[2]
 
 
+def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(given: dict[str, Path], tmp_path: Path, pages) -> None:
+    alone = {k: given[k] for k in ("impact", "course", "right", "right_drawn")}
+    drawn = Frames.load(given["right_drawn"])
+    drawn.about = ["Computed long before."]
+    told = pages(alone | {"right_drawn": drawn.save(tmp_path / "known")})
+    assert (
+        (told[-1] == told[-shown.page.WIDTH // 8]).all()
+        and (told[-1, HEAD:END] > 150).any()
+        and told[-1, :HEAD].max() < 40
+    )
+
+
 def test_a_sheet_for_each_camera(given: dict[str, Path], tmp_path: Path, pages) -> None:
     pages(given)
     for name in ("right", "below"):
