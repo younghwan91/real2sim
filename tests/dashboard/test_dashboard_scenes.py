@@ -177,6 +177,32 @@ def test_a_job_that_cannot_be_read_breaks_nothing(
     assert shown(page)[job]["state"] == "failed"
 
 
+def test_a_run_that_is_being_stopped_is_not_starting(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = "offline-20261228T050000.000Z"
+    (begun(runs, job) / "stopped.json").write_text('{"why": "person"}')
+    monkeypatch.setattr(jobs, "running", lambda _: job)
+    assert shown(page)[job]["progress"]["say"]["en"] == "Stopping"
+
+
+def test_one_card_that_breaks_is_not_the_whole_list(
+    page: TestClient, runs: Path, another, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name of a scene is read from the draft it was made of, and somebody may be changing that right now."""
+    mine = another("mine-20261228T030000.000Z", source="clip")
+
+    def title(name: str) -> None:
+        if name == mine.name:
+            raise FileNotFoundError("found.json")
+
+    monkeypatch.setattr(drafts, "title", title)
+    assert shown(page)[mine.name]["title"]["en"] == "Mine"
+    assert page.get(f"/api/scenes/{mine.name}").json()["title"]["en"] == "Mine"
+    monkeypatch.setattr(scenes, "_ready", lambda folder: 1 / 0 if folder == mine else {"id": folder.name})
+    assert list(shown(page)) == [SCENE]
+
+
 def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     assert shown(page)[SCENE]["title"]["en"] == "Drawn"
     monkeypatch.setattr(drafts, "title", lambda _: {"en": "My cat", "ko": "My cat"})
