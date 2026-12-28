@@ -44,7 +44,7 @@ def priors(job: Job) -> None:
         "strategy": "fixed",  # or "agent", which decides what to try: `decisions` has its rows, see `sysid.agent`
         "models": {},  # for the agent to choose from: name = { without = ["ends of names"], a setting of the engine = ... }
         "decisions": [],
-        "rollouts": 4800,  # at most
+        "rollouts": 4800,  # at most, and some dozens as long as each round of them brings the loss down, see `fit.lowered`
         "seeds": 3,  # shares of the runs that must agree
     },
     runtime=Runtime(where="modal", cpu=16, memory_gb=16, timeout_s=600),
