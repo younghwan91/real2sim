@@ -17,6 +17,10 @@ Friction and restitution of dry contact, as median and sigma; the sigma is wide 
   rebounds of other materials than wood: they get the same median, and room up to 0.9. Cloth gets none: what a pillow gives
   back comes from its filling, and `loss` says how much.
 
+Round things also get the lever of rolling resistance, `ROLLING`: 0.5 mm for wood on wood and 0.3 to 0.4 mm on steel (common tables of
+statics, which disagree with each other), 0.3 to 1 mm for three tennis balls on a moving belt (arXiv 0809.4823, coefficients of
+0.01 to 0.03), hardened steel on steel 0.01. In a scene with soft things nobody rolls yet: its engines do not know the number.
+
 The recordings of GAUGE say less friction for cubes on wood than these rows do. That stays out of here on purpose: `bench` scores
 these guesses on the same recordings.
 
@@ -54,6 +58,8 @@ COVERED = {"pillow": "cotton"}  # what is touched is not what it is filled with
 CLOTH = {"pillow", "cotton"}
 RUBBER = (0.8, 0.35)  # on anything
 OTHER = (0.35, 0.55)  # any pair without a number: 0.12 to 1.05 at two sigmas
+ROLLING = (5e-4, 0.9)  # m: 0.08 to 3 mm at two sigmas
+ROUND = {"sphere", "axis_z"}  # `Asset.symmetry`
 WOODEN = {"painted wood", "wood", "laminate"}
 DENSITY = {  # kg/m^3: median, sigma of its logarithm
     "painted wood": (620, 0.2),
@@ -106,6 +112,13 @@ def guess(a: str, b: str) -> tuple[Quantity, Quantity]:
         Quantity(median, "1", sigma, 0.02, 2.0, "estimated", source, log=True),
         Quantity(0.45, "1", sigma_back, 0.0, most, "estimated", f"sysid.priors: {pair[0]} on {pair[1]}, as dry wood"),
     )
+
+
+def rolling() -> Quantity:
+    median, sigma = ROLLING
+    low, high = (median * float(np.exp(k * 3 * sigma)) for k in (-1, 1))
+    source = "sysid.priors: a round thing on anything hard"
+    return Quantity(median, "m", sigma, low, high, "estimated", source, log=True)
 
 
 def density(asset: Asset, made_of: str, mass_kg: float | None) -> Quantity:
@@ -174,6 +187,7 @@ def table(
             made_of[surface[a.id]] = said
     made_of |= dict(materials)
     woven = {a.soft.material or a.id for a in touched if a.soft and a.id in assets.cover_flat}
+    rigid = not any(a.soft for a in touched)
     values = {}
     for a, b in itertools.combinations([*touched, None], 2):  # None: the support
         if a.role == "dynamic" or (b and b.role == "dynamic"):
@@ -182,6 +196,8 @@ def table(
             values[f"/pairs/{'__'.join(pair)}:friction"] = friction
             if CLOTH.isdisjoint(made_of[s] for s in pair):
                 values[f"/pairs/{'__'.join(pair)}:restitution"] = restitution
+            if rigid and ROUND & {x.symmetry for x in (a, b) if x}:
+                values[f"/pairs/{'__'.join(pair)}:rolling"] = rolling()
     for a in touched:
         if a.role == "dynamic":
             values[f"/objects/{a.id}:density"] = density(a, made_of[surface[a.id]], weighed.get(a.id))

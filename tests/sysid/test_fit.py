@@ -75,7 +75,13 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     assert slides.provenance == "identified" and slides.engine == "mujoco"
     assert abs(np.log(slides.value / true.get("/pairs/box__support:friction"))) < 2 * slides.sigma < 0.3
     assert abs(back.value - true.get("/pairs/ball__support:restitution")) < 2 * back.sigma < 0.3
-    for name in ("/pairs/ball__box:friction", "/objects/box:density", "/objects/ball:density"):  # nothing shows them
+    unseen = (
+        "/pairs/ball__box:friction",
+        "/pairs/ball__support:rolling",
+        "/objects/box:density",
+        "/objects/ball:density",
+    )
+    for name in unseen:
         assert params.values[name].identifiable is False, name
         assert params.values[name].provenance == "estimated", name
     guess, told = params.values["/pairs/ball__box:friction"], params.fit["told"]
@@ -84,7 +90,8 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     )
     assert (guess.value, guess.sigma) == (0.8, 0.35) and "stays its prior" in guess.source
     assert params.fit["loss"]["fitted"] < params.fit["loss"]["guess"]
-    assert set(shared.values) == {n for n in params.values if n.endswith(("friction", "restitution", "density"))}
+    ends = ("friction", "restitution", "rolling", "density")
+    assert set(shared.values) == {n for n in params.values if n.endswith(ends)}
     assert 450 < job.notes["rollouts"] <= 480
 
 
