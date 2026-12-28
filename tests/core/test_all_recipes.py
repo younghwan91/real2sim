@@ -18,7 +18,12 @@ from real2sim.core.recipe import RecipeError, load
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
 # {recipe: modules that it names and that are still to come}
-COMING: dict[str, set[str]] = {"crash": {"crash.camera.solve", "engines.courant.run", "render.plain"}}
+COMING: dict[str, set[str]] = {
+    "crash": {
+        "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash"
+    },
+    "crash-plain": {"crash.camera.solve", "engines.courant.run", "render.plain"},
+}  # fmt: skip
 
 
 @pytest.fixture(scope="module")

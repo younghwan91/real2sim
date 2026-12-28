@@ -28,9 +28,26 @@ def mock(job: Job) -> None:
     rows = np.arange(round((impact.end_s - want["begin_s"]) * want["rows_hz"]) + 1) / want["rows_hz"] + want["begin_s"]
     marks = np.arange(round(impact.end_s * want["strain_hz"]) + 1) / want["strain_hz"]
     made = course(job.load("structure"), impact, np.round(rows, 9), marks)
-    made.terms = MADE_UP
+    made.terms = made.origin = MADE_UP
     job.save("course", made)
     job.note(terms=MADE_UP, **made.settings)
+
+
+@module(
+    "crash.placed",
+    inputs={"course": Course, "structure": Structure, "impact": Impact},
+    outputs={"course": Course},
+    runtime=Runtime(cpu=1.0, memory_gb=6.0),
+)
+def place(job: Job) -> None:
+    """A course that an engine has computed before, in the world of this film. That of another car, obstacle or speed is refused."""
+    from .published import placed
+
+    made, fit = placed(*(job.load(name) for name in ("course", "structure", "impact")))
+    job.save("course", made)
+    job.note(origin=made.origin, **{name: round(value, 3) for name, value in fit.items()})
+    if made.terms:
+        job.note(terms=made.terms)
 
 
 @module(
@@ -70,16 +87,27 @@ def draw(job: Job) -> None:
     from ..contract import media
     from .drawing import Drawing
 
-    camera, impact = job.load("camera"), job.load("impact")
+    camera, impact, course = (job.load(name) for name in ("camera", "impact", "course"))
     times = camera.t if job.params["pick"] is None else camera.t[sorted(set(job.params["pick"]))]
     images, began = job.scratch / "images", time.perf_counter()
     images.mkdir()
-    drawing = Drawing(job.load("structure"), job.load("course"), impact, camera)
+    drawing = Drawing(job.load("structure"), course, impact, camera)
     for k, t in enumerate(times):
         media.write_image(images / f"{k:06d}.png", drawing.at(float(impact.since(t))))
     drawing.canvas.close()
     each = (time.perf_counter() - began) / len(times)
-    job.save("frames", Frames(images, camera.size, times, "full", renderer="crash.drawing@1", seconds_per_frame=each))
+    job.save(
+        "frames",
+        Frames(
+            images,
+            camera.size,
+            times,
+            "full",
+            renderer="crash.drawing@1",
+            seconds_per_frame=each,
+            about=[course.origin] if course.origin else [],
+        ),
+    )
 
 
 @module(
