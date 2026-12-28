@@ -1,15 +1,14 @@
 // The first page: a place for a video, what is being made, and the scenes. One film plays at a time, the one that somebody looks at.
 
-import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals";
+import { signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { go, say, t, useAnswer } from "../state.js";
 import { handed } from "../ui/drop.js";
-import { Button, Drop, Icon, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js";
+import { Button, Drop, Halves, Icon, Link, Lost, timeLeft, Waiting } from "../ui/parts.js";
 
 /** @typedef {import("../api.js").Card} Card */
 
-const HAS_A_PICTURE = 2;
 const WATCH_S = 3;
 const looked = signal(/** @type {string | null} */ (null));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -102,71 +101,14 @@ function useLooking(cards) {
   return list;
 }
 
-/** A finished scene. The pointer takes the line between real and simulated along. @param {{card: Card}} props */
+/** A finished scene. @param {{card: Card}} props */
 function Ready({ card }) {
   const name = useId();
-  const line = useSignal(0.5);
-  const where = useComputed(() => `--line: ${line.value}`);
-  /** @param {any} event */
-  const pull = ({ pointerType, clientX, currentTarget }) => {
-    const { left, width } = currentTarget.getBoundingClientRect();
-    if (pointerType === "mouse") line.value = (clientX - left) / width;
-  };
   return html`
     <${Link} to=${`/scene/${card.id}/compare`} class="home-card" aria-labelledby=${name}>
-      <div class="stage home-film" style=${where} onPointerMove=${pull} onPointerLeave=${() => (line.value = 0.5)}>
-        <${Halves} card=${card} line=${line} />
-        <div class="home-half"><${Tag} is=${card.drawn ? "drawn" : "real"} /></div>
-        <div class="home-half simulated"><${Tag} is="simulated" right /></div>
-      </div>
+      <div class="stage home-film"><${Halves} film=${card.preview} still=${card.still} drawn=${card.drawn} plays=${looked.value === card.id} /></div>
       <strong id=${name}>${say(card.title)}</strong>
     <//>
-  `;
-}
-
-/** The film and its still have the real picture and the simulated one beside each other, so that both are always of the same moment. Left of
- * the line the first is drawn, right of it the second. @param {{card: Card, line: import("@preact/signals").Signal<number>}} props */
-function Halves({ card, line }) {
-  const canvas = useRef(/** @type {any} */ (null));
-  const film = useRef(/** @type {any} */ (null));
-  const still = useRef(/** @type {any} */ (null));
-  const plays = looked.value === card.id;
-
-  const draw = () => {
-    if (!film.current) return;
-    const begun = film.current.readyState >= HAS_A_PICTURE;
-    const from = begun ? film.current : still.current;
-    const [both, height] = begun ? [from.videoWidth, from.videoHeight] : [from.naturalWidth, from.naturalHeight];
-    if (!both) return;
-    const width = both / 2;
-    const real = Math.round(width * line.peek());
-    const { current: to } = canvas;
-    if (to.width !== width || to.height !== height) Object.assign(to, { width, height });
-    const pen = to.getContext("2d");
-    if (real > 0) pen.drawImage(from, 0, 0, real, height, 0, 0, real, height);
-    if (real < width) pen.drawImage(from, width + real, 0, width - real, height, real, 0, width - real, height);
-  };
-
-  useSignalEffect(() => {
-    line.value;
-    draw();
-  });
-  useEffect(() => {
-    if (!plays) return film.current.pause();
-    let next = 0;
-    const show = () => {
-      if (!film.current) return;
-      draw();
-      next = film.current.requestVideoFrameCallback(show);
-    };
-    show();
-    film.current.play().catch(() => {}); // stopped again before it had begun
-    return () => film.current?.cancelVideoFrameCallback(next);
-  }, [plays]);
-  return html`
-    <canvas ref=${canvas}></canvas>
-    <img ref=${still} src=${card.still} alt="" hidden onLoad=${draw} />
-    <video ref=${film} src=${card.preview} preload=${card.still ? "none" : "auto"} muted loop playsinline hidden onLoadedData=${draw}></video>
   `;
 }
 

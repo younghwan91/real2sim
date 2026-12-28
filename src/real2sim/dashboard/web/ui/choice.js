@@ -13,11 +13,15 @@ export function Segmented({ label, options, value, onChange }) {
   return html`<div class="segmented" role="radiogroup" aria-label=${label}>${radios(options, value, onChange)}</div>`;
 }
 
-/** The places of one thing, as links: the address changes with them. @param {{label: string, places: {to: string, say: string, here: boolean}[]}} props */
+/** The places of one thing, as links: the address changes with them. One that is `off` cannot be gone to yet.
+ * @param {{label: string, places: import("../state.js").Places}} props */
 export function Tabs({ label, places }) {
   return html`
     <nav class="segmented" aria-label=${label}>
-      ${places.map(({ to, say, here }) => html`<${Link} key=${to} to=${to} aria-current=${here ? "page" : undefined}><span>${say}</span><//>`)}
+      ${places.map(({ to, say, here, off }) => {
+        const inside = html`<span>${say}</span>`;
+        return off ? html`<span key=${to} class="off">${inside}</span>` : html`<${Link} key=${to} to=${to} aria-current=${here ? "page" : undefined}>${inside}<//>`;
+      })}
     </nav>
   `;
 }
