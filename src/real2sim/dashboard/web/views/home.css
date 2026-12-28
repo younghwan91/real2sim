@@ -1,0 +1,32 @@
+/* Lane dash-design. Only names that begin with `home-`; colours and sizes from css/tokens.css. */
+
+.home-scenes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+  gap: var(--s-5);
+  margin: var(--s-5) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-scenes a {
+  display: grid;
+  gap: var(--s-2);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+}
+
+.home-scenes video,
+.home-new {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-2);
+  background: var(--stage);
+  object-fit: contain;
+}
+
+.home-scenes .home-new {
+  place-items: center;
+  border: 2px dashed var(--line);
+  background: none;
+}
