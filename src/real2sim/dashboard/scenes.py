@@ -79,7 +79,7 @@ def parts(runs: Path, scene_id: str) -> dict[str, Path]:
 def film(runs: Path, scene_id: str, name: str) -> Path:
     """One of `media.FILES`."""
     its = parts(runs, scene_id)
-    event = _event(its) if name == "preview.mp4" else None
+    event = _event(its) if name.startswith("preview") else None
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
