@@ -5,7 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { hands } from "../../stage/hands.js";
-import { paint, panes, placed, WHOLE } from "../../stage/pair.js";
+import { laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { t } from "../../state.js";
 import { Lost, Menu, Segmented, Transport } from "../../ui/parts.js";
@@ -58,8 +58,8 @@ export function Picture({ scene }) {
       if (!clientWidth || !clientHeight) return; // not laid out yet, or away
       canvas.current.width = Math.round(clientWidth * devicePixelRatio);
       canvas.current.height = Math.round(clientHeight * devicePixelRatio);
-      const [pane] = panes(look.peek(), clientWidth, clientHeight);
-      const share = Math.min(1, (placed(pane, film.size, WHOLE).width * devicePixelRatio) / width);
+      const [{ whole }] = laid(look.peek(), [clientWidth, clientHeight], film.size, WHOLE);
+      const share = Math.min(1, (whole.width * devicePixelRatio) / width);
       size = [Math.round(width * share), Math.round(height * share)];
       [both.width, both.height] = [size[0], 2 * size[1]];
       painter?.resize(size);
@@ -159,8 +159,8 @@ function Line() {
     event.preventDefault();
     line.value = Math.min(1, Math.max(0, line.value + by));
   };
-  return html`<div class="lab-line-over" style=${`--line: ${line.value}`} role="slider" tabindex="0" aria-label=${t("compare.line")} aria-valuemin="0" aria-valuemax="100"
-    aria-valuenow=${percent} aria-valuetext=${t("compare.line_at", { n: percent })} onKeyDown=${press}></div>`;
+  return html`<div class="lab-line-over" style=${`--line: ${line.value}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-valuemin="0" aria-valuemax="100"
+    aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })} onKeyDown=${press}></div>`;
 }
 
 /** Below the stage: time, and how both sides lie. @param {{scene: import("../../api.js").Scene}} props */

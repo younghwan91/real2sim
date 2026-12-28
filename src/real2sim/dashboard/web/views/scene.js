@@ -30,7 +30,7 @@ export function Scene({ id, tab }) {
   const [width, height] = scene.film.size;
   const { Stage, Under, Beside } = view?.tab === tab ? view.module : EMPTY;
   return html`
-    <div class="scene" style=${{ "--film": `${width} / ${height}` }}>
+    <div class="scene" style=${{ "--film": width / height }}>
       <div class="stage"><${Stage} key=${id} scene=${scene} /></div>
       <div class="scene-under"><${Under} key=${id} scene=${scene} /></div>
       <aside class="scene-beside"><${Beside} key=${id} scene=${scene} /></aside>
