@@ -13,6 +13,12 @@ if TYPE_CHECKING:
 
 READY = ".compare-choice button:not([aria-disabled])"
 PAIRS = 10
+# How far a dialog has come up from below, as a share of the time that it takes.
+COMES_UP = """(share) => {
+  const [way] = document.querySelector("dialog").getAnimations();
+  way.pause();
+  way.currentTime = share * way.effect.getTiming().duration;
+}"""
 
 
 @pytest.fixture
@@ -145,8 +151,27 @@ def test_a_press_on_a_picture_is_the_answer_and_a_pull_is_not(page: Page, scene:
 def test_a_finger_on_the_lower_picture(phone: Page, scene: str) -> None:
     begun(phone, scene)
     phone.get_by_role("button", name="The lower one is real").wait_for()
-    box = phone.locator("dialog .stage").bounding_box()
-    phone.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + 0.75 * box["height"])
+    stage = phone.locator("dialog .stage")
+    box = stage.bounding_box()
+    stage.tap(position={"x": box["width"] / 2, "y": 0.75 * box["height"]})  # which waits until the dialog has come up
+    step(phone, 2)
+
+
+def test_a_finger_that_stays_in_its_place_while_the_dialog_still_comes_up(phone: Page, scene: str) -> None:
+    finger = look.finger(phone)
+    phone.goto(f"/scene/{scene}/compare?t=0.5")
+    phone.locator(FILM_IS_THERE).wait_for()
+    phone.evaluate("document.documentElement.style.setProperty('--calm', '1000s')")  # it goes only as far as it is told
+    phone.get_by_role("button", name="Take a guess").click()
+    step(phone, 1)
+    stage = phone.locator("dialog .stage")
+    phone.evaluate(COMES_UP, 0.3)
+    box = stage.bounding_box()
+    there = {"x": box["x"] + box["width"] / 2, "y": box["y"] + 0.25 * box["height"]}
+    finger.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [there]})
+    phone.evaluate(COMES_UP, 0.6)
+    assert stage.bounding_box()["y"] < box["y"] - 20
+    finger.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     step(phone, 2)
 
 

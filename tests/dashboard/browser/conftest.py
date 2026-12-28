@@ -6,7 +6,7 @@ without them these tests are left out.
     DASHBOARD=http://127.0.0.1:8800/<key>/ uv run pytest ...    # what is running there, with its real scenes
     ENGINE=firefox uv run pytest ...                         # in the engine of Firefox, or with webkit in that of Safari
 
-The pictures of every view lie in .cache/browser afterwards.
+The pictures of every view lie in .cache/browser afterwards, and those of a red test with `red-` before its name.
 """
 
 from __future__ import annotations
@@ -143,8 +143,21 @@ def phone(browser: Browser, address: str) -> Iterator[Page]:
     assert not errors, "\n".join(errors)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="session", autouse=True)
 def pictures() -> Path:
-    folder = Path(__file__).parents[3] / ".cache" / "browser"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    import look
+
+    look.PICTURES.mkdir(parents=True, exist_ok=True)
+    return look.PICTURES
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(call: pytest.CallInfo) -> Iterator[None]:
+    """What is seen on one computer in a hundred runs has to be told the first time."""
+    report = yield
+    if report.when == "call" and report.failed:
+        import look
+
+        if told := look.left_behind():
+            report.sections.append(("The page of this test", told))
+    return report
