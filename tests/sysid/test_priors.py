@@ -40,6 +40,13 @@ def test_only_round_things_get_a_rolling_resistance(truth_slide_bounce: Truth, t
     assert all(q.unit == "m" and q.lo < 1e-4 and q.hi > 2e-3 and not q.check() for q in rolling.values())
 
 
+def test_a_table_may_lean_where_something_can_roll(truth_slide_bounce: Truth, tmp_path: Path) -> None:
+    values = made(truth_slide_bounce, tmp_path).values
+    leans = {name: q for name, q in values.items() if name.startswith("/tables/")}
+    assert set(leans) == {"/tables/support:lean_x", "/tables/support:lean_y"}
+    assert all(q.value == 0 and np.degrees(q.sigma) < 0.3 and q.lo < 0 < q.hi and not q.check() for q in leans.values())
+
+
 def test_the_engine_takes_the_guesses(truth_domino: Truth, tmp_path: Path) -> None:
     params = made(truth_domino, tmp_path)
     assert load_engine("mujoco", truth_domino.load("scene"), params).run([{}])[0] is not None
