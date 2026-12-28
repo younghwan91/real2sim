@@ -26,6 +26,7 @@ export function Home() {
   const there = cards && (begun.value || begun.trouble) ? cards : null; // together, so that nothing moves when the second one comes
   const ours = there?.some((card) => card.known);
   const known = (there ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
+  const trials = ours ? there?.filter((card) => !card.known).length : 0;
   const films = known.filter((card) => card.state !== "failed");
   const list = useLooking(films);
   return html`
@@ -39,7 +40,7 @@ export function Home() {
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !there && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
     </ul>
     ${there && html`
-      <p class="home-more"><${More} n=${there.length - known.length} onPress=${() => showAll(true)} /></p>
+      <p class="home-more"><${More} n=${trials} all=${all} onPress=${() => showAll(!all)} /></p>
       <${Foot} />
     `}
   `;
@@ -68,18 +69,21 @@ function Begun({ drafts, failed }) {
           <span><strong>${say(title)}</strong><small>${word}</small></span>
         <//>
       `)}
-      <${More} n=${begun.length - shown.length} onPress=${() => showAll(true)} />
+      <${More} n=${begun.length - MOST_BEGUN} all=${all} onPress=${() => showAll(!all)} />
     </section>
   `;
 }
 
-/** @param {{n: number, onPress: () => void}} props */
-const More = ({ n, onPress }) => (n > 0 ? html`<${Button} kind="quiet" icon="down" onPress=${onPress}>${t("home.more", { n })}<//>` : null);
+/** At the end of a list: unfolds the `n` that are left out, and folds them again. @param {{n: number, all: boolean, onPress: () => void}} props */
+const More = ({ n, all, onPress }) =>
+  n > 0 ? html`<${Button} kind="quiet" icon=${all ? "up" : "down"} onPress=${onPress}>${all ? t("home.fewer") : t("home.more", { n })}<//>` : null;
 
 const ORDER = { running: 0, ready: 1, failed: 2 };
 
-/** What is being made comes first, then recordings, then what we drew ourselves; the newest first. @param {Card} a @param {Card} b */
-const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
+/** What is being made comes first, then recordings, then what we drew ourselves; the newest first. What is unfolded comes after all of them, so
+ * that they stay in their places. @param {Card} a @param {Card} b */
+const byInterest = (a, b) =>
+  Number(b.known) - Number(a.known) || ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
 
 /** Finds out what somebody looks at: what the pointer or the focus is on, on a touch screen what is in the middle of the window.
  * Until then it is the first scene. @param {Card[]} cards */

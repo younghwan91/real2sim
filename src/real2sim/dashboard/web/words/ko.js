@@ -70,6 +70,7 @@ export default {
     open: "답할 것이 남았습니다",
     ready: "바로 만들 수 있습니다",
     more: "{n}개 더 보기",
+    fewer: "접기",
     starting: "시작하는 중",
     progress: "진행 정도",
     failed: "만들지 못했습니다. 이유 보기",

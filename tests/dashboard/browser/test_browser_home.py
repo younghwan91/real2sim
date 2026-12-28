@@ -48,10 +48,15 @@ def test_recordings_come_before_what_we_drew_and_each_says_what_it_is(films: Pag
     assert films.locator(".home-card").last.locator(".stage-tag").all_inner_texts() == ["Drawn video", "Simulation"]
 
 
-def test_what_only_its_maker_knows_is_one_press_away(films: Page) -> None:
-    expect(films.get_by_role("link", name="Trial")).to_have_count(0)
+def test_what_only_its_maker_knows_is_one_press_away_and_folds_again(films: Page) -> None:
+    """It comes below the others, which stay where they are, though it is a newer recording than the last of them."""
+    names = films.locator(".home-card > strong")
+    expect(names).to_have_text(["One", "Two", "Drawn"])
     films.get_by_role("button", name="Show 1 more").click()
-    expect(films.get_by_role("link", name="Trial")).to_be_visible()
+    expect(names).to_have_text(["One", "Two", "Drawn", "Trial"])
+    films.get_by_role("button", name="Show fewer").click()
+    expect(names).to_have_text(["One", "Two", "Drawn"])
+    expect(films.get_by_role("button", name="Show 1 more")).to_be_focused()
 
 
 def test_the_line_follows_the_pointer_and_comes_back(films: Page) -> None:

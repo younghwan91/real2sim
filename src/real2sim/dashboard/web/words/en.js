@@ -70,6 +70,7 @@ export default {
     open: "A few questions are left",
     ready: "Ready to be made",
     more: "Show {n} more",
+    fewer: "Show fewer",
     starting: "Starting",
     progress: "How far it is",
     failed: "Could not be made. See why",
