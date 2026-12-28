@@ -15,7 +15,10 @@ SPECK = 0.02  # of the whole: a smaller piece of a mask gets no outline
 SOFT = 0.3  # how much of the step from 0 to 1 the edge of a cut-out takes
 LOOSE = 0.12  # of its width: how far from its edge a mask may be wrong
 ROUND = (0.72, 0.85)  # the share of its box that a disc fills, pi / 4 = 0.785
-NEAR = 1.3, 1.45  # by which factor the heights and the widths of two things of one kind may differ in a picture
+NEAR = (
+    1.3,
+    2.0,
+)  # by which factor the heights and the widths of two things of one kind may differ in a picture: a box shows one side or two
 
 Box = Sequence[float]  # x0, y0, x1, y1
 

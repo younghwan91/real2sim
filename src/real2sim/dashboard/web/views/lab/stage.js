@@ -5,7 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { hands } from "../../stage/hands.js";
-import { paint, panes, placed, WHOLE } from "../../stage/pair.js";
+import { laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { t } from "../../state.js";
 import { Lost, Menu, Segmented, Transport } from "../../ui/parts.js";
@@ -58,8 +58,8 @@ export function Picture({ scene }) {
       if (!clientWidth || !clientHeight) return; // not laid out yet, or away
       canvas.current.width = Math.round(clientWidth * devicePixelRatio);
       canvas.current.height = Math.round(clientHeight * devicePixelRatio);
-      const [pane] = panes(look.peek(), clientWidth, clientHeight);
-      const share = Math.min(1, (placed(pane, film.size, WHOLE).width * devicePixelRatio) / width);
+      const [{ whole }] = laid(look.peek(), [clientWidth, clientHeight], film.size, WHOLE);
+      const share = Math.min(1, (whole.width * devicePixelRatio) / width);
       size = [Math.round(width * share), Math.round(height * share)];
       [both.width, both.height] = [size[0], 2 * size[1]];
       painter?.resize(size);
@@ -102,7 +102,7 @@ export function Picture({ scene }) {
       line.value;
       soon();
     });
-    const laid = effect(() => {
+    const turned = effect(() => {
       look.value;
       fit();
     });
@@ -112,7 +112,7 @@ export function Picture({ scene }) {
 
     return () => {
       over.abort();
-      [slid, laid, ...chosen].forEach((end) => end());
+      [slid, turned, ...chosen].forEach((end) => end());
       seen.disconnect();
       cancelAnimationFrame(asked);
       its.end();
@@ -127,19 +127,19 @@ export function Picture({ scene }) {
   return html`
     <video ref=${video} hidden></video>
     <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${wipes ? hands({ slide }) : {}}></canvas>
-    <${Sides} film=${film} />
+    <${Sides} drawn=${scene.drawn} />
     ${wipes && html`<${Line} />`}
   `;
 }
 
-/** What each side shows; on the left another run can take the place of the video. @param {{film: any}} props */
-function Sides({ film }) {
+/** What each side shows; on the left another run can take the place of the video. @param {{drawn: boolean}} props */
+function Sides({ drawn }) {
   const its = range.value;
   const called = (/** @type {string | null} */ id) => {
     const run = runs.value.find((one) => one.id === id);
     return !run || !its || run.id === its.own.id ? t("lab.before") : written(its.vary, run.value);
   };
-  const real = t(film.drawn ? "stage.drawn" : "stage.real");
+  const real = t(drawn ? "stage.drawn" : "stage.real");
   const items = [
     { say: real, checked: other.value === null, onPress: () => lay(null) },
     ...runs.value.filter(({ state }) => state === "done").map(({ id }) => ({ say: called(id), checked: other.value === id, onPress: () => lay(id) })),
@@ -159,8 +159,8 @@ function Line() {
     event.preventDefault();
     line.value = Math.min(1, Math.max(0, line.value + by));
   };
-  return html`<div class="lab-line-over" style=${`--line: ${line.value}`} role="slider" tabindex="0" aria-label=${t("compare.line")} aria-valuemin="0" aria-valuemax="100"
-    aria-valuenow=${percent} aria-valuetext=${t("compare.line_at", { n: percent })} onKeyDown=${press}></div>`;
+  return html`<div class="lab-line-over" style=${`--line: ${line.value}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-valuemin="0" aria-valuemax="100"
+    aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })} onKeyDown=${press}></div>`;
 }
 
 /** Below the stage: time, and how both sides lie. @param {{scene: import("../../api.js").Scene}} props */

@@ -45,7 +45,7 @@ def test_recordings_come_before_what_we_drew_and_each_says_what_it_is(films: Pag
     names = [link.get_attribute("aria-labelledby") for link in films.locator(".home-card").all()]
     assert [films.locator(f"[id='{name}']").inner_text() for name in names] == ["One", "Two", "Drawn"]
     assert films.locator(".home-card").first.locator(".stage-tag").all_inner_texts() == ["Real", "Simulation"]
-    assert films.locator(".home-card").last.locator(".stage-tag").all_inner_texts() == ["Drawn", "Simulation"]
+    assert films.locator(".home-card").last.locator(".stage-tag").all_inner_texts() == ["Drawn video", "Simulation"]
 
 
 def test_what_only_its_maker_knows_is_one_press_away(films: Page) -> None:

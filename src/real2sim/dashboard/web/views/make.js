@@ -1,15 +1,12 @@
-// From a video to a scene in three steps, and then the steps of the run as they happen. Lane dash-make goes on here.
+// From a video to a scene in three steps, the film, the things, and what it costs; then the steps of the run as they happen.
 
 import { html } from "htm/preact";
-import { t } from "../state.js";
-import { Nothing } from "../ui/parts.js";
+import { Begin } from "./make/begin.js";
+import { DraftView } from "./make/draft.js";
+import { JobView } from "./make/job.js";
 
-/** `/new`, and `/new/<id>` for a draft that was begun. @param {{id: string | null}} props */
-export function Make({ id }) {
-  return html`<h1>${t("make.title")}</h1><${Nothing} title=${t("common.building")} />`;
-}
+/** `/new`, and `/new/<id>` for a film that came in. @param {{id: string | null}} props */
+export const Make = ({ id }) => (id ? html`<${DraftView} key=${id} id=${id} />` : html`<${Begin} />`);
 
-/** `/job/<id>`: a run on its way. @param {{id: string}} props */
-export function Job({ id }) {
-  return html`<${Nothing} title=${t("common.building")} />`;
-}
+/** `/job/<id>`: a scene on its way. @param {{id: string}} props */
+export const Job = ({ id }) => html`<${JobView} key=${id} id=${id} />`;

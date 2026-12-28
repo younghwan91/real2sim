@@ -33,7 +33,7 @@ if importlib.util.find_spec("playwright") is None:
 
 @pytest.fixture(scope="session")
 def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """Where a dashboard answers: a server of our own with one made-up scene, or the one that `$DASHBOARD` names."""
+    """Where a dashboard answers: a server of our own with one made-up scene that counts as filmed, or the one that `$DASHBOARD` names."""
     if given := os.environ.get("DASHBOARD"):
         yield given.rstrip("/")
         return
@@ -47,7 +47,7 @@ def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> It
     (root / "cache" / "dashboard").mkdir(parents=True)
     (root / "cache" / "dashboard" / "lib").symlink_to(there)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("R2S_RUNS", str(made_up_run.make(root, truth_domino).parent))
+        patch.setenv("R2S_RUNS", str(made_up_run.make(root, truth_domino, source="clip").parent))
         patch.setenv("R2S_CACHE", str(root / "cache"))
         server = uvicorn.Server(uvicorn.Config(app.build(), host="127.0.0.1", port=0, log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)

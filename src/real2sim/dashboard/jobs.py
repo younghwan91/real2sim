@@ -22,9 +22,9 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from ..core import PROJECT, discover
 from ..core.recipe import Recipe, RecipeError, load
@@ -41,15 +41,27 @@ _asking = threading.Lock()  # whoever looks for the lock of the job holds it for
 def start(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
     """`{"draft": id}` or `{"scene": name of a recipe}`, and `at_most_usd` when a computer is rented for it."""
     path = _recipe(body)
-    recipe, most = _loaded(path), body.get("at_most_usd")
-    if _rents(recipe):
-        _check_price(most)
-    else:
-        most = None
-    now = datetime.datetime.now(datetime.UTC)
+    recipe = _loaded(path)
+    most = _price(body.get("at_most_usd")) if _rents(recipe) else None
+    now, draft = datetime.datetime.now(datetime.UTC), body.get("draft")
     job = f"{recipe.name}-{now.strftime('%Y%m%dT%H%M%S.%f')[:-3]}Z"
+    about = {"recipe": recipe.name, "draft": draft, "at_most_usd": most, "started": now.isoformat(timespec="seconds")}
+    with _asking, _lock(runs) as lock:
+        process = _begin(runs, job, path, most, lock.fileno())
+        _write(runs / job / "job.json", about | {"pid": process.pid})
+        lock.truncate(0)
+        lock.write(job)
+    threading.Thread(target=process.wait, daemon=True).start()  # so that it does not stay behind as a zombie
+    if draft:
+        drafts.began(draft, job)
+    return {"id": job}
+
+
+@contextlib.contextmanager
+def _lock(runs: Path) -> Iterator[TextIO]:
+    """The open file with the lock of the job. A process that takes the file along keeps the lock."""
     runs.mkdir(parents=True, exist_ok=True)
-    with _asking, open(runs / LOCK, "a+") as lock:
+    with open(runs / LOCK, "a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -58,32 +70,16 @@ def start(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
                 "다른 시뮬레이션을 만들고 있습니다. 한 번에 하나씩 만듭니다.",
             )
             raise Trouble(409, "busy", en, ko) from None
-        folder = runs / job
-        folder.mkdir()
-        about = {
-            "recipe": recipe.name,
-            "draft": body.get("draft"),
-            "at_most_usd": most,
-            "started": now.isoformat(timespec="seconds"),
-        }
-        with open(folder / "output.log", "wb") as output:
-            process = subprocess.Popen(
-                _command(path, job),
-                cwd=PROJECT,
-                env=surroundings(runs, job, most),
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,  # Ctrl-C on the server is not meant for it
-                pass_fds=[lock.fileno()],
-            )
-        _write(folder / "job.json", about | {"pid": process.pid})
-        lock.truncate(0)
-        lock.write(job)
-    threading.Thread(target=process.wait, daemon=True).start()  # so that it does not stay behind as a zombie
-    if draft := body.get("draft"):
-        drafts.began(draft, job)
-    return {"id": job}
+        yield lock
+
+
+def _begin(runs: Path, job: str, recipe: Path, most: float | None, lock: int) -> subprocess.Popen:
+    """The run in a session of its own, for Ctrl-C on the server is not meant for it. It takes the open file of the lock along."""
+    (runs / job).mkdir()
+    with open(runs / job / "output.log", "wb") as output:
+        streams = {"stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
+        its = {"cwd": PROJECT, "env": surroundings(runs, job, most), "start_new_session": True, "pass_fds": [lock]}
+        return subprocess.Popen(_command(recipe, job), **streams, **its)
 
 
 def running(runs: Path) -> str | None:
@@ -179,7 +175,7 @@ def _rents(recipe: Recipe) -> bool:
     return any(place.where != "local" for place in places)
 
 
-def _check_price(most: Any) -> None:
+def _price(most: Any) -> float:
     if type(most) not in (int, float) or not math.isfinite(most) or most <= 0:
         raise Trouble(
             400, "needs_price", "Say first how much it may cost at most.", "최대 얼마까지 쓸지 먼저 정하세요."
@@ -190,6 +186,7 @@ def _check_price(most: Any) -> None:
             "이 컴퓨터에 Modal 계정이 연결되어 있어야 합니다.",
         )
         raise Trouble(409, "no_account", en, ko)
+    return most
 
 
 def _write(path: Path, value: dict[str, Any]) -> None:
