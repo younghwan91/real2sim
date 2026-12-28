@@ -15,6 +15,14 @@ TOLD = {  # the only fields of the agency's record that are read out before the 
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),
     "BARRIER": ("BARRIGD", "BARSHPD", "BARANG", "BARDIA"),
 }
+PLACE = (
+    "CURNO",
+    "SENTYPD",
+    "SENLOCD",
+    "SENATTD",
+    "AXISD",
+    "YUNITSD",
+)  # of a channel: its number, what, where, along what, in what
 LARGEST = "CRHDST"  # of `VEHICLE`: the largest static crush, mm. For the score alone
 
 
@@ -24,6 +32,12 @@ def told(record: str | Path) -> dict[str, dict]:
     return {
         name: {field: tables[name].get(field) for field in fields} for name, fields in TOLD.items() if name in tables
     }
+
+
+def channels(record: str | Path) -> list[str]:
+    """What was measured and where, channel by channel, and nothing of what came out: a warning that data are bad would say too much already."""
+    said = json.loads(Path(record).read_text())["results"][0]["INSTRUMENTATION"]
+    return [" | ".join(str(its.get(field)) for field in PLACE) for its in said]
 
 
 def largest_crush(record: str | Path) -> float:
@@ -45,15 +59,19 @@ def first_picture(video: str | Path, size: tuple[int, int]) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(high, wide, 3)
 
 
-if (
-    __name__ == "__main__"
-):  # python -m real2sim.crash.exam.sealed told|crush RECORD: the answer of .../metadata/<number>, as a file
-    what, record = sys.argv[1:]
+def main(what: str, record: str) -> None:
     if what == "told":
-        print(
-            "\n".join(
-                f"{table} {field}: {value}" for table, its in told(record).items() for field, value in its.items()
-            )
-        )
+        for table, its in told(record).items():
+            print("\n".join(f"{table} {field}: {value}" for field, value in its.items()))
+    elif what == "channels":
+        print("\n".join(channels(record)))
     elif what == "crush":
         print(f"most_m = {largest_crush(record)}")
+    else:
+        raise SystemExit(f"{what}? There are told, channels and crush")
+
+
+if (
+    __name__ == "__main__"
+):  # python -m real2sim.crash.exam.sealed told RECORD, the answer of .../metadata/<number> as a file
+    main(*sys.argv[1:])

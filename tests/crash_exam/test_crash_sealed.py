@@ -27,7 +27,9 @@ RECORD = {
     "VEHICLE": [{"MAKED": "TOYOTA", "VEHTWT": 1212.0, "CRHDST": 777.0, "DPD1": 777.0, "AX1": 777.0}],
     "BARRIER": [{"BARRIGD": "RIGID", "BARSHPD": "LOAD CELL BARRIER"}],
     "OCCUPANT": [{"HIC": 777.0}],
-    "INSTRUMENTATION": [{"PREMAX": 777.0}],
+    "INSTRUMENTATION": [
+        {"CURNO": 1, "SENTYPD": "ACCELEROMETER", "SENLOCD": "ENGINE", "AXISD": "X", "PREMAX": 777.0, "INSCOM": "777"}
+    ],
 }
 
 
@@ -38,6 +40,8 @@ def test_the_record_tells_the_set_up_and_no_result(tmp_path: Path) -> None:
         said["VEHICLE"]["VEHTWT"] == 1212.0 and said["BARRIER"]["BARRIGD"] == "RIGID" and said["TEST"]["CLSSPD"] == 39.8
     )
     assert "777" not in json.dumps(said)
+    (channel,) = sealed.channels(tmp_path / "record.json")
+    assert channel.startswith("1 | ACCELEROMETER | ENGINE") and "777" not in channel
     assert sealed.largest_crush(tmp_path / "record.json") == 0.777
 
 
