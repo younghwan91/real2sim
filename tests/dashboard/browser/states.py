@@ -102,6 +102,8 @@ ELSEWHERE = {
     "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "drift": None, "engine_changed": True,
     "luck": {"way": 0.001, "rest": 0.002}, "luck_to_come": False, "measured_from": "video", "knobs": [FRICTION], "kept": [],
 }  # fmt: skip
+# The run that a made-up answer names is nowhere, so it cannot be shown
+RENTS = {"tries?scene=*": ELSEWHERE, "tries/f*/*": SILENCE}
 
 
 def _try_it(page: Page) -> None:
@@ -113,7 +115,7 @@ def _try_it(page: Page) -> None:
 
 def _try_the_weight(page: Page) -> None:
     """All blocks heavier or lighter alike: they fall as before."""
-    page.locator(".lab-kinds label").nth(1).click()
+    page.locator(".chips label").nth(1).click()
     _try_it(page)
 
 
@@ -206,9 +208,9 @@ STATES = [
         LAB,
         ".lab-span",
         act=lambda page: page.locator(".spend .button.main").click(),
-        answers={"tries?scene=*": ELSEWHERE, "here": HERE | {"account": True}},
+        answers=RENTS | {"here": HERE | {"account": True}},
     ),
-    State("lab-poor", LAB, ".note", answers={"tries?scene=*": ELSEWHERE, "here": HERE | {"account": False}}),
+    State("lab-poor", LAB, ".note", answers=RENTS | {"here": HERE | {"account": False}}),
     State("lab-lost", LAB, "[role=alert]", answers={"tries?scene=*": SILENCE}),
     State("make", "/new", "h1"),
     State("nowhere", "/scene", ".nothing"),

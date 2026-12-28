@@ -123,11 +123,17 @@ def problems(page: Page, language: str, picture: Path, contrast: bool = True) ->
 
 
 def stops(page: Page) -> list[dict[str, Any]]:
-    """Where the Tab key leads, one after the other, until the focus leaves the page or comes round."""
+    """Where the Tab key leads, one after the other, until the focus leaves the page or comes round. Where it already stands on the last stop, as
+    in a dialog with a single button, it leaves at once and comes in again from the front."""
     found: list[dict[str, Any]] = []
+    left = False
     while len(found) < MOST_STOPS:
         page.keyboard.press("Tab")
-        if not (stop := page.evaluate(f"({PROBE}).focus()")) or (found and stop == found[0]):
+        stop = page.evaluate(f"({PROBE}).focus()")
+        if not (stop or found or left):
+            left = True
+            continue
+        if not stop or (found and stop == found[0]):
             break
         stop["ring"] = stop["ring"] or _looks_other_without_focus(page, stop["box"])
         found.append(stop)
