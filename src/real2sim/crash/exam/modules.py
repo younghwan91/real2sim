@@ -1,0 +1,308 @@
+"""How near a computed crash comes to the real one, by the limits of `gates-crash.toml`."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from ...contract import (
+    Appearance,
+    Archive,
+    Camera,
+    Clip,
+    Course,
+    Impact,
+    Job,
+    Refused,
+    Report,
+    Runtime,
+    Structure,
+    Tracks,
+    module,
+)
+
+if TYPE_CHECKING:
+    from .rules import Rules
+
+
+@module(
+    "crash.exam.watch",
+    inputs={"clip": Clip, "impact": Impact},
+    outputs={"tracks": Tracks},
+    params={"clear_s": 0.001},  # so long before the touch, and the sigma of it, the targets are looked for
+    runtime=Runtime(cpu=2.0, memory_gb=6.0, timeout_s=1800),
+)
+def watch(job: Job) -> None:
+    """The round targets of the film, each found by itself in the last picture before the touch and followed to both ends. Nothing computed is looked at."""
+    import numpy as np
+
+    from . import targets
+
+    clip, impact = job.load("clip"), job.load("impact")
+    if impact.touch_s is None:
+        raise Refused("no_touch", "nobody has found the first touch in this film")
+    until = impact.touch_s.value - 2 * impact.touch_s.sigma - job.params["clear_s"]
+    start = int(np.searchsorted(clip.t, until, side="right")) - 1
+    if start < 2:
+        raise Refused("no_run_up", "the film shows no two pictures of the car before the touch")
+    grey = np.array([0.299, 0.587, 0.114], np.float32)
+    pictures = clip.read()
+    read = lambda k: pictures[k].astype(np.float32) @ grey
+    found = targets.find(read(start))
+    if not found:
+        raise Refused("no_target", "no round target in four quarters is seen in the picture before the touch")
+    rows = targets.follow(read, len(clip), start, found)
+    uv = np.array([[(np.nan, np.nan) if c is None else (c.x, c.y) for c in row] for row in rows])
+    times, beside = targets.SAID
+    sigma = np.array([[np.nan if c is None else np.hypot(times * c.sigma, beside) for c in row] for row in rows])
+    uv[~np.isfinite(sigma)] = np.nan
+    run_up = np.nanmax(uv[: start + 1], axis=0) - np.nanmin(uv[: start + 1], axis=0)
+    seen = np.isfinite(sigma)
+    job.save("tracks", Tracks(
+        size=clip.size, objects=["target"], frames=np.arange(len(clip)), t=clip.t, uv=uv, visible=seen, sigma=sigma,
+        object=np.zeros(len(found), int), start=np.full(len(found), start), moves=np.linalg.norm(run_up, axis=1) > 1.0,
+    ))  # fmt: skip
+    job.note(targets=len(found), start=start, seen_share=round(float(seen.mean()), 3))
+
+
+COMPARED = {
+    "clip": Clip,
+    "camera": Camera,
+    "structure": Structure,
+    "impact": Impact,
+    "course": Course,
+    "tracks": Tracks,
+    "before": Report,
+}
+
+
+@module(
+    "crash.exam.score",
+    inputs={**COMPARED, "channels": Archive, "second": Archive, "appearance": Appearance},
+    optional=("second", "before", "appearance"),
+    outputs={"report": Report},
+    params={
+        "file": "gates-crash.toml",
+        "sha256": "",
+        "gates": ["film", "crash", "lab", "run"],
+        "course": "A",
+        "remark": "",
+    },
+    runtime=Runtime(cpu=2.0, memory_gb=8.0),
+    uses=("evaluate",),
+)
+def score(job: Job) -> None:
+    """A computed course against the film, the laboratory's channels and its tape measure, line by line.
+
+    `file` and its `sha256` name the limits, `gates` the sets of them. `channels` is the zip of the test, `second` that of another car in the same
+    test, `appearance` the hall without the car, for the outline of the whole car. `course` is "A" for the car as published and "B" for the one
+    with fitted steel; of B the report says for every line what the fit could know. `before` is the last report of this exam, whatever it said:
+    every course that was ever scored stays in the list, each with its settings and with `remark`. A course by a formula gets numbers and no
+    verdict."""
+    from .rules import Rules
+
+    _compare(job, "5677", Rules.read(job.params["file"]), job.params["gates"])
+
+
+@module(
+    "crash.exam.unseal",
+    inputs=COMPARED,
+    outputs={"report": Report},
+    params={
+        "file": "gates-crash.toml",
+        "sha256": "",
+        "course": "",  # "A" or "B"
+        "trigger_picture": 0,  # as the caption of picture 1 says it
+        "most_m": 0.0,  # the largest static crush in the record: `python -m real2sim.crash.exam.sealed crush RECORD`
+        "remark": "",
+    },
+    runtime=Runtime(cpu=2.0, memory_gb=8.0),
+    uses=("evaluate",),
+)
+def unseal(job: Job) -> None:
+    """The one score of a course on the sealed test, by the six lines of `[[sealed]]`. `clip` and `tracks` are of the whole film, `camera` and `impact` of the copy
+    that `crash.exam.cut` made, or they are refused. `before` is the last report of `crash.exam.score`: a course that was not scored there with the
+    same settings is refused, and so is a second score."""
+    from dataclasses import replace
+
+    from .rules import Rules
+
+    p, rules = job.params, Rules.read(job.params["file"])
+    camera = job.load("camera")
+    if len(camera.t) != p["trigger_picture"] - 2:
+        raise Refused(
+            "saw_too_much",
+            f"the camera knows {len(camera.t)} pictures; the copy ends two before picture {p['trigger_picture']}",
+        )
+    if not p["most_m"] > 0:
+        raise Refused("no_crush", "the largest static crush of the record is not given")
+    _compare(
+        job, "6059", replace(rules, trigger_picture=p["trigger_picture"], most_m=p["most_m"], six_m=()), ["sealed"]
+    )
+
+
+def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
+    import functools
+    from dataclasses import replace
+
+    from ...contract import media
+    from ...evaluate import gates
+    from . import outline, sheet, verdict
+    from . import score as work
+    from .rules import every_line, fit
+
+    want, clip, course = job.params, job.load("clip"), job.load("course")
+    lines = gates.read(want["file"], want["sha256"], sets)
+    clocked = {line["metric"]: line["clock"] for line in every_line(want["file"]) if "clock" in line}
+    lines = [
+        {"clock": clocked.get(line["metric"], 0.0)} | line for line in lines
+    ]  # the sealed ones are lines from above
+    car, impact, tracks = (job.load(name) for name in ("structure", "impact", "tracks"))
+    before = job.load("before") if "before" in job.inputs else None
+    earlier = verdict.history(before.notes if before else [])
+    this = {
+        "test": test,
+        "course": want["course"],
+        "remark": want["remark"],
+        "engine": course.engine,
+        "origin": course.origin,
+        "settings": course.settings,
+        "told": verdict.told_to(course),
+    }
+    if test == "6059":
+        verdict.once(earlier, this)
+    camera = replace(job.load("camera"), t=clip.t)  # it stands still, whichever pictures it was found on
+    channels, second = (job.load(name).file if name in job.inputs else None for name in ("channels", "second"))
+    given = work.Given(car, course, impact, camera, tracks, channels, rules)
+    given.check()
+    touch = impact.touch_s
+    clocks = [work.at(given, touch.value + by * touch.sigma) for by in (0, -1, 1)]
+    folds = any(line["metric"] == "film/bonnet_rms_mm" for line in lines)
+    picture = functools.cache(lambda k: clip.read(k, k + 1)[0])  # the three clocks ask for the same ones
+    edges = [outline.compare(given, its.seen, picture) if folds else outline.Edges() for its in clocks]
+    alike = work.always(given)
+    numbers = [its.numbers | edge.numbers | alike for its, edge in zip(clocks, edges)]
+    empty = job.load("appearance") if "appearance" in job.inputs else None
+    numbers[0] |= outline.whole(given, clocks[0].seen, picture, empty)
+    sigmas = work.sigmas(given, list(zip(clocks, numbers)))
+    judged = verdict.judge(lines, *numbers, touch.sigma, rules.touch_sigma_s, sigmas)
+    here, knew = clocks[0], verdict.words(fit(want["file"])) if want["course"] == "B" else {}
+    records, beside = work.others(given, here, second)
+
+    metrics = numbers[0] | {"film/touch_ms": here.touch * 1e3, "film/touch_sigma_ms": touch.sigma * 1e3}
+    metrics |= {f"sigma/{name}": x for name, x in sigmas.items()}
+    metrics |= {f"real/{name}": x for name, x in work.measured(given, here).items()}
+    metrics |= {f"{who}/{name}": x for who, its in beside.items() for name, x in its.items()}
+    said = (
+        "a formula made this course: numbers to try the exam with, and no verdict"
+        if course.made_up
+        else verdict.counted(judged)
+    )
+    notes = [
+        f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *verdict.told(judged, beside, knew),
+        *verdict.listed(earlier, this | {"verdict": said}),
+        "the makers of the car model compared it with this test themselves: it is an exam for the engine and for us, not for the model",
+        *(f"not compared: {why}" for why in here.seen.left_out),
+    ]
+    metrics = {name: None if x is None else float(x) for name, x in metrics.items()}
+    job.save("report", Report(metrics, [] if course.made_up else [its.gate for its in judged], notes=notes))
+    media.write_image(
+        job.outputs["report"] / "exam.png", sheet.draw(given, here, records, edges[0], judged, clip, knew)
+    )
+    job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))
+
+
+@module(
+    "crash.exam.steel",
+    inputs={
+        "clip": Clip,
+        "camera": Camera,
+        "structure": Structure,
+        "impact": Impact,
+        "tracks": Tracks,
+        "report": Report,
+        "strongest": Course,
+        "middle": Course,
+        "softest": Course,
+    },
+    outputs={"report": Report},
+    params={"file": "gates-crash.toml", "sha256": ""},
+    runtime=Runtime(cpu=2.0, memory_gb=12.0),
+    uses=("evaluate",),
+)
+def steel(job: Job) -> None:
+    """The factor on the strength of the steel for course B, by the procedure of `[fit]`: `strongest`, `middle` and `softest` are the courses at its
+    `courses`, the first of them course A, and `report` is the score of A. Refuses where the procedure says that there is no B."""
+    from dataclasses import replace
+
+    from ...evaluate import gates
+    from . import places, verdict
+    from . import steel as work
+    from .rules import Rules, fit
+
+    file, rule = job.params["file"], fit(job.params["file"])
+    gates.read(file, job.params["sha256"], ["film"])
+    work.allowed(job.load("report"), rule["makers_most"])
+    clip, car, impact, tracks = (job.load(name) for name in ("clip", "structure", "impact", "tracks"))
+    if impact.touch_s is None:
+        raise Refused("no_touch", "nobody has found the first touch in this film")
+    camera, courses = (
+        replace(job.load("camera"), t=clip.t),
+        [job.load(name) for name in ("strongest", "middle", "softest")],
+    )
+    alike = lambda course: (course.engine, {name: x for name, x in course.settings.items() if name != "change"})
+    if any(alike(its) != alike(courses[0]) for its in courses):
+        raise Refused("other_settings", "the three courses differ in more than their steel")
+    change, factors = rule["number"]["change"], rule["number"]["courses"]
+    for course, factor in zip(courses, factors):
+        had = verdict.told_to(course).get("change")
+        if had != {change: factor} and (had != {} or factor != 1.0):
+            raise Refused("other_steel", f"the engine was told {had}, and not {change} = {factor}")
+    seen = [places.follow(car, course, impact, camera, tracks, impact.touch_s.value) for course in courses]
+    found = work.find(seen, factors, Rules.read(file), rule["grows_least"], rule["smooth_most"])
+    metrics = {"factor": found.factor} | {f"foretold/film/{name}": x for name, x in found.foretold.items()}
+    metrics |= {f"tried/{factor}": x for factor, x in zip(factors, found.tried)}
+    said = f"course B: {change} = {found.factor}. One course at this factor, whatever it scores, and no second round"
+    job.save(
+        "report", Report(metrics, notes=[said, f"read: {', '.join(rule['reads'])}, and nothing else that was measured"])
+    )
+    job.note(factor=found.factor)
+
+
+@module("crash.exam.first", inputs={"clip": Clip}, outputs={"report": Report})
+def first(job: Job) -> None:
+    """Picture 1 of a sealed film and nothing else, as `picture-1.png` in the report's folder: for its caption, which names the day and the picture of
+    the trigger ("T0: 21")."""
+    from ...contract import media
+    from . import sealed
+
+    clip = job.load("clip")
+    said = f"read the caption of picture-1.png. The day has to be {sealed.DAY}: if it is another one, there is no sealed test"
+    job.save("report", Report({"opened_pictures": 1.0}, notes=[said, "opened for this: picture 1, counted from 1"]))
+    media.write_image(job.outputs["report"] / "picture-1.png", sealed.first_picture(clip.video, clip.size))
+
+
+@module(
+    "crash.exam.cut",
+    inputs={"clip": Clip},
+    outputs={"clip": Clip},
+    params={"day": "", "trigger_picture": 0},  # as the caption of picture 1 says them; pictures count from 1
+    uses=("fall",),
+)
+def cut(job: Job) -> None:
+    """The sealed film up to the second picture before the trigger, as a film of its own: all that camera, place, speed and touch may be found on."""
+    import dataclasses
+
+    from ...fall.cut import cut as copy
+    from . import sealed
+
+    clip, trigger = job.load("clip"), job.params["trigger_picture"]
+    if job.params["day"] != sealed.DAY:
+        raise Refused("other_film", f"the caption says {job.params['day'] or 'nothing'}, the crash was on {sealed.DAY}")
+    last = trigger - 2  # counted from 1
+    if last < 2 or trigger > len(clip) or clip.first_frame:
+        raise Refused("no_run_up", f"the trigger is picture {trigger} of {len(clip)}")
+    video = copy(clip.video, last - 1, job.scratch / "before.mp4")
+    source = {**clip.source, "cut_after_picture": last}
+    job.save("clip", dataclasses.replace(clip, video=video, t=clip.t[:last], holdout=False, source=source))
+    job.note(pictures=last)
