@@ -68,3 +68,30 @@ def test_everything_stays_in_the_cabin(ran):
     own = ride.nodes(END).astype(float) - toys.moved(np.zeros((1, 3)), toys.impact(), END)
     assert own[:, 0].min() > -2.9 and own[:, 0].max() < -0.6 and np.abs(own[:, 1]).max() < 1.0 and own[:, 2].max() < 1.6
     assert len(riders.nodes) == len(own)
+
+
+def test_what_the_riders_lose_the_car_gets(ran):
+    """Their momentum along its way, from the speeds of what one sees of them at the end, against the forces on cabin and rings."""
+    assert ran.notes["momentum_off"] < 0.03
+
+
+def test_a_sensor_goes_as_fast_as_its_place(ran):
+    ride = Course.load(ran.outputs["course"])
+    riders = Structure.load(ran.inputs["riders"])
+    for name in ("driver_head", "passenger_chest"):
+        row = np.array([riders.sensors[name]])
+        clock = ride.signals[f"accel:{name}:x"][0]
+        t = np.arange(0.004, END - 0.004, 0.002)
+        way = (
+            np.stack([ride.nodes(q, row)[0] for q in (*(t - 0.002), *t, *(t + 0.002))])
+            .reshape(3, len(t), 3)
+            .astype(float)
+        )
+        size = np.linalg.norm(way[0] - 2 * way[1] + way[2], axis=1) / 0.002**2
+        own = np.sqrt(
+            sum(
+                np.interp(t, clock, np.convolve(ride.signals[f"accel:{name}:{axis}"][1], np.ones(20) / 20, "same")) ** 2
+                for axis in "xyz"
+            )
+        )
+        assert np.median(np.abs(own - size)) < 0.35 * np.median(size) + 15, name

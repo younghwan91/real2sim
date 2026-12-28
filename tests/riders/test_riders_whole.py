@@ -176,7 +176,8 @@ def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_pat
         asked = lambda kind: [
             int(n)
             for block in re.findall(rf"^/TH/{kind}/\d+\n.*\n.*\n((?:[ \d]+\n)+)", decks[0], re.MULTILINE)
-            for n in block.split()
+            for line in block.strip().split("\n")
+            for n in (line.split()[:1] if kind in ("SPRING", "NODE") else line.split())
         ]
         t, things = np.arange(0, 0.0041, 1e-4), {}
         things |= {
@@ -184,7 +185,8 @@ def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_pat
             for title, kind in (("bags", "MONV"), ("reels", "SPRING"), ("ribs", "SPRING"))
             for n in asked(kind)
         }
-        things |= {(title, number): np.ones((len(t), 6)) for number in asked("RBODY") for title in ("cabin", "bodies")}
+        things |= {("cabin", number): np.ones((len(t), 3)) for number in asked("RBODY")}
+        things |= {("bodies", number): np.ones((len(t), 3)) for number in asked("NODE")}
         names = (
             "kinetic",
             "rotation",
@@ -196,6 +198,7 @@ def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_pat
             "total",
             "mass",
             "added_mass",
+            "momentum_x",
         )
         return Histories(t, {name: 0 * t + 2 - (name == "added_mass") for name in names}, things)
 

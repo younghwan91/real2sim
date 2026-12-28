@@ -56,6 +56,8 @@ def _numbers(text: str, keyword: str) -> set[int]:
 
 def _asked(text: str, kind: str) -> list[int]:
     blocks = re.findall(rf"^/TH/{kind}/\d+\n.*\n.*\n((?:[ \d]+\n)+)", text, re.MULTILINE)
+    if kind in ("SPRING", "NODE"):  # one in a line, with the number of its axes behind it
+        return [int(line.split()[0]) for block in blocks for line in block.strip().split("\n")]
     return [int(n) for block in blocks for n in block.split()]
 
 
@@ -63,7 +65,7 @@ def test_histories_ask_for_bodies_volumes_and_springs_that_exist(made):
     bodies, volumes = _asked(made.text, "RBODY"), _asked(made.text, "MONV")
     assert set(bodies) <= _numbers(made.text, "RBODY") and set(volumes) <= _numbers(made.text, "MONVOL/AIRBAG1")
     assert {made.handles.numbers[main] for main in made.handles.pieces.values()} <= set(bodies)
-    assert {made.handles.numbers[made.handles.bodies["driver"][name]] for name in ("head", "chest")} <= set(bodies)
+    assert {made.handles.bodies["driver"][name] for name in ("head", "chest")} <= set(_asked(made.text, "NODE"))
     springs = re.findall(r"^/SPRING/\d+\n((?:[ \d]+\n)+)", made.text, re.MULTILINE)
     elements = {int(line.split()[0]) for block in springs for line in block.strip().split("\n")}
     asked = set(_asked(made.text, "SPRING"))

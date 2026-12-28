@@ -23,6 +23,7 @@ from .solid import Solid, bone, melt, placed, skin, slope
 SPARE = " " * 20
 LIES = 0.003  # m from the shirt to the belt
 TAPE_CELLS = 12
+PIECE_KG = 1.0  # of the cabin
 CELL_RADIUS, CELL_LONG = 0.0135, 0.050  # m, of the load cell of a belt
 TRUNK = ("chest", "abdomen", "pelvis")
 
@@ -47,6 +48,7 @@ class Handles:
     pieces: dict[str, int] = field(default_factory=dict)  # of the cabin -> main node
     volumes: dict[str, int] = field(default_factory=dict)  # rider -> bag
     reels: dict[str, int] = field(default_factory=dict)  # rider -> the spring that pulls at the shoulder belt
+    rings: dict[str, int] = field(default_factory=dict)  # and the node at its far end, on the pillar
     ribs: dict[str, Ribs] = field(default_factory=dict)
     numbers: dict[int, int] = field(default_factory=dict)  # main node -> rigid body
 
@@ -95,7 +97,7 @@ class Model:
         d, fine = self.deck, np.arange(0.0, self.end + 2e-4, 2e-4)
         for name, piece in self.pieces.items():
             nodes = np.unique(np.concatenate(self.kept[name]))
-            main = d.rigid(name, nodes, piece.centre, 1.0, np.eye(3) * 0.1)  # its way is given, whatever it weighs
+            main = d.rigid(name, nodes, piece.centre, PIECE_KG, np.eye(3) * 0.1)  # its way is given, whatever it weighs
             self.handles.pieces[name] = main
             group = d.node_group(name, [main])
             self.moving.append(np.r_[nodes, main])
@@ -269,6 +271,7 @@ class Model:
         long = _length(shoulder.line)
         reel = d.add("/PROP/TYPE4", "reel", *_pull_only(d, n.webbing / 1.0, most, 60.0, n.slack * long))
         far = d.nodes(shoulder.line[0])
+        self.handles.rings[who.name] = int(far[0])
         [self.handles.reels[who.name]] = d.elements[d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))]
         self._reel(who, far, shoulder.line, pillar)
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
@@ -445,7 +448,8 @@ class Model:
         self.handles.numbers = number = d.bodies
         d.history("MONV", "bags", "DEF", self.handles.volumes.values())
         d.history("RBODY", "cabin", "F", [number[main] for main in self.handles.pieces.values()])
-        d.history("RBODY", "bodies", "V", [number[m] for its in self.handles.bodies.values() for m in its.values()])
+        # The speed of a rigid body is wrong when several processes share it: that of its main node is right
+        d.history("NODE", "bodies", "V", [main for its in self.handles.bodies.values() for main in its.values()])
         d.history("SPRING", "reels", "DEF", self.handles.reels.values())
         d.history("SPRING", "ribs", "DEF", [ribs.spring for ribs in self.handles.ribs.values()])
         return d.write()

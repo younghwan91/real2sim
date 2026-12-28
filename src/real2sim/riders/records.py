@@ -12,7 +12,7 @@ from ..engines.courant.deck import RUN
 from ..engines.courant.files import Histories, read_histories, read_picture
 from .compose import Composed
 from .hybrid3 import BODIES
-from .model import Handles
+from .model import PIECE_KG, Handles
 from .outcome import Went, bodies
 from .press import corners
 from .seen import SENSED
@@ -52,7 +52,7 @@ def signals(taken: Histories, went: Went, handles: Handles) -> dict[str, np.ndar
     }  # fmt: skip
     made = {}
     for (who, body), turned in turns.items():
-        clock, felt = _slope(taken.time, _of(taken, "bodies", handles.numbers[handles.bodies[who][body]])[:, :3])
+        clock, felt = _slope(taken.time, _of(taken, "bodies", handles.bodies[who][body]))
         for k, axis in enumerate("xyz"):
             along = np.stack([np.interp(clock, went.t, turned[:, row, k]) for row in range(3)], 1)
             made[f"accel:{who}_{body}:{axis}"] = np.stack([clock, (felt * along).sum(1)])
@@ -78,25 +78,39 @@ def summary(taken: Histories, handles: Handles) -> dict[str, float | dict[str, f
     }  # fmt: skip
 
 
+def pushed(taken: Histories, handles: Handles, went: Went) -> np.ndarray:
+    """(M,) N s along the way of the car that it has taken up from its riders since the touch: through what they touch, and through the rings of the
+    shoulder belts."""
+    along = sum(_of(taken, "cabin", handles.numbers[main])[:, 0] for main in handles.pieces.values())
+    for who, spring in handles.reels.items():
+        belt = went.x[:, handles.cloth[f"belt {who} shoulder"][:5] - 1].mean(1) - went.x[:, handles.rings[who] - 1]
+        share = np.interp(taken.time, went.t, belt[:, 0] / np.linalg.norm(belt, axis=1))
+        pull = _of(taken, "reels", spring)[:, PULL] * share
+        along = along + np.r_[0, np.cumsum(np.diff(taken.time) * (pull[1:] + pull[:-1]) / 2)]
+    return along
+
+
 def beyond_their_weight(
-    taken: Histories, handles: Handles, t: np.ndarray, speed: np.ndarray, kg: float
+    taken: Histories, handles: Handles, went: Went, t: np.ndarray, speed: np.ndarray, kg: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Times and N along the way of the car: what the riders push it with, less what `kg` fixed to it would. That is what a run of the car leaves out
     that carries them as weight. `speed`: of the cabin at the times `t`."""
-    pushed = sum(_of(taken, "cabin", handles.numbers[main])[:, 0] for main in handles.pieces.values())
-    return _slope(taken.time, pushed + kg * (np.interp(taken.time, t, speed) - speed[0]))
+    return _slope(taken.time, pushed(taken, handles, went) + kg * (np.interp(taken.time, t, speed) - speed[0]))
 
 
-def on_the_car(taken: Histories, made: Composed, clock: np.ndarray) -> dict[str, float]:
+def on_the_car(taken: Histories, made: Composed, went: Went, clock: np.ndarray) -> dict[str, float]:
     """For the notes: how much more or less than their weight fixed to it the riders push the car, and how much farther it goes by that when nothing
-    else changes. `clock`: of the course."""
+    else changes; and the largest share of their momentum that they lose and the car does not get. `clock`: of the course."""
     seat = next(piece for name, piece in made.pieces.items() if name.startswith("rails"))
-    kg = len(made.handles.bodies) * sum(body.kg for body in BODIES.values())
-    t, beyond = beyond_their_weight(taken, made.handles, clock, np.gradient(seat.way[:, 0], clock), kg)
+    kg, speed = len(made.handles.bodies) * sum(body.kg for body in BODIES.values()), np.gradient(seat.way[:, 0], clock)
+    t, beyond = beyond_their_weight(taken, made.handles, went, clock, speed, kg)
     moved = way(t, beyond, CAR_KG)
+    of_the_cabin = PIECE_KG * len(made.pieces) * np.interp(taken.time, clock, speed)
+    left = taken.whole["momentum_x"] - of_the_cabin
+    gap = np.abs(left[0] - left - pushed(taken, made.handles, went)).max() / abs(left[0])
     return {
         "riders_kg": round(kg, 1), "more_push_kn": round(float(beyond.max()) / 1e3, 1), "less_push_kn": round(float(beyond.min()) / 1e3, 1),
-        "car_moves_mm": round(1e3 * float(moved[np.argmin(np.abs(t - 0.08))]), 1),
+        "car_moves_mm": round(1e3 * float(moved[np.argmin(np.abs(t - 0.08))]), 1), "momentum_off": round(float(gap), 4),
     }  # fmt: skip
 
 

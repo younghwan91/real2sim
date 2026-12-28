@@ -6,6 +6,8 @@ import pytest
 from real2sim.contract.crash import SIGNAL
 from real2sim.engines.courant.files import Histories
 from real2sim.riders import records
+from real2sim.riders.cabin import Piece
+from real2sim.riders.compose import Composed
 from real2sim.riders.hybrid3 import turn
 from real2sim.riders.model import Handles, Ribs
 from real2sim.riders.outcome import Went
@@ -18,9 +20,9 @@ def made() -> tuple[Handles, Histories, Went]:
     """One rider whose head turns by 10 rad/s about y and slows down by 300 m/s2, whose belt pulls with 2 kN, and who pushes with 5 kN."""
     handles = Handles(
         bodies={"driver": {"head": 7, "chest": 8, "pelvis": 9}}, axes={"driver": {n: np.array([k, k + 1, k + 2]) for n, k in (("head", 1), ("chest", 4), ("pelvis", 7))}},
-        pieces={"wheel": 20, "floor": 21}, volumes={"driver": 30}, reels={"driver": 40}, ribs={"driver": Ribs(50, 41)}, numbers={7: 107, 8: 108, 9: 109, 20: 120, 21: 121},
+        pieces={"wheel": 20, "floor": 21}, volumes={"driver": 30}, reels={"driver": 40}, ribs={"driver": Ribs(50, 41)}, rings={"driver": 10}, cloth={"belt driver shoulder": np.arange(11, 16)}, numbers={7: 107, 8: 108, 9: 109, 20: 120, 21: 121},
     )  # fmt: skip
-    speed = np.stack([15 - 300 * T, 0 * T, 0 * T, 0 * T, 0 * T, 0 * T], 1)
+    speed = np.stack([15 - 300 * T, 0 * T, 0 * T], 1)
     bag = np.zeros((len(T), 9))
     bag[:, 1], bag[:, 2] = 0.05, 101325.0 + 2e4 * (T > 0.02)
     spring = np.zeros((len(T), 15))
@@ -29,9 +31,9 @@ def made() -> tuple[Handles, Histories, Went]:
     ribs[:, 7] = -0.03 * T / T[-1]
     push = lambda newton: np.stack([newton * T, 0 * T, 0 * T], 1)
     things = {
-        ("bodies", 107): speed,
-        ("bodies", 108): speed,
-        ("bodies", 109): speed,
+        ("bodies", 7): speed,
+        ("bodies", 8): speed,
+        ("bodies", 9): speed,
         ("bags", 30): bag,
         ("reels", 40): spring,
         ("ribs", 41): ribs,
@@ -53,7 +55,8 @@ def made() -> tuple[Handles, Histories, Went]:
         )
     }
     clock = np.arange(0, 0.0501, 1e-3)
-    x = np.zeros((len(clock), 9, 3))
+    x = np.zeros((len(clock), 15, 3))
+    x[:, 10:] = [0.03, 0.04, 0.0]  # the belt leads from its ring at 0 three fifths ahead
     for k, t in enumerate(clock):
         R = turn("y", 10 * t)
         for first in (0, 3, 6):
@@ -80,13 +83,37 @@ def test_the_summary_says_what_belts_and_bags_did(made):
 
 
 def test_what_the_riders_do_to_the_car_beyond_their_weight(made):
-    """They push with 5 kN; fixed to a car that slows down by 40 m/s2 their 200 kg would push with 8."""
+    """They push with 5 kN and pull ahead at the ring with 3/5 of 2; fixed to a car that slows down by 40 m/s2 their 200 kg would push with 8."""
+    handles, taken, went = made
     t, beyond = records.beyond_their_weight(
-        made[1], made[0], np.array([0, 0.025, 0.05]), np.array([15.0, 14.0, 13.0]), 200.0
+        taken, handles, went, np.array([0, 0.025, 0.05]), np.array([15.0, 14.0, 13.0]), 200.0
     )
-    assert beyond[10:-10] == pytest.approx(5000 - 8000, abs=50) and len(t) == len(beyond)
+    assert beyond[10:-10] == pytest.approx(5000 + 1200 - 8000, abs=50) and len(t) == len(beyond)
 
 
 def test_the_way_of_a_car_that_is_pushed_a_little(made):
     t = np.linspace(0, 0.1, 1001)
     assert records.way(t, 0 * t + 1000.0, 1000.0)[-1] == pytest.approx(0.5 * 1.0 * 0.1**2, rel=0.01)
+
+
+def test_the_books_of_the_momentum(made):
+    """200 kg of riders lose what the car takes up, 6.2 kN: that leaves nothing. When the car took up a tenth less that would show."""
+    handles, taken, went = made
+    clock = np.arange(-1, 51) / 1000
+    way = np.stack([15 * clock - 20 * np.maximum(clock, 0) ** 2, 0 * clock, 0 * clock], 1)
+    seat = Piece(
+        "rails left",
+        np.zeros((1, 3)),
+        np.zeros(3),
+        np.tile(np.eye(3), (len(clock), 1, 1)),
+        way,
+        np.zeros(1),
+        np.zeros(1, int),
+    )
+    composed = Composed("", handles, 0.0, 0.0, {"rails left": seat}, {}, np.eye(4))
+    taken.whole["momentum_x"] = 200 * 15 - 6200 * T + 1.0 * (15 - 40 * T)
+    assert records.on_the_car(taken, composed, went, clock)["momentum_off"] < 0.002
+    taken.whole["momentum_x"] -= 620 * T
+    assert records.on_the_car(taken, composed, went, clock)["momentum_off"] == pytest.approx(
+        620 * T[-1] / 3000, rel=0.1
+    )
