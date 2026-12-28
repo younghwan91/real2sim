@@ -241,6 +241,14 @@ def test_what_cannot_be_made_is_said_at_the_first_question_about_it(page: Page, 
     assert page.locator('.make-begun a[href*="round-0011"]').count() == 1  # and nowhere among those to go on with
 
 
+def test_a_phone_shows_at_once_that_a_video_cannot_be_used(phone: Page) -> None:
+    """Nobody has to scroll past everything that is all right with it."""
+    phone.goto("/new/dark-0004")
+    phone.get_by_role("link", name="Choose another video").wait_for()
+    another = phone.get_by_role("link", name="Choose another video").bounding_box()
+    assert another["y"] + another["height"] < phone.locator(".make-checks").bounding_box()["y"] < 844
+
+
 def test_nobody_is_stuck_who_cannot_measure(page: Page, dashboard: Dashboard) -> None:
     page.goto("/new/guess-0012")
     page.get_by_role("heading", name="How large is one of them?").wait_for()
