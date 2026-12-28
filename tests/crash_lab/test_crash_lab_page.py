@@ -14,7 +14,7 @@ from real2sim.contract import Camera, Clip, Impact, Quantity, Refused, call, geo
 from real2sim.crash.lab import film, libraries, page
 from real2sim.crash.lab.digest import turned
 from real2sim.crash.lab.library import build
-from real2sim.crash.lab.modules import digest, export, plan, reduce
+from real2sim.crash.lab.modules import digest, export, plan, reduce, rehearse
 from real2sim.crash.lab.small import Small
 from real2sim.crash.lab.types import Library, Page, Plan, Setting
 
@@ -180,6 +180,16 @@ def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_
     assert [test["sealed"] for test in said["tests"]] == [False, True, True]
     assert {part["name"]: part["spray"] for part in said["parts"] if "spray" in part} == {"floorrear": "white"}
     assert [part["name"] for part in said["parts"] if "left_out" in part] == ["windshield"]
+
+
+def test_every_run_of_the_plan_can_be_made_up(car, crash, tmp_path):
+    car.save(tmp_path / "structure"), crash(15.0)[0].save(tmp_path / "impact")
+    call(plan, {"structure": tmp_path / "structure"}, tmp_path, {"usd": 2.5})
+    given = {name: tmp_path / name for name in ("structure", "plan", "impact")}
+    call(rehearse, given, tmp_path, {"rows_hz": 250.0})
+    made, planned = Library.load(tmp_path / "library"), Plan.load(tmp_path / "plan")
+    assert [run["name"] for run in made.runs] == [run.name for run in planned.runs]
+    assert all(run["engine"].startswith("mock@") and run["terms"] for run in made.runs)
 
 
 def test_computed_and_made_up_crashes_never_share_a_page(car, runs):

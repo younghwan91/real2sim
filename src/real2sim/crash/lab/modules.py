@@ -118,11 +118,12 @@ def rehearse(job: Job) -> None:
     from ..modules import MADE_UP
     from .digest import digest
     from .library import build
-    from .plan import impact
+    from .plan import KG, impact
 
     car, film, step = job.load("structure"), job.load("impact"), 1 / job.params["rows_hz"]
     runs, planned = {}, job.load("plan").runs
     for run in planned:
+        run = replace(run, setting=replace(run.setting, kg=KG))  # a formula knows no weight
         told = replace(impact(car, film, run), end_s=run.end_s + LONGER_S)
         rows = np.round(np.arange(-0.02, told.end_s + step / 2, step), 9)
         runs[run.name] = digest(car, course(car, told, rows, rows[rows >= 0][:: round(0.01 / step)]), told)
