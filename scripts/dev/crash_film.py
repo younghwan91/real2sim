@@ -131,11 +131,17 @@ def dress(inputs: Path, looks: list[str]) -> None:
     for look in looks:
         camera, _, folder = look.partition("=")
         made = Appearance.load(folder)
-        replace(made, materials=made.materials | riders("film")).save(look_of(inputs, camera))
+        replace(made, materials=made.materials | taped(made) | riders("film")).save(look_of(inputs, camera))
     Appearance(materials=riders("photograph")).save(look_of(inputs, "steel"))
     from real2sim.debris.modules import mirrors  # last, because everything else goes on without it
 
     print(call(mirrors, {name: inputs / name for name in ("skin", "course", "impact")}, inputs).notes)
+
+
+def taped(look: Appearance) -> dict[str, Material]:
+    """The tape on the pillar between the windows: at 21 ms before the touch it is 0.074 in linear light in the film and 0.122 in our drawing."""
+    tape = look.materials.get("car/black")
+    return {"car/black": replace(tape, base_color=[0.58 * share for share in tape.base_color])} if tape else {}
 
 
 def riders(where: str) -> dict[str, Material]:
