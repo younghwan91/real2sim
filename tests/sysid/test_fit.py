@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -129,6 +130,14 @@ def test_a_number_that_ends_at_its_bound_says_so(truth_slide_bounce, tmp_path, m
     assert params.fit["told"][lean] == "at a bound" and "at a bound" in end.source
     assert end.value == pytest.approx(end.hi) and end.identifiable is False
     assert list(params.fit["told"].values()).count("at a bound") == 1
+
+
+def test_the_fit_is_not_worse_than_its_first_guess(monkeypatch):
+    """A ball that rolls into a cup tells of hardly any number, and what the draws had chosen lay twice as far from the video as the guess."""
+    bench = SimpleNamespace(guess=np.array([1.0]), score=lambda x: (x[:, 0] - 0.8) ** 2)
+    monkeypatch.setattr(fit_module, "settle", lambda bench, coarse, x: ("words", x, "sigma"))
+    ends = [fit_module.lowered(bench, None, ("words", np.array([x]), "sigma"))[1][0] for x in (3.0, 0.9)]
+    assert ends == [1.0, 0.9]
 
 
 def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, monkeypatch):

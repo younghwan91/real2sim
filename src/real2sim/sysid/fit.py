@@ -4,7 +4,7 @@
     search      `strategy` "fixed": `search.explore`; "agent": the rows of `decisions`, see `agent`
     conclude    see `search`, like the verdict on each number
     start       with the numbers settled, the start of this take, and the delay that puts its first motion in time
-    lowered     all of them led to the lowest loss near by, where a motion follows its numbers smoothly
+    lowered     all of them, or the first guess, led to the lowest loss near by, where a motion follows its numbers smoothly
 
 What holds for any scene is in `search`, `agent` and `distances`; here and in `motion` things have a pose and nothing else.
 """
@@ -190,15 +190,16 @@ def start(bench: Bench, rng: np.random.Generator, answer: Answer, value: np.ndar
 
 
 def lowered(bench: Bench, coarse: Bench, found: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """What was `found`, and what `settle` makes of it as long as the loss falls. Runs that are drawn at random come near two balls that meet, and
-    no nearer; blocks that fall on each other leave it nothing to do."""
+    """What was `found`, and what `settle` makes of it as long as the loss falls, or of the first guess where that ends lower. Runs that are drawn at
+    random come near two balls that meet, and no nearer; blocks that fall on each other leave it nothing to do."""
     lowest = bench.score(found[1][None])[0]
-    for _ in range(LOWER):
-        made = settle(bench, coarse, found[1])
-        loss = bench.score(made[1][None])[0]
-        if not loss < WORTH * lowest:
-            break
-        found, lowest = made, loss
+    for x in (found[1], bench.guess):
+        for _ in range(LOWER):
+            made = settle(bench, coarse, x)
+            loss = bench.score(made[1][None])[0]
+            if not loss < WORTH * lowest:
+                break
+            found, lowest, x = made, loss, made[1]
     return found
 
 
