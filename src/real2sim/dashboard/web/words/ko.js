@@ -189,6 +189,7 @@ export default {
     range: "범위",
     from: "가장 작은 값",
     to: "가장 큰 값",
+    upside_down: "가장 작은 값이 가장 큰 값보다 작아야 합니다.",
     how_many: "몇 번",
     start: "실험하기",
     measuring: "한 번에 얼마나 걸리는지 재는 중",

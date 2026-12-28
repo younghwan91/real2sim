@@ -189,6 +189,7 @@ export default {
     range: "Range",
     from: "Lowest value",
     to: "Highest value",
+    upside_down: "The lowest value has to be below the highest.",
     how_many: "How many tries",
     start: "Try it",
     measuring: "Measuring how long one try takes",
