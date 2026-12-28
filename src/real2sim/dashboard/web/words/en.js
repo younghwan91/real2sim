@@ -228,7 +228,7 @@ export default {
     drawing: "Drawing the example. The first time takes about 20 seconds.",
     first_picture: "The first picture of the video",
     another_video: "Take another video",
-    film_is_right: "The video is right, mark the things by hand",
+    film_is_right: "Mark the things myself",
     exactly: "What the program said",
     strip: "The whole video in small pictures",
     from: "From",

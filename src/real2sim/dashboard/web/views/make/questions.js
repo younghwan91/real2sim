@@ -104,6 +104,7 @@ function Things({ its, tell, onward, mode, setMode }) {
     ${chosen.length > 0 && html`
       <div class="make-chosen">
         ${picked.length === 1 && html`
+          <h3>${t("make.what_does_it")}</h3>
           <${Chips} label=${t("make.what_does_it")} value=${picked[0].role} onChange=${act} options=${[
             { value: "dynamic", say: t("make.is_pushed") }, { value: "driver", say: t("make.pushes") }, { value: "static", say: t("make.stands") },
           ]} />

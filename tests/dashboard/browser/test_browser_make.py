@@ -1,0 +1,266 @@
+"""A video of one's own in a real browser: every state of the three steps and of a run, and what somebody does with mouse, finger and keys."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import threading
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import look
+import made_up_draft
+import pytest
+from made_up_draft import SAID
+
+from real2sim.dashboard import app, jobs, libraries
+from real2sim.synth.truth import Truth
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page
+
+REFUSED = {"code": "no_lock", "detail": "62% of the drawn lines were found in the picture"}
+DARK = {"code": "too_dark", "detail": "even the brightest parts of the picture are nearly black", "of": "film"}
+HAND = {
+    "code": "hand",
+    "detail": "something that comes from the edge of the picture sets the things in motion",
+    "of": "event",
+}
+BALL = {"name": "tennis ball", "material": "tennis ball", "shape": "sphere"}
+
+
+@dataclass(frozen=True)
+class Dashboard:
+    address: str
+    runs: Path
+    going: str  # the run that is on its way
+    refused: str
+    done: str
+
+
+@pytest.fixture(scope="module")
+def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Dashboard]:
+    """A server of its own: a draft for every state, a run on its way, one that was refused, and one that is through."""
+    import uvicorn
+
+    libraries.fetch()
+    there, root = libraries.folder(), tmp_path_factory.mktemp("make")
+    (root / "cache" / "dashboard").mkdir(parents=True)
+    (root / "cache" / "dashboard" / "lib").symlink_to(there)
+    runs = root / "runs"
+
+    def draft(name: str, said: dict[str, Any] | None = None, **found: Any) -> Path:
+        return made_up_draft.make(runs, truth_domino, name, said, **found)
+
+    def run(name: str, until: str | None, ended: str, **row: Any) -> Path:
+        return made_up_draft.run(runs, truth_domino, draft(name, SAID), until, ended, **row)
+
+    for name in ("fresh-0001", "play-0007", "box-0008"):
+        draft(name)
+    draft("ready-0002", SAID)
+    draft("later-0003", SAID, rest=None)
+    draft("dark-0004", refused=DARK, pieces=[])
+    draft("hand-0005", refused=HAND, pieces=[], still=None, rest=None, event=None)
+    draft("balls-0006", SAID | {"what": {block: BALL for block in made_up_draft.BLOCKS}})
+    draft("line-0009", {"things": {"right": True}, "what": SAID["what"]})
+    going = run("going-000a", "roll", "running", status="running")
+    refused = run("refused-000b", "register", "incomplete", status="refused", refusal=REFUSED, cost_usd=0.004)
+    done = run("done-000c", None, "done")
+    with pytest.MonkeyPatch.context() as patch, open(runs / jobs.LOCK, "w") as lock:
+        lock.write(going.name)
+        lock.flush()
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        patch.setenv("R2S_RUNS", str(runs))
+        patch.setenv("R2S_CACHE", str(root / "cache"))
+        patch.setattr(jobs, "account", lambda: False)
+        patch.setattr(jobs, "start", lambda *_: pytest.fail("nothing may be started here"))
+        server = uvicorn.Server(uvicorn.Config(app.build(), host="127.0.0.1", port=0, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        while not server.started:
+            thread.join(0.02)
+        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        yield Dashboard(address, runs, going.name, refused.name, done.name)
+        server.should_exit = True
+        thread.join(5)
+
+
+def press(name: str) -> Callable[[Page], None]:
+    return lambda page: page.locator(name).first.click()
+
+
+STATES: dict[
+    str, tuple[str, str, Callable[[Page], None] | None]
+] = {  # name -> address, what has to be there, and what is done then
+    "begin": ("/new", ".make-begun li", None),
+    "refused": ("/new/dark-0004", ".note.bad", None),
+    "doubt": ("/new/hand-0005", ".note.bad", None),
+    "things": ("/new/fresh-0001", ".make-things button", None),
+    "chosen": ("/new/fresh-0001", ".make-things button", press(".make-things button")),
+    "drawing": ("/new/fresh-0001", ".make-things button", press(".make-add")),
+    "what": ("/new/ready-0002?ask=what", ".make-cuts", None),
+    "size": ("/new/ready-0002?ask=size", ".make-edge", None),
+    "ruler": ("/new/ready-0002?ask=size", ".make-edge", press(".make-open .button.quiet >> nth=-1")),
+    "starter": ("/new/ready-0002?ask=starter", ".make-cuts", None),
+    "ground": ("/new/ready-0002?ask=ground", ".make-few", None),
+    "when": ("/new/later-0003?ask=when", ".timeline", None),
+    "price": ("/new/ready-0002", ".spend", None),
+    "obstacle": ("/new/balls-0006", ".spend", None),
+    "going": ("/job/{going}", ".make-run", None),
+    "stopping": ("/job/{going}", ".make-run", press(".make-open .button")),
+    "trouble": ("/job/{refused}", ".note.bad", None),
+    "done": ("/job/{done}", ".make-open .button.main", None),
+}
+
+
+@pytest.mark.parametrize("language", ["en", "ko"])
+@pytest.mark.parametrize("name", STATES)
+def test_nothing_is_wrong_with(
+    name: str, language: str, chromium: Browser, dashboard: Dashboard, pictures: Path
+) -> None:
+    wrong, taken = [], {}
+    for opened_as, widths in {1440: (1440, 1024), 390: (390,)}.items():
+        with look.opened(chromium, dashboard.address, language, opened_as) as (page, errors):
+            _open(page, dashboard, name)
+            for width in widths:
+                page.set_viewport_size({"width": width, "height": look.HEIGHTS[width]})
+                for theme in ("light", "dark"):
+                    page.emulate_media(color_scheme=theme)
+                    picture = taken[theme, width] = pictures / f"make-{name}-{language}-{width}-{theme}.png"
+                    wrong += [f"{width} {theme}: {what}" for what in look.problems(page, language, picture)]
+            wrong += [f"{opened_as}: {error}" for error in errors]
+    look.sheet(taken, pictures / f"make-{name}-{language}.jpg")
+    assert not wrong, "\n".join(dict.fromkeys(wrong))
+
+
+def _open(page: Page, dashboard: Dashboard, name: str) -> None:
+    path, ready, act = STATES[name]
+    page.goto(path.format(**vars(dashboard)))
+    page.locator(ready).first.wait_for()
+    page.wait_for_load_state("networkidle") if "going" not in path else None
+    if act:
+        act(page)
+    page.wait_for_timeout(300)
+
+
+@pytest.fixture
+def page(chromium: Browser, dashboard: Dashboard) -> Iterator[Page]:
+    with look.opened(chromium, dashboard.address, "en", 1440) as (page, errors):
+        yield page
+    assert not errors, "\n".join(errors)
+
+
+@pytest.fixture
+def phone(chromium: Browser, dashboard: Dashboard) -> Iterator[Page]:
+    with look.opened(chromium, dashboard.address, "en", 390) as (page, errors):
+        yield page
+    assert not errors, "\n".join(errors)
+
+
+def said(dashboard: Dashboard, draft: str) -> dict[str, Any]:
+    return json.loads((dashboard.runs / "drafts" / draft / "said.json").read_text())
+
+
+def names(page: Page) -> list[str]:
+    return page.locator(".make-things:not(.small) > button:not(.make-add)").all_inner_texts()
+
+
+def test_what_is_no_thing_goes_and_comes_back(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/play-0007")
+    page.locator(".make-things button", has_text="purple").click()
+    page.locator(".make-thing.chosen").wait_for(state="attached")
+    page.get_by_role("button", name="No thing, take it away").click()
+    page.get_by_text("Taken away.").first.wait_for()
+    assert names(page) == ["moves by itself", *made_up_draft.BLOCKS[1:]]
+    page.get_by_role("button", name="Undo").click()
+    look.until(page, "document.querySelectorAll('.make-things:not(.small) > button').length === 8")
+    page.locator(".make-things button", has_text="purple").click()
+    page.locator(".make-things button", has_text="blue").click()
+    page.get_by_role("button", name="They are one thing").click()
+    look.until(page, "document.querySelectorAll('.make-things:not(.small) > button').length === 7")
+    assert {"id": "purple", "pieces": ["purple", "blue"]}.items() <= said(dashboard, "play-0007")["things"]["list"][
+        1
+    ].items()
+
+
+@pytest.mark.parametrize("how", ["mouse", "finger", "keys"])
+def test_a_box_is_drawn_around_a_thing(how: str, page: Page, phone: Page, dashboard: Dashboard) -> None:
+    page = phone if how == "finger" else page
+    page.goto("/new/box-0008")
+    page.locator(".make-add").wait_for()
+    before = page.locator(".make-things:not(.small) > button").count()
+    page.locator(".make-add").click()
+    board = page.locator(".make-picture > svg").bounding_box()
+    corner, other = (
+        (board["x"] + x * board["width"], board["y"] + y * board["height"]) for x, y in ((0.2, 0.5), (0.4, 0.8))
+    )
+    if how == "mouse":
+        page.mouse.move(*corner)
+        page.mouse.down()
+        page.mouse.move(*other, steps=4)
+        page.mouse.up()
+    elif how == "finger":
+        look.swipe(page, page.locator(".make-picture > svg"), across=60, down=50)
+    else:
+        page.locator(".make-picture > svg").focus()
+        for key in ("ArrowLeft", "ArrowLeft", "Shift+ArrowDown", "Shift+ArrowRight"):
+            page.keyboard.press(key)
+    page.get_by_role("button", name="This is it").click()
+    look.until(page, f"document.querySelectorAll('.make-things:not(.small) > button').length === {before + 1}")
+    page.get_by_role("heading", name="What does it do?").wait_for()
+    drawn = said(dashboard, "box-0008")["things"]["list"][-1]
+    assert drawn["id"].startswith("own_") and drawn["picture"].endswith(".png")
+    if how == "mouse":
+        assert drawn["box"] == pytest.approx([77, 108, 154, 173], abs=2)  # of 384 x 216
+
+
+def test_a_finger_that_draws_does_not_scroll(phone: Page) -> None:
+    phone.goto("/new/fresh-0001")
+    phone.locator(".make-add").click()
+    before = phone.evaluate("scrollY")
+    look.swipe(phone, phone.locator(".make-picture > svg"), down=-80)
+    assert phone.evaluate("scrollY") == before
+
+
+def test_a_line_of_known_length_fills_the_size_in(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/line-0009?ask=size")
+    page.get_by_role("button", name="I cannot measure it").click()
+    page.get_by_text("Bank card, long side").click()
+    page.get_by_role("button", name="Use this line").click()
+    page.get_by_text("Estimated from your line").wait_for()
+    edges = [
+        float(value) for value in page.locator(".make-edge input").evaluate_all("(all) => all.map((one) => one.value)")
+    ]
+    assert edges == sorted(edges, reverse=True) and edges[0] > 0.5
+    page.locator(".make-open .button.main").click()
+    page.get_by_role("heading", name="What sets it all going?").wait_for()
+    assert said(dashboard, "line-0009")["size"]["purple"]["size_m"] == pytest.approx(
+        [e / 100 for e in edges[::-1]], abs=1e-4
+    )
+
+
+def test_a_refusal_leads_back_to_its_answer(page: Page, dashboard: Dashboard) -> None:
+    page.goto(f"/job/{dashboard.refused}")
+    page.get_by_role("link", name="Change that answer").click()
+    page.get_by_role("heading", name="How large is one of them?").wait_for()
+    assert page.locator(".make-edge input").first.input_value() == "7.5"
+
+
+def test_the_moments_are_found_in_the_video(page: Page, dashboard: Dashboard) -> None:
+    page.goto("/new/later-0003?ask=when")
+    rail = page.get_by_role("slider", name="Time")
+    rail.focus()
+    for _ in range(3):
+        page.keyboard.press("ArrowRight")
+    page.get_by_role("button", name="Here").first.click()
+    page.keyboard.press("Tab")
+    rail.focus()
+    page.keyboard.press("End")
+    page.keyboard.press("PageDown")
+    page.get_by_role("button", name="Here").last.click()
+    page.locator(".make-open .button.main").click()
+    page.locator(".spend").wait_for()
+    when = said(dashboard, "later-0003")["when"]
+    assert when["still"] == 3 and 45 < when["rest"] < 60

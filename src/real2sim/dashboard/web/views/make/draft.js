@@ -209,7 +209,7 @@ function NoAccount() {
       <p>${t("make.account_why")}</p>
       <ol class="make-how">
         <li><a href="https://modal.com/signup" target="_blank" rel="noreferrer">${t("make.account_open")}</a></li>
-        <li>${t("make.account_command")} <code>uv run modal setup</code></li>
+        <li>${t("make.account_command")} <code lang="en">uv run modal setup</code></li>
       </ol>
     <//>
   `;

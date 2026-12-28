@@ -228,7 +228,7 @@ export default {
     drawing: "예제 영상을 그리는 중입니다. 처음에는 20초쯤 걸립니다.",
     first_picture: "영상의 첫 화면",
     another_video: "다른 영상 고르기",
-    film_is_right: "영상은 맞으니 물건을 직접 표시하기",
+    film_is_right: "물건을 직접 표시하기",
     exactly: "프로그램이 남긴 말",
     strip: "영상 전체를 작은 그림으로",
     from: "시작",
