@@ -17,6 +17,7 @@ from real2sim.contract import (
     CameraProfile,
     Course,
     Frames,
+    Haze,
     Impact,
     Light,
     Material,
@@ -335,6 +336,22 @@ def test_what_has_come_loose_is_drawn_where_it_flies(low: Camera, tmp_path: Path
         green = picture[..., 1] > 1.5 * np.maximum(picture[..., 0], picture[..., 2])
         there = low.project(small.mean(0, keepdims=True) + [0.0, 5.0, rises])[0][0]
         np.testing.assert_allclose(middle(green), there, atol=1.5)
+
+
+def test_smoke_is_laid_over_the_picture_and_said_to_be_there(low: Camera, tmp_path: Path) -> None:
+    skin, course, impact = board()
+    impact = replace(impact, touch_s=Quantity(0.0, "s", 0.001, 0, 1, "truth", "a test"))
+    grey = np.full((1, 2, 2, 4), 0.25, np.float16) * np.float16([1, 1, 1, 2])
+    haze = Haze(t=np.array([0.005]), light=grey, box=[0, 0, 60, 40], source={"about": "Only the gas is computed."})
+    camera = replace(low, t=np.array([0.0, 0.01]))
+    given = {"skin": skin, "course": course, "impact": impact, "camera": camera, "appearance": hall(), "haze": haze}
+    given = {name: its.save(tmp_path / name) for name, its in given.items()}
+    call(crash_frames, given, tmp_path / "out", {"pick": [0, 1], "samples": 8, "quick": True})
+    frames = Frames.load(tmp_path / "out" / "frames")
+    before, after = geom.srgb_to_linear(frames.read(0, 2)[:, 10, [20, 200], 0] / 255)
+    np.testing.assert_allclose(before, [0.2, 0.2], atol=0.01)  # the plate; the smoke comes later
+    np.testing.assert_allclose(after, [0.35, 0.2], atol=0.01)
+    assert "Only the gas is computed." in frames.about
 
 
 @blender

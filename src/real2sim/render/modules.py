@@ -16,6 +16,7 @@ from ..contract import (
     Clip,
     Course,
     Frames,
+    Haze,
     Impact,
     Job,
     Masks,
@@ -179,24 +180,25 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
     return answer(pictures, began)
 
 
-def answer(
-    pictures: list[dict[str, Any]], began: float, course: Course | None = None, ride: Course | None = None
-) -> dict[str, Any]:
-    """What one call hands back. Whoever sees the film has to know who computed the `course` in it, and the `ride`."""
+def answer(pictures: list[dict[str, Any]], began: float, *about: str | None) -> dict[str, Any]:
+    """What one call hands back. `about`: what whoever sees the film has to know."""
     from .layers import studio
 
     blender = studio().blender.about
-    about = [course.origin] if course and course.origin else []
-    about += [f"the riders: {ride.origin}"] if ride and ride.origin else []
     return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": blender["device"],
-            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": about}  # fmt: skip
+            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": [*filter(None, about)]}  # fmt: skip
 
 
-def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
+def _who_moved(course: Course, ride: Course | None) -> list[str]:
+    """Who computed the car's way and that of its riders, in the words that came with them."""
+    return [course.origin, f"the riders: {ride.origin}" if ride and ride.origin else ""]
+
+
+def develop(now: Any, look: Appearance, number: int, haze: np.ndarray | None = None) -> dict[str, Any]:
     """Layers of light -> the picture as a PNG file, and how much of it is real pixels, untouched or relit."""
     from ..contract.look import behind, finish
 
-    picture = np.round(finish(now, look, number, frame=number) * 255).astype(np.uint8)
+    picture = np.round(finish(now, look, number, frame=number, haze=haze) * 255).astype(np.uint8)
     changed = np.abs(behind(now, look).mean(-1) / np.maximum(look.plate.mean(-1), 1e-6) - 1) > 0.05
     real = 1 - now.alpha
     return {"png": png(picture), "plate_share": float(real.mean()), "relit_share": float((real * changed).mean())}
@@ -219,9 +221,10 @@ def png(picture: np.ndarray) -> bytes:
         "riders": Skin,  # who sits in the car
         "ride": Course,  # and their way through the crash
         "loose": Rollout,  # the way of pieces that the car does not carry any more, such as a door mirror
+        "haze": Haze,  # smoke before the camera, already in the light of the hall
     },
     outputs={"frames": Frames},
-    optional=("riders", "ride", "loose"),
+    optional=("riders", "ride", "loose", "haze"),
     params={
         "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
@@ -247,15 +250,16 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     from .crash import crash_layers, floor_paint
 
     began = time.perf_counter()
-    skin, course, impact, camera, look, riders, ride, loose = (job.load(name) for name in job.module.inputs)
+    skin, course, impact, camera, look, riders, ride, loose, haze = (job.load(name) for name in job.module.inputs)
     worn, pictures = Worn(skin, course, loose), []
     want = {name: job.params[name] for name in ("samples", "quick")}
     want["paint"] = floor_paint(worn, impact, camera, look, samples=job.params["samples"])
     want["riders"] = Worn(riders, ride) if riders else None
     for n in numbers:
-        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
-        pictures.append(develop(now, look, n))
-    return answer(pictures, began, course, ride)
+        t = impact.since(float(camera.t[n]))
+        now = crash_layers(worn, impact, camera, look, t, **want)
+        pictures.append(develop(now, look, n, haze.at(t, camera.size) if haze else None))
+    return answer(pictures, began, *_who_moved(course, ride), haze and haze.source.get("about"))
 
 
 @module(
@@ -301,4 +305,5 @@ def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
     want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
     scene = Plain(structure, course, impact, camera, riders=Worn(riders, ride) if riders else None, look=look, **want)
     pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
-    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course, ride)
+    made = [{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures]
+    return answer(made, began, *_who_moved(course, ride))
