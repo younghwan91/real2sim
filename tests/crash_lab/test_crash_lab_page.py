@@ -190,7 +190,7 @@ def test_the_film_is_straightened_and_keeps_its_clock(tmp_path, crash):
         K=np.array([[100.0, 0, 48], [0, 100.0, 32], [0, 0, 1]]),
         dist=np.array([-0.1, 0, 0, 0, 0]),
         T_world_cam=np.eye(4),
-        t=t,
+        t=t[:5],  # one that stands still is told for the pictures from which it was found
         scale_anchor="a test",
         metric=True,
     )

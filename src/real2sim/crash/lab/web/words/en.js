@@ -96,5 +96,6 @@ export default {
   scale_3: "folded hard",
 
   real: "Real film",
+  wipe: "The real film to the left of the line, the computed car to its right",
   film_speed: "The film shows {n} km/h into a wall.",
 };

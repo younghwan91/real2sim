@@ -14,13 +14,15 @@ import io
 import os
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
+from real2sim.contract import Camera, Clip, Impact, Quantity, media
+from real2sim.crash.lab import film
 from real2sim.crash.lab import page as writer
 from real2sim.crash.lab.__main__ import Quiet
 from real2sim.crash.lab.library import build
@@ -32,8 +34,23 @@ WHOLE = "!document.querySelector('.lab-wait')"
 SIZES = {"desk": (1440, 900), "phone": (390, 844), "narrow": (360, 740)}
 
 
+def filmed(folder: Path, impact: Impact) -> dict:
+    """A film from the side, green until 20 ms after the touch and blue from then on."""
+    pictures = np.zeros((60, 64, 96, 3), np.uint8)
+    pictures[:24, ..., 1] = pictures[24:, ..., 2] = 200
+    media.write_video(folder / "film.mp4", pictures, 30)
+    clip = Clip(video=folder / "film.mp4", size=(96, 64), t=np.arange(60) / 1000)
+    beside = np.eye(4)
+    beside[:3, :3], beside[:3, 3] = [[1, 0, 0], [0, 0, 1], [0, -1, 0]], [-2.0, -6.0, 0.7]
+    lens = np.array([[96.0, 0, 48], [0, 96.0, 32], [0, 0, 1]])
+    camera = Camera((96, 64), lens, beside, clip.t[:5], scale_anchor="a test", metric=True)
+    touch = Quantity(0.004, "s", 0.0, 0.0, 1.0, "measured", "a test")
+    (folder / "data").mkdir()
+    return film.write(folder / "data", clip, camera, replace(impact, touch_s=touch)) | {"test": "15.0"}
+
+
 @pytest.fixture(scope="module")
-def served(car, tmp_path_factory) -> Iterator[Callable[[dict | str], str]]:
+def served(car, crash, tmp_path_factory) -> Iterator[Callable[[dict | str], str]]:
     """The address of a page: of a folder, or of these runs."""
     servers = []
 
@@ -44,7 +61,8 @@ def served(car, tmp_path_factory) -> Iterator[Callable[[dict | str], str]]:
                 {**asdict(Setting(speed, 1.0, "wall", 1.0, 1200.0)), "id": str(speed), "sealed": True, "measured": None}
                 for speed in (15.0, 11.0)
             ]
-            writer.write(folder, car, build(car, its), {"tests": tests, "credit": ["a car of plates"]})
+            about = {"tests": tests, "credit": ["a car of plates"], "film": filmed(folder, crash(15.0)[0])}
+            writer.write(folder, car, build(car, its), about)
         servers.append(http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder)))
         threading.Thread(target=servers[-1].serve_forever, daemon=True).start()
         return f"http://127.0.0.1:{servers[-1].server_address[1]}/"
@@ -178,6 +196,22 @@ def test_the_car_is_seen_coming(opened):
     page = opened()
     stand_at(page, -0.01)
     assert red(car_of(page)) > 0.005
+
+
+def test_the_film_shows_the_same_moment_up_to_the_line(opened, digested, served):
+    page = opened(at=served({"film": digested(15.0)}), asked="?view=film")
+    line = page.locator(".lab-wipe")
+
+    def left_of_the_middle(share: float, t: float) -> str:
+        line.fill(str(share))
+        stand_at(page, t)
+        page.wait_for_timeout(500)
+        picture = Image.open(io.BytesIO(page.locator(".lab-film").screenshot())).convert("RGB")
+        red, green, blue = picture.getpixel((int(0.45 * picture.width), int(0.6 * picture.height)))
+        return "green" if green > 1.5 * max(red, blue) else "blue" if blue > 1.5 * max(red, green) else "car"
+
+    assert [left_of_the_middle(0.5, t) for t in (0.01, 0.04, 0.015)] == ["green", "blue", "green"]
+    assert left_of_the_middle(0.1, 0.01) == "car"
 
 
 def test_one_crash_alone_does_not_answer_for_another_speed(opened, digested, served):

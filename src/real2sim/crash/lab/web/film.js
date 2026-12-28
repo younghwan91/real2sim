@@ -1,14 +1,15 @@
-// The real film beside the computed car, seen by the same camera at the same moment.
+// The real film over the computed car, seen by the same camera at the same moment: a line that one drags parts them.
 
 import { effect } from "@preact/signals";
 import { html } from "htm/preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "./parts.js";
-import { at, home, like_film, set, t } from "./state.js";
+import { at, home, known, like_film, set, t } from "./state.js";
 
 /** @param {{film: any}} props */
 export function Film({ film }) {
   const video = useRef(/** @type {any} */ (null));
+  const [share, setShare] = useState(0.5); // of the picture, from the left, that the film has
   useEffect(() => {
     const its = /** @type {HTMLVideoElement} */ (video.current);
     let [address, gone] = ["", false];
@@ -37,10 +38,12 @@ export function Film({ film }) {
     };
   }, []);
   return html`
-    <figure class="lab-film">
+    <figure class="lab-film" style=${`--share: ${share}`}>
       <video ref=${video} muted playsinline preload="auto" aria-label=${t("real")}></video>
       <figcaption class="stage-tag">${t("real")}</figcaption>
-      ${!like_film() && html`<p>${t("film_speed", { n: Math.round(home.value.speed_mps * 3.6) })} <${Button} kind="film" onPress=${() => set(home.value)}>${t("like_film")}<//></p>`}
+      <span class="stage-tag lab-ours">${t(known())}</span>
+      <input class="lab-wipe" type="range" min="0" max="1" step="0.005" value=${share} aria-label=${t("wipe")} onInput=${(/** @type {any} */ event) => setShare(Number(event.currentTarget.value))} />
     </figure>
+    ${!like_film() && html`<p class="lab-other">${t("film_speed", { n: Math.round(home.value.speed_mps * 3.6) })} <${Button} kind="film" onPress=${() => set(home.value)}>${t("like_film")}<//></p>`}
   `;
 }

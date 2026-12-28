@@ -36,8 +36,8 @@ export function Theatre() {
   const beside = view.value === "film" && film;
   return html`
     <div class=${`stage lab-stage${beside ? " beside" : ""}${known() === "unknown" ? " unknown" : ""}`}>
-      ${beside && html`<${Film} film=${film} />`}
       <div ref=${place} class="lab-car" tabindex="0" role="group" aria-label=${t("stage")} onKeyDown=${key}><canvas></canvas></div>
+      ${beside && html`<${Film} film=${film} />`}
       <${Numbers} />
       ${bent.value && html`<${Scale} />`}
       <${Sentence} />

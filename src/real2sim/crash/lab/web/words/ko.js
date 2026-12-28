@@ -96,5 +96,6 @@ export default {
   scale_3: "심하게 접힘",
 
   real: "실제 영상",
+  wipe: "선의 왼쪽은 실제 영상, 오른쪽은 계산한 자동차입니다",
   film_speed: "영상은 시속 {n}km로 벽에 부딪친 것입니다.",
 };

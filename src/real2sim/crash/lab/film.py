@@ -33,7 +33,7 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
             "ffmpeg", "-v", "error", "-y", "-i", f"{scratch}/whole.mp4", "-c:v", "libx264", "-preset", "slow",
             "-crf", str(CRF), "-g", str(KEY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / "film.mp4"),
         ], check=True)  # fmt: skip
-    since, to_page = impact.since(camera.t), geom.invert(level(impact))
+    since, to_page = impact.since(clip.t), geom.invert(level(impact))
     still = straight[int(np.argmin(np.abs(since - STILL_S)))]
     media.write_image(
         folder / "film.jpg",
