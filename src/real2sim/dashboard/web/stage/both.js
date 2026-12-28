@@ -4,9 +4,9 @@
 import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { get, Trouble } from "../api.js";
+import { file, Trouble } from "../api.js";
 import { t } from "../state.js";
-import { Button, Icon, Lost, Tag } from "../ui/parts.js";
+import { Button, Icon, Lost, Nothing, Tag } from "../ui/parts.js";
 import { hands } from "./hands.js";
 import { CLOSEST, laid, moved, paint, STRONGER, WHOLE } from "./pair.js";
 import { filmPlayer } from "./player.js";
@@ -38,7 +38,7 @@ export function Both({ film, view, sides, onPlayer }) {
   const video = useRef(/** @type {any} */ (null));
   const player = useRef(/** @type {FilmPlayer | null} */ (null));
   const [there, setThere] = useState(false);
-  const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
+  const [trouble, setTrouble] = useState(/** @type {Trouble | "unplayable" | null} */ (null));
   const [tries, setTries] = useState(0);
   const again = () => {
     setTrouble(null);
@@ -96,13 +96,16 @@ export function Both({ film, view, sides, onPlayer }) {
   }, [film.both, film.first, tries]);
 
   useEffect(() => {
-    if (!trouble) return;
+    if (!(trouble instanceof Trouble)) return;
     const later = setTimeout(again, AGAIN_MS);
     return () => clearTimeout(later);
   }, [trouble]);
-  /** A video element does not say why it has no film. The server does. */
-  const why = () =>
-    get(/** @type {string} */ (film.both).replace("/api/", "")).then(again, (error) => (error instanceof Trouble ? setTrouble(error) : again()));
+  /** A video does not say why it shows nothing. The server knows whether there is a film; when there is, this browser cannot play it. */
+  const why = () => {
+    const [, path] = film.both?.split("/api/") ?? [];
+    if (path) file(path, { range: "bytes=0-0" }).then(() => setTrouble("unplayable"), setTrouble);
+    else setTrouble("unplayable");
+  };
 
   /** @param {number} x */
   const slide = (x) => put(x / width);
@@ -141,7 +144,11 @@ export function Both({ film, view, sides, onPlayer }) {
       <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
     </div>
     ${!there && !trouble && html`<p class="compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
-    ${trouble && html`<div class="compare-lost"><${Lost} trouble=${trouble} again=${again} /></div>`}
+    ${trouble && html`
+      <div class="compare-lost">
+        ${trouble === "unplayable" ? html`<${Nothing} title=${t("both.unplayable")} />` : html`<${Lost} trouble=${trouble} again=${again} />`}
+      </div>
+    `}
   `;
 
   /** What each side is, on its picture and nowhere else: at the line a word is cut off. @param {[Side, Side]} sides */

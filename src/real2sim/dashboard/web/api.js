@@ -43,8 +43,8 @@ async function ask(path, how = {}) {
 /** @param {string} path */
 export const get = async (path) => (await ask(path)).json();
 
-/** A whole file. @param {string} path */
-export const whole = async (path) => (await ask(path)).blob();
+/** A file as it is. @param {string} path @param {Record<string, string>} [headers] such as `range`, for a part of it */
+export const file = async (path, headers = {}) => (await ask(path, { headers })).blob();
 
 /** @param {string} path @param {object} [body] @param {"POST" | "PUT" | "DELETE"} [method] */
 export const send = async (path, body = {}, method = "POST") =>

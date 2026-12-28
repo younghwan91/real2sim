@@ -41,4 +41,10 @@
   .scene {
     grid-template: "stage" auto "under" auto "beside" auto / minmax(0, 1fr);
   }
+
+  /* the film and its simulation lie below each other there, each as wide as the stage */
+  .scene > .stage:has(> .compare-picture.beside) {
+    height: calc((100vw - 2 * var(--edge)) * 2 / var(--film) + var(--s-3));
+    aspect-ratio: auto;
+  }
 }

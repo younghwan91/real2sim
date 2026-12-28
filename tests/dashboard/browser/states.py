@@ -54,12 +54,33 @@ BUSY = [
     card("Trial", known=False),
 ]
 
+FILM_IS_THERE = ".stage:has(canvas):not(:has(.compare-wait))"
+
+
+def _begin_quiz(page: Page) -> None:
+    page.locator(".compare-ask button").click()
+    page.locator(".compare-choice button:not([aria-disabled])").first.wait_for()
+
+
+def _end_quiz(page: Page) -> None:
+    _begin_quiz(page)
+    for n in range(10):
+        page.locator(".compare-steps", has_text=str(n + 1)).wait_for()
+        page.locator(".compare-choice button:not([aria-disabled])").nth(n % 2).click()
+    page.locator(".compare-marks").wait_for()
+
+
 STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
-    State("compare", "/scene/{scene}/compare", ".stage"),
+    State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
+    State("compare-beside", "/scene/{scene}/compare?t=1.2&look=beside", FILM_IS_THERE),
+    State("compare-difference", "/scene/{scene}/compare?t=1.2&look=difference", FILM_IS_THERE),
+    State("compare-lost", "/scene/{scene}/compare?t=1.2", "[role=alert]", answers={"scenes/*/both.mp4": SILENCE}),
+    State("compare-quiz", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_begin_quiz),
+    State("compare-score", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_end_quiz),
     State("move", "/scene/{scene}/move", ".stage"),
     State("lab", "/scene/{scene}/lab", ".stage"),
     State("make", "/new", "h1"),

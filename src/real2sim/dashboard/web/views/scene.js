@@ -33,7 +33,7 @@ export function Scene({ id, tab }) {
       <h1>${name}</h1>
       <${Tabs} label=${name} places=${TABS.map((one) => ({ to: `/scene/${id}/${one.tab}`, say: t(one.word), here: one.tab === tab }))} />
     </div>
-    <div class="scene" style=${{ "--film": `${width} / ${height}` }}>
+    <div class="scene" style=${{ "--film": width / height }}>
       <div class="stage"><${Stage} key=${id} scene=${scene} /></div>
       <div class="scene-under"><${Under} key=${id} scene=${scene} /></div>
       <aside class="scene-beside"><${Beside} key=${id} scene=${scene} /></aside>

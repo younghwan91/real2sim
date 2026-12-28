@@ -79,6 +79,7 @@ export default {
     further: "Zoom out",
     whole: "The whole picture",
     preparing: "Preparing the film. Only the first time, about 10 seconds.",
+    unplayable: "This browser cannot play the film. Chrome, Edge, Safari and Firefox can.",
   },
   compare: {
     look: "How to compare",

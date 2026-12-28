@@ -79,6 +79,7 @@ export default {
     further: "축소",
     whole: "화면 전체 보기",
     preparing: "영상을 준비하고 있습니다. 처음 한 번만 10초쯤 걸립니다.",
+    unplayable: "이 브라우저에서는 영상을 재생할 수 없습니다. Chrome, Edge, Safari, Firefox에서 열어 보세요.",
   },
   compare: {
     look: "비교하는 방법",

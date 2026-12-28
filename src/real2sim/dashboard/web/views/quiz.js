@@ -3,7 +3,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { send, Trouble, whole } from "../api.js";
+import { file, send, Trouble } from "../api.js";
 import { Both, newView } from "../stage/both.js";
 import { WHOLE } from "../stage/pair.js";
 import { t } from "../state.js";
@@ -36,9 +36,9 @@ export function Quiz({ scene, onClose, onShow }) {
       if (over) return;
       setRound(dealt);
       for (const number of dealt.pairs.keys()) {
-        const file = await whole(`quiz/${dealt.id}/${number}`);
+        const picture = await file(`quiz/${dealt.id}/${number}`);
         if (over) return;
-        made.push(URL.createObjectURL(file));
+        made.push(URL.createObjectURL(picture));
         setPictures([...made]);
       }
     };
