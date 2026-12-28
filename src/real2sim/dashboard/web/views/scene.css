@@ -16,7 +16,7 @@
   padding-bottom: var(--s-6);
 }
 
-.scene .stage {
+.scene > .stage {
   grid-area: stage;
   /* as wide as there is room, and never so high that what stands under it leaves the window */
   max-height: max(100dvh - var(--around), var(--around));

@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { send, Trouble, whole } from "../api.js";
 import { Both, newView } from "../stage/both.js";
-import { panes, WHOLE } from "../stage/pair.js";
+import { WHOLE } from "../stage/pair.js";
 import { t } from "../state.js";
 import { Button, Dialog, Icon, Lost, said, Waiting } from "../ui/parts.js";
 
@@ -121,7 +121,8 @@ const shown = ({ kind, fps, frames }, address, size) => ({ [kind === "still" ? "
 
 /** One button for each picture, below it. @param {{ready: boolean, onChoose: (real: Half) => void}} props */
 function Choice({ ready, onChoose }) {
-  const below = panes("beside", ...view.room.value)[1].y > 0;
+  const [width, height] = view.room.value;
+  const below = height > width;
   return html`
     <div class="compare-choice">
       <${Button} icon=${below ? undefined : "left"} off=${!ready} autofocus onPress=${() => onChoose("first")}>${below ? t("quiz.upper") : t("quiz.left")}<//>

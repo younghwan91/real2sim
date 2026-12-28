@@ -818,6 +818,15 @@ main {
   padding: calc(var(--s-3) + env(safe-area-inset-top)) var(--edge) calc(var(--s-4) + env(safe-area-inset-bottom));
 }
 
+.dialog.full h2 {
+  font-size: var(--fs-title);
+}
+
+.dialog.full .dialog-body {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
 /* menu.js */
 
 .menu {
