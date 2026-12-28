@@ -16,7 +16,8 @@ from real2sim.dashboard.drafts import says
 
 SOURCE = Path(real2sim.__file__).parent
 RECIPES = PROJECT / "recipes"
-RIGID = {  # the areas of recipes/chains/rigid.toml and of what looks at a new film, and there the files that its steps use
+# The areas that look at the film, or at what somebody has said about it, and the files there that the steps of recipes/chains/rigid.toml use.
+LOOKS = {
     "intake": "*",
     "ingest": "*",
     "segment": "*",
@@ -24,38 +25,37 @@ RIGID = {  # the areas of recipes/chains/rigid.toml and of what looks at a new f
     "track": "solve",
     "scene": "build driver start",
     "sysid": "priors fit distances motion",
-    "engines/mujoco": "__init__ modules",
     "plate": "background grain modules",
     "light": "fit modules search solve",
-    "render": "modules layers",
-    "evaluate": "show video",
 }
+# What comes after them. When it refuses, something was handed on that does not fit, so none of its refusals has to be named here.
+LATER = {"engines/mujoco": "__init__ modules", "render": "modules layers", "evaluate": "show video"}
 # What no answer of a person can change: the pipeline handed something on that does not fit, or a recipe was written by hand.
 INSIDE = {
-    "bad_credit", "bad_crop", "bad_frame", "bad_mass", "bad_model", "bad_strategy", "blew_up", "driver_unknown",
-    "frame_without_mask", "impossible_value", "lens_distortion", "masks_incomplete", "masks_missing", "mixed_scale",
-    "no_driver_frames", "no_friction", "no_mask", "no_material", "no_places", "no_plate", "no_pose", "no_result",
-    "no_second_setting", "no_shutter", "no_still_frames", "no_still_patch", "no_such_frames", "no_such_number",
-    "no_such_thing", "no_textures", "not_measured", "not_metric", "nothing_to_hold", "other_camera", "other_clock",
-    "other_engine", "other_grid", "other_mesh", "out_of_range", "rollout_too_short", "sizes_differ",
-    "soft_thing_moves", "soft_things", "still_unknown", "unknown_colors", "unknown_parameter",
+    "bad_mass", "bad_model", "bad_strategy", "blew_up", "frame_without_mask", "masks_incomplete", "masks_missing", "mixed_scale",
+    "no_driver_frames", "no_mask", "no_places", "no_plate", "no_pose", "no_second_setting", "no_shutter", "no_still_frames",
+    "no_still_patch", "no_such_frames", "no_such_number", "no_such_thing", "not_measured", "not_metric", "nothing_to_hold",
+    "other_camera", "out_of_range", "sizes_differ", "soft_thing_moves", "soft_things", "still_unknown", "unknown_colors",
 }  # fmt: skip
+OURS = {"look_broke"}  # of the first look at a video, see drafts
 
 
-def refused(folder: str, files: str) -> Iterator[str]:
+def refused(areas: dict[str, str]) -> Iterator[str]:
     """The codes that these files refuse with."""
-    for name in files.split():
-        for file in (SOURCE / folder).glob(f"{name}.py"):
+    for folder, files in areas.items():
+        for file in (file for name in files.split() for file in (SOURCE / folder).glob(f"{name}.py")):
             for node in ast.walk(ast.parse(file.read_text())):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Refused":
                     words = (part.value for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant))
                     yield from (word for word in words if re.fullmatch("[a-z_]+", word))
 
 
-def test_every_refusal_has_words_or_is_named_as_one_from_inside() -> None:
-    codes = {code for folder, files in RIGID.items() for code in refused(folder, files)}
-    assert codes - set(says.REFUSED) == INSIDE
-    assert not INSIDE & set(says.REFUSED)
+def test_every_refusal_of_what_looks_at_a_film_has_words_or_is_named_as_one_from_inside() -> None:
+    assert set(refused(LOOKS)) - set(says.REFUSED) == INSIDE
+
+
+def test_there_are_no_words_for_a_refusal_that_is_gone() -> None:
+    assert set(says.REFUSED) - OURS <= set(refused(LOOKS | LATER))
 
 
 @pytest.mark.parametrize("recipe", ["chains/rigid", "chains/soft", "offline"])

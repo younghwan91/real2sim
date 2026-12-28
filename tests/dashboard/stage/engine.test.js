@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
-import { block, engineOf, missing, placeOf, upright } from "./table.js";
+import { added, bodies, NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
+import { ball, block, cup, engineOf, missing, placeOf, upright } from "./table.js";
 
 const ROW = ["a", "b", "c"].map((id, k) => block(id, 0.035 * k, 0));
 /** A stick that comes from the left and knocks the row over. */
@@ -83,6 +83,77 @@ test("when the drivers have gone their way and all is at rest there is nothing m
   assert.ok(engine.moves());
 });
 
+test("the clock ends with the film, also when a driver would go on", { skip: missing }, () => {
+  const round = Array.from({ length: 241 }, (_, k) => [Math.cos(k / 2), 0, 0, Math.sin(k / 2)]);
+  const engine = engineOf([...ROW, STICK], {}, { stick: { t: round.map((_, k) => k), pos: round.map(() => [-0.1, 0, 0.06]), quat: round } });
+  engine.play();
+  engine.advance(240);
+  assert.ok(!engine.plays() && !engine.moves());
+  assert.equal(engine.sample, 2 * 480);
+  assert.ok(engine.way.length <= 21);
+});
+
+test("what is let go at the end of the film still falls, and what rolls on for ever is left alone at last", { skip: missing }, () => {
+  const engine = engineOf([...ROW, ball("ball", 0, 0.2, 0.015)]);
+  engine.play();
+  engine.advance(1.9);
+  engine.hold("a", [0, 0.1, 0.2], [1, 0, 0, 0]);
+  engine.advance(0.3);
+  engine.release();
+  engine.advance(0.05);
+  assert.ok(engine.moves() && placeOf(engine, "a")[2] > 0.1);
+  engine.advance(5);
+  assert.ok(!engine.moves() && Math.abs(placeOf(engine, "a")[2] - 0.038) < 1e-4);
+  engine.hold("ball", [0, 0.2, 0.017], [1, 0, 0, 0]);
+  engine.release([0.5, 0, 0]);
+  engine.advance(60);
+  assert.ok(!engine.moves());
+});
+
+test("a ball rolls, and comes to rest when its contact holds it back", { skip: missing }, () => {
+  const [radius, speed, lever] = [0.02, 0.4, 1e-3];
+  const engine = engineOf([ball("ball", 0, 0, radius)], { pairs: { ball__support: [0.5, 0, lever] } });
+  engine.data.qvel.set([speed, 0, 0, 0, speed / radius, 0]);
+  engine.play();
+  engine.advance(8);
+  const far = (0.7 * speed ** 2 * radius) / (9.81 * lever);
+  assert.ok(Math.abs(placeOf(engine, "ball")[0] / far - 1) < 0.01, `${placeOf(engine, "ball")[0]} m instead of ${far} m`);
+  assert.ok(!engine.moves());
+});
+
+test("something that never moves holds what is put on it, wherever it stands in the list", { skip: missing }, () => {
+  const brick = { ...block("brick", 0, 0, [0.08, 0.08, 0.03]), role: "static" };
+  const engine = engineOf([brick, block("a", 0.1, 0)]);
+  engine.hold("a", [0, 0, 0.075], [1, 0, 0, 0]);
+  engine.advance(0.5);
+  engine.release();
+  engine.advance(1);
+  assert.ok(Math.abs(placeOf(engine, "a")[2] - 0.068) < 1e-4 && upright(engine, "a") > 0.9999);
+});
+
+test("in a crowd every thing goes its way as it does alone", { skip: missing }, () => {
+  const falls = (/** @type {any[]} */ others) => {
+    const engine = engineOf([{ ...block("a", 0, 0), pos: [0, 0, 0.1], angvel: [0, 1, 0] }, ...others]);
+    engine.play();
+    engine.advance(1.5);
+    return placeOf(engine, "a");
+  };
+  const crowd = Array.from({ length: 6 }, (_, k) => [cup(`cup_${k}`, 0.1 * k - 0.2, 0.2), block(`b_${k}`, 0.1 * k - 0.2, 0.4), ball(`ball_${k}`, 0.1 * k - 0.2, 0.6, 0.01)]).flat();
+  const [alone, among] = [falls([]), falls(crowd)];
+  assert.ok(alone.every((x, k) => Math.abs(x - among[k]) < 1e-6), `${alone} ${among}`);
+});
+
+test("a ball falls into a cup and stays there, also when the cup stands on fewer feet", { skip: missing }, () => {
+  for (const more of [[], [cup("other", 0.2, 0), cup("third", 0.4, 0), cup("fourth", 0.6, 0), cup("fifth", 0.8, 0)]]) {
+    const engine = engineOf([cup("cup", 0, 0), { ...ball("ball", 0.004, 0, 0.012), pos: [0.004, 0, 0.12] }, ...more]);
+    engine.play();
+    engine.advance(3);
+    const [x, y, z] = placeOf(engine, "ball");
+    assert.ok(Math.hypot(x, y) < 0.02 && z > 0.01 && z < 0.03, `${x} ${y} ${z}`);
+    assert.ok(upright(engine, "cup") > 0.999 && Math.hypot(...placeOf(engine, "cup").slice(0, 2)) < 5e-3);
+  }
+});
+
 test("in stopped time what is let go falls to its place, and nothing else moves", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.seek(1.1);
@@ -149,6 +220,64 @@ test("what is added falls, and touches as the thing that it is like", { skip: mi
   assert.ok(engine.model.pair_friction.includes(0.25));
 });
 
+test("to take a thing asks for no new model, and what is warmed up is as before", { skip: missing }, () => {
+  const wall = [[0.1, -1, 0], [0.1, 1, 0], [0.13, -1, 0], [0.13, 1, 0], [0.1, -1, 1], [0.1, 1, 1], [0.13, -1, 1], [0.13, 1, 1]];
+  const engine = engineOf([...ROW, STICK], { room: { things: [{ id: "wall", solid: wall }] } }, WAY);
+  const [model, before] = [engine.model, engine.save()];
+  engine.warm();
+  assert.deepEqual(engine.save(), before);
+  engine.hold("a", [0, 0.1, 0.05], [1, 0, 0, 0]);
+  engine.advance(0.1);
+  assert.equal(engine.model, model);
+  assert.ok(engine.touched);
+});
+
+test("other numbers need no new model, and everything moves as in a new one", { skip: missing }, () => {
+  const changes = { ...NOTHING, numbers: { "/pairs/block__support:friction": 0.6, "/pairs/ball__support:rolling": 2e-3 }, things: { a: { mass_kg: 0.05 }, ball: { mass_kg: 0.2 } } };
+  const things = [...ROW, { ...ball("ball", 0.2, 0.1, 0.02), linvel: [0.3, 0, 0], angvel: [0, 15, 0] }, STICK];
+  const [same, made] = [engineOf(things, {}, WAY), engineOf(things, {}, WAY)];
+  const { model } = same;
+  same.change(changes);
+  made.begin(changes);
+  assert.equal(same.model, model);
+  assert.deepEqual(same.model.body_mass, made.model.body_mass);
+  for (const engine of [same, made]) {
+    engine.play();
+    engine.advance(2);
+  }
+  for (const id of ["a", "c", "ball"]) {
+    const [one, other] = [placeOf(same, id), placeOf(made, id)];
+    assert.ok(one.every((x, k) => Math.abs(x - other[k]) < 1e-6), `${id}: ${one} ${other}`);
+  }
+  assert.ok(placeOf(same, "ball")[0] - 0.2 < 0.7 * 0.3 ** 2 * 0.02 / (9.81 * 2e-3) + 1e-3);
+});
+
+test("something round that somebody puts in comes to rest, also where nothing rolls", { skip: missing }, () => {
+  const engine = engineOf([block("a", 0, 0)]);
+  engine.change({ ...NOTHING, added: [{ id: "ball_1", kind: "ball", size_m: [0.01], pos: [0.1, 0, 0.01], quat: [1, 0, 0, 0], like: "a" }] });
+  engine.data.qvel.set([0.2, 0, 0, 0, 20, 0], 6);
+  engine.play();
+  engine.advance(6);
+  const far = (0.7 * 0.2 ** 2 * 0.01) / (9.81 * 5e-4);
+  assert.ok(!engine.moves() && Math.abs(placeOf(engine, "ball_1")[0] - 0.1 - far) < 2e-3, `${placeOf(engine, "ball_1")[0]} ${far}`);
+});
+
+test("whatever one adds stands or lies on the table, as large as suits the others", { skip: missing }, () => {
+  const scene = [cup("cup", 0, 0), block("a", 0.2, 0, [0.03, 0.03, 0.05])];
+  const engine = engineOf(scene);
+  const places = [{ x: 0, y: 0 }, { x: 0.05, y: 0.25 }];
+  for (const what of ["box", "ball", "can", "plank"]) {
+    const thing = added(what, engine.world, NOTHING, [{ x: 0, y: 0, wide: 0.08 }], places);
+    assert.deepEqual([thing.id, thing.pos[0]], [`${what}_1`, 0.05]);
+    engine.change({ ...NOTHING, added: [thing] });
+    engine.advance(1);
+    const [, , z] = placeOf(engine, thing.id);
+    assert.ok(z > 0.003 && z < 0.06 && upright(engine, thing.id) > 0.99, `${what} at ${z}`);
+    const own = Math.max(...bodies(engine.world, engine.changes).find(({ id }) => id === thing.id).shapes[0].size);
+    assert.ok(own > 0.01 && own < 0.2, `${what} is ${own} m large`);
+  }
+});
+
 test("the course from a start is the one that was seen", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.play();
@@ -163,17 +292,22 @@ test("the course from a start is the one that was seen", { skip: missing }, () =
 
 test("what stands around holds what one puts on it, but is not there before somebody touches anything", { skip: missing }, () => {
   const corners = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [0, 0.04].map((z) => [0.2 + 0.05 * x, 0.05 * y, z])));
-  const engine = engineOf([block("a", 0, 0)], { room: { things: [{ id: "stand", solid: corners }, { id: "paper", solid: null }] } });
-  assert.equal(engine.model.nbody, 2);
+  const engine = engineOf([block("a", 0.2, 0)], { room: { things: [{ id: "stand", solid: corners }, { id: "paper", solid: null }] } });
+  const high = () => placeOf(engine, "a")[2];
+  engine.play();
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.038) < 1e-6, "in the film's own scene it stands in the middle of it");
+  engine.seek(0);
   engine.hold("a", [0.2, 0, 0.04 + 0.038 + 0.004], [1, 0, 0, 0]);
   engine.advance(0.5);
   engine.release();
   engine.advance(1);
-  assert.equal(engine.model.nbody, 3);
-  assert.ok(Math.abs(placeOf(engine, "a")[2] - 0.078) < 1e-4);
+  assert.ok(Math.abs(high() - 0.078) < 1e-4);
   engine.remember();
   engine.begin(NOTHING);
-  assert.equal(engine.model.nbody, 2);
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.038) < 1e-6);
   engine.undo();
-  assert.equal(engine.model.nbody, 3);
+  engine.advance(0.5);
+  assert.ok(Math.abs(high() - 0.078) < 1e-4);
 });
