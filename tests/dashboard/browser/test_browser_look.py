@@ -11,8 +11,8 @@ import pytest
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
 
-GOOD = """<h1>Scenes</h1><p>Drop a video here.</p><button style='min-width: 44px; min-height: 44px'>Play</button>
-<div style='overflow: hidden; width: 60px; white-space: nowrap'><p style='overflow: auto'>One can scroll to it</p>
+GOOD = "<h1>Scenes</h1><p>Drop a video here.</p><button style='min-width: 44px; min-height: 44px'>Play</button>"
+CUT_ON_PURPOSE = """<div style='overflow: hidden; width: 60px; white-space: nowrap'><p style='overflow: auto'>One can scroll to it</p>
 <p style='overflow: hidden; text-overflow: ellipsis'>The dots say it</p></div>"""
 BAD = {
     "<p style='width: 500px'>wide</p>": "scrolls sideways by",
@@ -44,7 +44,7 @@ def blank(browser: Browser, address: str) -> Page:
 
 
 def test_a_page_in_order_is_left_in_peace(blank: Page, tmp_path: Path) -> None:
-    assert _seen(blank, GOOD, tmp_path / "good.png") == []
+    assert _seen(blank, GOOD + CUT_ON_PURPOSE, tmp_path / "good.png") == []
 
 
 def test_what_is_wrong_is_seen(blank: Page, tmp_path: Path) -> None:
