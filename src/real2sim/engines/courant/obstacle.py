@@ -81,7 +81,7 @@ def _mesh(places: np.ndarray, corners: np.ndarray, its: Obstacle, car: Car) -> s
     text += native.node_group(NUMBER, title, nodes) + native.rigid_body(NUMBER, title, NUMBER, NUMBER)
     text += native.node_group(NUMBER + 1, "what holds it", [NUMBER]) + native.fixed(NUMBER, title, NUMBER + 1)
     text += native.surface(NUMBER, title, [NUMBER]) + native.surface(NUMBER + 1, "the car", car.touching)
-    return text + native.contact(NUMBER, title, NUMBER + 1, NUMBER, its.friction)
+    return text + native.contact(NUMBER, title, NUMBER + 1, NUMBER, native.Friction(its.friction, its.friction, 0.0))
 
 
 def taken_up(h: Histories, at: np.ndarray, its: Obstacle, since: float, gravity: float, still_kg: float) -> np.ndarray:

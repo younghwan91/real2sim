@@ -1,10 +1,11 @@
 """What is read out of the makers' cards."""
 
 import pytest
+from courant_toys import tube
 
 from real2sim.contract import Refused
 from real2sim.engines.courant.cards import Card, number
-from real2sim.engines.courant.deck import Car, Going, floor, set_parameters, started
+from real2sim.engines.courant.deck import Car, Going, floor, main_file, makers_file, read, set_parameters, started
 
 
 def around(share: str, held: str) -> Car:
@@ -85,3 +86,13 @@ def test_welds_are_pairs_of_nodes_with_or_without_a_number_of_their_own():
     )
     assert Car([Card("*CONSTRAINED_SPOTWELD", [pair, pair])], []).welds == [[2253328, 2253050]] * 2
     assert Car([], []).welds == []
+
+
+def test_what_touches_itself_does_so_in_one_place_and_rubs_as_its_deck_says(tmp_path):
+    car, going = read(tube(tmp_path)), Going(9000.0, 0.0, False)
+    assert "*CONTACT_AUTOMATIC" not in makers_file(car, going)
+    [_, itself] = main_file(car, going, {}, {}).split("/INTER/TYPE25/")
+    _, _, sides, _, _, pushes, _, law, slower, decays, *_ = itself.splitlines()
+    assert number(sides, 1) == 0  # no other surface
+    assert number(pushes, 1, 20) == 0.1 and number(law, 0) == 2
+    assert number(slower, 4, 20) == pytest.approx(0.1) and number(decays, 0, 20) == -1e-3

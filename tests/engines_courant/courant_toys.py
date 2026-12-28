@@ -120,7 +120,7 @@ def tube(folder: Path, its: Tube = Tube()) -> Path:
     around_it = (
         "*KEYWORD\n*PARAMETER\nR VEL_1     10000.00\n*INCLUDE\ntube.key\n"
         + f"*CONTROL_TIMESTEP\n{'':40}{-its.step:10.2e}\n*CONTROL_HOURGLASS\n{4:10d}{0.02:10.2f}\n"
-        + f"*CONTACT_AUTOMATIC_SINGLE_SURFACE\n{11:10d}{0:10d}{2:10d}\n{0.2:10.2f}{0.2:10.2f}\n\n*END\n"
+        + f"*CONTACT_AUTOMATIC_SINGLE_SURFACE\n{11:10d}{0:10d}{2:10d}\n{0.2:10.2f}{0.1:10.2f}{1e-3:10.4f}\n\n{1:10d}\n*END\n"
     )
     with zipfile.ZipFile(folder / "tube.zip", "w") as packed:
         packed.writestr("tube/tube.key", text)

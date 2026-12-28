@@ -221,6 +221,26 @@ def begin(folder: Path, *blocks: str) -> None:
     solve.start(folder, 1)
 
 
+def listed(folder: Path, car: deck.Car) -> set[str]:
+    """What the starter says of the contact of a car with itself."""
+    folder.mkdir()
+    going = deck.Going(9000.0, 0.0, False)
+    (folder / f"{deck.RUN}_0000.rad").write_text(deck.main_file(car, going, {}, {}))
+    (folder / deck.MAKERS).write_text(deck.makers_file(car, going))
+    solve.start(folder, 1)
+    said = (folder / f"{deck.RUN}_0000.out").read_text("latin-1").split("TYPE==25")[1].split("RIGID BODY")[0]
+    return {line.strip() for line in said.splitlines() if ". ." in line or "NSN" in line}
+
+
+def test_the_contact_with_itself_is_the_readers_but_for_its_damping(tmp_path, monkeypatch):
+    car = deck.read(tube(tmp_path))
+    ours = listed(tmp_path / "ours", car)
+    monkeypatch.setattr(deck, "_itself", lambda _: "")
+    theirs = [card for card in car.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
+    differs = ours ^ listed(tmp_path / "theirs", replace(car, loads=theirs))
+    assert {line.split(" .")[0] for line in differs} <= {"CRITICAL DAMPING FACTOR", "INTERFACE NUMBER"}, differs
+
+
 def test_a_warped_rim_turns_without_a_brake(tmp_path):
     begin(tmp_path, rim(15_600.0, 0.3, sheets.BELYTSCHKO_TSAY, 0.04))
     solve.orders(tmp_path, 1, 0.02, 1.0, 1.0, 1e-4, 1e-9)

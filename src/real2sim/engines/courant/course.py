@@ -100,7 +100,9 @@ def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
 
 def made(h: Histories) -> float:
     """The share of its energy that a run has got from nowhere. What is gone from motion and sheets went into contact and friction, and those only
-    take, but for the little that their springs give back. The engine's own book of friction is not asked: it grows where nothing moves."""
+    take, but for the little that their springs give back. Two of the engine's own books are too full, in proportion to the step: that of friction,
+    which is not asked (a plate that lies still under pressure costs 3.3 J a millisecond at 1 us), and that of hourglass shapes, which is, so that
+    the share is rather too large (a folded rail that floats keeps its motion, and the book fills by as much every millisecond at 1.4 us)."""
     level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
     level = level - h.whole["external"]
     taken = level[0] - level

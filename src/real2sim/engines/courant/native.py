@@ -3,6 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+DAMPING = 0.05  # of what touches, as a share of the critical one
+
+
+@dataclass(frozen=True)
+class Friction:
+    """`sliding` + (`at_rest` - `sliding`) exp(-`decay` x speed), speed in mm/s."""
+
+    at_rest: float
+    sliding: float
+    decay: float
 
 
 def file(run: str, makers: str, *blocks: str) -> str:
@@ -90,17 +102,19 @@ def surface(number: int, title: str, parts: Iterable[int]) -> str:
     return block(f"/SURF/PART/EXT/{number}", title, *numbers(parts))
 
 
-def contact(number: int, title: str, one: int, other: int, friction: float) -> str:
-    """Between two surfaces, half a sheet's thickness away from them. In everything else it is what the engine's reader makes of
-    `*CONTACT_AUTOMATIC_SINGLE_SURFACE`."""
+def contact(number: int, title: str, one: int, other: int, friction: Friction) -> str:
+    """Between two surfaces, or of one with itself when `other` is 0, half a sheet's thickness away from them. In everything but the damping it is
+    what the engine's reader makes of `*CONTACT_AUTOMATIC_SINGLE_SURFACE` with SOFT 1."""
     return block(
         f"/INTER/TYPE25/{number}", title,
-        whole(one, other, 4, 0, 2, 0) + " " * 10 + whole(1, 0, 0),
-        whole(0) + " " * 10 + reals(0, 0, 0, 0),
-        reals(0, 0) + whole(0, 0) + reals(0, 0),
-        reals(0, friction, 0, 0, 0),
-        " " * 7 + "000" + " " * 10 + whole(0, 5) + reals(0) + whole(0) + " " * 10 + reals(0),
-        whole(0, 0) + reals(0) + " " * 10 + whole(0) + reals(0) + " " * 10 + whole(0),
+        whole(one, other, 4, 0, 2, 0) + " " * 10 + whole(1, 0, 1),
+        whole(0) + " " * 10 + reals(1, 0, 0, 0),
+        reals(0, 0) + whole(0, 0) + reals(0, 0.05),
+        reals(1, friction.sliding, 0, 0, 0),
+        " " * 7 + "000" + " " * 10 + whole(0, 5) + reals(DAMPING) + whole(0) + " " * 10 + reals(0),
+        whole(2, 0) + reals(0) + " " * 10 + whole(0) + reals(0) + " " * 10 + whole(0),
+        reals(0, 0, 0, 0, friction.at_rest - friction.sliding),
+        reals(-friction.decay),
     )  # fmt: skip
 
 

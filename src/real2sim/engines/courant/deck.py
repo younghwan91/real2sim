@@ -3,7 +3,7 @@
 The files stay as they are published. A run gets their cards in two parts: a main file in the engine's own format (`native.py`), which holds what
 its reader of LS-DYNA files loses or reads otherwise, and which includes the rest in the makers' format. In the main file stand
 
-- the thin sheets (`sheets.py`), the spot welds, the accelerometers;
+- the thin sheets (`sheets.py`), the spot welds, the accelerometers, the car's contact with itself;
 - all rigid bodies with a node of their own in the middle, and how they begin to move: the reader leaves the rigid parts of this car, 52 kg of
   wheels and hubs, at rest while the car around them drives;
 - for a car that has to settle on its springs first, one more rigid body, see `settling.py`.
@@ -28,12 +28,12 @@ from .cards import Card
 RUN, MAKERS = "run", "car.key"  # names of the main file and of the cards that stay in their format
 UNITS = Card("*CONTROL_UNITS", ["mm        sec       mtrc_ton  K"])
 OWN = 90_000_000  # the numbers of what this area adds begin here, far above those of the car
-SENSORS, WELDS, FLOOR = OWN + 5_000_000, OWN + 100_000, OWN + 70_000
+SENSORS, WELDS, FLOOR, ITSELF = OWN + 5_000_000, OWN + 100_000, OWN + 70_000, OWN + 75_000
 TYRES = "tyres"  # title of the history of what the floor takes up under them
-# Of the makers' combining file: the options, the contacts and gravity. The rest is this run's own
+# Of the makers' combining file: the options and gravity. The rest is this run's own
 AROUND = (
     "*PARAMETER", "*CONTROL_TIMESTEP", "*CONTROL_CONTACT", "*CONTROL_SHELL", "*CONTROL_SOLID", "*CONTROL_OUTPUT", "*CONTROL_ENERGY",
-    "*CONTROL_ACCURACY", "*CONTROL_HOURGLASS", "*CONTACT", "*SET_PART", "*LOAD_BODY", "*DEFINE_CURVE",
+    "*CONTROL_ACCURACY", "*CONTROL_HOURGLASS", "*LOAD_BODY", "*DEFINE_CURVE",
 )  # fmt: skip
 # Of the model, what the main file holds
 NATIVELY = (
@@ -173,14 +173,23 @@ class Car:
         return nodes[nodes > 0]
 
     @property
+    def _with_itself(self) -> Card:
+        """The contact that all of the car is in."""
+        [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
+        return card
+
+    @property
+    def rubs(self) -> native.Friction:
+        return native.Friction(*(lsdyna.number(self._with_itself.lines[1], k) for k in range(3)))
+
+    @property
     def touching(self) -> list[int]:
         """The parts that are in the car's contact with itself."""
-        [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
         joined = {
             int(card.lines[0][:10]): [number for line in card.lines[1:] for number in lsdyna.ints(line) if number]
             for card in self.around if card.keyword == "*SET_PART_ADD"
         }  # fmt: skip
-        number = int(card.lines[0][:10])
+        number = int(self._with_itself.lines[0][:10])
         return [part for its in joined.get(number, [number]) for part in self.part_sets[its]]
 
     @cached_property
@@ -274,6 +283,7 @@ def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dic
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
+        _itself(car),
         floor(car, going),
         _accelerometers(car),
         *more,
@@ -317,6 +327,11 @@ def _start(car: Car, going: Going) -> str:
 def _welds(car: Car) -> str:
     """`*CONSTRAINED_SPOTWELD` holds two nodes together like a rigid bar without a mass. The engine's reader makes a spring of 1 g of each."""
     return native.welds(WELDS, "spot welds", car.welds, 1e5, 1e6, 1e-10) if car.welds else ""
+
+
+def _itself(car: Car) -> str:
+    title = "the car with itself"
+    return native.surface(ITSELF, title, car.touching) + native.contact(ITSELF, title, ITSELF, 0, car.rubs)
 
 
 def floor(car: Car, going: Going) -> str:
