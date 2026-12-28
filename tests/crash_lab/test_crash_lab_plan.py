@@ -5,9 +5,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from real2sim.contract import geom
+from real2sim.contract import Load, Refused, geom
 from real2sim.crash.lab.digest import RAILS, setting
-from real2sim.crash.lab.plan import KMH, POLE_M, beside_the_rail, impact, plan
+from real2sim.crash.lab.plan import KG, KMH, POLE_M, beside_the_rail, impact, plan
 
 radius = POLE_M[0] / 2
 
@@ -41,10 +41,24 @@ def test_the_block_just_misses_the_second_rail_and_just_hits_it(car):
     assert left - missed * width > -0.4 > left - hit * width
 
 
-def test_the_engine_is_told_what_the_plan_says(car, crash, planned):
-    film, _ = crash(56.3 * KMH)
+@pytest.fixture(scope="module")
+def film(crash):
+    """The film's crash with what the car carried in it, beside its model."""
+    return replace(crash(56.3 * KMH)[0], load=[Load("cargo", 17.3, [-3.5, 0.0, 0.4])])
+
+
+def test_a_car_that_is_lighter_than_its_model_needs_another_recipe(car, film, planned):
+    (lighter,) = (run for run in planned.runs if run.test == "6069")
+    with pytest.raises(Refused, match="too_light"):
+        impact(car, film, lighter)
+
+
+def test_the_engine_is_told_what_the_plan_says(car, film, planned):
     for run in planned.runs:
+        if run.test == "6069":
+            continue
         told = impact(car, film, run)
+        assert sum(load.kg for load in told.load) - 17.3 == pytest.approx(run.setting.kg - KG)
         assert not told.check() and told.speed.value == run.setting.speed_mps and told.end_s == run.end_s
         assert told.obstacle.kind == run.setting.obstacle
         if run.setting.obstacle == "pole":
@@ -54,13 +68,17 @@ def test_the_engine_is_told_what_the_plan_says(car, crash, planned):
         else:
             assert told.obstacle.overlap(car, told.T_world_car) == pytest.approx(run.setting.overlap, abs=0.01)
         assert told.change == ({RAILS: run.setting.thickness} if run.setting.thickness != 1 else {})
-        assert np.degrees(told.askew) == pytest.approx(7 if run.test == "7145" else 0)
+        test = run.test == "7145"  # there the car was towed on a platform and came askew
+        assert np.degrees(told.askew) == pytest.approx(7 if test else 0) and told.comes == (
+            "carried" if test else "rolling"
+        )
 
 
-def test_at_the_first_touch_the_car_touches_the_obstacle_and_is_not_in_it(car, crash, planned):
-    film, course = crash(56.3 * KMH)
-    course = replace(course, settings={"mass_kg": 1200.0})
+def test_at_the_first_touch_the_car_touches_the_obstacle_and_is_not_in_it(car, crash, film, planned):
+    course = replace(crash(56.3 * KMH)[1], settings={"mass_kg": 1200.0})
     for run in planned.runs:
+        if run.test == "6069":
+            continue
         told = impact(car, film, run)
         assert abs(told.obstacle.depth(told.before(car, 0.0)).max()) < 1e-6
         its = setting(car, told, course)  # and what the plan says is read back from what the engine is told

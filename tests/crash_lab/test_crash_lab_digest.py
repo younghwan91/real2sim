@@ -31,7 +31,7 @@ def test_the_page_has_a_level_floor_wherever_the_crash_was(car, crash, digested)
     impact, course = crash(15.0)
     hall = turned(0.3, (1.5, 6.2))
     there = replace(impact, T_world_car=hall, obstacle=replace(impact.obstacle, T_world=hall.tolist()))
-    its = digest(car, course.into(impact, there), there)
+    its = digest(car, replace(course, told=impact.plain()).into(there), there)
     assert np.abs(its.cabin - digested(15.0).cabin).max() < 1e-3 and its.setting == digested(15.0).setting
     tilted = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0, -0.011, 0])))
     body = np.eye(4)
@@ -114,6 +114,10 @@ def test_only_the_crash_that_the_engine_was_told_belongs_to_a_course(car, crash)
         digest(car, course)
     told = replace(course, told=impact.plain(), car=car.digest())
     assert digest(car, told).setting == digest(car, course, impact).setting
+    faster = replace(
+        impact, speed=replace(impact.speed, value=15.02)
+    )  # as a film measures it: the page shows what was computed
+    assert digest(car, told, faster).setting.speed_mps == 15.0
     with pytest.raises(Refused, match="other_car"):
         digest(car, replace(told, car="another"))
 

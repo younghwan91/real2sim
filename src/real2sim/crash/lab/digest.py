@@ -61,12 +61,13 @@ def setting(car: Structure, impact: Impact, course: Course) -> Setting:
 
 
 def digest(car: Structure, course: Course, impact: Impact | None = None) -> Digest:
-    """`impact`: what the engine was told, for a course that does not say it itself."""
+    """`impact`: the crash in whose world the course lies. Without it that is what its engine was told."""
     if course.car and course.car != car.digest():
         raise Refused("other_car", "it was computed with another mesh")
-    impact = course.impact if course.told else impact
-    if impact is None:
+    told = course.impact if course.told else impact
+    if told is None:
         raise Refused("unknown_impact", "the course does not say what its engine was told")
+    impact = impact or told
     off = float(np.median(np.linalg.norm(course.nodes(0.0) - impact.before(car, 0.0), axis=1)))
     if off > OFF_M:
         raise Refused("other_impact", f"at the first touch the car stands {off:.2f} m from where this impact has it")
@@ -97,7 +98,7 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
         curves=curves,
         gone={"face": torn, "way": np.interp(course.gone[torn], clock, np.maximum.accumulate(way))},
         stop=len(steps),
-        setting=setting(car, impact, course),
+        setting=setting(car, told, course),
         engine=course.engine,
         terms=course.terms,
     )

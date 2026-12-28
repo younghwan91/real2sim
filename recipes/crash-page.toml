@@ -14,7 +14,7 @@ inputs = { structure = "car" }
 
 [steps.digest]
 use = "crash.lab.digest"
-inputs = { structure = "car", course = "engine", impact = false } # the course itself says what its engine was told
+inputs = { structure = "car", course = "engine", impact = "camera" }
 
 [steps.library]
 use = "crash.lab.reduce"

@@ -61,7 +61,7 @@ def impact(job: Job) -> None:
     "crash.lab.digest",
     inputs={"structure": Structure, "course": Course, "impact": Impact},
     outputs={"digest": Digest},
-    optional=("impact",),  # for a course that does not say what its engine was told
+    optional=("impact",),  # in whose world the course lies, when that is not its engine's
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
     uses=("crash.exam",),
 )

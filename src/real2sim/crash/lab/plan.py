@@ -16,7 +16,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ...contract import Impact, Load, Obstacle, Structure, geom
+from ...contract import Impact, Load, Obstacle, Refused, Structure, geom
 from .digest import RAILS, level, turned
 from .small import BEYOND_M, FAMILY, SAME, apart, placed, weigh
 from .types import Plan, Planned, Setting
@@ -139,12 +139,19 @@ def before_the_tyre(car: Structure) -> float:
 
 def impact(car: Structure, film: Impact, run: Planned) -> Impact:
     """What the engine is told for a run: the film's crash with another speed, obstacle, weight or steel."""
-    setting = run.setting
+    setting, carried = run.setting, sum(load.kg for load in film.load)
+    if setting.kg < KG - carried:
+        raise Refused(
+            "too_light",
+            f"the model alone weighs {KG - carried:.0f} kg, and this car {setting.kg:.0f}: another recipe takes something out",
+        )
     speed = replace(film.speed, value=setting.speed_mps, sigma=0.0, provenance="default", source="crash.lab.plan")
-    lighter = (setting.kg - KG) / max(sum(load.kg for load in film.load), 1e-9)
-    load = [Load(its.name, its.kg * (1 + lighter), its.place) for its in film.load]
+    share = (carried + setting.kg - KG) / max(carried, 1e-9)
+    load = [Load(its.name, its.kg * share, its.place) for its in film.load]
     change = {} if setting.thickness == 1 else {RAILS: setting.thickness}
-    told = replace(film, speed=speed, load=load, end_s=run.end_s, change=change, askew=setting.askew)
+    # In NHTSA's pole tests the car stands on a platform that is towed, and its wheels do not turn
+    comes = "carried" if run.test and setting.obstacle == "pole" else "rolling"
+    told = replace(film, speed=speed, load=load, end_s=run.end_s, change=change, askew=setting.askew, comes=comes)
     return replace(told, obstacle=_obstacle(car, told, setting))
 
 
