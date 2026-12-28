@@ -1,7 +1,7 @@
 """Who computes a try, and how it stands: this computer, two at a time (`desk.py`), or one that is rented for it (`away.py`).
 
-The scene as it was exists twice. Its film was computed without the furniture that stands around, and so is the try without any change. Every
-other try has a room that holds things, and is compared with the unchanged scene in such a room: like with like.
+What stands around in the film holds things in every try, and in the unchanged scene that all of them are compared with: like with like. Only
+whoever asks for a run without any change gets the scene as its film had it, without that.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from .words import BROKE, BROKE_OFF, Say
 
 IN_ROOM = {
     "room": True
-}  # the unchanged scene in a room that holds things; no person asks for it, `asked.plain` does not know it
+}  # the unchanged scene, where things can touch what stands around; `asked.plain` does not know it
 WITHOUT_ASKING_S = 60.0  # what takes longer is not computed before somebody asks for it
 
 _desk: line.Desk | None = None
@@ -57,10 +57,9 @@ def prepare(its: Lab, changes: dict[str, Any]) -> str:
 
 def compute(its: Lab, first: Sequence[str], later: Sequence[str] = (), at_most_usd: Any = None) -> None:
     """Those of these tries that nobody has computed yet. `first`: somebody waits for just these. Renting a computer needs a sum."""
-    as_it_was(its)
+    original = as_it_was(its)
     ranks = dict.fromkeys(later, line.LATER) | dict.fromkeys(first, line.FIRST)
     if its.here:
-        original = prepare(its, unchanged(its))
         _ask(its, "compute", original, original)  # first, for the others wait only for what stands in line
         for name, rank in ranks.items():
             _ask(its, "compute", name, original, rank)
@@ -68,26 +67,32 @@ def compute(its: Lab, first: Sequence[str], later: Sequence[str] = (), at_most_u
         away.rent(its, left, at_most_usd)
 
 
-def as_it_was(its: Lab) -> str:
-    """The unchanged scene without its room, as its film had it: computed at once when that is quick. When the engine is elsewhere the run
-    that is shown is that very one, and only has to be measured."""
-    name = prepare(its, {})
+def as_it_was(its: Lab, beforehand: bool = False) -> str:
+    """The unchanged scene: computed at once when that is quick, or `beforehand`, when nobody waits for anything else. When the engine is
+    elsewhere the run that is shown is that very one, and only has to be measured."""
+    name = prepare(its, unchanged(its))
     if name in _broken:  # not again before somebody asks for a try
         return name
+    rank = line.LAST if beforehand else line.FIRST
     if not its.here:
-        _ask(its, "measure", name, name, rollout=str(its.parts["rollout"]))
+        _ask(its, "measure", name, name, rank, rollout=str(its.parts["rollout"]))
     elif (paced(its) or its.seconds) <= WITHOUT_ASKING_S:
-        _ask(its, "compute", name, name)
+        _ask(its, "compute", name, name, rank)
     else:
         return name
-    if its.ruler.real is not None and not (file := luck_file(its)).exists() and file.name not in _broken:
+    if (
+        not beforehand
+        and its.ruler.real is not None
+        and not (file := luck_file(its)).exists()
+        and file.name not in _broken
+    ):
         task = {"do": "luck", "runs": str(its.runs), "scene": its.id, "original": name, "file": file.name}
         _open().ask(file.name, task, line.LAST, after=name)
     return name
 
 
 def luck_file(its: Lab) -> Path:
-    return its.folder / f"luck-{name_of(its, {})}.json"
+    return its.folder / f"luck-{name_of(its, unchanged(its))}.json"
 
 
 def luck_to_come(its: Lab) -> bool:

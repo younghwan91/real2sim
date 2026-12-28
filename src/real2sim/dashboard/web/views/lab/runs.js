@@ -28,9 +28,8 @@ import { named, written } from "./values.js";
  *   against: {real: Far | null, original: Far | null} | null}} Try */
 /** @typedef {{usd: number, at_most_usd: number, minutes: number}} Price of one try on a rented computer */
 /** @typedef {{scene: string, engine: {name: string, version: string}, price: Price | null, at_once: number, pace: number | null, original: Run,
- *   drift: number | null, engine_changed: boolean, luck: Far | null, luck_to_come: boolean, measured_from: "video" | "original", knobs: Knob[],
- *   kept: Kept[]}} About `price` null: this computer does it, in `pace` s. `drift`: m between the end of the scene as it is computed today and
- *   the run that the film in Compare was drawn from */
+ *   engine_changed: boolean, luck: Far | null, luck_to_come: boolean, measured_from: "video" | "original", knobs: Knob[], kept: Kept[]}} About
+ *   `price` null: this computer does it, in `pace` s. `engine_changed`: the scene as it was is by an older engine than what one pays for now */
 
 const OFTEN_MS = 250; // while something is being computed here
 const SELDOM_MS = 3000; // while it is on a rented computer
@@ -55,8 +54,8 @@ export const shown = computed(() => {
 /** What stands beside it: another run, or null for the film. */
 export const other = computed(() => query.value.get("with"));
 
-/** Whether it is the scene as it was, in its film or in the room that the tries have. @param {string | null} id */
-export const isBefore = (id) => id === about.value?.original.id || id === range.value?.own.id;
+/** Whether it is the scene as it was. @param {string | null} id */
+export const isBefore = (id) => id === about.value?.original.id;
 
 /** @param {string} id */
 export const choose = (id) => keep({ run: id });

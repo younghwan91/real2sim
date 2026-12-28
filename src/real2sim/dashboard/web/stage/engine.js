@@ -200,6 +200,20 @@ export class Engine {
     this.free = before.free;
   }
 
+  /** What the page keeps for the case that it is loaded again: where the course began that one sees; nothing for the scene of the film. */
+  keep() {
+    return this.touched ? (this.free ?? this.save()) : null;
+  }
+
+  /** Goes on from there. Time stands still until somebody plays. @param {Moment} moment */
+  resume(moment) {
+    this.restore(moment);
+    if (!moment.running) return;
+    this.free = moment;
+    this.way = [moment];
+    this.stopped = this.paused = true;
+  }
+
   // --- time ---
 
   /** Goes on by so many seconds, in whole steps; what is left over is kept for the next call. @param {number} seconds */

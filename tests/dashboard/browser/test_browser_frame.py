@@ -9,7 +9,7 @@ import look
 import pytest
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Page, Route
 
 WITH_LAYERS = """async () => {
   const { html, render } = await import("htm/preact");
@@ -115,6 +115,29 @@ def test_loaded_anew_the_layer_is_gone_with_its_step(layered: Page) -> None:
     look.until(layered, "document.querySelector('h1') && history.state === null")
     layered.go_back()
     look.until(layered, "location.href === document.baseURI")
+
+
+def test_a_view_that_comes_when_somebody_has_gone_back_stays_away(page: Page) -> None:
+    script, held = "**/web/views/make.js", []
+
+    def hold(route: Route) -> None:
+        """Only the first time: WebKit asks for a script again when it is wanted once more, and would wait for ever."""
+        route.continue_() if held else held.append(route)
+
+    page.route(script, hold)
+    page.goto("/")
+    with page.expect_request(script):
+        page.get_by_role("link", name="What works today").click()
+    page.wait_for_url("**/new")
+    page.go_back()
+    page.wait_for_timeout(50)
+    with page.expect_response(script):
+        held[0].continue_()
+    page.evaluate("import('./web/views/make.js').then(() => {})")  # by then it has begun
+    page.wait_for_timeout(50)
+    assert (
+        page.locator(".drop").count() == 1 and page.locator("main h1").inner_text() == "Turn a video into a simulation"
+    )
 
 
 def test_back_leads_to_where_somebody_was_on_the_page(phone: Page, scene: str) -> None:
