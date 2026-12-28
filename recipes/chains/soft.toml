@@ -109,7 +109,7 @@ use = "sysid.priors"
 inputs = { masks = "masks", assets = "shape", pull = "band" }
 params = { materials = { support = "$support" }, fluffed = "$fluffed" }
 
-[steps.fit] # some 180 runs side by side with the weight led along its measured way: about 25 minutes of 16 cores, by estimate
+[steps.fit] # some 180 runs side by side with the weight led along its measured way: 6 to 9 minutes of 16 cores, by the speed of a free runner
 use = "sysid.soft"
 inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape", pull = "band" }
 # `push`: what the engine takes by itself for a thing on a rope, and here the weight hangs on none
