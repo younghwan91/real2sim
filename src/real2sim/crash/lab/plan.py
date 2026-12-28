@@ -176,18 +176,19 @@ def _planned(name: str, setting: Setting, use: str, why: str, unknown: float, **
 
 
 def _unknown(runs: list[Setting], asked: list[Setting]) -> np.ndarray:
-    """(len(asked),) 0 to 1: how little the runs say about each setting at the end of its crash, where only those count that came so far."""
+    """(len(asked),) 0 to 1: how little the runs say about each setting, as the mean over its way, where only those count that come so far."""
     found = np.ones(len(asked))
     ways, needed = np.array([_top(its) for its in runs]), np.array([_top(its) for its in asked])
     kinds, wanted = (np.array([FAMILY[its.obstacle] for its in some]) for some in (runs, asked))
     points, places = placed(runs), placed(asked)
     for kind in np.unique(wanted):
-        for end in np.unique(ways[kinds == kind]):  # up to here the same runs are there
-            its = np.flatnonzero((kinds == kind) & (ways >= end))
-            lower = max(ways[(kinds == kind) & (ways < end)], default=-1.0)
-            these = np.flatnonzero((wanted == kind) & (needed <= end + BEYOND_M) & (needed > lower + BEYOND_M))
-            if len(these):
-                found[these] = np.minimum(1.0, weigh(points[its], places[these])[1])
+        mine, begin, ends = np.flatnonzero(wanted == kind), 0.0, np.unique(ways[kinds == kind])
+        total = np.zeros(len(mine))
+        for end in ends:
+            far = weigh(points[(kinds == kind) & (ways >= end)], places[mine])[1]
+            total += far * np.clip(needed[mine] - begin, 0, end - begin) / needed[mine]
+            begin = end
+        found[mine] = np.where(needed[mine] <= begin + BEYOND_M, np.minimum(1.0, total), 1.0)
     return found
 
 
