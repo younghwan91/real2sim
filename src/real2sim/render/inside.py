@@ -337,8 +337,9 @@ def draw(
     render = scene.render
     width, height = render.resolution_x, render.resolution_y
     render.use_border = render.use_crop_to_border = True
-    render.border_min_x, render.border_max_x = crop[0] / width, crop[2] / width
-    render.border_min_y, render.border_max_y = 1 - crop[3] / height, 1 - crop[1] / height
+    # Blender counts whole pixels up to a border that it keeps in 32 bits: a quarter of a pixel more, and none is lost
+    render.border_min_x, render.border_max_x = ((x + 0.25) / width for x in (crop[0], crop[2]))
+    render.border_min_y, render.border_max_y = ((height - y + 0.25) / height for y in (crop[3], crop[1]))
     scene.frame_set(FRAME)
     render.filepath = out + ".exr"
     bpy.ops.render.render(write_still=True)

@@ -1,0 +1,26 @@
+# crash.toml in plain colours: the computed car beside the film within minutes, before there is a hall or a paint.
+#
+#     r2s run crash-plain
+#
+# It says how the car moves and folds, and nothing about how it looks.
+
+extends = "crash.toml"
+
+[steps.hall]
+use = false
+
+[steps.other]
+use = false
+
+[steps.dress]
+use = false
+
+[steps.paint]
+use = false
+
+[steps.skin]
+use = false
+
+[steps.frames]
+use = "render.plain"
+inputs = { structure = "car", course = "engine", impact = "camera", camera = "camera" }

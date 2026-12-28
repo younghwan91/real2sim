@@ -1,0 +1,53 @@
+# A 2007 Toyota Yaris runs into a rigid wall at 56 km/h: test 5677 of the US road safety agency NHTSA (public domain), and the finite element
+# model of that car by the Center for Collision Safety and Analysis at George Mason University, for FHWA.
+#
+#     r2s run crash             the film, with a motion that was computed before: an engine needs hours for it
+#     r2s run crash-engine      and with one that is computed anew
+#     r2s run crash-plain       in plain colours, within minutes
+#     r2s run crash-score       how close it is, by limits that were frozen before
+#
+# Everything is made from the film of one camera, the laboratory's report and the model as its makers published it. The recipe has not run from end
+# to end yet: the motion that will be published, `course-1`, is being computed, and tests/core/test_all_recipes.py names the modules to come.
+
+extends = "looks/yaris-5677.toml" # what this very car looked like; that file extends chains/crash.toml
+
+[inputs]
+clip = "../data/clips/nhtsa-yaris-5677/films/v05677C013.avi"
+model = "../data/clips/nhtsa-yaris-5677/2010-toyota-yaris-coarse-v1l.zip"
+empty = "../data/clips/nhtsa-yaris-5677/films/v05677C015.avi"
+course = "../data/clips/nhtsa-yaris-5677/course-1"
+
+[facts]
+rate_hz = 1000.0
+seconds = 0.343 # a 344th picture is out of step
+still_in = [[600, 60, 1100, 330], [100, 850, 1100, 960], [930, 255, 1070, 320]] # the far end of the hall, the floor before the car, three targets. The crash shakes them by 0.5 px
+free = [0, 18] # the laboratory's trigger fired at 20, and the first touch may lie a little before it
+stands = { from_wall = 1.65, beside = 6.19, above = 1.48, sigma = 0.04, f_px = 1900.0 } # data sheet 11 of the report, camera 9
+wall = { width = 2.143, height = 1.225, above = 0.153, sheet = 0.019, depth = 0.5 } # data sheet 14
+load = [ # the tested car weighed 1270.6 kg, the model 1253.3
+  { name = "driver", kg = 1.95, place = [-1.9, 0.325, 0.636] },
+  { name = "passenger", kg = 1.95, place = [-1.9, -0.325, 0.636] },
+  { name = "cargo", kg = 13.4, place = [-3.56, 0.0, 0.40] },
+]
+above_m = 0.13 # two boxes with targets on the roof
+letters = [[0, 980, 1036, 1018]]
+empty_aspect = 0.90909 # 720 x 480 for a picture of 4 : 3
+empty_points = [ # read by eye off the mean of its first second, 1 px at best
+  # the plywood's corners
+  [135, 121, 0, 1.0715, 1.378], [142, 249, 0, 1.0715, 0.153], [48.5, 296, 0, -1.0715, 0.153], [37.5, 131, 0, -1.0715, 1.378],
+  # where the seams of the glass meet its near edge
+  [87, 302.5, 0.07, -0.68, 0], [170, 304, 0.66, -0.68, 0], [255, 305.5, 1.28, -0.68, 0], [339.5, 307.5, 1.87, -0.68, 0],
+  [424, 308, 2.48, -0.68, 0], [481, 308, 2.84, -0.68, 0], [568, 307.5, 3.45, -0.68, 0], [653, 307, 4.05, -0.68, 0],
+  # on the far edge of the glass, on the far and on the near edge of the steel
+  [150, 273, nan, 0.672, 0], [240, 274.5, nan, 0.672, 0], [350, 276, nan, 0.672, 0], [480, 276, nan, 0.672, 0], [570, 275.3, nan, 0.672, 0], [640, 274.5, nan, 0.672, 0],
+  [170, 264.5, nan, 1.111, 0], [250, 265, nan, 1.111, 0], [350, 266, nan, 1.111, 0], [480, 266, nan, 1.111, 0], [600, 265.5, nan, 1.111, 0], [680, 265, nan, 1.111, 0],
+  [150, 316, nan, -1.11, 0], [300, 317.5, nan, -1.11, 0], [400, 318.8, nan, -1.11, 0], [480, 319.5, nan, -1.11, 0], [600, 320, nan, -1.11, 0], [660, 320, nan, -1.11, 0],
+]
+source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
+event = [15, 165]
+sheet = [0, 20, 40, 60, 80, 120, 200, 340]
+credit = "Real video: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
+
+[steps.engine] # the published course, if it is one of this car, this wall and this speed; anything else is refused
+use = "crash.placed"
+inputs = { course = "course", structure = "car", impact = "camera" }

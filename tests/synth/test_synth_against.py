@@ -17,8 +17,8 @@ from real2sim.synth.truth import Truth
 RECIPES = Path(__file__).parents[2] / "recipes"
 
 
-def compared(truth: Truth, out: Path, **spoiled: Path) -> dict[str, float]:
-    kinds = [k for k in KINDS if k != "frames"]
+def compared(truth: Truth, out: Path, without: tuple[str, ...] = (), **spoiled: Path) -> dict[str, float]:
+    kinds = [k for k in KINDS if k not in ("frames", "impact", "course", *without)]  # the last two: tests/crash
     inputs = {f"true_{k}": truth.dir(k) for k in kinds} | {f"made_{k}": spoiled.get(k, truth.dir(k)) for k in kinds}
     call(against, inputs, out)
     return Report.load(out / "report").metrics
@@ -67,6 +67,23 @@ def test_known_errors_are_found(truth_pillow: Truth, tmp_path: Path) -> None:
     assert found["tracks/pillow/off_px_median"] < 0.5
     assert found["appearance/plate_wrong_percent"] == pytest.approx(100 * 20 / 216, abs=0.5)
     assert found["rollout/kettlebell/sinks_off_mm_end"] == pytest.approx(10 * (rollout.t[-1] - 1), rel=0.01)
+
+
+def test_a_simulation_may_begin_later_than_the_truth_and_end_elsewhere(
+    truth_slide_bounce: Truth, tmp_path: Path
+) -> None:
+    scene, rollout = truth_slide_bounce.load("scene"), truth_slide_bounce.load("rollout")
+    scene.t0 = 0.2
+    for i in scene.pos0:
+        scene.pos0[i], scene.quat0[i] = rollout.at(i, scene.t0)
+    rollout.pos["box"] = rollout.pos["box"] + np.linspace(0, 1, len(rollout.t))[:, None] * [0.1, 0, 0]
+    made = {"scene": scene.save(tmp_path / "later"), "rollout": rollout.save(tmp_path / "beside")}
+    found = compared(truth_slide_bounce, tmp_path, ("tracks",), **made)
+    assert max(v for k, v in found.items() if k.startswith("scene") and "surface" in k) < 0.01
+    assert found["rollout/ball/surface_off_mm_end"] < 0.01 and 20 < found["rollout/box/surface_off_mm_end"] <= 100
+    camera, box = truth_slide_bounce.load("camera"), rollout.pos["box"][-1]
+    way = np.linalg.norm(np.subtract(*camera.project(np.stack([box, box - [0.1, 0, 0]]))[0]))
+    assert found["rollout/box/off_px_end"] == pytest.approx(way, rel=0.05) and found["rollout/ball/off_px_worst"] < 0.01
 
 
 @pytest.mark.parametrize("name", ["mock-pillow.toml", "synthetic-soft.toml"])

@@ -1,0 +1,71 @@
+# What the car of NHTSA test 5677 looked like, beside its model (2010 Toyota Yaris, coarse, CCSA at George Mason University): read off the
+# film before the first touch and the laboratory's photographs taken before the test. Places in the car's own frame, m: +x ahead, +y to
+# its left, +z up. A side shows two coordinates: right and left (x, z), top (x, y), front and rear (y, z)
+extends = "../chains/crash.toml"
+
+[facts]
+left_out = ["doorfrontwindow", "doorwindowfrontleft"]  # both front windows were let down
+
+# The laboratory sprayed the underside for its cameras in the pit. The first that fits counts
+sprayed = [
+  { color = "green", parts = ["floor(left|right)support2", "floorsupport.*", "floorsupprt.*"] },
+  { color = "gold", parts = ["subf?rame.*"] },
+  { color = "yellow", parts = ["aarm.*", "shock(rear|front).*", "suspension.*", "rea[r]?susp.*", "upright.*", "antirollbar.*"] },
+  { color = "orange", parts = ["engineoilpan", "frontdriverod.*"] },
+  { color = "blue", parts = ["enginetransmission"] },
+  { color = "red", parts = ["gastank"] },
+  { color = "white", parts = ["floor.*", "tunnel.*", "trunkfloor.*", "wheelwell.*", "exhaust(?!manifold).*", "rearrail.*", "bumperrear.*", "rearsection.*", "rearfloor.*", "radiatorframebottom.*", "raillower.*"] },
+]
+
+# Steel wheels: the angle of the first hole and of the first nut at the first touch, degrees from straight ahead
+wheels = [
+  { part = "tirefrontriminnerright", holes = 1.5, nuts = -18.8 },
+  { part = "tirerearriminnerright", holes = 18.5, nuts = 0.0 },
+  { part = "tirefrontriminner", holes = 5.0, nuts = 30.0 },
+  { part = "tirerearriminnerleft", holes = 12.0, nuts = 60.0 },
+]
+
+# What else covers the paint, as corners of polygons without dents
+areas = [
+  { material = "black", side = "right", points = [[-2.339, 1.358], [-2.279, 1.358], [-2.2475, 0.986], [-2.34, 0.991]] },
+  { material = "black", side = "right", points = [[-2.279, 1.358], [-2.206, 1.357], [-2.169, 0.976], [-2.2475, 0.986]] },
+  { material = "black_plastic", side = "right", points = [[-1.3, 1.098], [-1.214, 1.092], [-1.163, 0.958], [-1.16, 0.901], [-1.3, 0.91]] },
+  { material = "black_plastic", side = "right", points = [[-1.168, 0.97], [-1.15, 0.96], [-1.079, 0.948], [-1.094, 0.926], [-1.155, 0.902], [-1.168, 0.901]] },
+  { material = "lamp_amber", on = ["lamp_cover"], side = "right", points = [[-0.5, 0.741], [-0.283, 0.701], [-0.225, 0.682], [-0.225, 0.62], [-0.5, 0.62]] },
+  { material = "lamp_amber", on = ["lamp_cover"], side = "left", points = [[-0.5, 0.741], [-0.283, 0.701], [-0.225, 0.682], [-0.225, 0.62], [-0.5, 0.62]] },
+  { side = "right", material = "silver", points = [[-3.59, 1.045], [-3.515, 1.091], [-3.5, 1.063], [-3.575, 1.027]] },
+  { side = "right", material = "silver", points = [[-3.858, 0.997], [-3.748, 1.05], [-3.713, 1.012], [-3.831, 0.962]] },
+  { side = "right", material = "silver", points = [[-3.748, 1.05], [-3.638, 1.097], [-3.602, 1.062], [-3.713, 1.012]] },
+  { side = "right", material = "silver", points = [[-0.989, 0.945], [-0.964, 0.965], [-0.919, 0.947], [-0.948, 0.914], [-0.986, 0.924]] },
+]
+
+stickers = [
+  { picture = "tape", side = "right", outline = "strip", places = [[-2.246, 0.7585]], size = [3.3, 0.0254] },
+  { picture = "target", side = "right", outline = "disc", places = [[-3.8065, 0.7505], [-3.5052, 0.7574], [-3.2014, 0.7599], [-2.8962, 0.7605], [-2.5928, 0.7614], [-2.2885, 0.761], [-1.9839, 0.7589], [-1.6803, 0.7582], [-1.3744, 0.7566], [-1.0682, 0.7563], [-0.7686, 0.76]], size = 0.127 },
+  { picture = "target", side = "right", outline = "disc", places = [[-2.9236, 0.2625], [-2.046, 0.255], [-1.1644, 0.2429], [-3.1691, 1.2974]], size = 0.076, turn = 15 },
+  { picture = "ncap", side = "right", outline = "strip", places = [[-1.7563, 0.5961]], size = [0.5054, 0.1612], turn = -1.1 },
+  { picture = "safercar", side = "right", outline = "strip", places = [[-1.757, 0.4071]], size = [0.8082, 0.205], turn = -0.4 },
+  { picture = "ncap", side = "top", outline = "strip", places = [[-0.768, 0.0]], size = [0.508, 0.1612], turn = 180 },
+  { picture = "safercar", side = "top", outline = "strip", places = [[-0.640, 0.0]], size = [0.41, 0.104], turn = 180 },
+  { picture = "mga", side = "right", outline = "strip", places = [[-2.5731, 0.3626]], size = [0.4339, 0.1011], turn = -0.71 },
+]
+
+pieces = [
+  { kind = "plate", corner = [-2.814, -0.45, 1.4276], right = [0.334, 0.0, 0.013], up = [0.0, 0.0, 0.095], picture = "plate_rear" },
+  { kind = "plate", corner = [-2.2235, -0.45, 1.4437], right = [0.329, 0.0, -0.0215], up = [0.0, 0.0, 0.095], picture = "plate_front" },
+  { kind = "plate", corner = [-2.5356, 0.45, 1.4457], right = [-0.327, 0.0, -0.013], up = [0.0, 0.0, 0.1], picture = "plate_front" },
+  { kind = "plate", corner = [-1.9115, 0.45, 1.4106], right = [-0.329, 0.0, 0.0215], up = [0.0, 0.0, 0.1], picture = "plate_rear" },
+  { kind = "cable", group = "black", width = 0.021, places = [[-2.935, -0.729, 0.985], [-2.934, -0.7, 1.09], [-2.934, -0.66, 1.19], [-2.934, -0.6, 1.297]] },
+  { kind = "cable", group = "black", width = 0.021, places = [[-2.938, 0.727, 0.985], [-2.937, 0.698, 1.09], [-2.937, 0.656, 1.19], [-2.936, 0.6, 1.297]] },
+  { kind = "mirror", middle = [-1.318, -0.905, 1.018], size = [0.185, 0.205, 0.128], arm = [-1.24, -0.745, 0.955] },
+  { kind = "mirror", middle = [-1.318, 0.905, 1.018], size = [0.185, 0.205, 0.128], arm = [-1.24, 0.745, 0.955] },
+  { kind = "handle", side = "right", start = [-3.117, 0.889], end = [-2.913, 0.886] },
+  { kind = "handle", side = "right", start = [-2.213, 0.847], end = [-2.004, 0.843], lock = true },
+  { kind = "handle", side = "left", start = [-3.117, 0.889], end = [-2.913, 0.886] },
+  { kind = "handle", side = "left", start = [-2.213, 0.847], end = [-2.004, 0.843], lock = true },
+  { kind = "cable", side = "right", places = [[-3.826, 0.918], [-3.758, 0.936], [-3.687, 0.971], [-3.617, 1.016], [-3.589, 1.038], [-3.502, 1.087], [-3.461, 1.127], [-3.406, 1.173], [-3.347, 1.202], [-3.276, 1.243], [-3.196, 1.303], [-3.1, 1.345]] },
+  { kind = "cable", side = "top", group = "black", width = 0.014, places = [[-0.945, 0.03], [-0.965, 0.2], [-1.0, 0.38], [-1.075, 0.58]] },
+  { kind = "cable", side = "top", group = "black", width = 0.014, places = [[-0.95, -0.05], [-0.965, -0.2], [-1.02, -0.42]] },
+  { kind = "cable", side = "top", group = "black", width = 0.018, places = [[-0.925, 0.46], [-0.935, 0.4], [-0.975, 0.3]] },
+  { kind = "cable", side = "top", group = "black", width = 0.018, places = [[-0.905, -0.06], [-0.925, -0.12], [-0.963, -0.22]] },
+]
