@@ -12,7 +12,7 @@ from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import HTMLResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp
@@ -45,29 +45,31 @@ def build() -> ASGIApp:
     app = Starlette(
         routes=routes,
         lifespan=life,
-        exception_handlers={Trouble: lambda _, trouble: _refused(trouble), Exception: _broken},
+        exception_handlers={Trouble: refused, Exception: broken},
     )
     app.state.lost = None
-    return guard.guarded(app, token, _refused)
+    return guard.guarded(app, token, refused)
 
 
 def _page(token: str) -> Callable[[Request], Response]:
-    html = (
-        (WEB / "index.html")
-        .read_text()
-        .replace("%token%", token)
-        .replace("%imports%", json.dumps({"imports": libraries.imports()}))
-    )
-    return lambda _: HTMLResponse(html, headers={"cache-control": "no-store"})
+    imports = json.dumps({"imports": libraries.imports()})
+    html = (WEB / "index.html").read_text().replace("%token%", token).replace("%imports%", imports)
+    headers = {"cache-control": "no-store", "content-security-policy": guard.page_policy(imports)}
+    return lambda _: HTMLResponse(html, headers=headers)
 
 
-def _refused(trouble: Trouble) -> Response:
-    return JSONResponse({"code": trouble.code, "say": trouble.say}, trouble.status)
+def answer(value: Any, status: int = 200) -> Response:
+    return Response(guard.text(value), status, media_type="application/json")
 
 
-def _broken(_: Request, error: Exception) -> Response:
-    LOG.error("%r", error)
-    return _refused(Trouble(500, "broken", "Something in the dashboard broke.", "대시보드에 문제가 생겼습니다."))
+def refused(_: Request, trouble: Trouble) -> Response:
+    return answer({"code": trouble.code, "say": trouble.say}, trouble.status)
+
+
+def broken(request: Request, error: Exception) -> Response:
+    LOG.error("%s %s", request.method, request.url.path, exc_info=error)
+    trouble = Trouble(500, "broken", "Something in the dashboard broke.", "대시보드에 문제가 생겼습니다.")
+    return refused(request, trouble)
 
 
 async def _fetch_libraries(app: Starlette) -> None:
@@ -86,7 +88,7 @@ async def _fetch_libraries(app: Starlette) -> None:
 
 def here(request: Request) -> Response:
     ready = not libraries.missing()
-    return JSONResponse(
+    return answer(
         {
             "version": __version__,
             "libraries": "ready" if ready else "failed" if request.app.state.lost else "fetching",
@@ -97,54 +99,54 @@ def here(request: Request) -> Response:
 
 
 def scene_list(_: Request) -> Response:
-    return JSONResponse(scenes.listed(runs()))
+    return answer(scenes.listed(runs()))
 
 
 def scene(request: Request) -> Response:
-    return JSONResponse(scenes.described(runs(), request.path_params["id"]))
+    return answer(scenes.described(runs(), request.path_params["id"]))
 
 
 def scene_file(request: Request) -> Response:
     scene_id, name = request.path_params["id"], request.path_params["name"]
     if name in media.FILES:
-        return FileResponse(scenes.film(runs(), scene_id, name))
-    return FileResponse(export.file(scenes.parts(runs(), scene_id), name))
+        return guard.file(scenes.film(runs(), scene_id, name))
+    return guard.file(export.file(scenes.parts(runs(), scene_id), name))
 
 
 async def start_try(request: Request) -> Response:
-    return JSONResponse(tries.start(await _body(request)), 201)
+    return answer(tries.start(await _body(request)), 201)
 
 
 async def start_sweep(request: Request) -> Response:
-    return JSONResponse(tries.sweep(await _body(request)), 201)
+    return answer(tries.sweep(await _body(request)), 201)
 
 
 def read_try(request: Request) -> Response:
-    return JSONResponse(tries.read(request.path_params["id"]))
+    return answer(tries.read(request.path_params["id"]))
 
 
 async def begin_draft(request: Request) -> Response:
-    return JSONResponse(drafts.begin(Path()), 201)
+    return answer(drafts.begin(Path()), 201)
 
 
 async def answer_draft(request: Request) -> Response:
-    return JSONResponse(drafts.answer(request.path_params["id"], await _body(request)))
+    return answer(drafts.answer(request.path_params["id"], await _body(request)))
 
 
 def read_draft(request: Request) -> Response:
-    return JSONResponse(drafts.read(request.path_params["id"]))
+    return answer(drafts.read(request.path_params["id"]))
 
 
 async def start_job(request: Request) -> Response:
-    return JSONResponse(jobs.start(await _body(request)), 201)
+    return answer(jobs.start(await _body(request)), 201)
 
 
 def read_job(request: Request) -> Response:
-    return JSONResponse(jobs.read(request.path_params["id"]))
+    return answer(jobs.read(request.path_params["id"]))
 
 
 def stop_job(request: Request) -> Response:
-    return JSONResponse(jobs.stop(request.path_params["id"]))
+    return answer(jobs.stop(request.path_params["id"]))
 
 
 async def _body(request: Request) -> dict[str, Any]:
