@@ -17,7 +17,7 @@ from typing import Any
 
 from .contract import REGISTRY, Refused, Report
 from .core import PROJECT, clips, discover, remote, runner, runs, stage
-from .core.recipe import Recipe, RecipeError, load
+from .core.recipe import Recipe, RecipeError, is_draft, load
 from .core.store import Store
 
 
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     except remote.AccountClosed as error:
         print(error, file=sys.stderr)
         return 1
-    except Refused as error:  # of a new video; those of a step are its result
+    except Refused as error:  # by `intake`, a new video. What a step refuses is its result
         from .intake import refusal
 
         print(refusal(error), file=sys.stderr)
@@ -52,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
         made.set_defaults(do=do)
         return made
 
-    run = command("run", _run, "run a recipe")
+    run = command("run", _run, "run a recipe; its last line is the path of the film")
     check = command("check", _check, "check a recipe and show how its steps connect; runs nothing")
     for one in (run, check):
         one.add_argument(
@@ -65,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
             default=[],
             metavar="STEP.PARAM=VALUE",
             dest="sets",
-            help="change a setting, e.g. frames.samples=16",
+            help="change a setting, such as frames.samples=16, or a fact of the clip: facts.touch=90",
         )
         one.add_argument("--until", metavar="STEP", help="only this step and what it needs")
     run.add_argument("--from-scratch", action="store_true", help="use and keep no earlier result")
@@ -100,18 +100,20 @@ def _parser() -> argparse.ArgumentParser:
 
 def _load(args: argparse.Namespace) -> Recipe:
     recipe = _recipe(args.what)
-    if gaps := _gaps(recipe):
+    if is_draft(recipe) and (gaps := _gaps(recipe)):
         raise RecipeError(gaps)
     return load(recipe, args.clip, args.sets, args.until)
 
 
 def _recipe(what: str) -> Path:
     """The recipe that a word of the command stands for: its file, its name, or a video, which gets a draft when it has none."""
-    from .intake import drafted
-
     given, recipes = Path(what).expanduser(), PROJECT / "recipes"
+    if given.is_file() and given.suffix != ".toml":
+        from .intake import drafted
+
+        return drafted(given, recipes) or _draft(given)
     if given.is_file():
-        return given if given.suffix == ".toml" else drafted(given, recipes) or _draft(given)
+        return given
     if (named := recipes / f"{what}.toml").is_file():
         return named
     names = ", ".join(sorted(file.stem for file in recipes.glob("*.toml")))
@@ -124,7 +126,7 @@ def _draft(video: Path, name: str | None = None) -> Path:
 
     with _on_few_cores():
         draft = intake.new(video, name, PROJECT / "recipes", runs())
-    print(draft)
+    _say(str(draft))
     return draft.recipe
 
 
@@ -138,19 +140,19 @@ def _gaps(recipe: Path) -> str:
 
 def _run(args: argparse.Namespace) -> int:
     recipe = _load(args)
-    if away := [file for source in recipe.sources.values() for file in clips.away(source.path)]:
+    if away := clips.away(source.path for source in recipe.sources.values()):
         _say(f"fetches {', '.join(file.name for file in away)}, {_megabytes(away)}")
         if problems := clips.fetch(away):
             print("\n".join(problems), file=sys.stderr)
             return 1
-        recipe = _load(args)  # what is held out is told by the files themselves
+        recipe = _load(args)  # only now can the videos be compared: a copy of a held-out one is refused
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
     store = Store(folder / "store" if args.from_scratch else None)
     with _stoppable() as stopped:
         record = runner.run(recipe, store, folder, args.local, _say, stopped)
     _say(f"{folder}: {_sum(record)}")
-    for film in sorted(folder.glob("show*.mp4")):  # for people: whoever waits for it finds it at the end
+    for film in sorted(folder.glob("show*.mp4")):
         _say(str(film))
     return 0 if record["status"] == "done" else 1
 
@@ -234,7 +236,7 @@ def _check(args: argparse.Namespace) -> int:
     recipe = _load(args)
     for name, source in recipe.sources.items():
         notes = " (held out)" if source.holdout else ""
-        notes += " (not here yet: `r2s run` fetches it)" if clips.away(source.path) else ""
+        notes += " (not here yet: `r2s run` fetches it)" if clips.away([source.path]) else ""
         print(f"{name} = {source.path}{notes}")
     rows = []
     for step in recipe.steps.values():

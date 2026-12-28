@@ -10,7 +10,8 @@ One video in, a simulation out that looks filmed by the same camera and moves by
 - One module per function: the newest or best technology we can use, measured against the older one it is meant to replace. When it loses, say so with numbers.
 - A module is compared with the synthetic truth (`tests/conftest.py`) before it touches a real clip. It refuses with a code what it cannot handle; it never guesses.
 - Third-party research code runs only in containers, at a pinned commit, with its licence in the module's docstring.
-- Never commit videos, weights or results. A clip is a `source.json` with addresses and hashes; `scripts/dev/fetch_clip.py` brings it back.
+- Never commit videos, weights or results. A clip is a `source.json` with addresses and hashes; `r2s run` fetches what its recipe names.
+- What is done with a clip stands in a chain (`recipes/chains/`), what is true of the clip in its own recipe, each fact once (`recipes/toy.toml`).
 
 ## Where things are
 
@@ -28,8 +29,8 @@ types and the public functions listed in `docs/build.md`.
 uv sync --all-extras
 uv run ruff check && uv run ruff format --check   # line length 120
 uv run pytest -q -n 2 tests/contract              # quick tests; the full suite runs in CI
-uv run r2s check recipes/synthetic.toml           # wiring only: the steps of domino.toml on a clip whose truth is known
-uv run r2s run recipes/offline.toml               # a whole run without an account
+uv run r2s check synthetic                        # wiring only: the steps of the domino on a clip whose truth is known
+uv run r2s run offline                            # a whole run without an account
 ```
 
 ## Branches (git flow)

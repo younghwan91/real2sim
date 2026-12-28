@@ -50,7 +50,7 @@ def new(video: Path, name: str | None, recipes: Path, runs: Path) -> Draft:
     name = re.sub(r"[^\w-]+", "-", name or video.stem).strip("-")
     recipe, folder = recipes / f"{name}.toml", runs / "new" / name
     if recipe.exists():
-        raise ValueError(f"{recipe} is there already: delete it, or choose another name with --name")
+        raise ValueError(f"{recipe} is there already: delete it, or give another name, r2s new VIDEO --name NAME")
     film = open_film(Path(os.path.abspath(video)))
     event = find_event(film.small, film.fps)
     facts = _facts(film, event)

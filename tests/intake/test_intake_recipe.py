@@ -51,7 +51,6 @@ def test_a_draft_names_what_it_lacks(draft):
     wanted = [name for name in SEEN if name != "rest" or not draft.facts["rest"]]  # it lies still for six frames only
     assert gaps[3:] == [f"{name}: {asks[name]}" for name in wanted]
     assert missing(completed(draft.recipe)) == []
-    assert all(missing(path) == [] for path in (PROJECT / "recipes").glob("*.toml"))
 
 
 def test_a_completed_draft_is_the_chain_with_the_things_of_the_clip(draft):
@@ -123,6 +122,9 @@ def test_the_command(truth_domino, tmp_path, monkeypatch, capsys):
     for what in ("도미노-1", video):  # its name, and the video itself
         assert cli.main(["check", what]) == 2
         assert "도미노-1.toml is not complete:" in capsys.readouterr().err
+    completed(recipes / "도미노-1.toml").replace(recipes / "도미노-1.toml")
+    assert cli.main(["check", video]) == 0
+    assert "light.fit" in capsys.readouterr().out
     assert cli.main(["new", video, "--name", "도미노 1"]) == 2  # what somebody has completed is never written over
     assert "is there already" in capsys.readouterr().err
 

@@ -1,4 +1,4 @@
-"""GAUGE's foam block in front of the engines (Wang et al., arXiv 2608.05948; data MIT, `bench.fetch gauge-foam-*`).
+"""GAUGE's foam block in front of the engines (Wang et al., arXiv 2608.05948; data MIT, `r2s fetch gauge-foam-*`).
 
 A block of foam, 50 x 50 x 200 mm, glued to two plates. One plate stays, the other is moved by hand and recorded (compression,
 stretching, shearing), or a cube is pushed into the middle of the lying block (bending). 28 or 14 markers on its surface are

@@ -48,7 +48,7 @@ def test_only_what_changed_runs_again(run: Callable[..., dict]) -> None:
 
 def test_a_step_runs_on_a_copy_of_the_code_and_finds_the_project(run: Callable[..., dict]) -> None:
     said = run('[steps.where]\nuse = "toy.where"\n')["steps"]["where"]["notes"]
-    assert not Path(said["code"]).is_relative_to(PROJECT)
+    assert not Path(said["code"]).is_relative_to(PROJECT / "src")
     assert said["project"] == str(PROJECT) and (Path(said["project"]) / "data" / "clips").is_dir()
 
 

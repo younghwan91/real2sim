@@ -31,9 +31,8 @@ def recipes(tmp_path_factory: pytest.TempPathFactory) -> Path:
             _video((folder / video).resolve())
         for place in re.findall(r'"\.\./(runs/[^"]+)"', text):
             _result(folder.parent / place)
-        for place, kind in re.findall(
-            r'"\.\./(data/clips/[^"]+/([a-z]+)-\d+)"', text
-        ):  # a result that is fetched with its clip
+        fetched = re.findall(r'"\.\./(data/clips/[^"]+/([a-z]+)-\d+)"', text)  # results that come with a clip
+        for place, kind in fetched:
             (folder.parent / place).mkdir(parents=True, exist_ok=True)
             (folder.parent / place / f"{'report' if kind == 'prediction' else kind}.json").write_text("{}")
         for place in re.findall(r'"stage:([^"]+)"', text):

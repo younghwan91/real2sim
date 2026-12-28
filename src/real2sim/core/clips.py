@@ -1,8 +1,9 @@
-"""The files of the clips. Git keeps none of them, only `data/clips/<clip>/source.json` with the address, size and sha256 of each: `r2s run` fetches
-what its recipe names, `r2s fetch CLIP` a whole clip.
+"""The files of the clips. Git keeps none of them, only `data/clips/<clip>/source.json` with the address, size and sha256
+of each: `r2s run` fetches what its recipe names, `r2s fetch CLIP` a whole clip.
 
-Take 2 of a clip is held out for scoring: its files stay where they are unless a recipe says `holdout = true` or somebody asks for them. A file
-that is here with the right hash is left alone, one with another hash is named and not replaced. Nothing that is fetched is executed.
+Take 2 of a clip is held out for scoring: its files stay where they are unless a recipe says `holdout = true` or somebody
+asks for them. A file that is here with the right hash is left alone, one with another hash is named and not replaced.
+Nothing that is fetched is executed.
 """
 
 from __future__ import annotations
@@ -58,11 +59,16 @@ def files(clip: str) -> list[File]:
     return [File(CLIPS / clip, f["path"], f["url"], int(f["size"]), f["sha256"], f["fetched_utc"][:10]) for f in listed]
 
 
-def away(place: Path) -> list[File]:
-    """The files of a clip that belong at this path, or below it, and are not here."""
+def listed(place: Path) -> list[File]:
+    """The files of a clip that belong at this path or below it, whether they are here or not."""
     if CLIPS not in place.parents or (clip := place.relative_to(CLIPS).parts[0]) not in known():
         return []
-    return [file for file in files(clip) if place in (file.path, *file.path.parents) and not file.path.exists()]
+    return [file for file in files(clip) if place in (file.path, *file.path.parents)]
+
+
+def away(places: Iterable[Path]) -> list[File]:
+    """Those of them that are not here."""
+    return [file for place in places for file in listed(place) if not file.path.exists()]
 
 
 def fetch(wanted: Iterable[File]) -> list[str]:
@@ -72,14 +78,14 @@ def fetch(wanted: Iterable[File]) -> list[str]:
 
 
 def _fetch(file: File) -> str:
-    """ "" when the file is here with the right hash, or else the reason why not."""
+    """Why this file did not come, or an empty text when it is here with the right hash."""
     target = file.path.resolve()
     if not target.is_relative_to(file.folder.resolve()):
         return f"{file.name}: outside the clip's folder"
     if target.is_file():
         return "" if digest(target) == file.sha256 else f"{file.name}: another file is there; move it away first"
     target.parent.mkdir(parents=True, exist_ok=True)
-    part = target.with_name(target.name + ".part")
+    part = target.with_name(f"{target.name}.{os.getpid()}.part")  # two runs may want it at the same time
     try:
         request = urllib.request.Request(file.url, headers={"User-Agent": "research-client/0.1"})
         with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as out:

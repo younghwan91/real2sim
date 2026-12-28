@@ -36,6 +36,7 @@ STEP = {"use": str, "params": dict, "inputs": dict, "runtime": dict, "seed": int
 INPUT = {"path": str, "holdout": bool}
 NAME = r"[A-Za-z0-9_-]+"
 FACT = re.compile(rf"\$({NAME})")  # in a param, also inside of a list or a table: the fact of that name
+DRAFTED = "# Drafted by `r2s new`"  # begins a recipe that `intake` has written and somebody has to complete
 SHIELDED = {"params", "appearance", "camera", "assets"}  # never made from held-out data (docs/contract.md, rule 3)
 EXEMPT = {"plate.regain"}  # three colour gains, see rule 3
 
@@ -80,14 +81,45 @@ def load(
         raw = _merge(raw, {"inputs": {"clip": _input(str(clip), Path.cwd(), "--clip")}}, "--clip")
     for text in sets:
         raw = _merge(raw, _assignment(text), f"--set {text}")
-    if wrong := [str(info) for info in raw["objects"] if not _is_whole(info)]:
-        needs = f"an object needs an id, a label and a role {get_args(Role)}, not"
-        raise RecipeError("\n  ".join([f"{path}: {needs}", *wrong]))
+    _check_objects(raw["objects"], str(path))
     if until is not None and until not in raw["steps"]:
         raise RecipeError(f"--until {until}: there is no such step; there are {', '.join(raw['steps'])}")
+    if both := sorted(set(raw["inputs"]) & set(raw["steps"])):
+        raise RecipeError(f"{path}: {both[0]} is both an input and a step")
 
     problems: list[tuple[str, str]] = []  # (step or source, what is wrong with it)
     gives: dict[str, Outputs | None] = {}  # None: cannot be known, and the reason is already listed
+    sources = _sources(raw, gives, problems)
+    steps = _steps(raw, gives, problems)
+    graph = {name: {producer for producer, _ in step.inputs.values()} for name, step in steps.items()}
+    problems += _held_out(steps, graph, {name for name, source in sources.items() if source.holdout})
+    results, unclear = _results(raw, gives)
+
+    # Only what the steps and results reach has to be right: an input that nobody reads may be missing.
+    needed = _upstream(graph, [until] if until else [*raw["steps"], *(producer for producer, _ in results.values())])
+    problems += stage.mixed({name: source.path for name, source in sources.items() if name in needed})
+    listed = [f"  {name}: {text}" for place in gives for name, text in problems if name == place and name in needed]
+    listed += [] if until else unclear
+    listed += _unanswered(raw, needed)
+    if listed:
+        raise RecipeError("\n".join([f"{path}:", *listed]))
+    graph = {name: graph[name] for name in steps if name in needed}
+    try:
+        graphlib.TopologicalSorter(graph).prepare()
+    except graphlib.CycleError as error:
+        raise RecipeError(f"{path}: these steps wait for each other: {' -> '.join(error.args[1])}") from None
+    return Recipe(
+        Path(path).stem,
+        {name: source for name, source in sources.items() if name in needed},
+        {name: steps[name] for name in graph},
+        {name: ref for name, ref in results.items() if ref[0] in needed},
+    )
+
+
+def _sources(
+    raw: dict[str, Any], gives: dict[str, Outputs | None], problems: list[tuple[str, str]]
+) -> dict[str, Source]:
+    """The inputs, and what steps take from the stage by its place there."""
     sources: dict[str, Source] = {}
     staged = [ref for step in raw["steps"].values() for ref in step["inputs"].values() if _on_stage(ref)]
     for name, entry in (raw["inputs"] | {ref: {"path": ref} for ref in staged}).items():
@@ -98,17 +130,19 @@ def load(
         except (LookupError, ValueError) as error:
             problems.append((name, str(error)))
     problems += _twins(sources)
+    return sources
+
+
+def _steps(raw: dict[str, Any], gives: dict[str, Outputs | None], problems: list[tuple[str, str]]) -> dict[str, Step]:
+    """The steps whose modules there are, connected with what comes before them."""
     modules: dict[str, Module] = {}
-    for name, step in raw["steps"].items():
-        if name in gives:
-            raise RecipeError(f"{path}: {name} is both an input and a step")
+    for name, table in raw["steps"].items():
         gives[name] = None
         try:
-            modules[name] = find(step["use"])
+            modules[name] = find(table["use"])
             gives[name] = modules[name].outputs
         except LookupError as error:
             problems.append((name, str(error)))
-
     steps: dict[str, Step] = {}
     earlier = list(raw["inputs"])
     for name, table in raw["steps"].items():
@@ -117,12 +151,21 @@ def load(
             steps[name] = _step(name, modules[name], table, raw, gives, earlier, wrong)
             problems += [(name, text) for text in wrong]
         earlier.append(name)
-    graph = {name: {producer for producer, _ in step.inputs.values()} for name, step in steps.items()}
-    holdout = _reached(graph, {name for name, source in sources.items() if source.holdout})
-    for name in steps:
-        if name in holdout and (made := shielded(modules[name])):
-            seen = " and ".join(sorted(graph[name] & holdout))
-            problems.append((name, f"makes {made} from {seen}, which is held out for scoring"))
+    return steps
+
+
+def _held_out(steps: dict[str, Step], graph: dict[str, set[str]], sources: set[str]) -> list[tuple[str, str]]:
+    """The steps that make what must not come from held-out data, and read it, directly or through others."""
+    reached, found = _reached(graph, sources), []
+    for name in reached & set(steps):
+        if made := shielded(steps[name].module):
+            seen = " and ".join(sorted(graph[name] & reached))
+            found.append((name, f"makes {made} from {seen}, which is held out for scoring"))
+    return found
+
+
+def _results(raw: dict[str, Any], gives: dict[str, Outputs | None]) -> tuple[dict[str, Ref], list[str]]:
+    """What the recipe's results stand for, and a line for each that is not clear."""
     results: dict[str, Ref] = {}
     unclear: list[str] = []
     for name, ref in raw["results"].items():
@@ -130,23 +173,11 @@ def load(
             results[name] = _named(ref, None, gives)
         except LookupError as error:
             unclear.append(f"  [results] {name}: {error}")
+    return results, unclear
 
-    # Only what the steps and results reach has to be right: an input that nobody reads may be missing.
-    needed = _upstream(graph, [until] if until else [*raw["steps"], *(producer for producer, _ in results.values())])
-    problems += stage.mixed({name: source.path for name, source in sources.items() if name in needed})
-    listed = [f"  {name}: {text}" for place in gives for name, text in problems if name == place and name in needed]
-    listed += [] if until else unclear
-    listed += _open(raw, needed)
-    if listed:
-        raise RecipeError("\n".join([f"{path}:", *listed]))
-    graph = {name: graph[name] for name in steps if name in needed}
-    try:
-        graphlib.TopologicalSorter(graph).prepare()
-    except graphlib.CycleError as error:
-        raise RecipeError(f"{path}: these steps wait for each other: {' -> '.join(error.args[1])}") from None
-    sources = {name: source for name, source in sources.items() if name in needed}
-    results = {name: ref for name, ref in results.items() if ref[0] in needed}
-    return Recipe(Path(path).stem, sources, {name: steps[name] for name in graph}, results)
+
+def is_draft(path: Path) -> bool:
+    return path.read_text().startswith(DRAFTED)
 
 
 def shielded(mod: Module) -> str:
@@ -222,6 +253,13 @@ def _check(table: Any, keys: dict[str, type], where: str) -> None:
             raise RecipeError(f"{where}: {key} must be a {keys[key].__name__}, not {value!r}")
 
 
+def _check_objects(objects: list[Any], where: str) -> None:
+    for info in objects:
+        whole = isinstance(info, dict) and {"id", "label", "role"} <= set(info)
+        if not whole or info["role"] not in get_args(Role) or not OBJECT_ID.fullmatch(str(info["id"])):
+            raise RecipeError(f"{where}: an object needs an id, a label and a role {get_args(Role)}, not {info}")
+
+
 def _assignment(text: str) -> dict[str, Any]:
     """`--set` as a small recipe. The value is TOML, or a plain string when it does not parse as TOML."""
     target, _, value = text.partition("=")
@@ -241,13 +279,6 @@ def _assignment(text: str) -> dict[str, Any]:
     return {"steps": {step: {key: parsed} if key in ("use", "seed") else {"params": {key: parsed}}}}
 
 
-def _is_whole(info: Any) -> bool:
-    """Whether an entry of `objects` has what every one needs."""
-    if not isinstance(info, dict) or not {"id", "label", "role"} <= set(info):
-        return False
-    return info["role"] in get_args(Role) and OBJECT_ID.fullmatch(str(info["id"])) is not None
-
-
 def _input(entry: Any, folder: Path, where: str) -> dict[str, Any]:
     """`"path"` or `{path = "path", holdout = true}`; relative paths are relative to the recipe."""
     entry = {"path": entry} if isinstance(entry, str) else entry
@@ -263,12 +294,12 @@ def _on_stage(ref: Any) -> bool:
 
 
 def _source(entry: dict[str, Any]) -> tuple[Source, type[Artifact]]:
-    """Where an input is and of what type. What `r2s run` can fetch counts as there."""
+    """Where an input is and of what type. A file of a clip that is not here counts as there: `r2s run` fetches it."""
     place, holdout = _locate(entry.get("path", ""))
-    source = Source(place, holdout or entry.get("holdout", False) or is_holdout(place))
-    away = {file.path: file for file in clips.away(place)}
-    if any(file.held_out for file in away.values()) and not source.holdout:
-        raise LookupError("is a second take, held out for scoring: write `holdout = true` and it is fetched")
+    source, files = Source(place, holdout or entry.get("holdout", False) or is_holdout(place)), clips.listed(place)
+    if any(file.held_out for file in files) and not source.holdout:
+        raise LookupError("is a second take, which is held out for scoring: write `holdout = true` beside its path")
+    away = {file.path for file in files if not file.path.exists()}
     if place in away:
         return source, Clip
     coming = [kind for name, kind in TYPES.items() if place / f"{name}.json" in away]
@@ -315,20 +346,20 @@ def _filled(value: Any, facts: dict[str, Any], missing: set[str]) -> Any:
     return facts.get(named[1])
 
 
-def _told(params: dict[str, Any], raw: dict[str, Any], problems: list[str]) -> dict[str, Any]:
-    """The params with their facts. One that waits for an answer is left out: `_open` names the answer."""
-    told = {}
+def _answered(params: dict[str, Any], raw: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """The params with their facts. One that waits for an answer is left out: `_unanswered` names what is missing."""
+    answered = {}
     for key, value in params.items():
         missing: set[str] = set()
         filled = _filled(value, raw["facts"], missing)
         if not missing:
-            told[key] = filled
+            answered[key] = filled
         for name in sorted(missing - set(raw["asks"])):
             problems.append(f"param {key} takes ${name}, and nobody asks for that; there are {_names(raw['asks'])}")
-    return told
+    return answered
 
 
-def _open(raw: dict[str, Any], needed: set[str]) -> list[str]:
+def _unanswered(raw: dict[str, Any], needed: set[str]) -> list[str]:
     """What the needed steps ask for and nobody has answered, and answers to what nobody has asked."""
     asks, facts, missing = raw["asks"], raw["facts"], set()
     for name in needed & set(raw["steps"]):
@@ -358,7 +389,7 @@ def _step(
     problems: list[str],
 ) -> Step:
     objects = {"objects": raw["objects"]} if raw["objects"] and "objects" in mod.params else {}
-    params = _values("param", mod.params, objects | _told(table["params"], raw, problems), problems)
+    params = _values("param", mod.params, objects | _answered(table["params"], raw, problems), problems)
     if mod.reads and params.get("objects"):  # a key that it does not look at must not make it run again
         params["objects"] = [{k: v for k, v in thing.items() if k in mod.reads} for thing in params["objects"]]
     runtime = dataclasses.replace(mod.runtime, **_values("runtime", vars(Runtime()), table["runtime"], problems))

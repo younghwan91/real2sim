@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ..core import PROJECT
-from ..core.recipe import read
+from ..core.recipe import DRAFTED, is_draft, read
 
 CHAIN = "chains/rigid.toml"
 BESIDE_S = 0.2  # s before and after the event that the film shows slowly as well
 
-DRAFTED = "# Drafted by `r2s new`"
 HEAD = f"""\
 {DRAFTED}. `r2s check` names what is still missing: nobody can tell it without looking at the pictures. Only what
 # moves is listed: whatever stands still and could be touched has to be added.
@@ -46,16 +45,14 @@ def recipe_text(video: Path, folder: Path, facts: dict[str, Any]) -> str:
 
 def missing(recipe: Path) -> list[str]:
     """What a person or an agent still has to say in a draft before it can run."""
-    if not _is_draft(recipe):
-        return []
     raw, wanting = read(recipe), {}
     for thing in raw["objects"]:
         needed = {"label": "what it is and what it is made of"}
         if thing.get("role") in ("dynamic", "static"):
             needed["kind"] = "box, sphere or cylinder"
-        if needed := ", ".join(f"{key} ({what})" for key, what in needed.items() if key not in thing):
-            wanting.setdefault(needed, []).append(str(thing.get("id")))
-    gaps = [f"{', '.join(ids)}: {needed}" for needed, ids in wanting.items()]
+        if lacks := ", ".join(f"{key} ({what})" for key, what in needed.items() if key not in thing):
+            wanting.setdefault(lacks, []).append(str(thing.get("id")))
+    gaps = [f"{', '.join(ids)}: {lacks}" for lacks, ids in wanting.items()]
     if not any("size_m" in thing for thing in raw["objects"]):
         gaps.append("size_m of at least one thing, in metres: nothing in a video tells how large it is")
     return gaps + [f"{name}: {words}" for name, words in raw["asks"].items() if name not in raw["facts"]]
@@ -63,12 +60,10 @@ def missing(recipe: Path) -> list[str]:
 
 def drafted(video: Path, recipes: Path) -> Path | None:
     """The draft that was made of this video, whatever its name."""
-    drafts = (recipe for recipe in sorted(recipes.glob("*.toml")) if _is_draft(recipe))
-    return next((d for d in drafts if Path(read(d)["inputs"]["clip"]["path"]).resolve() == video.resolve()), None)
-
-
-def _is_draft(recipe: Path) -> bool:
-    return recipe.read_text().startswith(DRAFTED)
+    for recipe in sorted(recipes.glob("*.toml")):
+        if is_draft(recipe) and Path(read(recipe)["inputs"]["clip"]["path"]).resolve() == video.resolve():
+            return recipe
+    return None
 
 
 def _path(video: Path, folder: Path) -> str:
