@@ -80,10 +80,11 @@ def find(runs: Path, name: str) -> dict[str, Any]:
     """One try."""
     its = _of(runs, name)
     changes = read(its.folder / name / "asked.json")["changes"]
+    state = orders.state(its, name)  # before the results, or it is done and they are not there
     done = read(its.folder / name / "done.json", {})
     return {
         "id": name, "scene": its.id, "changes": changes, "say": told(changes, its.case), "name": _names(its).get(name),
-        "state": orders.state(its, name), "seconds": done.get("seconds"), "why": orders.why(its, name),
+        "state": state, "seconds": done.get("seconds"), "why": orders.why(its, name),
         "facts": done.get("facts", []), "against": done.get("against"), "own_world": _has_own_things(changes),
     }  # fmt: skip
 
