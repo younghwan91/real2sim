@@ -3,8 +3,7 @@
     <cache>/dashboard/tries/<scene>/<try>/asked.json       {"changes"}, as `changes.plain` gives them
                                          /scene /params /assets   what the engine was given; what is missing here is the scene's own
                                          /rollout          what it computed
-                                         /done.json        {"state": "done" | "failed", "seconds", "why", "facts", "against"}; the scene
-                                                           as it was also has "drift", its way from the run that the film was drawn from
+                                         /done.json        {"state": "done" | "failed", "seconds", "why", "facts", "against"}
                                    /<sweep>.json           {"changes", "vary", "own", "tries": [{"id", "value"}]}
                                    /names.json             {id: name}, what somebody wants to find again
                                    /pace.json              s that the last runs took

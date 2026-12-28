@@ -45,10 +45,23 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     return {
         "scene": scene, "engine": {"name": ENGINES.get(its.engine_name, its.engine_name), "version": its.engine.partition("@")[2]},
         "price": None if its.here else _price(its), "at_once": line.HANDS, "pace": orders.pace(its),
-        "original": _short(its, as_it_was), "drift": _drift(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
+        "original": _short(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
         "luck": _luck(its), "luck_to_come": orders.luck_to_come(its), "measured_from": "original" if its.ruler.real is None else "video",
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
+
+
+def own(runs: Path, scene: str) -> dict[str, Any] | None:
+    """`facts` and `far` of the scene as the engine of today computes it, which is the run that every try is compared with. So every view can say
+    the same of a scene. None: nobody has computed it yet."""
+    its = lab(runs, scene)
+    done = read(its.folder / name_of(its, orders.unchanged(its)) / "done.json", {})
+    return {"facts": done["facts"], "far": _far(done)} if done.get("state") == "done" else None
+
+
+def beforehand(runs: Path, scene: str) -> None:
+    """Has that run computed while nobody waits for anything. Nothing is rented for it."""
+    orders.as_it_was(lab(runs, scene), beforehand=True)
 
 
 def start(runs: Path, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -197,12 +210,6 @@ def _has_own_things(changes: Mapping[str, Any]) -> bool:
     return "added" in changes or any({"gone", "scale"} & set(thing) for thing in changes.get("things", {}).values())
 
 
-def _drift(its: Lab, original: str) -> float | None:
-    """m by which the scene as it was ends elsewhere today than in the run that its film was drawn from: the engine may have changed since."""
-    far = (read(its.folder / original / "done.json") or {}).get("drift")
-    return far and far["rest"]
-
-
 def _values(knob: Mapping[str, Any], vary: Mapping[str, Any], own: float) -> list[float]:
     count, ends = vary.get("count"), (vary.get("low"), vary.get("high"))
     if not isinstance(count, int) or not MANY[0] <= count <= MANY[1]:
@@ -216,23 +223,23 @@ def _values(knob: Mapping[str, Any], vary: Mapping[str, Any], own: float) -> lis
 def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
     """What a point on the chart needs."""
     state = orders.state(its, name)  # before the results, as in `find`
-    far = _against(its, name)
+    far = _far(read(its.folder / name / "done.json", {}))
     far = far and {measure: far[measure] for measure in MEASURES}
     return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)}
 
 
 def _farthest_off(its: Lab, name: str, measure: str) -> dict[str, Any] | None:
     """The thing that is farthest from where it is in the film, when it stands out among the others."""
-    far = _against(its, name)
+    far = _far(read(its.folder / name / "done.json"))
     each = far[EACH[measure]]
     if not each or (most := max(each.values())) < max(STANDS_OUT * far[measure], TELLS):
         return None
     return {"of": named(its.case.names, max(each, key=each.get)), "far": most}
 
 
-def _against(its: Lab, name: str) -> dict[str, Any] | None:
+def _far(done: Mapping[str, Any]) -> dict[str, Any] | None:
     """How far a run is from the film, or from the scene as it was when nobody followed the film."""
-    against = read(its.folder / name / "done.json", {}).get("against") or {}
+    against = done.get("against") or {}
     return against.get("real") or against.get("original")
 
 

@@ -102,7 +102,7 @@ def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
 HERE = {"version": "1.0", "libraries": "ready", "language": "en"}
 ELSEWHERE = {
     "scene": "", "engine": {"name": "SuperDex", "version": "1.0"}, "price": {"usd": 0.02, "at_most_usd": 0.033, "minutes": 16}, "at_once": 2,
-    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "drift": None, "engine_changed": True,
+    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "engine_changed": True,
     "luck": {"way": 0.001, "rest": 0.002}, "luck_to_come": False, "measured_from": "video", "knobs": [FRICTION], "kept": [],
 }  # fmt: skip
 # The run that a made-up answer names is nowhere, so it cannot be shown

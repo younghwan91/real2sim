@@ -29,8 +29,6 @@ def compute(runs: str, scene: str, name: str, original: str) -> None:
     case, unchanged = case_of(its, name), not read(its.folder / name / "asked.json")["changes"]
     run, why = _roll(its.engine_name, dataclasses.replace(case, room={}) if unchanged else case)
     said = {"state": "failed", "why": why} if run is None else _said(its, name, original, case, run)
-    if run is not None and name == original:
-        said["drift"] = its.ruler.apart(run, case, Rollout.load(its.parts["rollout"]))
     seconds = time.perf_counter() - begin
     took(its, seconds)
     write(its.folder / name / "done.json", said | {"seconds": round(seconds, 3)})
