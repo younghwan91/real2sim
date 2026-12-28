@@ -321,21 +321,23 @@ class Found:
 
 
 def search(
-    picture: Picture, lines: Lines, reach: float, *, smear: float | np.ndarray = 0.0, least: float = 0.004
-) -> Found:
+    picture: Picture, lines: Lines, reach: float, *, smear: float | np.ndarray = 0.0, least: float = 0.004,
+    beside: float = 1.0
+) -> Found:  # fmt: skip
     """The strongest change of colour within `reach` px on both sides of each sample; on an outline one that changes the
     hue comes first, see `HUE`.
 
     First every edge learns which change of colour it makes, from all its samples; then each sample looks for that
     change. Blur moves a curved line towards the centre of its curvature; that much is added again. `smear` (px across the
     line) is the motion blur to expect: the place found is its middle. `least`: a change below this many units of linear
-    light per px is no line.
+    light per px is no line. `beside`: so many px to both sides of a line the hues are compared. Next to black that has to be
+    beyond the blur: a colour that fades into it keeps its hue until it is nearly dark, and the line would be found outside.
     """
     n, step = len(lines), 0.5 / picture.scale
     if not n:
         return Found(np.zeros(0), np.zeros(0), np.zeros((0, 3)))
     smear = np.broadcast_to(np.maximum(smear, 2 * step), n)
-    beside = np.maximum(1.0, smear / 2)  # px from the line, where the colours of both sides are pure
+    beside = np.maximum(beside, smear / 2)  # px from the line, where the colours of both sides are pure
     far = reach + beside.max() + 2 * step
     o = np.arange(-np.ceil(far / step), np.ceil(far / step) + 1) * step
     profile = picture.at(lines.pixel[:, None] + o[None, :, None] * lines.normal[:, None]).astype(np.float64)

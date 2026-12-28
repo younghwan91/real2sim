@@ -1,0 +1,64 @@
+name: whole runs
+# Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
+# CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
+#   git push origin HEAD:whole/all && gh run watch
+# whole/pillow, or whole/pillow-2, runs only the recipe with that word in its name. A branch that is pushed again goes on from what its last run
+# has finished; a new one begins with an empty store.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["whole/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      recipes: ${{ steps.which.outputs.recipes }}
+    steps:
+      - id: which
+        run: |
+          all="synthetic mock-pillow domino-cpu" word=${GITHUB_REF_NAME#whole/}
+          mine=$(tr ' ' '\n' <<< "$all" | grep -- "${word%%-*}" || tr ' ' '\n' <<< "$all")
+          echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
+
+  whole:
+    needs: which
+    runs-on: ubuntu-latest
+    timeout-minutes: 350 # GitHub ends a job after 360
+    env:
+      R2S_STORE: ${{ github.workspace }}/.cache/store
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(needs.which.outputs.recipes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ready
+        with:
+          blender: true
+          superdex: ${{ matrix.recipe == 'mock-pillow' }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.R2S_STORE }}
+          key: store-${{ matrix.recipe }}-${{ github.run_id }}
+          restore-keys: store-${{ matrix.recipe }}-
+      - run: uv run r2s run ${{ matrix.recipe }} --local --set 'frames.pick=$sheet'
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.R2S_STORE }}
+          key: store-${{ matrix.recipe }}-${{ github.run_id }}
+      - if: always()
+        run: uv run r2s show "$(ls runs)"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.recipe }}
+          path: runs
+          retention-days: 5

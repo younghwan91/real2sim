@@ -17,6 +17,7 @@ from .film import Form
 from .shot import Picture, Rules, Shot, Shutter, settle
 
 LINEAR = geom.srgb_to_linear(np.arange(256) / 255).astype(np.float32)
+EDGE = 3  # px; a mask that comes this near to the edge of the picture goes over it
 
 
 @dataclass
@@ -106,6 +107,15 @@ class Scene:
     def mask(self, i: str, f: int) -> np.ndarray:
         (y, x), (h, w) = self.corner, self.frames.shape[1:3]
         return np.unpackbits(self.bits[i][f, y : y + h], axis=-1, count=x + w)[:, x:].astype(bool)
+
+    def gone(self, i: str) -> int:
+        """The first frame in which body `i` is out of the picture: its last mask before that lies at the edge. The number of frames
+        when it stays, or when nobody knows where it went."""
+        shown = np.flatnonzero(self.bits[i].any((1, 2)))
+        if not len(shown):
+            return len(self.frames)
+        last = np.unpackbits(self.bits[i][shown[-1]], axis=-1, count=self.camera.size[0])
+        return int(shown[-1]) + 1 if last.sum() > last[EDGE:-EDGE, EDGE:-EDGE].sum() else len(self.frames)
 
     def uncovered(self) -> tuple[np.ndarray, np.ndarray]:
         """Pixels that show the background, twice (F, h, w/8), packed: those that nothing that moves comes near to, neither

@@ -44,6 +44,7 @@ STEPS = {
         "fps": 30.0,
         "frames": None,  # None: until the scene is at rest
         "samples": 8,
+        "sun": None,  # [azimuth, height] in degrees, see `scenes.lit_from`; None: as `seed` has it, with shadows that hide behind the things
         "look": {},  # fields of the camera profile that differ from `generate.LOOK`
     },
     runtime=Runtime(cpu=2),
@@ -70,6 +71,7 @@ def film(job: Job) -> None:
         "fps": 30.0,
         "frames": None,  # None: all of the kept run, 4.4 s
         "samples": 8,
+        "sun": None,  # as for `synth.film`
         "look": {"shutter_s": 0.011, "readout_s": 0.0},  # fields of the camera profile that differ from `generate.LOOK`
     },
     runtime=Runtime(image="synth", cpu=2),
@@ -117,7 +119,13 @@ def fit(job: Job) -> None:
     inputs={"rollout": Rollout, "camera": Camera, "assets": Assets},
     optional=("assets",),
     outputs={"frames": Frames},
-    params={"scene": "domino", "seed": 0, "samples": 8, "look": {}},  # as given to `synth.film` or `synth.pillow`
+    params={
+        "scene": "domino",
+        "seed": 0,
+        "samples": 8,
+        "sun": None,
+        "look": {},
+    },  # as given to `synth.film` or `synth.pillow`
     runtime=Runtime(image="synth", cpu=2),
 )
 def draw(job: Job) -> None:
@@ -134,10 +142,12 @@ def draw(job: Job) -> None:
         if (assets := job.load("assets")) is None:
             raise Refused("no_assets", "the pillow is drawn with the shapes of `assets`: name them")
         look = dataclasses.replace(LOOK, **p["look"])
-        bending.draw(rollout, camera, assets, job.scratch / "film", look=look, samples=p["samples"], seed=p["seed"])
+        bending.draw(
+            rollout, camera, assets, job.scratch / "film", look=look, **{k: p[k] for k in ("samples", "seed", "sun")}
+        )
         (job.scratch / "film" / "frames").rename(job.outputs["frames"])
         return
-    stage = scenes.build(p["scene"], p["seed"], 0)
+    stage = scenes.build(p["scene"], p["seed"], 0, p["sun"])
 
     def motion(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         poses = [rollout.at(b.id, t) for b in stage.bodies]

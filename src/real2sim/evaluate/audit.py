@@ -158,7 +158,8 @@ def stands_by_itself(
 
 
 def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, frames: tuple[int, int]) -> Finding:
-    """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show."""
+    """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show. When
+    three sigmas of what they show are more than the limit, they cannot tell, unless it is off by more than both."""
     if not scene.driver_t:
         return Finding(True, "nothing drives this scene")
     first, last = clock[frames[0]], clock[frames[1]]
@@ -174,14 +175,23 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
         if poses is not None and body in poses.pos:
             rows = np.isfinite(poses.pos[body]).all(1) & (poses.frames >= frames[0]) & (poses.frames <= frames[1])
             if rows.sum() >= 5:
-                turned = _turning(poses.t[rows], poses.quat[body][rows], poses.info[body][rows], t[inside])
-                off = float(np.degrees(geom.quat_angle(turned, quat[inside]).max()))
-                numbers[f"{body}/off_refit_deg"] = off
-    bends = [v for name, v in numbers.items() if "/bends_" in name]
-    off = [v for name, v in numbers.items() if name.endswith("/off_refit_deg")]
-    said = f"every sample is within {max(bends):.2g} mm and deg of one constant motion"
-    said += f", and within {max(off):.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}" if off else ""
-    return Finding(max(bends) <= 0.1 and max(off, default=0) <= DRIVER_DEG, said, numbers)
+                doubt = _doubt(poses.info[body][rows], poses.t[rows], t, pos, quat)
+                turned, sigma = _turning(poses.t[rows], poses.quat[body][rows], doubt, t[inside])
+                off = np.degrees(geom.quat_angle(turned, quat[inside]))
+                numbers |= {
+                    f"{body}/off_refit_deg": float(off.max()),
+                    f"{body}/refit_sigma_deg": float(np.degrees(sigma.max())),
+                }
+    bends, off, sigma = (
+        max((v for name, v in numbers.items() if part in name), default=0.0)
+        for part in ("/bends_", "/off_refit_", "/refit_sigma_")
+    )
+    said = f"every sample is within {bends:.2g} mm and deg of one constant motion"
+    if off:
+        said += f", and within {off:.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}"
+    if bends <= 0.1 and 3 * sigma > DRIVER_DEG and off <= DRIVER_DEG + 3 * sigma:
+        return Finding(None, f"{said}, which is known to {3 * sigma:.2g} deg: too little to tell {DRIVER_DEG}", numbers)
+    return Finding(bends <= 0.1 and off <= DRIVER_DEG, said, numbers)
 
 
 def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -196,25 +206,31 @@ def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarr
     return path @ found, geom.quat_mul(turned, quat[middle])
 
 
-def _turning(t: np.ndarray, quat: np.ndarray, info: np.ndarray, at: np.ndarray) -> np.ndarray:
-    """Orientations at the times `at` of the constant turning through noisy ones: a line through their rotation vectors, in
-    which poses far off the line count little."""
+def _doubt(info: np.ndarray, at: np.ndarray, t: np.ndarray, pos: np.ndarray, quat: np.ndarray) -> np.ndarray:
+    """(N,) rad: how well each picture tells the turn along the driver's own series `t`, `pos`, `quat`. All six numbers of a pose leave
+    much more open: nobody can tell the yaw of a thin stick from its pitch, but its axis is fixed."""
+    k = np.clip(np.searchsorted(t, at), 1, len(t) - 2)
+    turn = geom.quat_to_rotvec(geom.quat_mul(quat[k + 1], geom.quat_conj(quat[k - 1])))
+    way = np.concatenate([pos[k + 1] - pos[k - 1], turn], 1) / np.maximum(np.linalg.norm(turn, axis=1), 1e-9)[:, None]
+    return 1 / np.sqrt(np.maximum(np.einsum("ni,nij,nj->n", way, info, way), 1e-9))
+
+
+def _turning(t: np.ndarray, quat: np.ndarray, doubt: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Orientations at the times `at` of the constant turning through noisy ones, and the sigma of each in rad: a line through their
+    rotation vectors, in which poses far off it count little. Each is known to its `doubt` or to the scatter of all, whichever is
+    worse: neighbouring frames err together, so they agree with each other better than with the truth."""
     middle, tau = quat[len(quat) // 2], t - t[len(t) // 2]
-    spread = np.linalg.inv(info + np.diag([1e-6] * 3 + [1e-4] * 3))[:, 3:, 3:]
-    trust = np.linalg.inv(spread)
     line = np.stack([np.ones_like(tau), tau], -1)  # the turn at `middle`, and per second
+    away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
+    weight = np.ones(len(t))
     for _ in range(10):
-        away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
-        weight = trust
-        for _ in range(5):
-            normal = np.einsum("na,nb,nij->aibj", line, line, weight).reshape(6, 6)
-            turn, speed = np.linalg.solve(normal, np.einsum("na,nij,nj->ai", line, weight, away).reshape(6)).reshape(
-                2, 3
-            )
-            off = away - turn - tau[:, None] * speed
-            weight = trust / (1 + np.einsum("ni,nij,nj->n", off, trust, off) / 9)[:, None, None]
-        middle = geom.quat_mul(geom.rotvec_to_quat(turn), middle)
-    return geom.quat_mul(geom.rotvec_to_quat((at - t[len(t) // 2])[:, None] * speed), middle)
+        found = np.linalg.solve(line.T * weight @ line, line.T * weight @ away)
+        off = np.linalg.norm(away - line @ found, axis=1)
+        spread = np.maximum(1.5 * np.median(off) + 1e-6, doubt)
+        weight = 1 / (1 + (off / (3 * spread)) ** 2) / spread**2
+    ahead = np.stack([np.ones_like(at), at - t[len(t) // 2]], -1)
+    sigma = np.sqrt(np.einsum("na,ab,nb->n", ahead, np.linalg.inv(line.T * weight @ line), ahead))
+    return geom.quat_mul(geom.rotvec_to_quat(ahead @ found), middle), sigma
 
 
 # --- the numbers -----------------------------------------------------------------------------------
@@ -436,14 +452,16 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
             short = max((shown.min(0) - solid.min(0)).max(), (solid.max(0) - shown.max(0)).max())
             wide = max((solid.min(0) - shown.min(0)).max(), (shown.max(0) - solid.max(0)).max())
             numbers[f"{body}/drawn_beyond_mm"] = 1e3 * float(max(wide, 0))
-            # What drives may wear more than what touches, like the tape on the stick, but not where it touches. What falls may not.
-            off = max(short, wide if ours.role == "dynamic" else 0.0)
-            if off > DRAWN * np.ptp(solid, axis=0).max():
+            # What drives may wear more than what touches, like the tape on the stick, and hide an end below it, but not where it
+            # touches. What stands still may wear more, too. What falls may not.
+            if ours.role == "driver":
+                for other, gap in _where_it_touches(body, look, assets, rollout).items():
+                    numbers[f"{body}/drawn_from_{other}_mm"] = 1e3 * gap
+                    if abs(gap) > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[other])), axis=0).max():
+                        side = "inside" if gap < 0 else "away from"
+                        names.append(f"drawn {1e3 * abs(gap):.1f} mm {side} {other} when they first touch")
+            elif (off := max(short, wide if ours.role == "dynamic" else 0.0)) > DRAWN * np.ptp(solid, axis=0).max():
                 names.append(f"drawn {1e3 * off:.1f} mm beside its simulated shape")
-            if ours.role == "driver" and (deep := _drawn_into(body, look, assets, rollout)):
-                numbers[f"{body}/drawn_into_mm"] = 1e3 * deep[1]
-                if deep[1] > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[deep[0]])), axis=0).max():
-                    names.append(f"drawn {1e3 * deep[1]:.1f} mm inside {deep[0]} when they first touch")
         if names:
             wrong.append(f"{body} ({', '.join(names)})")
     said = (
@@ -454,26 +472,24 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
     return Finding(not wrong, said, numbers)
 
 
-def _drawn_into(driver: str, look: mesh.Mesh, assets: Assets, rollout: Rollout) -> tuple[str, float] | None:
-    """The first dynamic thing that the driver touches, and how deep (m) the drawn driver is inside it at that moment."""
-    roles = {a.id: a.role for a in assets.items}
+def _where_it_touches(driver: str, look: mesh.Mesh, assets: Assets, rollout: Rollout) -> dict[str, float]:
+    """For every dynamic body that the driver touches how far away the drawn driver is when they first touch, m; negative: how deep
+    inside."""
+    roles = {a.id: a.role for a in assets.items if a.collision}
     pairs = [(c["t"], c["b"] if c["a"] == driver else c["a"]) for c in rollout.contacts if driver in (c["a"], c["b"])]
-    touched = min(((t, other) for t, other in pairs if roles.get(other) == "dynamic"), default=None)
-    if touched is None:
-        return None
-    t, other = touched
-    (pos, quat), (its_pos, its_quat) = (rollout.at(i, np.array([t])) for i in (driver, other))
-    ends = look.vertices[
-        np.unique(np.sort(np.concatenate([look.faces[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1), axis=0)
-    ]
-    steps = (
-        np.ceil(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1) / 1e-3).astype(int) + 1
-    )  # a point for every mm of an edge
+    sides = np.sort(np.concatenate([look.faces[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+    ends = look.vertices[np.unique(sides, axis=0)]
+    steps = np.ceil(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1) / 1e-3).astype(int) + 1  # a point per mm of an edge
     along = np.concatenate([np.linspace(0, 1, n) for n in steps])[:, None]
     points = np.repeat(ends[:, 0], steps, 0) * (1 - along) + np.repeat(ends[:, 1], steps, 0) * along
-    there = (points @ geom.quat_to_mat(quat[0]).T + pos[0] - its_pos[0]) @ geom.quat_to_mat(its_quat[0])
-    walls = [ConvexHull(piece).equations for piece in see.solids(assets, assets.get(other))]
-    return other, max(0.0, max(float(-(there @ w[:, :3].T + w[:, 3]).max(1).min()) for w in walls))
+    out = {}
+    for t, other in pairs:
+        if roles.get(other) == "dynamic":
+            (pos, quat), (its_pos, its_quat) = (rollout.at(i, np.array([t])) for i in (driver, other))
+            there = (points @ geom.quat_to_mat(quat[0]).T + pos[0] - its_pos[0]) @ geom.quat_to_mat(its_quat[0])
+            walls = [ConvexHull(piece).equations for piece in see.solids(assets, assets.get(other))]
+            out[other] = min(float((there @ w[:, :3].T + w[:, 3]).max(1).min()) for w in walls)
+    return out
 
 
 def _hash(assets: Assets, name: str) -> str:

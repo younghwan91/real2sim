@@ -109,12 +109,13 @@ def from_poses(poses: Poses, thing: str, top: Lid) -> Turn:
 
 def carried(
     film: Film, turn: Turn, poses: Poses, thing: str, points: np.ndarray
-) -> tuple[float, np.ndarray, np.ndarray]:
+) -> tuple[float, np.ndarray, dict[int, float]]:
     """Angle about the vertical and shift (3,) from the turning frame into the asset frame that, moved by `poses`, draw `points` (N, 3)
-    closest to where the turn has them in the pictures; and (F,) the RMS distance in px of the camera's grid that remains.
-    The poses decide where the thing is drawn, the turn only how it looks. The height is not fitted: the thing lies on the disc."""
-    seen = film.pixels(turn.world(points, film.t[:, None]))[0]
-    pos, quat = (np.stack(v) for v in zip(*(poses.at(thing, float(t)) for t in film.t)))
+    closest to where the turn has them in the pictures; and for each frame of the film with a pose the RMS distance in px of the
+    camera's grid that remains. The poses decide where the thing is drawn, the turn only how it looks. The height is not fitted: the
+    thing lies on the disc."""
+    film = film.part(np.isfinite(poses.at(thing, film.t)[0]).all(1))
+    seen, (pos, quat) = film.pixels(turn.world(points, film.t[:, None]))[0], poses.at(thing, film.t)
     turns = np.stack([geom.quat_to_mat(q) for q in quat])
     above = float(np.mean(turn.z - pos[:, 2]))
 
@@ -130,7 +131,8 @@ def carried(
     p = least_squares(
         lambda q: np.nan_to_num(off(q)).ravel(), p, x_scale=[1e-2, 1e-3, 1e-3], loss="soft_l1", f_scale=3.0
     ).x
-    return float(p[0]), np.r_[p[1:], above], np.sqrt(np.nanmean((off(p) ** 2).sum(-1), axis=1))
+    left = np.sqrt(np.nanmean((off(p) ** 2).sum(-1), axis=1))
+    return float(p[0]), np.r_[p[1:], above], dict(zip(film.frames.tolist(), left.tolist()))
 
 
 def rotated(points: np.ndarray, angle: float) -> np.ndarray:

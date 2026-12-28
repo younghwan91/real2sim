@@ -1,4 +1,5 @@
-"""The driver: a straight square stick with a tapered end that turns about a fixed vertical axis at a constant rate.
+"""The driver: a straight square stick that turns about a fixed vertical axis at a constant rate. It has a point, or it is cut off
+square; which of both somebody has to say, because on a line of the table behind it a point is found that is not there.
 
 Its motion is two numbers per take, the angle at the first frame and the rate, fitted on the frames before it touches
 anything and carried on from there. Its form is shared by all takes: where the axis stands, how high and how steep the
@@ -25,6 +26,9 @@ from .disc import Disc
 from .fit import LINE_SIGMA, Picture, Solid, convex, draw, search, slopes, weights
 
 TIP = 0.3  # thickness of the blunt end of the taper, as a share of the stick's thickness
+POINT = 0.012  # m, the length of the taper with which the fit begins
+SQUARE = 0.0002  # m, that of a stick which is cut off square; it stays
+END = 0.001  # m from the tip, within which the edges are those of the end: of the point, or of the whole square
 FORM = 9  # numbers of a `Form`; behind them come the angle and the rate of each group
 END_SIGMA = 0.5  # px; how far the end of the stick lies off its true place in one frame
 END_REACH = (
@@ -224,11 +228,11 @@ def guesses(seen: list[Sight], camera: Camera, expected: np.ndarray, sigma: np.n
 
 def turning(
     seen: list[Sight], camera: Camera, lies_on: Disc | None = None, known: Form | None = None, readout_s: float = 0.0,
-    start: np.ndarray | None = None
+    start: np.ndarray | None = None, taper: float = POINT
 ) -> Turning:  # fmt: skip
     """Fit the stick on its edges. Give the disc it lies on, or `known`, its form from another take: then only angle and
     rate are free. `readout_s`: rolling shutter from the first to the last row; its tip moves up to 2 px in that time.
-    `start`: `Turning.numbers` of an earlier fit."""
+    `start`: `Turning.numbers` of an earlier fit. `taper`: POINT or SQUARE."""
     bars = [sum(np.isfinite(s.ends).all() for s in seen if s.group == g) for g in (0, 1)]
     if bars[0] < 5:
         raise Refused("driver_not_found", f"the turning stick shows in only {bars[0]} frames before the contact")
@@ -241,7 +245,7 @@ def turning(
         few = [s for g in (0, 1) for s in [s for s in seen if s.group == g][::4]]
 
         def tried(start: np.ndarray) -> Turning:
-            return _refined(few, camera, start, known, lies_on, readout_s, (3.0, 1.5))
+            return _refined(few, camera, start, known, lies_on, readout_s, (3.0, 1.5), taper)
 
         best = max(map(tried, guesses(seen, camera, expected, sigma)), key=_lock)
         line = best.form.wide / 2 / (0.7 * best.form.tip)  # rad, about from one line of the stick to the next
@@ -266,20 +270,22 @@ def _lock(found: Turning) -> float:
     return found.coverage - 0.2 * found.rms_px
 
 
-def first_numbers(seen: list[Sight], guess: np.ndarray, camera: Camera) -> np.ndarray:
+def first_numbers(seen: list[Sight], guess: np.ndarray, camera: Camera, taper: float) -> np.ndarray:
     """Form and motion from one of `guesses`."""
-    form = Form(*guess[:5], wide=0.004, high=0.003, tip=_length(seen, guess, camera), taper=0.012)
+    form = Form(*guess[:5], wide=0.004, high=0.003, tip=_length(seen, guess, camera), taper=taper)
     return np.r_[[getattr(form, k) for k in Form.__dataclass_fields__], guess[5:]]
 
 
-def _refined(seen, camera, start, known, lies_on, readout_s, reaches) -> Turning:
+def _refined(seen, camera, start, known, lies_on, readout_s, reaches, taper=POINT) -> Turning:
     """The stick on its edges, from one guess (7 or 9 numbers) or from all numbers of a form and its motion."""
     if known is not None:
         motion = start[5:] if len(start) < FORM + 2 else start[FORM:]
         values = np.r_[[getattr(known, k) for k in Form.__dataclass_fields__], motion]
     else:
-        values = first_numbers(seen, start, camera) if len(start) < FORM + 2 else start.copy()
+        values = first_numbers(seen, start, camera, taper) if len(start) < FORM + 2 else start.copy()
     free = np.arange(len(values)) if known is None else np.arange(FORM, len(values))
+    if values[FORM - 1] == SQUARE:
+        free = free[free != FORM - 1]
     anchor = values.copy()
     anchor[[3, 4]] = 0
 
@@ -336,8 +342,8 @@ def steady(seen: list[Sight], values: np.ndarray) -> tuple[np.ndarray, np.ndarra
 
 
 def changed(values: np.ndarray, step: np.ndarray) -> np.ndarray:
-    values = values + step
-    values[5:FORM] = np.clip(values[5:FORM], [0.001, 0.001, 0.03, 0.002], [0.02, 0.02, 0.5, 0.05])
+    taper, values = values[FORM - 1], values + step
+    values[5:FORM] = np.clip(values[5:FORM], [0.001, 0.001, 0.03, min(taper, 0.002)], [0.02, 0.02, 0.5, 0.05])
     return values
 
 
@@ -357,7 +363,7 @@ def equations(
     tilted = geom.quat_to_mat(tilt)
     form = Form(*values[:FORM])
     solid = convex(form.points())
-    at_end = (solid.corners[solid.edges][..., 0] > form.tip - 1e-6).all(1)
+    at_end = (solid.corners[solid.edges][..., 0] > form.tip - END).all(1)
     end = Solid(solid.corners, solid.edges[at_end], solid.normals[at_end])
     unknown = count + 2 + (6 if by_camera else 0)
     H, g, offsets, looked = np.zeros((unknown, unknown)), np.zeros(unknown), [np.zeros(0)], 0
@@ -379,7 +385,8 @@ def equations(
                 lines = lines[~lines.crease]
             if not len(lines):
                 continue
-            found = search(s.photo, lines, reach * (END_REACH if part is end else 1))
+            far = reach * (END_REACH if part is end else 1)
+            found = search(s.photo, lines, far, beside=max(1.0, 2 * s.photo.spread))  # what it lies on is black
             w = weights(lines, found, line_sigma=END_SIGMA if part is end else LINE_SIGMA)
             world = lines.local @ geom.quat_to_mat(quat).T + pos
             grad = slopes(camera, world, lines.normal)
