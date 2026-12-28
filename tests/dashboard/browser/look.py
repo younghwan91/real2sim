@@ -107,17 +107,23 @@ def _unreadable(page: Page, screens: int) -> list[str]:
         ground = np.asarray(Image.open(io.BytesIO(page.screenshot(animations="disabled"))).convert("RGB"))
         page.evaluate("() => void document.adoptedStyleSheets.pop()")
         for text in texts:
-            contrast, needs = _contrast(text, ground), READS_LARGE if text["large"] else READS
+            if not (under := _under(text, ground)).size:
+                continue  # beyond the edge of a page that scrolls sideways, which is said elsewhere
+            contrast, needs = _contrast(text, under), READS_LARGE if text["large"] else READS
             if contrast < needs - 0.01:
                 found.setdefault(text["of"], f"contrast {contrast:.2f} : 1 instead of {needs}: {text['of']}")
     page.evaluate("scrollTo(0, 0)")
     return list(found.values())
 
 
-def _contrast(text: dict[str, Any], ground: np.ndarray) -> float:
+def _under(text: dict[str, Any], ground: np.ndarray) -> np.ndarray:
+    """(N, 3) colours of the pixels behind a line of text."""
     left, top = max(0, int(text["x"])), max(0, int(text["y"]))
     right, bottom = int(text["x"] + text["width"]) + 1, int(text["y"] + text["height"]) + 1
-    under = ground[top:bottom, left:right].reshape(-1, 3) / 255
+    return ground[top:bottom, left:right].reshape(-1, 3) / 255
+
+
+def _contrast(text: dict[str, Any], under: np.ndarray) -> float:
     *ink, alpha = _color(text["color"])
     alpha *= text["opacity"]
     drawn = np.array(ink) * alpha + under * (1 - alpha)

@@ -343,6 +343,24 @@ main {
   box-shadow: 0 var(--hair) var(--bold) var(--shade);
 }
 
+@media (width < 720px) {
+  .segmented {
+    max-width: 100%;
+  }
+
+  .segmented > * {
+    flex: 1 1 auto;
+  }
+
+  .segmented span {
+    padding: 0 var(--s-3);
+  }
+
+  .segmented .icon {
+    display: none;
+  }
+}
+
 .segmented input,
 .chips input {
   position: absolute;

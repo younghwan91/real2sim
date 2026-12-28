@@ -54,7 +54,7 @@ function Gallery() {
     <header class="top">
       <h1>${both("Parts", "부품")}</h1>
       <div class="acts">
-        <${Button} kind="quiet" onPress=${() => (language.value = language.value === "ko" ? "en" : "ko")}>${both("한국어", "English")}<//>
+        <${Button} kind="quiet" lang=${both("ko", "en")} onPress=${() => (language.value = /** @type {any} */ (both("ko", "en")))}>${both("한국어", "English")}<//>
         <${Button} kind="quiet" icon="moon" label=${both("Dark", "어둡게")} onPress=${() => (theme.value = theme.value === "dark" ? "light" : "dark")} />
       </div>
     </header>
@@ -81,7 +81,7 @@ function Gallery() {
           { to: "?a", say: both("Compare", "비교"), here: true }, { to: "?b", say: both("Move", "움직이기"), here: false }, { to: "?c", say: both("Try out", "실험"), here: false },
         ]} />
         <${Segmented} label=${both("Pictures", "화면")} value=${look} onChange=${setLook} options=${[
-          { value: "wipe", say: both("One over the other", "겹쳐서"), icon: "wipe" }, { value: "beside", say: both("Beside", "나란히"), icon: "beside" }, { value: "difference", say: both("Difference", "차이"), icon: "difference" },
+          { value: "wipe", say: both("Overlaid", "겹쳐서"), icon: "wipe" }, { value: "beside", say: both("Side by side", "나란히"), icon: "beside" }, { value: "difference", say: both("Difference", "차이"), icon: "difference" },
         ]} />
         <${Chips} label=${both("What to change", "무엇을 바꿀까요?")} value=${what} onChange=${setWhat} options=${[
           { value: "friction", say: both("How slippery", "미끄러움") }, { value: "mass", say: both("Weight", "무게") }, { value: "gap", say: both("Gap", "간격") }, { value: "speed", say: both("Speed of the stick", "막대 빠르기") },
