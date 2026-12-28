@@ -32,6 +32,9 @@ use = false
 [steps.frames]
 use = false
 
+[steps.steel]
+use = false
+
 [steps.compare]
 use = false
 
