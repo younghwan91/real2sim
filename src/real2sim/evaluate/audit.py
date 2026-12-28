@@ -439,14 +439,16 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
             short = max((shown.min(0) - solid.min(0)).max(), (solid.max(0) - shown.max(0)).max())
             wide = max((solid.min(0) - shown.min(0)).max(), (shown.max(0) - solid.max(0)).max())
             numbers[f"{body}/drawn_beyond_mm"] = 1e3 * float(max(wide, 0))
-            # What drives may wear more than what touches, like the tape on the stick, but not where it touches. What falls may not.
-            off = max(short, wide if ours.role == "dynamic" else 0.0)
-            if off > DRAWN * np.ptp(solid, axis=0).max():
-                names.append(f"drawn {1e3 * off:.1f} mm beside its simulated shape")
-            if ours.role == "driver" and (deep := _drawn_into(body, look, assets, rollout)):
-                numbers[f"{body}/drawn_into_mm"] = 1e3 * deep[1]
-                if deep[1] > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[deep[0]])), axis=0).max():
-                    names.append(f"drawn {1e3 * deep[1]:.1f} mm inside {deep[0]} when they first touch")
+            # What drives may wear more than what touches, like the tape on the stick, and hide an end below it, but not where it
+            # touches. What falls may not.
+            if ours.role == "driver":
+                for other, gap in _where_it_touches(body, look, assets, rollout).items():
+                    numbers[f"{body}/drawn_from_{other}_mm"] = 1e3 * gap
+                    if abs(gap) > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[other])), axis=0).max():
+                        side = "inside" if gap < 0 else "away from"
+                        names.append(f"drawn {1e3 * abs(gap):.1f} mm {side} {other} when they first touch")
+            elif max(short, wide) > DRAWN * np.ptp(solid, axis=0).max():
+                names.append(f"drawn {1e3 * max(short, wide):.1f} mm beside its simulated shape")
         if names:
             wrong.append(f"{body} ({', '.join(names)})")
     said = (
@@ -457,26 +459,24 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
     return Finding(not wrong, said, numbers)
 
 
-def _drawn_into(driver: str, look: mesh.Mesh, assets: Assets, rollout: Rollout) -> tuple[str, float] | None:
-    """The first dynamic thing that the driver touches, and how deep (m) the drawn driver is inside it at that moment."""
-    roles = {a.id: a.role for a in assets.items}
+def _where_it_touches(driver: str, look: mesh.Mesh, assets: Assets, rollout: Rollout) -> dict[str, float]:
+    """For every dynamic body that the driver touches how far away the drawn driver is when they first touch, m; negative: how deep
+    inside."""
+    roles = {a.id: a.role for a in assets.items if a.collision}
     pairs = [(c["t"], c["b"] if c["a"] == driver else c["a"]) for c in rollout.contacts if driver in (c["a"], c["b"])]
-    touched = min(((t, other) for t, other in pairs if roles.get(other) == "dynamic"), default=None)
-    if touched is None:
-        return None
-    t, other = touched
-    (pos, quat), (its_pos, its_quat) = (rollout.at(i, np.array([t])) for i in (driver, other))
-    ends = look.vertices[
-        np.unique(np.sort(np.concatenate([look.faces[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1), axis=0)
-    ]
-    steps = (
-        np.ceil(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1) / 1e-3).astype(int) + 1
-    )  # a point for every mm of an edge
+    sides = np.sort(np.concatenate([look.faces[:, k] for k in ([0, 1], [1, 2], [2, 0])]), 1)
+    ends = look.vertices[np.unique(sides, axis=0)]
+    steps = np.ceil(np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1) / 1e-3).astype(int) + 1  # a point per mm of an edge
     along = np.concatenate([np.linspace(0, 1, n) for n in steps])[:, None]
     points = np.repeat(ends[:, 0], steps, 0) * (1 - along) + np.repeat(ends[:, 1], steps, 0) * along
-    there = (points @ geom.quat_to_mat(quat[0]).T + pos[0] - its_pos[0]) @ geom.quat_to_mat(its_quat[0])
-    walls = [ConvexHull(piece).equations for piece in see.solids(assets, assets.get(other))]
-    return other, max(0.0, max(float(-(there @ w[:, :3].T + w[:, 3]).max(1).min()) for w in walls))
+    out = {}
+    for t, other in pairs:
+        if roles.get(other) == "dynamic":
+            (pos, quat), (its_pos, its_quat) = (rollout.at(i, np.array([t])) for i in (driver, other))
+            there = (points @ geom.quat_to_mat(quat[0]).T + pos[0] - its_pos[0]) @ geom.quat_to_mat(its_quat[0])
+            walls = [ConvexHull(piece).equations for piece in see.solids(assets, assets.get(other))]
+            out[other] = min(float((there @ w[:, :3].T + w[:, 3]).max(1).min()) for w in walls)
+    return out
 
 
 def _hash(assets: Assets, name: str) -> str:

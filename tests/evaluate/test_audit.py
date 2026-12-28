@@ -347,12 +347,17 @@ def test_things_drawn_elsewhere_than_simulated_are_refused(check: Check, truth_d
 
         return change
 
-    def longer(assets: Assets) -> None:
-        """8 mm more at the end that touches; the rest stays. Tape elsewhere on the stick would be allowed."""
-        file = assets.visual_path("stick")
-        stick = mesh.read_obj(file)
-        stick.vertices[stick.vertices[:, 0] > 0.9 * stick.vertices[:, 0].max(), 0] += 0.008
-        mesh.write_obj(file, stick)
+    def ending(side: int, by: float) -> Callable[[Assets], None]:
+        """The stick with one end elsewhere, the one that touches (1) or the one on the turntable (-1); the rest stays."""
+
+        def change(assets: Assets) -> None:
+            file = assets.visual_path("stick")
+            stick = mesh.read_obj(file)
+            along = side * stick.vertices[:, 0]
+            stick.vertices[along > 0.9 * along.max(), 0] += side * by
+            mesh.write_obj(file, stick)
+
+        return change
 
     def heavier(assets: Assets) -> None:
         assets.items[0] = replace(assets.items[0], volume=2 * assets.items[0].volume)
@@ -363,14 +368,17 @@ def test_things_drawn_elsewhere_than_simulated_are_refused(check: Check, truth_d
         assets.items = [a for a in assets.items if a.role != "background"]
 
     assert check(dressed=dressed("painted", painted)).metrics["green/drawn_beyond_mm"] < 0.1
+    assert check(dressed=dressed("hidden", ending(-1, -0.015)))  # an end under tape, which touches nothing
     with pytest.raises(Refused, match=r"things: changed: purple \(volume\)"):
         check(dressed=dressed("heavier", heavier))
     with pytest.raises(Refused, match=r"things: changed: green \(drawn 5.0 mm beside its simulated shape\)"):
         check(dressed=dressed("moved", moved("green", [0.005, 0, 0])))
-    with pytest.raises(Refused, match=r"things: changed: stick \(drawn 11.0 mm beside its simulated shape\)"):
+    with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm away from purple when they first touch\)"):
         check(dressed=dressed("stick", moved("stick", [-0.011, 0, 0])))
+    with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm away from purple when they first touch\)"):
+        check(dressed=dressed("shorter", ending(1, -0.008)))
     with pytest.raises(Refused, match=r"things: changed: stick \(drawn .* mm inside purple when they first touch\)"):
-        check(dressed=dressed("longer", longer))
+        check(dressed=dressed("longer", ending(1, 0.008)))
 
 
 def test_a_hull_that_the_dress_wrote_over_is_refused(truth_stack_push: Truth, tmp_path: Path) -> None:
