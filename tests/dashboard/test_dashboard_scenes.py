@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import made_up_run
@@ -203,6 +204,16 @@ def test_the_moments_are_those_of_the_simulation(page: TestClient) -> None:
     assert [moment["id"] for moment in moments] == ["touches", "first_falls", "last_falls", "rests"]
     assert [moment["t"] for moment in moments] == sorted(moment["t"] for moment in moments)
     assert moments[0]["t"] == pytest.approx(0.30, abs=0.03) and set(moments[0]["say"]) == {"en", "ko"}
+
+
+def test_that_something_moves_from_the_start_is_no_moment(
+    page: TestClient, runs: Path, synth: Callable[..., Truth]
+) -> None:
+    made_up_run.make(
+        runs.parent, synth("slide_bounce", size=(384, 216), views=("right",)), "bounce-20261228T020000.000Z"
+    )
+    moments = page.get("/api/scenes/bounce-20261228T020000.000Z").json()["moments"]
+    assert "rests" in {moment["id"] for moment in moments} and "moves" not in {moment["id"] for moment in moments}
 
 
 def test_the_facts_are_few_and_say_who_measured(page: TestClient) -> None:
