@@ -1,0 +1,50 @@
+# A box that slides to rest and a ball that is dropped beside it, on a clip whose truth is known: chains/things.toml from the video to the film.
+#
+#     r2s run synthetic-bounce
+#
+# `synth.film` makes the video and everything that is true about it; a stand-in hands the true masks on, and `against` says how far each step is
+# from the truth. With `--local` everything runs on this computer, which then needs Blender.
+
+extends = "chains/things.toml"
+
+objects = [
+  { id = "box", label = "wooden box", role = "dynamic", surface = "box", kind = "box", size_m = [0.050, 0.042, 0.029], size_sigma = 0.02 },
+  { id = "ball", label = "rubber ball", role = "dynamic", surface = "ball", kind = "sphere" },
+]
+
+[asks]
+sun = "[azimuth, height] in degrees from where the drawn scene is lit; the camera looks from 270"
+
+[facts] # the box slides from the first frame on, the ball is let go in it, and all lies still from 37 on
+exposure_s = 0.015
+readout_s = 0.030
+still = []
+rest = [37, 42]
+start = 0.0333 # the first frame that was read after the ball was let go
+support = "wood"
+event = [0, 36]
+sheet = [0, 3, 6, 9, 12, 16, 24, 41]
+credit = "Not a real video: a drawn film whose truth is known"
+sun = [298, 18] # from low at the side, so that the camera sees the shadows: they tell the lamps
+
+[steps.truth]
+use = "synth.film"
+params = { scene = "slide_bounce", sun = "$sun" }
+
+[steps.film]
+inputs = { clip = "truth" }
+
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
+
+[steps.light] # nothing lies still before the event; in frame 10 the ball is at the top of its bounce and the box nearly at rest
+params = { still = [[10, 11], "$rest"] }
+
+[steps.against]
+use = "synth.against"
+inputs = { true_masks = "truth", made_masks = "masks", true_camera = "truth", made_camera = "shapes", true_assets = "truth", made_assets = "shapes", true_poses = "truth", made_poses = "track", true_scene = "truth", made_scene = "scene", true_params = "truth", made_params = "fit.params", true_rollout = "truth", made_rollout = "roll", true_appearance = "truth", made_appearance = "plate", true_frames = "truth", made_frames = "frames" }
+params = { readout_s = "$readout_s" }
+
+[results]
+against = "against"

@@ -1,0 +1,26 @@
+# A ball that rolls into a cup, and a book in its way, on a clip whose truth is known.
+#
+#     r2s run synthetic-roll
+#
+# See synthetic-bounce.toml.
+
+extends = "synthetic-bounce.toml"
+
+objects = [
+  { id = "ball", label = "rubber ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.038], size_sigma = 0.02 },
+  { id = "cup", label = "plastic cup", role = "dynamic", surface = "cup", kind = "cup" },
+  { id = "book", label = "small book", role = "static", surface = "book", kind = "box" },
+]
+
+[facts] # the ball comes in from the left in frame 1, is all there in frame 4, touches the cup in frame 15 and stops in frame 71
+still = [0, 1]
+rest = [71, 72]
+start = 0.1333
+event = [4, 50]
+sheet = [4, 8, 12, 15, 18, 24, 40, 71]
+
+[steps.truth]
+params = { scene = "roll_into" }
+
+[steps.light]
+params = { still = ["$still", "$rest"] }

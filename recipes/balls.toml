@@ -1,0 +1,28 @@
+# Two tennis balls that roll out of two pipes, meet in the middle of a table and roll apart (Physics-IQ, CC BY 4.0).
+#
+#     r2s run balls              from the video to show.mp4, on Modal
+#
+# Take 1, centre camera, is the only video that anything is made from. The pipes belong to the background: nothing touches them any more once both
+# balls are out.
+
+extends = "chains/things.toml"
+
+objects = [
+  { id = "blue", label = "blue tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, prompt = { frame = 200, box = [152, 209, 232, 283] } },
+  { id = "yellow", label = "yellow tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, prompt = { frame = 200, box = [859, 88, 931, 160] } },
+]
+
+[inputs]
+clip = "../data/clips/physiq-balls-collide/full-videos/take-1/30FPS/0032_full-videos_30FPS_perspective-center_take-1_trimmed-balls-collide.mp4"
+
+[facts] # the balls come out in frames 78 and 79 and are both free from 84 on; they meet after frame 93, and all lies still from 188 on
+exposure_s = 0.0155 # read off the smear at the front and the back of both balls, good to a millisecond
+readout_s = 0.031 # the mode of this camera (Sony a6400, 4K at 30 pictures per second), and that of the domino
+focal_px = [1066, 40] # its lens at the wide end, 16 mm, with the crop of that mode; two more clips of the same set were measured within 3 % of it
+still = [0, 77]
+rest = [190, 240]
+start = 2.8
+support = "laminate" # seen by eye
+event = [84, 130]
+sheet = [84, 88, 92, 94, 98, 106, 124, 239]
+credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"

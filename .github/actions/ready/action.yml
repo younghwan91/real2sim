@@ -1,11 +1,14 @@
 name: ready
-description: The project on a runner, with ffmpeg, EGL and the small files that tests need; if asked, with Blender and SuperDex as well
+description: The project on a runner, with ffmpeg, EGL and the small files that tests need; if asked, with Blender, SuperDex and SAM 2.1 as well
 inputs:
   blender:
     description: Blender, the file and the place of src/real2sim/render/image.py
     default: "false"
   superdex:
     description: SuperDex with our two laws. Its library is kept between runs, as engine.yml keeps it
+    default: "false"
+  sam:
+    description: SAM 2.1 without a graphics card, the code and the weights of src/real2sim/segment/image.py
     default: "false"
 runs:
   using: composite
@@ -76,3 +79,17 @@ runs:
         uv pip install "superdex-physics==$(uv run python -c "from real2sim.engines.superdex import image as i; print(i.VERSION)")"
         cp keep/libmochi_physics.so "$(uv run python -c "import superdex.physics as s; print(s.__path__[0])")/_native/"
         uv run python -c "import superdex.physics"
+    - if: inputs.sam == 'true'
+      shell: bash
+      run: |
+        read -r commit url sum weights < <(uv run python -c "
+        from real2sim.segment import image as i
+        print(i.COMMIT, i.URL, i.SHA256, i.WEIGHTS)")
+        uv pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
+        uv pip install hydra-core==1.3.2 iopath==0.1.10 tqdm
+        sudo install -d -o "$USER" /opt/sam2
+        git clone --quiet --filter=blob:none --no-checkout https://github.com/facebookresearch/sam2 /opt/sam2
+        git -C /opt/sam2 checkout --quiet "$commit"
+        sed -i 's/torch.bfloat16/torch.float32/' /opt/sam2/sam2/sam2_video_predictor.py # a processor only emulates the short ones
+        curl -fsSL -o /tmp/weights.pt "$url" && echo "$sum  /tmp/weights.pt" | sha256sum -c - && sudo mv /tmp/weights.pt "$weights"
+        echo "PYTHONPATH=/opt/sam2" >> "$GITHUB_ENV"

@@ -1,6 +1,7 @@
 """SAM 2.1 as a tracker: one prompt per object, a score for every pixel of every frame.
 
-Runs in the image `segment`, which pins the code and the weights (both Apache-2.0). Objects are followed one by one,
+Runs in the image `segment`, which pins the code and the weights (both Apache-2.0), or without a graphics card where somebody
+has put both (`.github/actions/ready`): the same masks, a hundred times slower. Objects are followed one by one,
 from the frame of their prompt to both ends of the clip. What the image encoder makes of a frame is kept for all of
 them, and a frame in which nothing has changed around an object is not looked at again.
 """
@@ -42,11 +43,13 @@ def track(frames: np.ndarray, size: tuple[int, int], prompts: dict[str, list[Pro
     # The library reads its frames from files and keeps the features of one frame; both are done here instead.
     sam2_video_predictor.load_video_frames = lambda video_path, **_: (video_path, size[1], size[0])
     sam2_video_predictor.tqdm = lambda items, **_: items
-    model = build_sam2_video_predictor(CONFIG, WEIGHTS, hydra_overrides_extra=OVERRIDES, apply_postprocessing=False)
+    device, number = _device()
+    options = {"hydra_overrides_extra": OVERRIDES, "apply_postprocessing": False}
+    model = build_sam2_video_predictor(CONFIG, WEIGHTS, device=device, **options)
     encode = _encoder(model, frames)
     small = np.stack([cv2.resize(frame, (GRID, GRID), interpolation=cv2.INTER_AREA) for frame in frames])
     scores = {}
-    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+    with torch.inference_mode(), torch.autocast(device, dtype=number, enabled=device == "cuda"):
         for name, choices in prompts.items():
             prompt, mask = choices[0], None
             if prompt.changed is not None:
@@ -61,19 +64,27 @@ def track(frames: np.ndarray, size: tuple[int, int], prompts: dict[str, list[Pro
     return scores
 
 
+def _device() -> tuple[str, Any]:
+    """Where the model runs, and in which numbers: a processor has no fast way with short ones."""
+    import torch
+
+    return ("cuda", torch.float16) if torch.cuda.is_available() else ("cpu", torch.float32)
+
+
 def _encoder(model: Any, frames: np.ndarray) -> Callable[[int], tuple]:
     import torch
 
-    mean = torch.tensor([0.485, 0.456, 0.406], device="cuda")[:, None, None]
-    std = torch.tensor([0.229, 0.224, 0.225], device="cuda")[:, None, None]
+    device, number = _device()
+    mean = torch.tensor([0.485, 0.456, 0.406], device=device)[:, None, None]
+    std = torch.tensor([0.229, 0.224, 0.225], device=device)[:, None, None]
     places = {}  # the encoder's position codes, the same for every frame and large
 
-    @functools.lru_cache(maxsize=600)  # 9 MB of the GPU's memory per frame
+    @functools.lru_cache(maxsize=600)  # 9 MB of the GPU's memory per frame, 18 without one
     def encode(index: int) -> tuple:
-        picture = torch.from_numpy(frames[index].copy()).to("cuda").permute(2, 0, 1) / 255
+        picture = torch.from_numpy(frames[index].copy()).to(device).permute(2, 0, 1) / 255
         made = model.forward_image(((picture - mean) / std)[None])
         made["vision_pos_enc"] = places.setdefault("all", made["vision_pos_enc"])
-        made["backbone_fpn"] = [layer.half() for layer in made["backbone_fpn"]]
+        made["backbone_fpn"] = [layer.to(number) for layer in made["backbone_fpn"]]
         return None, *model._prepare_backbone_features(made)
 
     return encode

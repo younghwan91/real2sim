@@ -1,0 +1,25 @@
+# A box that is dropped on one of its edges beside a brick, on a clip whose truth is known.
+#
+#     r2s run synthetic-drop
+#
+# See synthetic-bounce.toml.
+
+extends = "synthetic-bounce.toml"
+
+objects = [
+  { id = "box", label = "painted wooden box", role = "dynamic", surface = "box", kind = "box", size_m = [0.066, 0.046, 0.030], size_sigma = 0.02 },
+  { id = "brick", label = "wooden brick", role = "static", surface = "brick", kind = "box" },
+]
+
+[facts] # the box is let go in the first frame, lands between frames 5 and 6 and lies still from 9 on
+still = []
+rest = [9, 42]
+start = 0.0333
+event = [0, 9]
+sheet = [0, 2, 3, 4, 5, 6, 8, 41]
+
+[steps.truth]
+params = { scene = "edge_drop" }
+
+[steps.light] # in the first frame the box is still held
+params = { still = [[0, 1], "$rest"] }

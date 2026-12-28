@@ -1,12 +1,14 @@
-"""Rigid things of any shape and size: what they are and where they lie, and where they are in every frame.
+"""Rigid things of any shape and size: what they are and where they lie, where they are in every frame, and how they set out.
 
-`things.shapes` and `things.track` take the place of `register.solve` and `track.poses` where things are no row of equal boxes. What cannot be done
-is said in `conditions`, in one place.
+`things.shapes`, `things.track` and `things.start` take the place of `register.solve` and `track.poses` where things are no row of equal boxes.
+What this chain cannot do is said in `conditions`, in one place.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
+
+import numpy as np
 
 from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, module
 
@@ -82,4 +84,27 @@ def track(job: Job) -> None:
     shutter = shutter_of(clip, job.params["exposure_s"], job.params["readout_s"])
     poses, notes = tracked(clip, masks, camera, assets, still, shutter)
     job.save("poses", poses)
+    job.note(**notes)
+
+
+@module(
+    "things.start",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
+    outputs={"poses": Poses},
+    # `t0`: clip time at which the simulation begins. Everything is in the picture then, and nothing holds what will move
+    params={"t0": 0.0},
+    runtime=Runtime(cpu=1, memory_gb=2, timeout_s=600),
+    uses=("register", "track", "scene"),
+)
+def start(job: Job) -> None:
+    """How everything sets out: the free way of each thing from `t0` on, told by no frame after its first touch, and the ways of the drivers
+    until they touch something. `scene.build` takes the first state from it."""
+    from .start import Start, started
+
+    clip, masks, camera, assets, poses = (job.load(name) for name in job.module.inputs)
+    first = int(poses.frames[np.searchsorted(poses.t, job.params["t0"] - 1e-6)])
+    begin = Start(clip, masks, camera, assets, poses, first, job.scratch)
+    begin.set_out()
+    out, notes = started(begin)
+    job.save("poses", out)
     job.note(**notes)

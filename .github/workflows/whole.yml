@@ -1,9 +1,10 @@
 name: whole runs
 # Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
-# CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
+# CPU, and what needs a graphics card has a stand-in, or in `balls` time: SAM 2.1 looks at every frame for seconds. The run's folder is kept for a
+# few days, whatever happened. By hand, or:
 #   git push origin HEAD:whole/all && gh run watch
-# whole/pillow, or whole/pillow-2, runs only the recipe with that word in its name. A branch that is pushed again goes on from what its last run
-# has finished; a new one begins with an empty store.
+# whole/synthetic-roll runs that recipe, and whole/pillow, or whole/pillow-2, those with that word in their names. A branch that is pushed again
+# goes on from what its last run has finished; a new one begins with an empty store.
 permissions:
   contents: read
 on:
@@ -23,8 +24,9 @@ jobs:
     steps:
       - id: which
         run: |
-          all="synthetic mock-pillow domino-cpu mock-crash" word=${GITHUB_REF_NAME#whole/}
-          mine=$(tr ' ' '\n' <<< "$all" | grep -- "${word%%-*}" || tr ' ' '\n' <<< "$all")
+          all="synthetic synthetic-bounce synthetic-push synthetic-roll synthetic-drop balls mock-pillow domino-cpu mock-crash"
+          word=${GITHUB_REF_NAME#whole/} word=${word%-[0-9]*}
+          mine=$(tr ' ' '\n' <<< "$all" | { grep -Fx -- "$word" || tr ' ' '\n' <<< "$all" | grep -E -- "(^|-)$word(-|$)" || tr ' ' '\n' <<< "$all"; })
           echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
 
   whole:
@@ -43,6 +45,7 @@ jobs:
         with:
           blender: true
           superdex: ${{ matrix.recipe == 'mock-pillow' }}
+          sam: ${{ matrix.recipe == 'balls' }}
       - uses: actions/cache/restore@v4
         with:
           path: ${{ env.R2S_STORE }}

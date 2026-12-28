@@ -1,5 +1,5 @@
-"""Which scenes can be taken, all in one place: for the page that asks people before they pay, and for the steps, whose refusals say what to film
-instead."""
+"""Which scenes the chain of `recipes/chains/things.toml` takes, all in one place: for the page that asks people before they pay, and for the
+steps, whose refusals say what to film instead."""
 
 from __future__ import annotations
 
