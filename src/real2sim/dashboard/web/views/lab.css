@@ -424,6 +424,7 @@
 
 /* where the run would be, while there is no picture of it */
 .lab-missing {
+  display: grid;
   align-self: center;
   justify-self: center;
   padding: var(--s-4);

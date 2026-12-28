@@ -95,7 +95,7 @@ def find_sweep(runs: Path, name: str) -> dict[str, Any]:
     tries = [_short(its, one["id"], one["value"]) for one in asked["tries"]]
     own = _short(its, asked["own"]["id"], asked["own"]["value"])
     states, knob = {one["state"] for one in tries}, asked["vary"]
-    luck, known = _luck(its), [one for one in [*tries, own] if one["far"]]
+    luck, known = _luck(its), {one["id"]: one for one in [*tries, own] if one["far"]}.values()
     near = {
         measure: nearest(
             [(one["value"], one["far"][measure]) for one in known],

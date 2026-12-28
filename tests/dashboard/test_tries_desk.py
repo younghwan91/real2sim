@@ -9,7 +9,7 @@ from typing import ClassVar
 
 import pytest
 
-from real2sim.dashboard.tries.desk import Desk
+from real2sim.dashboard.tries.desk import LAST, Desk
 
 SOON = 2.0  # s; what happens at all happens before
 
@@ -107,6 +107,24 @@ def test_one_can_wait_for_another(desk: Desk) -> None:
     soon(lambda: desk.state("second") == "running")
 
 
+def test_what_can_wait_makes_way_and_is_done_afterwards(desk: Desk, ended: list) -> None:
+    ask(desk, "luck", rank=LAST)
+    ask(desk, "a")
+    soon(lambda: len(Hand.log) == 2)
+    ask(desk, "c", after="a")
+    time.sleep(0.05)
+    assert desk.state("luck") == "running"  # nobody has any use for its hand yet
+    ask(desk, "b")
+    soon(lambda: desk.state("b") == "running")
+    assert desk.state("luck") == "waiting"
+    for name in ("a", "b", "c"):
+        let_go(name)
+    soon(lambda: Hand.log.count("luck") == 2)
+    let_go("luck")
+    soon(lambda: ("luck", True) in ended)
+    assert sorted(ended) == [("a", True), ("b", True), ("c", True), ("luck", True)]
+
+
 def test_what_waits_can_be_stopped(desk: Desk, ended: list) -> None:
     ask(desk, "a", "b", "c")
     soon(lambda: len(Hand.log) == 2)
@@ -131,7 +149,7 @@ def test_what_runs_can_be_stopped_and_the_next_goes_on(desk: Desk, ended: list) 
 def test_a_hand_that_breaks_is_told(desk: Desk, ended: list) -> None:
     ask(desk, "a")
     soon(lambda: desk.state("a") == "running")
-    desk._running["a"].stop()  # as if its process died
+    desk._running["a"][1].stop()  # as if its process died
     soon(lambda: ended == [("a", False)])
     ask(desk, "b")
     soon(lambda: desk.state("b") == "running")
