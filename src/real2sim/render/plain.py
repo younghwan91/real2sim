@@ -11,6 +11,7 @@ has the colour of its plastic strain, and the outer panels are ghosts.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -38,26 +39,31 @@ LOOKS = {
     "bag": Material([0.62, 0.55, 0.48], roughness=0.9),
     "belt": Material([0.05, 0.05, 0.05], roughness=0.7),
 }
-# What the laboratory painted for its cameras in the pit: words of the makers for the parts, and the colour. The first that fits counts
-PIT = (
-    (r"engine(cover|oilpan)", [0.008, 0.030, 0.28]),
-    (r"enginetransmission", [0.42, 0.07, 0.012]),
-    (r"subf?rame(bottom|top)", [0.38, 0.22, 0.10]),
-    (r"aarm.*|suspensionrear(axel|arm.).*|rearsuspensiondrum.*", [0.52, 0.27, 0.02]),
-    (r"gastank", [0.42, 0.008, 0.015]),
-    (r"floorsuppo?rt[23].*|rail(inner|outer).*|floorrearrail.*", [0.008, 0.11, 0.06]),
+GREEN, BLUE, ORANGE = [0.008, 0.085, 0.050], [0.008, 0.028, 0.25], [0.42, 0.065, 0.012]
+Where = Callable[[np.ndarray], np.ndarray]  # (M, 3) m, middles of faces in the car's own frame -> (M,) bool
+# What the laboratory painted for its cameras in the pit: the makers' words for the parts, which of their faces, the colour. The last that fits
+# counts. The long rails are ridges of the floor beside the tunnel
+PIT: tuple[tuple[str, Where, list[float]], ...] = (
+    (r"engine(cover|oilpan|transmission)", lambda at: at[:, 1] < 0.06, BLUE),
+    (r"engine(cover|oilpan|transmission)", lambda at: at[:, 1] >= 0.06, ORANGE),
+    (r"subf?rame(bottom|top)", lambda at: at[:, 2] < 9, [0.36, 0.20, 0.11]),
+    (r"aarm.*|suspensionrear(axel|arm.).*|rearsuspensiondrum.*", lambda at: at[:, 2] < 9, [0.40, 0.25, 0.02]),
+    (r"gastank", lambda at: at[:, 2] < 9, [0.45, 0.008, 0.015]),
+    (r"floor(tunnel|support3l?)", lambda at: (abs(abs(at[:, 1]) - 0.205) < 0.045) & (at[:, 2] < 0.205), GREEN),
+    (r"floor(left|right)support2", lambda at: at[:, 2] < 0.205, GREEN),
 )
-SCALE = (  # plastic strain and its colour, linear
-    (0.00, [0.45, 0.47, 0.50]),
-    (0.02, [0.45, 0.47, 0.50]),
-    (0.06, [0.85, 0.68, 0.16]),
-    (0.18, [0.80, 0.20, 0.03]),
-    (0.40, [0.38, 0.01, 0.06]),
-    (0.80, [0.06, 0.00, 0.08]),
+SCALE = (  # plastic strain and its colour, linear. One scale for all films, or nobody could compare them
+    (0.00, [0.33, 0.35, 0.38]),
+    (0.02, [0.33, 0.35, 0.38]),
+    (0.05, [0.85, 0.62, 0.10]),
+    (0.15, [0.80, 0.16, 0.02]),
+    (0.35, [0.40, 0.004, 0.05]),
+    (0.70, [0.07, 0.00, 0.09]),
 )
-GHOST = 0.10  # how much of an outer panel is there when the parts below it are to be seen
+GHOSTS = ("paint", "glass", "lamp", "plastic", "seat", "trim", "vinyl", "cloth", "bag", "belt")  # what hides the steel
+GHOST = 0.08  # how much of a ghost is there in the end
+FADE = (-0.018, -0.007)  # s after the first touch, in which the ghosts fade: about half a second when 0.13 s last 6 s
 FLOOR, WALL = Material([0.30, 0.31, 0.30], roughness=0.25), Material([0.62, 0.62, 0.60], roughness=0.7)
-EXPOSURE = 1.0
 
 
 class Plain:
@@ -76,23 +82,33 @@ class Plain:
     ) -> None:
         if dress not in ("car", "strain"):
             raise ValueError(f"dress is car or strain, not {dress}")
-        self.course, self.exposure_s, self.samples = course, exposure_s, samples
+        self.course, self.dress, self.exposure_s, self.samples = course, dress, exposure_s, samples
         self.faces, part, self.shell = _faces(structure)
-        materials, index = _painted(structure, part) if dress == "car" else _by_strain(structure, part)
+        self.materials, index = _painted(structure, self.faces, part, dress == "strain")
         car = Part(course.nodes(0.0), self.faces, None, None, index=index, crease=CREASE)
         below = camera.T()[2, 3] < 0  # through a floor of glass
         lamps = [x | {"picture": str(studio().store("board", x.pop("board"))), "seen": True} if "board" in x else x
-                 for x in _lamps(impact, below, dress)]  # fmt: skip
-        self.scene = _scene(camera, {"car": (car, materials)}, _hall(impact.obstacle, below), lamps, exposure_s)
+                 for x in _lamps(impact, below)]  # fmt: skip
+        self.scene = _scene(camera, {"car": (car, self.materials)}, _hall(impact.obstacle, below), lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
         room, scene = studio(), self.scene
+        scene.parts[0]["material"] = self._faded(t)
         room.load(scene)
         room.shine(scene.lamps, 1.0)
         whole = (0, 0, *scene.camera.size)
         drawn = room._draw(["whole"], whole, self.samples, 0, scene.still, moves={"car": self._moved(t)})
-        light = drawn["whole/Combined"][..., :3]
-        return np.round(255 * np.clip(geom.linear_to_srgb(EXPOSURE * np.maximum(light, 0)), 0, 1)).astype(np.uint8)
+        light = np.maximum(drawn["whole/Combined"][..., :3], 0)
+        return np.round(255 * np.clip(geom.linear_to_srgb(light), 0, 1)).astype(np.uint8)
+
+    def _faded(self, t: float) -> list[dict[str, Any]]:
+        """The car's materials at this time: what hides the steel disappears step by step, when it is the steel that one wants to see."""
+        if self.dress != "strain":
+            return self.materials
+        share = np.clip((t - FADE[0]) / (FADE[1] - FADE[0]), 0, 1)
+        cover = float(1 + (GHOST - 1) * share)
+        ghosts = {list(LOOKS).index(look) for look in GHOSTS}
+        return [m | {"cover": cover} if number in ghosts else m for number, m in enumerate(self.materials)]
 
     def _moved(self, t: float) -> dict[str, np.ndarray]:
         opens, places, closes = self.course.nodes(t + self.exposure_s * np.array([-0.5, 0.0, 0.5]))
@@ -114,24 +130,24 @@ def _faces(structure: Structure) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return faces[once], part[once], shell[once]
 
 
-def _painted(structure: Structure, part: np.ndarray) -> tuple[list[dict[str, Any]], np.ndarray]:
-    """The materials, and the number of one for every face, given the `part` (M,) that each belongs to."""
-    materials, number = [plain(m) | {"base_color": m.base_color} for m in LOOKS.values()], []
-    for _, color in PIT:
-        materials.append(plain(LOOKS["bare"]) | {"base_color": color})
-    for its in structure.parts:
-        fits = [k for k, (pattern, _) in enumerate(PIT) if re.fullmatch(pattern, its.name.lower())]
-        number.append(len(LOOKS) + fits[0] if fits else list(LOOKS).index(its.look))
-    return materials, np.array(number)[part]
-
-
-def _by_strain(structure: Structure, part: np.ndarray) -> tuple[list[dict[str, Any]], np.ndarray]:
-    dull = plain(Material(roughness=0.6)) | {"scale": SCALE}
-    ghosts = np.zeros(len(structure.parts), int)
-    ghosts[
-        structure.rows(*(name for name in ("outer panels", "glass", "seats", "dashboard") if name in structure.groups))
-    ] = 1
-    return [dull, dull | {"cover": GHOST}], ghosts[part]
+def _painted(
+    structure: Structure, faces: np.ndarray, part: np.ndarray, by_strain: bool
+) -> tuple[list[dict[str, Any]], np.ndarray]:
+    """The materials: those of `LOOKS` in their order, then the colours of the pit, or the scale of the strain. And for every face, given the
+    `part` (M,) that it belongs to, the number of its material."""
+    materials = [plain(m) | {"base_color": m.base_color} for m in LOOKS.values()]
+    index = np.array([list(LOOKS).index(its.look) for its in structure.parts])[part]
+    dull = LOOKS["bare"]
+    if by_strain:
+        steel = np.isin(index, [list(LOOKS).index(look) for look in ("bare", "engine")])
+        index[steel] = len(materials)
+        return [*materials, plain(dull) | {"roughness": 0.6, "scale": SCALE}], index
+    middle, names = structure.nodes[faces].mean(1), [its.name.lower() for its in structure.parts]
+    for pattern, where, color in PIT:
+        its = np.array([bool(re.fullmatch(pattern, name)) for name in names])[part]
+        index[its & where(middle)] = len(materials)
+        materials.append(plain(dull) | {"base_color": color})
+    return materials, index
 
 
 # --- the hall ----------------------------------------------------------------------------------------
@@ -151,14 +167,11 @@ def _hall(obstacle: Obstacle, below: bool) -> dict[str, tuple[mesh.Mesh, Materia
     return made
 
 
-def _lamps(impact: Impact, below: bool, dress: str) -> list[dict[str, Any]]:
-    """Two banks of small lamps, left and right above the way of the car, and two soft ones in the pit. For the colours of the strain light
-    from everywhere, which makes no glare."""
-    if dress == "strain":
-        return [_lamp("world", [0.95, 0.95, 0.95])]
+def _lamps(impact: Impact, below: bool) -> list[dict[str, Any]]:
+    """Two banks of small lamps, left and right above the way of the car, and two soft ones in the pit."""
     ahead, middle = np.asarray(impact.T_world_car)[:3, 0], np.asarray(impact.T_world_car)[:3, 3]
     aside, above = np.asarray(impact.T_world_car)[:3, 1], np.array([0.0, 0.0, 1.0])
-    made = [_lamp("world", [0.10, 0.11, 0.11])]
+    made = [_lamp("world", [0.16, 0.17, 0.17])]
     for side in (-1, 1):
         at = middle - 1.8 * ahead + 4.2 * side * aside + 3.0 * above
         made.append(_bank(at, middle - 1.8 * ahead + 0.8 * above, ahead, (7.0, 1.5), (4, 14), 26.0))
