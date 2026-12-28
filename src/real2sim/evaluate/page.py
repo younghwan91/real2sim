@@ -20,6 +20,28 @@ def write(page: np.ndarray, text: str, style: Style, x: float) -> None:
     cv2.putText(page, text, (round(x), y), (grey,) * 3, FACE, size, weight)
 
 
+def said(lines: list[str], height: int) -> np.ndarray:
+    """A page with these sentences alone, in the middle."""
+    size, high = (26, 400, 210, 0), 44
+    rows = [row for line in lines for row in (*lines_of(line, size, 0.8 * WIDTH), "")][:-1]
+    made, top = blank(height), (height - high * len(rows)) // 2
+    for k, row in enumerate(rows):
+        centred(made, row, (*size[:3], top + high * k + 30), WIDTH / 2)
+    return made
+
+
+def lines_of(text: str, style: Style, wide: float) -> list[str]:
+    """The text in lines that are no longer than this, if its words are not."""
+    rows = [""]
+    for word in text.split():
+        longer = f"{rows[-1]} {word}".strip()
+        if rows[-1] and width(longer, style) > wide:
+            rows.append(word)
+        else:
+            rows[-1] = longer
+    return rows
+
+
 def centred(page: np.ndarray, text: str, style: Style, x: float) -> None:
     write(page, text, style, x - width(text, style) / 2)
 

@@ -60,7 +60,8 @@ def compare(job: Job) -> None:
     } | dict(zip(("crop_x", "crop_y", "crop_width", "crop_height"), map(float, crop)))
     order = ("simulated", "real") if job.params["swap"] else ("real", "simulated")
     notes = [
-        f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})"
+        f"compare.mp4: {order[0]} on the left, {order[1]} on the right; drawn by {frames.renderer} ({frames.mode})",
+        *frames.about,
     ]
     if crop:
         notes.append(
@@ -95,12 +96,14 @@ def compare(job: Job) -> None:
         "event": [],  # [first, last] pictures that are shown slowly; empty: all that were drawn
         "sheet": [],  # pictures that `<camera>.png` shows, real above simulated
         "credit": "",  # whose film and whose car it is
+        "about": [],  # sentences for the last page, beside those that came with the pictures
     },
     runtime=Runtime(cpu=4),
 )
 def views(job: Job) -> None:
     """`show.mp4`, the film for people of a crash that several cameras saw. `steel` is the drawing of the camera `right` with the outer panels
     faded out."""
+    from ..crash.modules import MADE_UP
     from ..render.plain import SCALE
     from . import video
     from . import views as shown
@@ -125,12 +128,16 @@ def views(job: Job) -> None:
             seen[name] = shown.view(words, clip, drawn, want["crops"].get(name, []), want["event"])
     if steel is not None and (crop := want["crops"].get("right")):
         steel = video.Cut(steel, crop)
-    title = shown.MADE_UP if course.made_up else shown.COMPUTED
-    film = shown.Film(list(seen.values()), steel, impact.touch_s.value, title, credit, SCALE)
+    about = list(dict.fromkeys(line for one in seen.values() for line in one.frames.about)) + want["about"]
+    title = shown.MADE_UP if course.made_up or MADE_UP in about else shown.COMPUTED
+    if letters := unknown("".join(about)):
+        raise Refused("bad_words", f"the font that comes with OpenCV has no {' '.join(letters)}")
+    film = shown.Film(list(seen.values()), steel, impact.touch_s.value, title, credit, SCALE, about)
     path = job.scratch / "show.mp4"
     media.write_video(path, film.pages(), shown.RATE, 17)
     metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}
-    job.save("report", Report(metrics, compare=path, notes=[f"show.mp4: the film of the test beside {course.engine}"]))
+    notes = [f"show.mp4: the film of the test beside {course.engine}", *about]
+    job.save("report", Report(metrics, compare=path, notes=notes))
     for name, one in seen.items():
         if want["sheet"]:
             media.write_image(job.outputs["report"] / f"{name}.png", video.sheet(one.clip, one.frames, want["sheet"]))

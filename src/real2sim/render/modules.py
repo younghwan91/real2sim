@@ -115,6 +115,19 @@ def wanted(job: Job, camera: Camera) -> list[int]:
     return numbers
 
 
+def computed(job: Job, camera: Camera) -> list[int]:
+    """`wanted`, of a crash: after the last row of its course nothing moves any more, and no picture shows that."""
+    course, impact, asked = job.load("course"), job.load("impact"), job.params["frames"] or job.params["pick"]
+    numbers, end = wanted(job, camera), float(course.t[-1])
+    there = [n for n in numbers if impact.since(float(camera.t[n])) <= end + 1e-6]
+    if not there or (asked and len(there) < len(numbers)):
+        raise Refused(
+            "course_too_short", f"it ends {end:.3f} s after the first touch, and picture {numbers[-1]} is later"
+        )
+    job.note(pictures_after_the_end=len(numbers) - len(there))
+    return there
+
+
 def keep(job: Job, camera: Camera, numbers: list[int], mode: str, done: list[dict[str, Any]]) -> None:
     """Saves the pictures of all calls as one `frames`."""
     images = job.scratch / "images"
@@ -124,8 +137,9 @@ def keep(job: Job, camera: Camera, numbers: list[int], mode: str, done: list[dic
         (images / f"{k:06d}.png").write_bytes(picture["png"])
     seconds = sum(part["seconds"] for part in done) / len(numbers)
     share, relit = (float(np.mean([picture[name] for picture in pictures])) for name in ("plate_share", "relit_share"))
-    renderer = done[0]["renderer"]
-    job.save("frames", Frames(images, camera.size, camera.t[numbers], mode, share, relit, renderer, seconds))
+    made = Frames(images, camera.size, camera.t[numbers], mode, share, relit, done[0]["renderer"], seconds)
+    made.about = done[0]["about"]
+    job.save("frames", made)
     job.note(
         device=done[0]["device"], seconds_per_frame=round(seconds, 2), frames=len(numbers), pictures=done[0]["took"]
     )
@@ -162,15 +176,16 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
         pictures = [picture.result() for picture in waiting]
     if paint:  # no pixel is a real one
         pictures = [picture | {"plate_share": 0.0, "relit_share": 0.0} for picture in pictures]
-    return drawn(pictures, began)
+    return answer(pictures, began)
 
 
-def drawn(pictures: list[dict[str, Any]], began: float) -> dict[str, Any]:
+def answer(pictures: list[dict[str, Any]], began: float, about: str = "") -> dict[str, Any]:
+    """What one call hands back. `about`: what whoever sees the film has to know."""
     from .layers import studio
 
-    about = studio().blender.about
-    return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": about["device"],
-            "renderer": f"cycles@{about['blender']}", "took": studio().took[:4]}  # fmt: skip
+    blender = studio().blender.about
+    return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": blender["device"],
+            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": [about] if about else []}  # fmt: skip
 
 
 def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
@@ -194,9 +209,10 @@ def png(picture: np.ndarray) -> bytes:
     inputs={"skin": Skin, "course": Course, "impact": Impact, "camera": Camera, "appearance": Appearance},
     outputs={"frames": Frames},
     params={
-        "frames": None,  # as of `render.frames`
+        "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
         "samples": 128,  # rays per pixel
+        "quick": False,  # with a denoiser in a hurry, for a computer without a graphics card
     },
     runtime=Runtime(where="modal", cpu=1, timeout_s=3600),
     items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=16, timeout_s=1800),
@@ -205,27 +221,24 @@ def png(picture: np.ndarray) -> bytes:
 def crash_frames(job: Job) -> None:
     """The crash as the camera of the film would have seen it."""
     camera = job.load("camera")
-    numbers = wanted(job, camera)
-    keep(
-        job,
-        camera,
-        numbers,
-        "plate",
-        job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)]),
-    )
+    numbers = computed(job, camera)
+    done = job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
+    keep(job, camera, numbers, "plate", done)
 
 
 def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     from ..car.look import Worn
-    from .crash import crash_layers
+    from .crash import crash_layers, floor_paint
 
     began = time.perf_counter()
     skin, course, impact, camera, look = (job.load(name) for name in job.module.inputs)
     worn, pictures = Worn(skin, course), []
+    want = {name: job.params[name] for name in ("samples", "quick")}
+    want["paint"] = floor_paint(worn, impact, camera, look, samples=job.params["samples"])
     for n in numbers:
-        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), samples=job.params["samples"])
+        now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
-    return drawn(pictures, began)
+    return answer(pictures, began, course.origin)
 
 
 @module(
@@ -233,7 +246,7 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     inputs={"structure": Structure, "course": Course, "impact": Impact, "camera": Camera},
     outputs={"frames": Frames},
     params={
-        "frames": None,  # as of `render.frames`
+        "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
         "dress": "car",  # strain: every sheet has the colour of its plastic strain, and the outer panels are ghosts
         "exposure_s": 0.0,  # how long the shutter is open
@@ -245,10 +258,9 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
 def plain_frames(job: Job) -> None:
     """The film of a crash within minutes, for whoever wants to see what an engine computed. No pixel of it is real."""
     camera = job.load("camera")
-    numbers = wanted(job, camera)
-    keep(
-        job, camera, numbers, "full", job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
-    )
+    numbers = computed(job, camera)
+    done = job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
+    keep(job, camera, numbers, "full", done)
 
 
 def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
@@ -259,4 +271,4 @@ def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
     want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
     scene = Plain(structure, course, impact, camera, **want)
     pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
-    return drawn([{"png": picture, "plate_share": 0.0, "relit_share": 0.0} for picture in pictures], began)
+    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course.origin)

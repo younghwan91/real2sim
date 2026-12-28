@@ -16,6 +16,12 @@ EYE = [0.0, 0.0, 1.47]  # m, world
 TARGET = [0.2, 6.0, 0.98]
 FOCAL, BEND = 1.21, -0.0986  # over the width of the picture; k1 of the lens
 AWAY = 6.05  # m, from the camera to the middle of the car
+# What the tested car weighed beyond the deck with its two dummies and its payload: 1270.6 and not 1253.3 kg
+LOAD = [
+    Load("driver", 1.95, [-1.8, 0.35, 0.6]),
+    Load("passenger", 1.95, [-1.8, -0.35, 0.6]),
+    Load("cargo", 13.4, [-3.6, 0.0, 0.4]),
+]
 SINK, FLAT = (0.024, 0.051), (0.024, 0.017)  # m, front and rear axle
 
 
@@ -37,7 +43,7 @@ def impact(car: Structure, speed: float, touch_s: float, end_s: float, wall_m: l
     stance = Stance([_true(x, "m", 0, 0.2) for x in SINK], [_true(x, "m", 0, 0.2) for x in FLAT])
     face = Obstacle("wall", np.eye(4).tolist(), wall_m, 0.6)
     told = Impact(
-        _true(speed, "m/s", 0, 50), at, face, [Load("two dummies", 157.0, [-1.9, 0.0, 0.6])], end_s, stance=stance,
+        _true(speed, "m/s", 0, 50), at, face, LOAD, end_s, stance=stance,
         touch_s=_true(touch_s, "s", 0, 1),
     )  # fmt: skip
     front = np.eye(4)

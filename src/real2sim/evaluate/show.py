@@ -11,7 +11,7 @@ import numpy as np
 
 from ..contract import Clip, Frames, Refused
 from . import video
-from .page import DARK, WIDTH, blank, box, centred, fit, stays, unknown, width, write
+from .page import DARK, WIDTH, blank, box, centred, fit, said, stays, unknown, width, write
 
 HEAD, HIGH, FOOT = 56, 540, 34  # px of the page: header, picture and footer lie below each other
 TITLE, SMALL = (30, 700, 240, 38), (19, 400, 170, HEAD + HIGH + 23)
@@ -19,6 +19,7 @@ SIDES = "Real video", "Simulation"
 LINE = "One picture: recording left of the line, simulation right of it"
 SLOWER, CRF = 5, 17
 HOLD, CROSSING = 0.5, 3.0  # seconds for which the event's last pair stays, and in which the line crosses the picture
+READING = 4.0  # seconds for the last page, if there is something to say about the drawing
 SCREEN = 60  # pictures per second that a screen shows; of a faster clip some are left out
 CHANGED, BUSY = 30, 0.005  # levels by which a pixel changes when something passes it, and how much of a row has to
 
@@ -36,12 +37,18 @@ def film(clip: Clip, frames: Frames, event: list[int], credit: str) -> tuple[Ite
     number = video.same_moments(clip, frames)
     first, last = event or (0, len(clip) - 1)
     slow = np.flatnonzero((number >= first) & (number <= last))
-    said = "both sides in real time; nothing of the event is drawn"
+    told = "both sides in real time; nothing of the event is drawn"
     if len(slow):
         slowly = f"frames {number[slow[0]]} to {number[slow[-1]]} {SLOWER} times slower"
-        said = f"both sides in real time, then {slowly}, then the same as one picture with a line across it"
+        told = f"both sides in real time, then {slowly}, then the same as one picture with a line across it"
     rate = clip.fps / max(1, round(clip.fps / SCREEN))
-    return _parts(clip, frames, clip.t[number], slow, rate, credit), rate, said
+    return _with_a_word(_parts(clip, frames, clip.t[number], slow, rate, credit), frames.about, rate), rate, told
+
+
+def _with_a_word(pages: Iterator[np.ndarray], about: list[str], rate: float) -> Iterator[np.ndarray]:
+    yield from pages
+    if about:
+        yield from [said(about, HEAD + HIGH + FOOT)] * round(READING * rate)
 
 
 def _parts(

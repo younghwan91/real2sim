@@ -52,9 +52,7 @@ FEATHER = 16  # px over which the effect of the things fades to nothing at the e
 Crop = tuple[int, int, int, int]  # x0, y0, x1, y1 px
 Poses = dict[str, tuple[np.ndarray, np.ndarray]]  # body -> positions (N, 3), quaternions (N, 4)
 Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 moments, V, 3) m, world
-Moves = dict[
-    str, dict[str, np.ndarray]
-]  # part that goes straight while the shutter is open -> what `_move` in `inside.py` takes
+Moves = dict[str, dict[str, np.ndarray]]  # part that goes straight meanwhile -> what `_move` in `inside.py` takes
 
 
 @dataclass
@@ -65,6 +63,15 @@ class Moment:
     poses: Poses
     bends: Bends = field(default_factory=dict)
     moves: Moves = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Effort:
+    """Rays per pixel, on what moves and on the surfaces around it. `quick`: see `inside.draw`."""
+
+    samples: int
+    around: int
+    quick: bool = False
 
 
 class Motion(Protocol):
@@ -105,21 +112,22 @@ def layers(
     scene = _scene(assets, camera if size is None else resized(camera, size), look, motion, tuple(hide), paint)
     poses, bends = _poses(scene, motion, t, look.camera), _bends(scene, motion, t, look.camera)
     seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
-    return drawn(scene, Moment(poses, bends), _crop(scene, poses, bends), samples, seed, per_light, things_only)
+    effort = Effort(samples, samples)
+    return drawn(scene, Moment(poses, bends), _crop(scene, poses, bends), effort, seed, per_light, things_only)
 
 
 def drawn(
-    scene: Scene, moment: Moment, crop: Crop | None, samples: int, seed: int, per_light: bool, things_only: bool
+    scene: Scene, moment: Moment, crop: Crop | None, effort: Effort, seed: int, per_light: bool, things_only: bool
 ) -> Layers | list[Layers]:
     """One picture, or one for every lamp, see `layers`."""
     room = studio()
     room.load(scene)
     if not per_light:
-        return room.picture(scene, scene.lamps, 1.0, moment, crop, samples, seed, things_only)
+        return room.picture(scene, scene.lamps, 1.0, moment, crop, effort, seed, things_only)
     one = [[{**x, "radiance": [float(i == n)] * 3} for i, x in enumerate(scene.lamps)] for n in range(len(scene.lamps))]
     dark = [{**x, "radiance": [0.0] * 3} for x in scene.lamps]
     lit_by = [*((lamps, 0.0) for lamps in one), (dark, 1.0)]
-    return [room.picture(scene, lamps, glow, moment, crop, samples, seed, things_only) for lamps, glow in lit_by]
+    return [room.picture(scene, lamps, glow, moment, crop, effort, seed, things_only) for lamps, glow in lit_by]
 
 
 def whole(scene: Scene, moment: Moment, samples: int, quick: bool = False) -> np.ndarray:
@@ -127,7 +135,7 @@ def whole(scene: Scene, moment: Moment, samples: int, quick: bool = False) -> np
     room = studio()
     room.load(scene)
     room.shine(scene.lamps, 1.0)
-    return room.draw(["whole"], (0, 0, *scene.camera.size), samples, 0, moment, quick=quick)["whole/Combined"]
+    return room.draw({"whole": samples}, (0, 0, *scene.camera.size), 0, moment, quick=quick)["whole/Combined"]
 
 
 # --- the scene ---------------------------------------------------------------------------------------
@@ -458,7 +466,8 @@ class Studio:
         )
         if shape != self.shape:
             parts = [{**p, "mesh": str(self._mesh(p["mesh"])), "material": materials[p["name"]]} for p in scene.parts]
-            self.blender.ask("scene", camera=scene.optics, plate=scene.projector, parts=parts, lamps=scene.lamps)
+            lamps = self._with_pictures(scene.lamps)
+            self.blender.ask("scene", camera=scene.optics, plate=scene.projector, parts=parts, lamps=lamps)
             self.shape, self.painted, self.lit_by = shape, dict(materials), (scene.lamps, 1.0)
         self._paint(materials)
         ground = _digest(shape, {p["name"]: materials[p["name"]] for p in scene.parts if p["plate"]})
@@ -482,11 +491,15 @@ class Studio:
 
     def shine(self, lamps: list[dict[str, Any]], glow: float) -> None:
         if self.lit_by != (lamps, glow):
-            self.blender.ask("lamps", lamps=lamps, glow=glow)
+            self.blender.ask("lamps", lamps=self._with_pictures(lamps), glow=glow)
         self.lit_by = (lamps, glow)
 
+    def _with_pictures(self, lamps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The lamps with copies of their pictures: Blender's side writes beside a picture what it reads instead."""
+        return [{**one, "picture": self._texture(one["picture"])} if one["picture"] else one for one in lamps]
+
     def picture(
-        self, scene: Scene, lamps: list, glow: float, moment: Moment, crop: Crop | None, samples: int, seed: int,
+        self, scene: Scene, lamps: list, glow: float, moment: Moment, crop: Crop | None, effort: Effort, seed: int,
         things_only: bool = False,
     ) -> Layers:  # fmt: skip
         self.shine(lamps, glow)
@@ -494,20 +507,20 @@ class Studio:
         color, alpha = np.zeros((height, width, 3), np.float32), np.zeros((height, width), np.float32)
         if crop:
             here = np.s_[crop[1] : crop[3], crop[0] : crop[2]]
-            wanted = ["things"] if things_only else ["things", "with"]
-            arrays = self.draw(wanted, crop, samples, seed, moment)
+            wanted = {"things": effort.samples} | ({} if things_only else {"with": effort.around})
+            arrays = self.draw(wanted, crop, seed, moment, quick=effort.quick)
             drawn = arrays["things/Combined"]
             color[here], alpha[here] = drawn[..., :3], np.clip(drawn[..., 3], 0, 1)
         if things_only:
             return Layers(color, alpha, *np.zeros((4, height, width, 3), np.float32))
-        bare = self.bare_light(scene, samples)
+        bare = self.bare_light(scene, effort.around)
         light = bare.scattered.copy(), bare.mirrored.copy()
         if crop:
             seen = np.clip(arrays["with/Combined"][..., 3] / np.maximum(bare.surface[here], 1e-3), 0, 1)
             # Beyond the end of a table there is nothing whose light could change, only what the denoiser made of nothing.
             weight = _feather(crop, scene.camera.size) * np.clip(2 * bare.surface[here] - 1, 0, 1)[..., None]
             for whole, now in zip(light, _light(arrays, "with")):
-                now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here])
+                now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here], effort.quick)
                 whole[here] += weight * (now - whole[here])
         lit, open_ = (x * bare.color + bare.rest if scene.paint else x for x in (light[0], bare.scattered.copy()))
         return Layers(color, alpha, lit, open_, bare.mirrored * bare.mirror, light[1] * bare.mirror)
@@ -517,7 +530,7 @@ class Studio:
         key = _digest(self.lit_by, samples)
         if key not in self.bare:
             whole = (0, 0, *scene.camera.size)
-            arrays = self.draw(["without"], whole, samples, 0, Moment(scene.still))
+            arrays = self.draw({"without": samples}, whole, 0, Moment(scene.still))
             normal, surface = arrays["without/Normal"], arrays["without/Combined"][..., 3]
             light = [clean(x, normal, surface) for x in _light(arrays, "without")]
             if self.bare:  # the same surfaces under other lamps
@@ -526,7 +539,7 @@ class Studio:
                 )
             else:
                 if scene.paint and scene.optics["focus_m"]:  # the plate, and so the paint, was out of focus already
-                    arrays = self.draw(["without"], whole, 4, 0, Moment(scene.still), pinhole=True)
+                    arrays = self.draw({"without": 4}, whole, 0, Moment(scene.still), pinhole=True)
                 shares = (arrays[f"without/{name}"] for name in ("Diffuse Color", "Glossy Color", "Emission"))
                 shows = arrays["without/Object Index"][..., 0].round().astype(np.uint8)
                 self.bare[key] = Bare(*light, *shares, normal, surface, shows)
@@ -535,20 +548,13 @@ class Studio:
         return self.bare[key]
 
     def draw(
-        self,
-        names: list[str],
-        crop: Crop,
-        samples: int,
-        seed: int,
-        moment: Moment,
-        pinhole: bool = False,
-        quick: bool = False,
+        self, samples: dict[str, int], crop: Crop, seed: int, moment: Moment, pinhole: bool = False, quick: bool = False
     ) -> dict[str, np.ndarray]:
-        """The passes of these view layers, see `inside.py`."""
+        """The passes of view layers, each with so many rays per pixel, see `inside.py`."""
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
         plain = {body: [pos.tolist(), quat.tolist()] for body, (pos, quat) in moment.poses.items()}
-        what = {"out": str(out), "layers": names, "crop": list(crop), "samples": samples, "seed": seed}
+        what = {"out": str(out), "samples": samples, "crop": list(crop), "seed": seed}
         caches = {}
         for number, (part, places) in enumerate(moment.bends.items()):
             file = out.with_name(f"{out.name}-{number}.pc2")
@@ -560,7 +566,7 @@ class Studio:
         took = self.blender.ask("draw", **what, poses=plain, bends=caches, moves=moved, pinhole=pinhole, quick=quick)
         for file in (*(cache for cache, _ in caches.values()), *moved.values()):
             Path(file).unlink()
-        self.took.append({"layers": names, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})
+        self.took.append({"samples": samples, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})
         file = out.with_suffix(".npz")
         with np.load(file) as arrays:
             found = {name: arrays[name] for name in arrays.files}

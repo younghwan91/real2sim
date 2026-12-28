@@ -21,9 +21,7 @@ from .crash import part_of, scene_of, solid, through_the_floor
 from .layers import Moment, plain, studio, whole
 from .parts import Part
 
-CREASE = np.deg2rad(
-    35
-)  # an edge that is bent by more than this at the start is an edge, not a facet of something round
+CREASE = np.deg2rad(35)  # what is bent by more than this at the start is an edge, and not a facet of something round
 LOOKS = {
     "paint": Material([0.17, 0.002, 0.007], roughness=0.35, coat=1.0),
     "glass": Material(clear=[0.80, 0.86, 0.85], roughness=0.0),
@@ -42,14 +40,15 @@ LOOKS = {
 }
 GREEN, BLUE, ORANGE = [0.008, 0.085, 0.050], [0.008, 0.028, 0.25], [0.42, 0.065, 0.012]
 Where = Callable[[np.ndarray], np.ndarray]  # (M, 3) m, middles of faces in the car's own frame -> (M,) bool
+EVERYWHERE: Where = lambda at: np.ones(len(at), bool)
 # What the laboratory painted for its cameras in the pit: the makers' words for the parts, which of their faces, the colour. The last that fits
 # counts. The long rails are ridges of the floor beside the tunnel
 PIT: tuple[tuple[str, Where, list[float]], ...] = (
     (r"engine(cover|oilpan|transmission)", lambda at: at[:, 1] < 0.06, BLUE),
     (r"engine(cover|oilpan|transmission)", lambda at: at[:, 1] >= 0.06, ORANGE),
-    (r"subf?rame(bottom|top)", lambda at: at[:, 2] < 9, [0.36, 0.20, 0.11]),
-    (r"aarm.*|suspensionrear(axel|arm.).*|rearsuspensiondrum.*", lambda at: at[:, 2] < 9, [0.40, 0.25, 0.02]),
-    (r"gastank", lambda at: at[:, 2] < 9, [0.45, 0.008, 0.015]),
+    (r"subf?rame(bottom|top)", EVERYWHERE, [0.36, 0.20, 0.11]),
+    (r"aarm.*|suspensionrear(axel|arm.).*|rearsuspensiondrum.*", EVERYWHERE, [0.40, 0.25, 0.02]),
+    (r"gastank", EVERYWHERE, [0.45, 0.008, 0.015]),
     (r"floor(tunnel|support3l?)", lambda at: (abs(abs(at[:, 1]) - 0.205) < 0.045) & (at[:, 2] < 0.205), GREEN),
     (r"floor(left|right)support2", lambda at: at[:, 2] < 0.205, GREEN),
 )
@@ -88,9 +87,8 @@ class Plain:
         self.materials, index = _painted(structure, self.faces, part, dress == "strain")
         car = Part(course.nodes(0.0), self.faces, None, None, index=index, crease=CREASE)
         below = through_the_floor(camera)
-        lamps = [x | {"picture": str(studio().store("board", x.pop("board"))), "seen": True} if "board" in x else x
-                 for x in _lamps(impact, below)]  # fmt: skip
-        self.scene = scene_of(camera, (car, self.materials), _hall(impact.obstacle, below), lamps, exposure_s)
+        surfaces, lamps = _hall(impact.obstacle, below), _lamps(impact, below)
+        self.scene = scene_of(camera, (car, self.materials), surfaces, lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
         self.scene.parts[0]["material"] = self._faded(t)
@@ -191,7 +189,8 @@ def _bank(
     cell = np.zeros((high, wide), np.float32)
     cell[high // 5 : high - high // 5, wide // 8 : wide - wide // 8] = 1.0
     board = np.tile(cell, lamps)[..., None] * np.float32([0.86, 1.0, 1.0])
-    return _lamp("area", [light] * 3, at.tolist(), turn.tolist(), list(size)) | {"board": board}
+    lamp = _lamp("area", [light] * 3, at.tolist(), turn.tolist(), list(size))
+    return lamp | {"picture": str(studio().store("board", board)), "seen": True}
 
 
 def _lamp(

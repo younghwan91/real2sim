@@ -39,6 +39,11 @@ none yet.
   (`.github/workflows/whole.yml`), with Blender and SuperDex on the processor and stand-ins for what needs a graphics card; `whole/synthetic`, `whole/pillow` or
   `whole/domino` only that one. Each run hands out its folder, without the store, for five days: `gh run download <id> -n synthetic`. Look at `sheet.png` in
   it before you believe the numbers. A branch that is pushed again goes on from its finished steps, a new name (`whole/domino-2`) begins with an empty store.
+- **A crash as a film.** `git push origin HEAD:film/<run id>` takes the artifact `course` of that run (folders `structure`, `impact`, `course`) and lays it beside the
+  films of the test: from the right, from the pit, and with the outer panels faded out (`.github/workflows/film.yml`, `scripts/dev/crash_film.py`). Ten runners draw a
+  sixteenth each, the artifact `film` holds `show.mp4` and a sheet for each camera. `film/mock` does it with a crash by a formula, `film/mock-short` with every tenth
+  picture. A picture takes 14 to 21 s there in plain colours and about 50 s in the car's own skin. EEVEE has no use without a graphics card: 100 to 157 s where Cycles
+  took 35 to 45.
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
   the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
@@ -46,6 +51,18 @@ none yet.
   [`data`](https://github.com/younghwan91/real2sim/releases/tag/data) and has a `data/clips/mock-*/source.json` with its address and sha256;
   `uv run r2s fetch mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
   release is never replaced: another one gets the next number, so that older commits still find theirs.
+
+## The page of the dashboard
+
+`uv run r2s dashboard` serves it from `src/real2sim/dashboard/web`; there is no build step, a reload shows a change. `/ui` shows every part that the
+views share. Colours, sizes and times stand in `css/tokens.css` alone, words in `words/{en,ko}.js`, one line each; two quick tests hold both.
+
+    uv sync --all-extras --group browser && uv run playwright install chromium
+    uv run pytest -q -p no:xdist tests/dashboard/browser -k compare    # one view; without -k all of them, about three minutes
+    ENGINE=firefox uv run pytest -q -p no:xdist tests/dashboard/browser    # or webkit, the engine of Safari
+
+It looks at each view as a person would and says what is wrong: errors, words that cannot be read on what is behind them, controls without a name or
+too small for a finger, a page that scrolls sideways. Its pictures lie in `.cache/browser`. A new state of a view is one line in `states.py`.
 
 ## A script in a container: offload.py
 

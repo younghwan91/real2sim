@@ -27,7 +27,7 @@ from real2sim.contract import (
 )
 from real2sim.contract.look import finish
 from real2sim.render import crash_layers
-from real2sim.render.crash import scene_of
+from real2sim.render.crash import floor_paint, scene_of
 from real2sim.render.cycles import BLENDER
 from real2sim.render.layers import Moment, bend, lamp, plain, whole
 from real2sim.render.parts import Part
@@ -280,3 +280,39 @@ def test_the_plain_film_needs_nothing_but_the_crash_and_a_camera(low: Camera, dr
     print(f"before {before.round()}, after {after.round()}")
     red = lambda color: color[0] > 1.4 * color[2]  # the paint, with the hall mirrored in its clear coat
     assert red(before) and red(after) == (dress == "car")  # or the steel behind it, stretched far, in its dark violet
+
+
+@blender
+def test_the_car_mirrors_the_floor_that_was_there(low: Camera) -> None:
+    """The floor of the plate is bright on the left and dark on the right. Painted so, it looks as in the plate, and a mirror in the place of
+    the board shows both."""
+    skin, course, impact = board()
+    look = hall()
+    look.plate[:, :120], look.plate[:, 120:] = 0.3, 0.03
+    look.lights[1].radiance[:] = [0.0] * 3  # an even sky alone
+    mirror = Material([1.0] * 3, roughness=0.0, metallic=1.0)
+    look.materials |= {"car/left": mirror, "car/right": mirror}
+    impact = replace(
+        impact, obstacle=replace(impact.obstacle, T_world=[[1, 0, 0, 90.0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+    )
+    worn = Worn(skin, course)
+    paint = floor_paint(worn, impact, low, look, samples=128)
+    assert paint.off < 2  # levels
+    even, true = (crash_layers(worn, impact, low, look, 0.01, samples=64, paint=p) for p in (None, paint))
+    foot = low.project(worn.surface(0.01)[[0, 4]].astype(float))[0]
+    row = int(foot[:, 1].mean()) - 6
+    left, right = (slice(int(x) - 3, int(x) + 3) for x in (foot[0, 0] + 8, foot[1, 0] - 8))
+    assert true.color[row, left].mean() > 4 * true.color[row, right].mean()
+    assert even.color[row, left].mean() == pytest.approx(even.color[row, right].mean(), rel=0.1)
+    assert np.abs(true.shadow - even.shadow).mean() < 0.01  # and the shadow on the floor stays what it was
+
+
+@blender
+def test_nothing_is_written_beside_what_was_given(low: Camera, tmp_path: Path) -> None:
+    """A look may be the finished result of another step."""
+    np.save(tmp_path / "board.npy", np.ones((2, 2, 3), np.float32))
+    look = hall(textures=tmp_path)
+    look.lights[1].picture = "board.npy"
+    skin, course, impact = board()
+    now = crash_layers(Worn(skin, course), impact, low, look, 0.0, samples=8)
+    assert now.lit.max() > 0 and [file.name for file in tmp_path.iterdir()] == ["board.npy"]
