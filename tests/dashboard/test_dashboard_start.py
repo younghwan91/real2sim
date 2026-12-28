@@ -12,6 +12,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urljoin
 
 import made_up_run
 import pytest
@@ -33,6 +34,28 @@ def test_a_port_that_is_taken_is_said() -> None:
         number = taken.getsockname()[1]
         with pytest.raises(LookupError, match=f"{number}.*--port"):
             serve.listen(number)
+
+
+def test_the_address_that_is_printed_opens_it_and_the_list_of_what_runs_does_not_show_it(
+    runs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    opened = []
+    monkeypatch.setattr(serve.webbrowser, "open", opened.append)
+    monkeypatch.setattr(serve.sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(serve.uvicorn.Server, "run", lambda server, sockets: served.append(server.config.app))
+    served: list = []
+    assert serve.serve() == 0
+    address = re.search(r"http://127\.0\.0\.1:\d+/\?key=(\S+)", capsys.readouterr().out)
+    page = TestClient(served[0], follow_redirects=True)
+    assert page.get(address[0]).status_code == 200 and page.get(address[0].partition("?")[0]).status_code == 200
+
+    way = Path(opened[0].removeprefix("file://"))
+    assert address[1] not in opened[0] and f'url={address[0]}"' in way.read_text()
+    assert way.stat().st_mode & 0o777 == 0o600
+    serve.serve()
+    assert way.stat().st_mode & 0o777 == 0o600 and address[1] not in way.read_text(), "every start has its own key"
 
 
 def test_who_starts_for_the_first_time_finds_a_scene_on_its_way(
@@ -66,21 +89,46 @@ def test_the_films_of_known_scenes_are_there_before_somebody_asks(
     made: set[str] = set()
     scenes.prepare(runs, made)
     assert made == {known.name, broken.name}, "one that breaks is not tried again and again, and holds up no other"
-    monkeypatch.setattr("real2sim.dashboard.media._encode", lambda *_: pytest.fail("the film was there"))
+    monkeypatch.setattr("real2sim.dashboard.media.encode", lambda *_: pytest.fail("the film was there"))
     assert scenes.film(runs, known.name, "both.mp4").stat().st_size > 0
+
+
+def test_a_look_that_breaks_is_not_the_last_one(runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    looks = []
+
+    def prepare(*_: object) -> None:
+        looks.append(1)
+        if len(looks) == 1:
+            raise FileNotFoundError("a run that somebody has just deleted")
+
+    monkeypatch.setattr(scenes, "prepare", prepare)
+    monkeypatch.setattr(app, "LOOK_S", 0)
+
+    async def watch() -> None:
+        going = asyncio.create_task(app._make_films())
+        while len(looks) < 3 and not going.done():
+            await asyncio.sleep(0)
+        going.cancel()
+
+    asyncio.run(asyncio.wait_for(watch(), 5))
+    assert len(looks) >= 3
 
 
 # --- libraries -------------------------------------------------------------------------------------
 
 
-BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;"}
+BOOKS = {"/good.js": b"export default 1;", "/changed.js": b"export default 2;", "/torn.js": b"export"}
 ASKED: list[str] = []
 
 
 class Shelf(BaseHTTPRequestHandler):
+    """`/torn.js` breaks off in the middle."""
+
     def do_GET(self) -> None:
         ASKED.append(self.path)
         self.send_response(200 if self.path in BOOKS else 404)
+        if self.path == "/torn.js":
+            self.send_header("content-length", "100")
         self.end_headers()
         self.wfile.write(BOOKS.get(self.path, b""))
 
@@ -110,7 +158,7 @@ def test_a_library_is_fetched_once_and_served_without_a_network(shelf: str, monk
     libraries.fetch()
     libraries.fetch()
     assert ASKED == ["/good.js"] and not libraries.missing()
-    page = TestClient(app.build(), base_url="http://127.0.0.1:8800")
+    page = TestClient(app.build("key"), base_url="http://127.0.0.1:8800")
     answer = page.get("/lib/one-1.0/good.js")
     assert answer.content == BOOKS["/good.js"] and "javascript" in answer.headers["content-type"]
 
@@ -122,12 +170,15 @@ def test_another_file_than_the_one_that_was_named_is_not_kept(shelf: str, monkey
     assert libraries.missing() and not [path for path in kept("lib").rglob("*") if path.is_file()]
 
 
-def test_without_a_network_the_page_can_say_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("R2S_CACHE", str(tmp_path / "cache"))
+@pytest.mark.parametrize("address", ["http://127.0.0.1:9/good.js", "/torn.js"], ids=["nobody there", "breaks off"])
+def test_without_a_network_the_page_can_say_so(
+    shelf: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, address: str
+) -> None:
     monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
     monkeypatch.setattr(app, "first_scene", lambda: asyncio.sleep(0))
-    wanted(monkeypatch, "http://127.0.0.1:9/good.js")  # nobody listens there
-    with TestClient(app.build(), base_url="http://127.0.0.1:8800") as page:
+    wanted(monkeypatch, urljoin(shelf, address))
+    with TestClient(app.build("key"), base_url="http://127.0.0.1:8800") as page:
+        page.get("/", params={"key": "key"})
         before = iter(lambda: page.get("/api/here").json()["libraries"], "failed")
         assert set(itertools.islice(before, 1000)) <= {"fetching"}
         assert page.get("/api/here").json()["libraries"] == "failed"

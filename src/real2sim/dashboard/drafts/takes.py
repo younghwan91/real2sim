@@ -23,6 +23,7 @@ class Thing:
     size_m: tuple[float, ...] | None = None
     comes_later: bool = False  # not in the first picture
     starter: str | None = None  # of a driver: what kind of thing it is, an id under [[starter]] in common.toml
+    begins: int | None = None  # to move, in this picture; None: nobody knows
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ CONDITIONS: dict[str, Condition] = {
     "starter": lambda scene: _unless(bool(scene.role("driver"))),
     "one_starter": lambda scene: _those(scene.role("driver")) if len(scene.role("driver")) > 1 else None,
     "turning_stick": lambda scene: _those([t for t in scene.role("driver") if t.starter not in (None, "stick")]),
+    "turning_at_first": lambda scene: _those([t for t in scene.role("driver") if (t.begins or 0) > LEAST]),
     "pushed": lambda scene: _unless(bool(scene.role("dynamic"))),
     "boxes": lambda scene: _those([t for t in scene.role("dynamic", "static") if t.shape not in (None, "box")]),
     "one_size": _one_size,

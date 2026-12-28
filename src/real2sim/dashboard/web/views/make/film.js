@@ -10,28 +10,23 @@ import { Button, Icon, Slider } from "../../ui/parts.js";
 const SIGNS = /** @type {const} */ ({ good: "check", doubt: "alert", bad: "alert" });
 const LEAST_S = 2;
 
-/** All checks while the film comes in or cannot be used; one line that opens as soon as there are questions.
- * @param {{its: Draft, tell: import("./draft.js").Tell, open?: boolean}} props */
-export function FilmChecks({ its, tell, open = false }) {
-  const [shown, show] = useState(open);
-  const length = its.checks[0];
-  if (!shown && !open)
-    return html`
-      <button type="button" class="make-settled" title=${t("common.video")} onClick=${() => show(true)}><strong>${length.more && say(length.more)}</strong><${Icon} name="down" /></button>
-    `;
+/** All checks, each with its answer as soon as there is one. @param {{its: Draft, tell: import("./draft.js").Tell, onDone?: () => void}} props */
+export function FilmChecks({ its, tell, onDone }) {
+  const looking = its.state === "looking";
+  const now = its.checks.findIndex((check) => check.state === "waiting"); // of those that are still to come only the first is being made
   return html`
-    <section class="make-checks">
+    <section class="make-open make-checks" tabindex="-1" data-open aria-label=${t("common.video")}>
       <h2>${t("common.video")}</h2>
       <ul aria-live="polite">
-        ${its.checks.map((check) => html`
+        ${its.checks.map((check, i) => html`
           <li key=${check.id} class=${check.state}>
-            ${check.state === "waiting" ? its.state === "looking" ? html`<span class="spin"></span>` : html`<i></i>` : html`<${Icon} name=${SIGNS[check.state]} />`}
+            ${check.state !== "waiting" ? html`<${Icon} name=${SIGNS[check.state]} />` : looking && i === now ? html`<span class="spin"></span>` : html`<i></i>`}
             <span>${check.more ? say(check.more) : say(check.say)}${check.notes.map((note) => html`<small>${say(note)}</small>`)}</span>
           </li>
         `)}
       </ul>
-      ${its.film.strip && its.state !== "looking" && html`<${Part} film=${its.film} tell=${tell} />`}
-      ${!open && html`<div class="acts"><${Button} kind="quiet" to="/new">${t("make.another_video")}<//></div>`}
+      ${its.film.strip && !looking && html`<${Part} film=${its.film} tell=${tell} />`}
+      ${onDone && html`<div class="acts"><${Button} kind="main" onPress=${onDone}>${t("make.next")}<//><${Button} kind="quiet" to="/new">${t("make.another_video")}<//></div>`}
     </section>
   `;
 }

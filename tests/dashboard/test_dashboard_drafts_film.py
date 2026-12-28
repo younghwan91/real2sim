@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from pathlib import Path
 
@@ -118,7 +119,7 @@ def test_a_part_of_a_film_leaves_the_film_as_it_is(plain: Path, tmp_path: Path) 
 def test_a_part_of_a_format_that_cannot_be_cut_is_written_anew(plain: Path, tmp_path: Path) -> None:
     ffmpeg("-i", plain, "-c:v", "libvpx", "-b:v", "2M", "-pix_fmt", "yuv420p", tmp_path / "browser.webm")
     its = film.usable(tmp_path / "browser.webm", tmp_path, part=(1.0, 2.0))
-    assert its.film == its.clip == tmp_path / "film.mp4" and its.first == 0
+    assert its.film == its.clip == tmp_path / "clip.mp4" and its.first == 0
     assert np.abs(np.subtract(grey(media.read_video(its.film)), range(30, 60))).max() <= 1  # VP8 is no exact copy
 
 
@@ -182,3 +183,23 @@ def test_small_pictures_of_a_whole_film(plain: Path) -> None:
     pictures = film.glance(plain)
     assert pictures.shape[1:] == (90, 160, 3) and len(pictures) == pytest.approx(3 * film.GLANCES_PER_S, abs=1)
     assert np.all(np.diff(pictures.mean((1, 2, 3))) > 5)  # the film grows brighter all the time
+
+
+@pytest.mark.parametrize("longest_s", [60.0, 1.0], ids=["every picture", "key frames"])
+def test_a_whole_film_beside_itself(plain: Path, monkeypatch: pytest.MonkeyPatch, longest_s: float) -> None:
+    monkeypatch.setattr(film, "LONG_S", longest_s)
+    strip = film.strip(plain)
+    assert strip.shape == (90, 160 * film.STRIP, 3)
+    assert longest_s < 3 or np.all(np.diff(strip.reshape(90, film.STRIP, 160, 3).mean((0, 2, 3))) >= 0)
+
+
+def test_a_film_that_goes_on_longer_than_it_says_is_cut_off(plain: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = dataclasses.replace(film.about(plain), seconds=1.0)
+    monkeypatch.setattr(film, "about", lambda _: said)
+    assert len(film.glance(plain)) <= film.GLANCES_PER_S + 1
+
+
+def test_what_takes_for_ever_is_refused(plain: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(film, "ASKED_S", 0.001)
+    with pytest.raises(Refused, match="unreadable: ffprobe was not done"):
+        film.about(plain)

@@ -3,6 +3,8 @@ person corrects it, as the page lets one do."""
 
 from __future__ import annotations
 
+import itertools
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ import cv2
 import numpy as np
 from starlette.testclient import TestClient
 
+from real2sim.contract import media
 from real2sim.synth.truth import Truth
 
 BLOCKS = ("purple", "blue", "green", "pink", "red", "yellow")
@@ -22,6 +25,24 @@ def upload(page: TestClient, video: Path, name: str = "blocks.mp4") -> dict[str,
     answer = page.post("/api/drafts", params={"name": name}, content=video.read_bytes())
     assert answer.status_code == 201, answer.text
     return answer.json()
+
+
+def in_hdr(video: Path, target: Path) -> Path:
+    """The same film as an iPhone would have written it: HEVC with 10 bits, HLG."""
+    to_hlg = "zscale=tin=bt709:pin=bt709:min=bt709:rin=tv:t=linear:npl=203:p=bt709:m=gbr:r=pc,format=gbrpf32le"
+    to_hlg += ",zscale=p=bt2020:t=arib-std-b67:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le"
+    tags = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-tag:v", "hvc1"]
+    coded = ["-c:v", "libx265", "-x265-params", "log-level=error", "-crf", "12", *tags]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", to_hlg, *coded, target], check=True)
+    return target
+
+
+def in_120_pictures_a_second(video: Path, target: Path) -> Path:
+    """The same event filmed twice as fast as the pipeline wants it: between two pictures stands their mean."""
+    frames = np.array(media.read_video(video)).astype(np.float32)
+    between = [(1 - w) * a + w * b for a, b in itertools.pairwise(frames) for w in (0, 0.25, 0.5, 0.75)]
+    media.write_video(target, np.stack(between).round().astype(np.uint8), 120, crf=6)
+    return target
 
 
 def looked(page: TestClient, draft: str) -> dict[str, Any]:

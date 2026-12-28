@@ -3,9 +3,10 @@
 
 import { computed, effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
+import { onLine } from "../../stage/moments.js";
 import { beginOf, laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
@@ -20,7 +21,7 @@ const LOOKS = /** @type {const} */ ([
   { value: "over", word: "compare.over", icon: "wipe" },
   { value: "beside", word: "compare.beside", icon: "beside" },
 ]);
-const [REAL, SIMULATED] = [0, 1]; // the halves of the film in Compare
+const [REAL, SIMULATED] = [0, 1]; // the sides of the film in Compare, the first at its upper edge and the second at its lower one
 
 const look = signal(/** @type {"over" | "beside"} */ ("over"));
 const line = signal(0.5);
@@ -50,8 +51,8 @@ export function Picture({ scene }) {
     const both = document.createElement("canvas"); // the left side above the right one, as `paint` wants it, and no larger than it is shown
     const g = /** @type {CanvasRenderingContext2D} */ (both.getContext("2d", { alpha: false }));
     let size = /** @type {[number, number]} */ ([width, height]);
-    /** What each side shows: a half of the film, or a run and who draws it. @typedef {{half?: number, motion?: Motion, painter?: Painter}} Side */
-    const sides = /** @type {[Side, Side]} */ ([{ half: REAL }, {}]);
+    /** What each side shows: a half of the film, or a run and who draws it. @typedef {{half: number | null, motion?: Motion, painter?: Painter}} Side */
+    const sides = /** @type {[Side, Side]} */ ([{ half: REAL }, { half: SIMULATED }]);
     const painters = /** @type {Map<string, Promise<Painter>>} */ (new Map());
     let picture = /** @type {CanvasImageSource | null} */ (null);
     let asked = 0;
@@ -64,7 +65,7 @@ export function Picture({ scene }) {
       const at = film.t0 + (player.peek()?.at.peek() ?? 0);
       sides.forEach(({ half, motion, painter }, k) => {
         if (motion && painter) g.drawImage(painter.draw(motion, at), 0, k * size[1], ...size);
-        else if (half !== undefined && picture) g.drawImage(picture, 0, beginOf(picture, half, film.size), width, height, 0, k * size[1], ...size);
+        else if (half !== null && picture) g.drawImage(picture, 0, beginOf(picture, half, film.size), width, height, 0, k * size[1], ...size);
         else g.clearRect(0, k * size[1], ...size);
       });
       paint(canvas.current, both, size, { look: look.peek(), line: line.peek(), eye: WHOLE });
@@ -101,27 +102,26 @@ export function Picture({ scene }) {
       if (!painters.has(address)) painters.set(address, Painter.open(address, size, over.signal));
       return /** @type {Promise<Painter>} */ (painters.get(address));
     };
-    // What each side shows, whenever another run is asked for. One that is still on its way comes when it is done.
+    // What each side shows, whenever another run is asked for. One that is still on its way comes when it is done. The scene as it was is in the
+    // film of Compare: that is there at once, until the same hands that draw the tries have drawn it, too.
     const chosen = [other, shown].map((which, k) => {
       const ready = computed(() => Boolean(which.value && isDone(which.value))); // changes once, however often the server is asked
+      const filmed = computed(() => (which.value ? (isBefore(which.value) ? SIMULATED : null) : k ? SIMULATED : REAL));
       return effect(() => {
-        const id = which.value;
+        const [id, half] = [which.value, filmed.value];
         const late = new AbortController();
-        sides[k] = k || id ? {} : { half: REAL };
-        if (k) missing.value = "";
+        sides[k] = { half };
+        if (k) missing.value = half === null ? "" : null;
         soon();
         if (!id || !ready.value) return;
         const gone = AbortSignal.any([over.signal, late.signal]);
         Promise.all([Motion.of(`/api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
           if (gone.aborted) return;
-          sides[k] = { motion, painter };
+          sides[k] = { half, motion, painter };
           if (k) missing.value = null;
           soon();
         }, (error) => {
-          if (gone.aborted) return;
-          if (id === about.peek()?.original.id) sides[k] = { half: SIMULATED }; // the film in Compare shows this very run
-          if (k) missing.value = sides[k].half ? null : error.code === "bends" ? t("lab.bends") : error.say ? say(error.say) : t("lab.no_picture");
-          soon();
+          if (k && half === null && !gone.aborted) missing.value = error.code === "bends" ? t("lab.bends") : error.say ? say(error.say) : t("lab.no_picture");
         });
         return () => late.abort();
       });
@@ -199,9 +199,10 @@ function Sides({ scene: { drawn, film } }) {
 
 /** Below the stage: time, and how both sides lie. @param {{scene: Scene}} props */
 export function Time({ scene }) {
+  const moments = useMemo(() => onLine(scene), [scene]);
   if (!player.value) return null;
   return html`
-    <${Transport} player=${player.value} moments=${scene.moments}>
+    <${Transport} player=${player.value} moments=${moments}>
       <${Segmented} label=${t("compare.look")} value=${look.value} onChange=${(/** @type {any} */ to) => (look.value = to)}
         options=${LOOKS.map(({ value, word, icon }) => ({ value, icon, say: t(word) }))} />
     <//>

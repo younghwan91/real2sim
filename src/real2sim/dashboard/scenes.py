@@ -10,7 +10,6 @@ from __future__ import annotations
 import functools
 import json
 import logging
-import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -25,7 +24,6 @@ from . import Trouble, about, drafts, jobs, media
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
-ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*Z")
 BESIDE = "evaluate.compare"
 NEEDED = {"clip", "frames", "rollout", "scene", "params", "assets", "camera"}
 TITLES = {
@@ -33,7 +31,12 @@ TITLES = {
     "domino": {"en": "Domino", "ko": "도미노"},
     "pillow": {"en": "Weight on two pillows", "ko": "베개 위에 놓은 추"},
     "mock-pillow": {"en": "Drawn pillow", "ko": "그려서 만든 베개"},
+    "synthetic-roll": {"en": "A ball rolls into a cup", "ko": "굴러가 컵에 부딪히는 공"},
+    "synthetic-bounce": {"en": "A box slides, a ball bounces", "ko": "미끄러지는 상자와 튀는 공"},
+    "synthetic-push": {"en": "A pusher shoves a can on its stand", "ko": "받침대째 밀리는 캔"},
+    "synthetic-drop": {"en": "A box falls on the edge of a brick", "ko": "벽돌 모서리에 떨어지는 상자"},
 }
+STOPPING = {"en": "Stopping", "ko": "멈추는 중입니다"}
 
 Record = dict[str, Any]
 
@@ -86,7 +89,7 @@ def prepare(runs: Path, made: set[str]) -> None:
 
 def _open(runs: Path, scene_id: str) -> Path:
     folder = runs / scene_id
-    if not ID.fullmatch(scene_id) or _card(folder, *_stamps(folder)) is None:
+    if not jobs.ID.fullmatch(scene_id) or _card(folder, *_stamps(folder)) is None:
         raise Trouble(404, "no_such_scene", "There is no such scene.", "그런 장면이 없습니다.")
     return folder
 
@@ -114,15 +117,18 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
     shown, failed = set(), set()
     for folder in sorted(_folders(runs), key=lambda folder: folder.name.rpartition("-")[2], reverse=True):
         recipe = folder.name.rpartition("-")[0]
-        if folder.name == running:
-            yield _job_card(folder, "running") | {"progress": _progress(folder)}
-        elif card := _ready(folder):
-            if recipe not in shown:
-                shown.add(recipe)
-                yield card
-        elif recipe not in shown | failed and _went_wrong(folder):
-            failed.add(recipe)
-            yield _job_card(folder, "failed")
+        try:
+            if folder.name == running:
+                yield _job_card(folder, "running") | {"progress": _progress(folder)}
+            elif card := _ready(folder):
+                if recipe not in shown:
+                    shown.add(recipe)
+                    yield card
+            elif recipe not in shown | failed and _went_wrong(folder):
+                failed.add(recipe)
+                yield _job_card(folder, "failed")
+        except Exception as error:  # noqa: BLE001 - whatever it is, the others are still there
+            LOG.warning("%s is left out: %r", folder.name, error)
 
 
 def _ready(folder: Path) -> Record | None:
@@ -181,7 +187,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
 
 
 def _job_card(folder: Path, state: str) -> Record:
-    job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
+    job = {"recipe": folder.name.rpartition("-")[0], "started": ""} | _note(folder, "job.json")
     return {
         "id": folder.name,
         "title": _title(folder, job["recipe"]),
@@ -199,21 +205,23 @@ def _job_card(folder: Path, state: str) -> Record:
     }
 
 
-def _job(folder: Path) -> Record | None:
-    """What `jobs` wrote when it began this run; None: somebody else began it, or that cannot be read."""
+def _note(folder: Path, name: str) -> Record:
+    """What `jobs` wrote beside a run; empty: it wrote nothing, or that cannot be read."""
     try:
-        return json.loads((folder / "job.json").read_text())
+        return json.loads((folder / name).read_text())
     except (OSError, ValueError):
-        return None
+        return {}
 
 
 def _progress(folder: Path) -> Record | None:
-    """In one line: what is done now, and how far it is."""
+    """In one line: what is done now, and how far it is; None: it is only beginning."""
     try:
         told = progress.told(folder, alive=True)
     except (OSError, ValueError, LookupError, TypeError) as error:
         LOG.warning("%s cannot be read: %r", folder.name, error)
         return None
+    if told["state"] == "stopping":
+        return {"say": STOPPING, "share": None, "seconds_left": None}
     now = next((step["say"] for step in told["steps"] if step["state"] == "running"), None)
     if now is None or told["left_s"] is None:
         return None
@@ -223,16 +231,23 @@ def _progress(folder: Path) -> Record | None:
 
 def _went_wrong(folder: Path) -> bool:
     """Whether a job ended without a scene, and nobody wanted it so."""
-    if not (job := _job(folder)):
+    if not (job := _note(folder, "job.json")) or _note(folder, "stopped.json").get("why") == "person":
         return False
-    stopped = folder / "stopped.json"
-    by_hand = stopped.exists() and json.loads(stopped.read_text())["why"] == "person"
-    return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
+    return job.get("draft") is None or _given(folder) is not None
 
 
 def _title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
-    return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
+    return _given(folder) or TITLES.get(recipe) or {"en": words, "ko": words}
+
+
+def _given(folder: Path) -> dict[str, str] | None:
+    """What it is called by the draft it was made of; None: there is no such draft, or nobody can read it now."""
+    try:
+        return drafts.title(folder.name)
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        LOG.warning("the name of %s cannot be read: %r", folder.name, error)
+        return None
 
 
 def _known(folder: Path, recipe: str) -> bool:

@@ -123,7 +123,7 @@ def _film(
     size: tuple[int, int] | None = None,
 ) -> None:
     pictures = (pair(real, drawn, n) for n, (_, real, drawn) in enumerate(video.pairs(clip, frames, which)))
-    _encode(pictures, rate(frames), path, crf, size)
+    encode(pictures, rate(frames), path, crf, size)
 
 
 def _still(
@@ -157,7 +157,7 @@ def _stamp(clip: Clip, frames: Frames) -> str:
     return hashlib.sha256(json.dumps(says).encode()).hexdigest()[:24]
 
 
-def _encode(
+def encode(
     pictures: Iterable[np.ndarray], fps: Fraction, path: Path, crf: int, size: tuple[int, int] | None = None
 ) -> None:
     """(H, W, 3) uint8 pictures of one even size -> an mp4 of BT.709 colours, scaled to `size`."""

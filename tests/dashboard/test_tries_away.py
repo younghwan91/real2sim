@@ -41,7 +41,7 @@ def far(page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     yield page
     tries.close()
     if job := jobs.running(rented()):
-        jobs.stop(rented(), job, "person")
+        jobs.stop(rented(), job)
         until(lambda: jobs.running(rented()) is None)
 
 

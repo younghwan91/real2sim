@@ -60,8 +60,11 @@
     const lines = [];
     const range = document.createRange();
     const add = (element, { x, y, width, height }) => {
-      const top = document.elementFromPoint(x + width / 2, y + height / 2);
-      if (width < 2 || height < 2 || !top || !(top === element || element.contains(top) || top.contains(element))) return;
+      const free = [0.05, 0.5, 0.95].every((share) => {
+        const top = document.elementFromPoint(x + width / 2, y + height * share); // what stays in the window lies over the edge of a line
+        return top && (top === element || element.contains(top) || top.contains(element));
+      });
+      if (width < 2 || height < 2 || !free) return;
       const style = getComputedStyle(element);
       const size = Number.parseFloat(style.fontSize);
       let opacity = 1;

@@ -157,8 +157,8 @@ def test_colours_come_back_as_they_were(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_a_film_is_made_once_however_many_ask(pair: tuple[Clip, Frames], monkeypatch: pytest.MonkeyPatch) -> None:
-    made, encode = [], films._encode
-    monkeypatch.setattr(films, "_encode", lambda *args, **more: (made.append(args), encode(*args, **more)))
+    made, encode = [], films.encode
+    monkeypatch.setattr(films, "encode", lambda *args, **more: (made.append(args), encode(*args, **more)))
     asking = [threading.Thread(target=films.file, args=(*pair, "both.mp4")) for _ in range(4)]
     for one in asking:
         one.start()

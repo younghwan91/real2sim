@@ -5,13 +5,14 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import made_up_draft
 import made_up_run
 import pytest
 from starlette.testclient import TestClient
 
 from real2sim.core.store import digest
-from real2sim.dashboard import app, drafts, guard
-from real2sim.dashboard.drafts import look
+from real2sim.dashboard import app
+from real2sim.dashboard.drafts import look, looking
 from real2sim.synth.truth import Truth
 
 
@@ -25,10 +26,10 @@ def runs(tmp_path: Path, truth_domino: Truth, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.fixture
-def page(runs: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(guard, "new_token", lambda: "token")
-    headers = {guard.TOKEN: "token"}
-    return TestClient(app.build(), base_url="http://127.0.0.1:8800", headers=headers, raise_server_exceptions=False)
+def page(runs: Path) -> TestClient:
+    client = TestClient(app.build("key"), base_url="http://127.0.0.1:8800", raise_server_exceptions=False)
+    client.headers["cookie"] = "real2sim-8800=key"  # whatever other name a test gives to this computer
+    return client
 
 
 _LOOKS: dict[tuple, Path] = {}
@@ -38,7 +39,7 @@ _LOOKS: dict[tuple, Path] = {}
 def at_once(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """The first look at a draft's film in this process and before the answer to the upload; only once at the same film."""
 
-    def look_once(folder: Path) -> None:
+    def look_once(folder: Path, lock: int) -> int:
         video = folder / "video.mp4"
         part = look.read(folder / "said.json", {}).get("part")
         key = digest(video) if video.exists() else "example", str(part), look.find_event
@@ -46,8 +47,9 @@ def at_once(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFa
             look.look(folder)
             _LOOKS[key] = tmp_path_factory.mktemp("look")
             shutil.copytree(
-                folder, _LOOKS[key], dirs_exist_ok=True, ignore=shutil.ignore_patterns("about.json", "said.json")
+                folder, _LOOKS[key], dirs_exist_ok=True, ignore=shutil.ignore_patterns("about.json", "said.json", ".*")
             )
         shutil.copytree(_LOOKS[key], folder, dirs_exist_ok=True)
+        return made_up_draft.NOBODY
 
-    monkeypatch.setattr(drafts, "_look", look_once)
+    monkeypatch.setattr(looking, "start", look_once)

@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +29,12 @@ AGAIN_S = 10  # until the libraries are asked for again
 LOOK_S = 5  # until somebody looks for a new scene again
 
 
-def build() -> ASGIApp:
-    token = guard.new_token()
-    page = _page(token, "index.html")
+def build(key: str) -> ASGIApp:
+    """The dashboard for whoever has this key."""
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        work = _fetch_libraries(app), _hold_to_the_cap(), first_scene(), _make_films()
+        work = _fetch_libraries(app), first_scene(), _make_films()
         beside = [asyncio.create_task(one) for one in work]
         yield
         for task in beside:
@@ -42,11 +42,12 @@ def build() -> ASGIApp:
         await asyncio.to_thread(tries.close)
 
     routes = [
-        Route("/ui", _page(token, "ui.html")),
+        Route("/ui", _page("ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
-        Route("/{address:path}", page),  # which view it is the page itself knows, and also when there is none
+        # Which view it is the page itself knows, and also when there is none
+        Route("/{address:path}", _page("index.html")),
     ]
     app = Starlette(
         routes=routes,
@@ -54,12 +55,12 @@ def build() -> ASGIApp:
         exception_handlers={Trouble: refused, Exception: broken},
     )
     app.state.lost = None
-    return guard.guarded(app, token, refused)
+    return guard.guarded(app, key, turned_away)
 
 
-def _page(token: str, name: str) -> Callable[[Request], Response]:
+def _page(name: str) -> Callable[[Request], Response]:
     imports = json.dumps({"imports": libraries.imports()})
-    html = (WEB / name).read_text().replace("%token%", token).replace("%imports%", imports)
+    html = (WEB / name).read_text().replace("%imports%", imports)
     headers = {"cache-control": "no-store", "content-security-policy": guard.page_policy(imports)}
     return lambda _: HTMLResponse(html, headers=headers)
 
@@ -70,6 +71,16 @@ def answer(value: Any, status: int = 200) -> Response:
 
 def refused(_: Request, trouble: Trouble) -> Response:
     return answer({"code": trouble.code, "say": trouble.say}, trouble.status)
+
+
+def turned_away(request: Request, trouble: Trouble) -> Response:
+    """Somebody who opens an address gets a page to read, and only the page itself gets data."""
+    if request.scope["path"].startswith("/api/"):
+        return refused(request, trouble)
+    html = (WEB / "locked.html").read_text()
+    for language, said in trouble.say.items():
+        html = html.replace(f"%{language}%", said)
+    return HTMLResponse(html, trouble.status, {"cache-control": "no-store"})
 
 
 def broken(request: Request, error: Exception) -> Response:
@@ -83,7 +94,7 @@ async def _fetch_libraries(app: Starlette) -> None:
         try:
             await asyncio.to_thread(libraries.fetch)
             app.state.lost = None
-        except (OSError, ValueError) as error:
+        except (OSError, HTTPException, ValueError) as error:
             LOG.warning("%s", error)
             app.state.lost = error
             await asyncio.sleep(AGAIN_S)
@@ -99,14 +110,11 @@ async def first_scene() -> None:
 async def _make_films() -> None:
     made: set[str] = set()
     while True:
-        await asyncio.to_thread(scenes.prepare, runs(), made)
+        try:
+            await asyncio.to_thread(scenes.prepare, runs(), made)
+        except Exception as error:  # noqa: BLE001 - what is wrong with the runs now may be gone at the next look
+            LOG.warning("no films are made: %r", error)
         await asyncio.sleep(LOOK_S)
-
-
-async def _hold_to_the_cap() -> None:
-    while True:
-        await asyncio.to_thread(jobs.hold_to_the_cap, runs())
-        await asyncio.sleep(jobs.LOOK_S)
 
 
 # --- /api -------------------------------------------------------------------------------------------
@@ -262,6 +270,6 @@ API = [
     ask("/jobs/{id}", of_runs(scenes.on_its_way)),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
-    ask("/jobs/{id}/stop", of_runs(jobs.stop, "person"), "POST"),
+    ask("/jobs/{id}/stop", of_runs(jobs.stop), "POST"),
     Route("/{rest:path}", unknown),
 ]

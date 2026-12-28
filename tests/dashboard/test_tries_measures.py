@@ -148,3 +148,11 @@ def test_luck_is_what_a_hair_changes(ruler: Ruler, case: Case) -> None:
     engine = load_engine("mujoco", case.scene, case.params, threads=1)
     luck = ruler.luck(engine.run, case.params, runs=4)
     assert 0 < luck["way"] < 0.005 and 0 < luck["rest"] < 0.010
+
+
+def test_nobody_knows_the_luck_of_an_end_that_the_film_does_not_show(ruler: Ruler, run: Rollout, case: Case) -> None:
+    """Everything that moves leaves the picture. JSON has no NaN: the page would get no answer any more."""
+    gone = {i: np.r_[state[:-1], 2] for i, state in ruler.followed.state.items()}
+    away = Ruler(case, ruler.camera, dataclasses.replace(ruler.followed, state=gone))
+    luck = away.luck(lambda starts: [run] * len(starts), case.params, runs=2)
+    assert luck["way"] > 0 and luck["rest"] is None

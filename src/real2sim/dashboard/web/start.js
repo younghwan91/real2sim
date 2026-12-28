@@ -19,7 +19,7 @@ const page = /** @type {HTMLElement} */ (document.getElementById("page"));
 /** @returns {Promise<"ready" | "fetching" | "failed" | "lost">} */
 async function libraries() {
   try {
-    return (await (await fetch("/api/here")).json()).libraries;
+    return (await (await fetch("/api/here")).json()).libraries ?? "lost";
   } catch {
     return "lost";
   }

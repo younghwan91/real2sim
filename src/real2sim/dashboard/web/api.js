@@ -3,7 +3,7 @@
 /** @typedef {{en: string, ko: string}} Say */
 /** One scene in the list. `job`: the run that is making it, or that did not get through. @typedef {{id: string, title: Say, kind: "rigid" | "soft",
  * state: "ready" | "running" | "failed", made: string, preview: string | null, still: string | null, can: string[], known: boolean, drawn: boolean,
- * job: string | null, progress: {say: Say, share: number, seconds_left: number} | null}} Card */
+ * job: string | null, progress: {say: Say, share: number | null, seconds_left: number | null} | null}} Card */
 /** @typedef {{both: string, first: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number,
  * middle: number}} Film `middle`: where across the picture things move, 0 to 1 */
 /** @typedef {{id: string, t: number, say: Say}} Moment */
@@ -15,8 +15,8 @@
 /** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], things: Thing[], numbers: Quantity[], terms: string[], credit: string | null}} Scene */
 /** @typedef {{version: string, libraries: "ready" | "fetching" | "failed", account: boolean, language: "en" | "ko"}} Here */
 
-const TOKEN = /** @type {HTMLMetaElement} */ (document.querySelector("meta[name=token]")).content;
 const PATIENCE_MS = 30_000;
+const AGAIN_MS = 3_000;
 
 /** What went wrong, in words for the person: `say` is in both languages, `code` is for programs. */
 export class Trouble extends Error {
@@ -49,14 +49,13 @@ export const file = async (path, headers = {}) => (await ask(path, { headers }))
 
 /** @param {string} path @param {object} [body] @param {"POST" | "PUT" | "DELETE"} [method] */
 export const send = async (path, body = {}, method = "POST") =>
-  (await ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } })).json();
+  (await ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } })).json();
 
 /** Send a file as it is. @param {string} path @param {File} file @param {(share: number) => void} sent 0 to 1 */
 export function upload(path, file, sent) {
   return new Promise((done, fail) => {
     const request = new XMLHttpRequest();
     request.open("POST", `/api/${path}`);
-    request.setRequestHeader("x-real2sim-token", TOKEN);
     request.responseType = "json";
     request.upload.onprogress = (event) => sent(event.loaded / event.total);
     request.onerror = () => fail(new Trouble(0, "no_answer", SILENCE));
@@ -69,13 +68,25 @@ export function upload(path, file, sent) {
   });
 }
 
-/** Hear what the server sends as it happens, until it has said all. The browser asks again by itself when the server falls silent; `silent` says so,
- * and when it speaks again. @param {string} path @param {(event: any) => void} heard @param {(is: boolean) => void} [silent] @returns {() => void} ends it */
+/** Hear what the server sends as it happens, until it has said all. The browser asks again by itself when the server falls silent, but not once it was
+ * refused, as by a server that was started anew: then we ask, until somebody has opened its address in another tab. `silent` says when there is nothing
+ * to hear, and when there is again. @param {string} path @param {(event: any) => void} heard @param {(is: boolean) => void} [silent]
+ * @returns {() => void} ends it */
 export function listen(path, heard, silent = () => {}) {
-  const source = new EventSource(`/api/${path}`);
-  source.onmessage = (event) => heard(JSON.parse(event.data));
-  source.onopen = () => silent(false);
-  source.onerror = () => silent(true);
-  source.addEventListener("end", () => source.close());
-  return () => source.close();
+  let stop = () => {};
+  const open = () => {
+    const source = new EventSource(`/api/${path}`);
+    stop = () => source.close();
+    source.onmessage = (event) => heard(JSON.parse(event.data));
+    source.onopen = () => silent(false);
+    source.onerror = () => {
+      silent(true);
+      if (source.readyState !== EventSource.CLOSED) return;
+      const later = setTimeout(open, AGAIN_MS);
+      stop = () => clearTimeout(later);
+    };
+    source.addEventListener("end", stop);
+  };
+  open();
+  return () => stop();
 }

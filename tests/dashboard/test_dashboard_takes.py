@@ -21,6 +21,7 @@ BROKEN = {
     "starter": (BLOCKS, []),
     "one_starter": ([STICK, Thing("lid", "driver"), *BLOCKS], ["driver", "lid"]),
     "turning_stick": ([Thing("driver", "driver", starter="other"), *BLOCKS], ["driver"]),
+    "turning_at_first": ([dataclasses.replace(STICK, begins=19), *BLOCKS], ["driver"]),
     "pushed": ([STICK, dataclasses.replace(BLOCKS[0], role="static")], []),
     "boxes": ([STICK, *BLOCKS, dataclasses.replace(BALL, size_m=None)], ["ball"]),
     "one_size": ([STICK, *BLOCKS, Thing("book", "dynamic", "box", (0.02, 0.1, 0.2))], ["book"]),

@@ -140,6 +140,7 @@ main {
 
 .top-home {
   display: flex;
+  flex: none;
   align-items: center;
   min-height: var(--control);
   font-weight: var(--fw-title);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import made_up_run
@@ -170,6 +171,36 @@ def test_a_job_that_cannot_be_read_breaks_nothing(
     assert list(shown(page)) == [SCENE]
     monkeypatch.setattr(jobs, "running", lambda _: job)
     assert shown(page)[job]["title"]["en"] == "Mine"
+    begun(runs, job)
+    (runs / job / "stopped.json").write_text("{")
+    monkeypatch.setattr(jobs, "running", lambda _: None)
+    assert shown(page)[job]["state"] == "failed"
+
+
+def test_a_run_that_is_being_stopped_is_not_starting(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = "offline-20261228T050000.000Z"
+    (begun(runs, job) / "stopped.json").write_text('{"why": "person"}')
+    monkeypatch.setattr(jobs, "running", lambda _: job)
+    assert shown(page)[job]["progress"]["say"]["en"] == "Stopping"
+
+
+def test_one_card_that_breaks_is_not_the_whole_list(
+    page: TestClient, runs: Path, another, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name of a scene is read from the draft it was made of, and somebody may be changing that right now."""
+    mine = another("mine-20261228T030000.000Z", source="clip")
+
+    def title(name: str) -> None:
+        if name == mine.name:
+            raise FileNotFoundError("found.json")
+
+    monkeypatch.setattr(drafts, "title", title)
+    assert shown(page)[mine.name]["title"]["en"] == "Mine"
+    assert page.get(f"/api/scenes/{mine.name}").json()["title"]["en"] == "Mine"
+    monkeypatch.setattr(scenes, "_ready", lambda folder: 1 / 0 if folder == mine else {"id": folder.name})
+    assert list(shown(page)) == [SCENE]
 
 
 def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +233,16 @@ def test_the_moments_are_those_of_the_simulation(page: TestClient) -> None:
     assert [moment["id"] for moment in moments] == ["touches", "first_falls", "last_falls", "rests"]
     assert [moment["t"] for moment in moments] == sorted(moment["t"] for moment in moments)
     assert moments[0]["t"] == pytest.approx(0.30, abs=0.03) and set(moments[0]["say"]) == {"en", "ko"}
+
+
+def test_that_something_moves_from_the_start_is_no_moment(
+    page: TestClient, runs: Path, synth: Callable[..., Truth]
+) -> None:
+    made_up_run.make(
+        runs.parent, synth("slide_bounce", size=(384, 216), views=("right",)), "bounce-20261228T020000.000Z"
+    )
+    moments = page.get("/api/scenes/bounce-20261228T020000.000Z").json()["moments"]
+    assert "rests" in {moment["id"] for moment in moments} and "moves" not in {moment["id"] for moment in moments}
 
 
 def test_the_facts_are_few_and_say_who_measured(page: TestClient) -> None:

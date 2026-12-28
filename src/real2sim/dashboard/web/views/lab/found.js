@@ -59,10 +59,11 @@ function Progress({ its }) {
 }
 
 /** In one line. @param {Range} its @param {Nearest} near @param {boolean} film */
-function answer(its, { kind, values }, film) {
-  const [low, high] = [values[0], values[values.length - 1]].map((value) => written(its.vary, value));
+function answer(its, { kind, values, in_a_row }, film) {
+  const [low, ...more] = [...new Set(values.map((value) => written(its.vary, value)))];
   if (kind === "flat") return t(film ? "lab.flat" : "lab.flat_scene");
-  return kind === "alike" ? t("lab.alike", { low, high }) : t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
+  if (!more.length) return t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
+  return in_a_row ? t("lab.alike", { low, high: more[more.length - 1] }) : t("lab.alike_apart", { values: [low, ...more].join(", ") });
 }
 
 /** How near the nearest is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */

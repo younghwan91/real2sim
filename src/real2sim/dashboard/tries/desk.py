@@ -48,7 +48,7 @@ class Desk:
 
     def __init__(self, hand: Callable[[], Worker], told: Callable[[str, Task, bool], None]) -> None:
         self._line: dict[str, _Job] = {}
-        self._running: dict[str, Worker] = {}
+        self._running: dict[str, tuple[_Job, Worker]] = {}
         self._stopped: set[str] = set()
         self._number, self._told, self._open = itertools.count(), told, True
         self._change = threading.Condition()
@@ -64,6 +64,7 @@ class Desk:
             known = self._line.get(name)
             if known is None or rank < known.rank[0]:
                 self._line[name] = _Job((rank, next(self._number)), name, task, after)
+                self._make_way()
                 self._change.notify_all()
 
     def state(self, name: str) -> str | None:
@@ -75,7 +76,7 @@ class Desk:
             self._line.pop(name, None)
             if name in self._running and name not in self._stopped:
                 self._stopped.add(name)
-                self._running[name].stop()
+                self._running[name][1].stop()
             self._change.wait_for(lambda: name not in self._running, timeout=5)
 
     def close(self) -> None:
@@ -83,7 +84,7 @@ class Desk:
             self._open = False
             self._line.clear()
             self._stopped |= set(self._running)
-            for hand in self._running.values():
+            for _, hand in self._running.values():
                 hand.stop()
             self._change.notify_all()
         for thread in self._threads:
@@ -96,6 +97,7 @@ class Desk:
                 del self._running[job.name]
                 told = job.name not in self._stopped
                 self._stopped.discard(job.name)
+                self._make_way()
                 self._change.notify_all()
             if told:
                 self._told(job.name, job.task, whole)
@@ -105,13 +107,28 @@ class Desk:
         """The first in line that need not wait for another; None: it is over."""
         with self._change:
             while self._open:
-                ready = (job for job in sorted(self._line.values()) if job.after not in {*self._line, *self._running})
-                if job := next(ready, None):
-                    self._running[job.name] = hand
-                    return self._line.pop(job.name)
+                if ready := self._ready():
+                    job = self._line.pop(ready[0].name)
+                    self._running[job.name] = job, hand
+                    return job
                 if not self._change.wait(IDLE_S):
                     hand.rest()
             return None
+
+    def _ready(self) -> list[_Job]:
+        """What need not wait for another, the first in line first."""
+        there = {*self._line, *self._running}
+        return [j for j in sorted(self._line.values()) if j.after not in there and j.name not in self._running]
+
+    def _make_way(self) -> None:
+        """What can wait gives its hand to what somebody waits for, and is done anew afterwards."""
+        wanted = sum(job.rank[0] < LAST for job in self._ready()) - (HANDS - len(self._running))
+        for job, hand in list(self._running.values()):
+            if wanted > 0 and job.rank[0] == LAST and job.name not in self._stopped:
+                self._stopped.add(job.name)
+                self._line[job.name] = job
+                hand.stop()
+                wanted -= 1
 
 
 class Hand:

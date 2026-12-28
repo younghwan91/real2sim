@@ -271,13 +271,13 @@ doubt_en = "There is too little to see in the background to tell whether it stan
 doubt_ko = "배경에 무늬가 적어서 흔들리는지 알 수 없습니다"
 
 [checks.take]
-en = "One take"
-ko = "한 번에 찍은 영상"
+en = "Editing"
+ko = "편집"
 good_en = "No cuts"
 good_ko = "잘라 붙인 곳이 없습니다"
 
 [checks.event]
-en = "Something happens"
+en = "What happens"
 ko = "일어나는 일"
 good_en = "{count} things begin to move after {begin} s"
 good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
@@ -286,8 +286,13 @@ good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
 
 [changes.part]
 check = "length"
-en = "Of {whole} s the part from {begin} to {end} s is used"
-ko = "{whole}초 가운데 {begin}초부터 {end}초까지 씁니다"
+en = "Of {whole} s the part from {from} to {to} s is used"
+ko = "{whole}초 가운데 {from}초부터 {to}초까지 씁니다"
+
+[changes.late]
+check = "event"
+en = "The video is used from {late} s on: before that, what pushes stood still"
+ko = "미는 물건이 움직이기 시작한 뒤, {late}초부터 씁니다"
 
 [changes.fps]
 check = "length"
@@ -657,8 +662,14 @@ next_ko = "여기서부터 이어서 할 수 있습니다. 끝난 단계는 저�
 [ended.cap]
 en = "The highest price you agreed to is reached, so nothing more was started."
 ko = "정해 둔 최고 금액에 이르러 더 시작하지 않았습니다."
-next_en = "What is finished is kept. You can go on with a higher limit."
-next_ko = "끝난 단계는 저장되어 있습니다. 금액을 올리면 이어서 할 수 있습니다."
+next_en = "What is finished is kept and costs nothing again. If you go on, the price counts from here."
+next_ko = "끝난 단계는 저장되어 있어서 다시 돈이 들지 않습니다. 이어서 하면 금액은 여기서부터 셉니다."
+
+[ended.total]
+en = "All runs on this computer together may cost ${usd}, and that is used up."
+ko = "이 컴퓨터에서 하는 실행은 모두 합쳐 {usd}달러까지인데, 다 썼습니다."
+next_en = 'What is finished is kept. To allow more, write {{"total_usd": {more}}} into docs/spend-caps.json in the folder of real2sim and go on.'
+next_ko = 'real2sim 폴더의 docs/spend-caps.json에 {{"total_usd": {more}}}라고 적으면 이어서 할 수 있습니다.'
 
 [ended.account]
 en = "Modal starts nothing more for your account."
@@ -691,8 +702,8 @@ rule_en = "Something that moves on its own sets the things going."
 rule_ko = "스스로 움직이는 것이 물건을 밉니다."
 en = "Nothing is marked that sets it all going."
 ko = "처음에 미는 물건이 표시되어 있지 않습니다."
-next_en = "Draw a box around what pushes first and say that it sets it going."
-next_ko = "처음에 미는 물건에 네모를 그리고, 미는 물건이라고 알려 주세요."
+next_en = "Tap what pushes first and choose \"It sets the others going\". If it is not among the things, add it."
+next_ko = "처음에 미는 물건을 누르고 '다른 것을 밉니다'를 고르세요. 목록에 없으면 추가하세요."
 ask = "things"
 
 [takes.one_starter]
@@ -712,6 +723,15 @@ ko = "지금은 회전판 위에서 도는 막대가 미는 장면만 됩니다.
 next_en = "Tape a stick to something that turns evenly, and film again."
 next_ko = "고르게 도는 판에 막대를 테이프로 붙이고 다시 찍어 주세요."
 ask = "starter"
+
+[takes.turning_at_first]
+rule_en = "The stick is turning already when the video begins."
+rule_ko = "영상이 시작될 때 막대가 이미 돌고 있습니다."
+en = "What pushes stands still at first, and it has to move from the first picture on."
+ko = "미는 물건이 처음에 멈춰 있습니다. 첫 화면부터 움직이고 있어야 합니다."
+next_en = "Use a part of the video that begins when it is moving already, or film again with the turntable running."
+next_ko = "이미 움직이고 있을 때부터 쓰도록 부분을 고르거나, 판을 돌려 둔 채로 다시 찍어 주세요."
+ask = "video"
 
 [takes.pushed]
 rule_en = "At least one thing falls over or is pushed."

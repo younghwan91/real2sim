@@ -1,16 +1,16 @@
 // The first step: a video comes in, or the drawn example. Beside it what works today, said before anybody films, and the films that somebody has begun.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { send, upload } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { handed } from "../../ui/drop.js";
 import { Button, Dialog, Drop, Icon, Link, Lost } from "../../ui/parts.js";
-import { Head } from "./head.js";
+import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
-/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null}} Begun */
+/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null, why?: Say}} Begun `why` it cannot be used */
 
 const isPhone = matchMedia("(pointer: coarse)");
 
@@ -18,13 +18,16 @@ export function Begin() {
   const { value, ask } = useAnswer("drafts");
   const [sent, setSent] = useState(/** @type {number | null} */ (null));
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
+  useSteps({ name: t("make.title"), here: "video" });
 
+  const here = useRef(true); // whoever has gone elsewhere meanwhile finds the video in the list
+  useEffect(() => () => void (here.current = false), []);
   /** @param {Promise<{id: string}>} coming */
   const open = (coming) => {
     setTrouble(null);
     setSent(0);
     coming.then(
-      ({ id }) => go(`/new/${id}`, { replace: true }),
+      ({ id }) => here.current && go(`/new/${id}`, { replace: true }),
       (what) => {
         setTrouble(what);
         setSent(null);
@@ -40,7 +43,6 @@ export function Begin() {
   }, []);
 
   return html`
-    <${Head} name=${t("make.title")} />
     <div class="make-begin">
       <div class="make-give">
         ${sent === null
@@ -53,7 +55,7 @@ export function Begin() {
               <input type="file" accept="video/*" capture="environment" class="unseen" onChange=${(/** @type {any} */ event) => event.currentTarget.files[0] && give(event.currentTarget.files[0])} />
             </label>
           `}
-          <${Button} busy=${sent !== null} onPress=${() => open(send("drafts/example"))}>${t("make.example")}<//>
+          <${Button} kind=${isPhone.matches ? "quiet" : "plain"} busy=${sent !== null} onPress=${() => open(send("drafts/example"))}>${t("make.example")}<//>
           <small>${t("make.example_is")}</small>
         </div>
       </div>
@@ -64,7 +66,8 @@ export function Begin() {
         <p><small>${t("make.stays")}</small></p>
       </section>
     </div>
-    ${value?.drafts.length > 0 && html`<${BegunFilms} films=${value.drafts} ask=${ask} />`}
+    ${value?.drafts.length > 0 && html`<${Films} title=${t("make.begun")} films=${value.drafts} ask=${ask} />`}
+    ${value?.refused.length > 0 && html`<${Films} title=${t("make.useless")} films=${value.refused} ask=${ask} />`}
   `;
 }
 
@@ -85,8 +88,8 @@ function Sketch() {
   `;
 }
 
-/** @param {{films: Begun[], ask: () => void}} props */
-function BegunFilms({ films, ask }) {
+/** Videos that are here already, each with the way to it and the way to be rid of its copy. @param {{title: string, films: Begun[], ask: () => void}} props */
+function Films({ title, films, ask }) {
   const [asked, setAsked] = useState(/** @type {Begun | null} */ (null));
   const forget = async () => {
     await send(`drafts/${asked?.id}`, {}, "DELETE");
@@ -95,13 +98,13 @@ function BegunFilms({ films, ask }) {
   };
   return html`
     <section class="make-begun">
-      <h2>${t("make.begun")}</h2>
+      <h2>${title}</h2>
       <ul>
         ${films.map((film) => html`
           <li key=${film.id}>
             <${Link} to=${`/new/${film.id}`}>
               <span class="stage">${film.picture && html`<img src=${film.picture} alt="" />`}</span>
-              <strong>${say(film.title)}</strong>
+              <span><strong>${say(film.title)}</strong>${film.why && html`<small>${say(film.why)}</small>`}</span>
             <//>
             <${Button} kind="quiet" icon="remove" label=${t("make.forget", { name: say(film.title) })} onPress=${() => setAsked(film)} />
           </li>

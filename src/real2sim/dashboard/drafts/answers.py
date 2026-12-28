@@ -69,10 +69,17 @@ class Answers:
         return self._kept("what", name) or _as_answer(self.names(name)[0])
 
     def size(self, name: str) -> dict[str, Any] | None:
-        """What was said; else what is known of such a thing; else what a line in the picture gives."""
+        """What was said; else what the example knows of its things; else what was said of others of this name; else what is known of such a thing; else
+        what a line in the picture gives."""
         if said := self._kept("size", name):
             return said
-        what, shape = common.named(self.what(name)["name"]), self.what(name)["shape"]
+        if known := self.found.get("known"):
+            return {"size_m": known["size_m"], "sigma": MEASURED_M / min(known["size_m"]), "by": "example"}
+        called, shape = self.what(name)["name"], self.what(name)["shape"]
+        for other in dict.fromkeys(self.like.values()):
+            if self._kept("what", name) and self.what(other)["name"] == called and (said := self._kept("size", other)):
+                return said | {"by": "same"}
+        what = common.named(called)
         if what and what["size_m"] and what["shape"] == shape:
             return {"size_m": what["size_m"], "sigma": what["sigma"], "by": "known"}
         if (scale := self.scale) is None:
@@ -108,14 +115,18 @@ class Answers:
         return {language: f"{colour[language]} {called[language]}" for language in ("en", "ko")}
 
     def title(self) -> dict[str, str] | None:
-        """`6 wooden blocks`, as soon as somebody has said what they are."""
+        """`6 wooden blocks, 2 balls and 3 more`, as soon as somebody has said what they are."""
         if "what" not in self.said or not (heads := list(dict.fromkeys(self.like.values()))):
             return None
-        counted = [(self.what(head)["name"], len(self.group(head))) for head in heads[:2]]
-        english = [
-            common.many(name, n) if (name := common.named(called)) else f"{n} × {called}" for called, n in counted
-        ]
-        return {"en": ", ".join(english), "ko": ", ".join(f"{_both(called)['ko']} {n}개" for called, n in counted)}
+        counts: dict[str, int] = {}
+        for head in heads:
+            called = self.what(head)["name"]
+            counts[called] = counts.get(called, 0) + len(self.group(head))
+        first, others = list(counts.items())[:2], sum(list(counts.values())[2:])
+        english = [common.many(name, n) if (name := common.named(called)) else f"{n} × {called}" for called, n in first]
+        korean = [f"{_both(called)['ko']} {n}개" for called, n in first]
+        more = (f" and {others} more", f" 외 {others}개") if others else ("", "")
+        return {"en": ", ".join(english) + more[0], "ko": ", ".join(korean) + more[1]}
 
     def names(self, name: str) -> list[common.Name]:
         thing = next(thing for thing in self.things if thing["id"] == name)
@@ -139,7 +150,7 @@ class Answers:
             return []
         count, pushed = len(self.things), [thing for thing in self.things if thing["role"] == "driver"]
         right = self.said.get("things", {}).get("right", False)
-        made = [_question("things", right, {"en": f"{count} things", "ko": f"물건 {count}개"})]
+        made = [_question("things", right, {"en": f"{count} thing{'s'[: count != 1]}", "ko": f"물건 {count}개"})]
         for head in dict.fromkeys(self.like.values()):
             made += self._of_a_kind(head)
         if pushed:
@@ -164,8 +175,12 @@ class Answers:
         its, what, size = {"things": self.group(head)}, self.what(head), self.size(head)
         named = self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
-        known = named and size is not None and size["by"] != "line"
-        called = _line_of(_both(what["name"]), common.in_words(common.MATERIALS, what["material"]))
+        known = named and size is not None and size["by"] in ("known", "said")
+        offered = what["material"] in common.ids(
+            common.MATERIALS
+        )  # a tennis ball is made of tennis ball: nobody wants to hear it
+        made_of = [common.in_words(common.MATERIALS, what["material"])] if offered else []
+        called = _line_of(_both(what["name"]), *made_of)
         long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
         return [
             _question(f"what.{head}", named, called, answer=what, names=names, **its),
@@ -198,6 +213,7 @@ class Answers:
                     size_m=tuple(size["size_m"]) if size and what else None,
                     comes_later=thing["comes_later"],
                     starter=self.starter["kind"] if driver else None,
+                    begins=thing["begins"],
                 )
             )
         rest = None if when["rest"] is None else (when["rest"], count)
@@ -230,7 +246,15 @@ def _as_answer(name: common.Name) -> dict[str, str]:
 def _thing(entry: dict[str, Any], pieces: dict[str, Found]) -> dict[str, Any]:
     """An entry of the list with all that is known of its pieces. What `drafts` has cut out for it lies in the entry already."""
     own = [pieces[name] for name in entry.get("pieces", () if "box" in entry else (entry["id"],))]
-    its = {"role": "dynamic", "colour": "grey", "shape": "box", "frame": 0, "outline": [], "picture": None}
+    its = {
+        "role": "dynamic",
+        "colour": "grey",
+        "shape": "box",
+        "frame": 0,
+        "outline": [],
+        "picture": None,
+        "begins": None,
+    }
     its |= own[0] if own else {}
     its |= {key: any(piece[key] for piece in own) for key in ("comes_later", "many_colours", "cut_off")}
     return its | entry | {"pieces": [piece["id"] for piece in own]}

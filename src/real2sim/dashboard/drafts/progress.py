@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import uuid
@@ -30,19 +31,25 @@ OVER = {"done", "kept"}
 LAST_WORDS = 1200  # characters of what a run printed
 UNSEEN = price.Clip(240, (1280, 720))  # of a clip that is not here yet
 DRAWN = price.Clip(60, (384, 216))  # that of recipes/offline.toml
-CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
+CAP = re.compile("STOP: ")  # what `core.remote` says when the sum for this run is used up, and `spend.py` at its limits
+TOTAL = re.compile(
+    r"everything (\d+\.\d+) of (\d+\.\d+); this may cost (\d+\.\d+)"
+)  # `spend.py`, about all runs on this computer
 
 EMPTY: dict[str, Any] = {
-    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "trouble": None, "steps": []
+    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "size": None, "trouble": None, "steps": []
 }  # fmt: skip
 
 
 def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dict[str, Any]:
     """Everything the page shows about the run in this folder."""
     record, draft = _read(folder / "run.json"), (_read(folder / "job.json") or {}).get("draft")
+    stopped = _read(folder / "stopped.json")
+    going = "stopping" if stopped else "running"  # it ends its containers before it ends itself
     if record is None:
-        trouble = None if alive else says.ended("never_began", _last_words(folder))
-        return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble, "draft": draft}
+        trouble = None if alive else _stopped(stopped) or says.ended("never_began", _last_words(folder))
+        state = going if alive else trouble.pop("state", "failed")
+        return EMPTY | {"state": state, "trouble": trouble, "draft": draft}
     began = datetime.datetime.fromisoformat(record["started"])
     passed = ((now or datetime.datetime.now(datetime.UTC)) - began).total_seconds()
     clip, needs = _clip(folder, record), _needs(record)
@@ -56,16 +63,17 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
                 max(passed - max((since[need] for need in needs[step["step"]]), default=0.0), 0.0), 1
             )
     steps = [next(step for step in steps if step["step"] == name) for name in _in_turn(needs)]
-    trouble = None if alive else _trouble(folder, record, steps)
-    state = "running" if alive else trouble["state"] if trouble else "done"
+    trouble = None if alive else _trouble(record, steps, stopped)
+    state = going if alive else trouble.pop("state") if trouble else "done"
     return {
         "state": state,
         "usd": record["cost_usd"] if "cost_usd" in record else sum(step["usd"] for step in steps),
         "seconds": round(passed if alive else record.get("seconds", 0.0), 1),
-        "left_s": _left(needs, steps) if alive else None,
+        "left_s": _left(needs, steps) if state == "running" else None,
         "scene": folder.name if state == "done" else None,
         "draft": draft,
-        "trouble": trouble and {key: value for key, value in trouble.items() if key != "state"},
+        "size": list(clip.size),
+        "trouble": trouble,
         "steps": steps,
     }
 
@@ -132,7 +140,9 @@ def _left(needs: dict[str, set[str]], steps: list[dict[str, Any]]) -> int:
 # --- how it ended ----------------------------------------------------------------------------------
 
 
-def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _trouble(
+    record: dict[str, Any], steps: list[dict[str, Any]], stopped: dict[str, Any] | None
+) -> dict[str, Any] | None:
     """Why the run is over without being through: what the first step in the way says, or who stopped it."""
     for step in steps:
         row = record["steps"][step["step"]]
@@ -140,16 +150,25 @@ def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) 
             refusal = says.refusal(row["refusal"]["code"], _public(row["refusal"]["detail"]))
             return refusal | {"state": "refused", "step": step["step"]}
         if step["state"] == "failed":
-            return says.ended(_whose(row["error"]), _public(row["error"])) | {"state": "failed", "step": step["step"]}
+            how, values = _whose(row["error"])
+            return says.ended(how, _public(row["error"]), **values) | {"state": "failed", "step": step["step"]}
     if all(step["state"] in OVER for step in steps):
         return None
-    stopped = _read(folder / "stopped.json")
-    return says.ended(stopped["why"] if stopped else "gone") | {"state": "stopped", "step": None}
+    return _stopped(stopped) or says.ended("gone") | {"state": "stopped", "step": None}
 
 
-def _whose(error: str) -> str:
-    """A name under `[ended]`."""
-    return "cap" if CAP.search(error) else "account" if remote.CLOSED.search(error) else "broke"
+def _stopped(stopped: dict[str, Any] | None) -> dict[str, Any] | None:
+    return stopped and says.ended(stopped["why"]) | {"state": "stopped", "step": None}
+
+
+def _whose(error: str) -> tuple[str, dict[str, Any]]:
+    """A name under `[ended]`, and the numbers in its words."""
+    if CAP.search(error):
+        used, most, may = map(float, found.groups()) if (found := TOTAL.search(error)) else (0.0, math.inf, 0.0)
+        if used + may < most:
+            return "cap", {}
+        return "total", {"usd": f"{most:g}", "more": 10 * math.ceil(most / 5)}
+    return "account" if remote.CLOSED.search(error) else "broke", {}
 
 
 def _last_words(folder: Path) -> str:

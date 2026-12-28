@@ -8,12 +8,16 @@ answer as soon as it is there. The checks are those of `intake` and `ingest`.
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 import os
+import resource
 import shutil
 import sys
 import tomllib
 import uuid
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,6 +35,7 @@ from ...register.fit import Picture
 from ...register.wall import foot_line
 from ...synth.cache import cached
 from ...synth.truth import Truth
+from .. import media as films
 from . import film, recipes, things
 from .takes import LEAST
 
@@ -38,8 +43,12 @@ SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ing
 CORES = 4  # so that the computer stays usable meanwhile
 LONG_S = 12.0  # of a longer film only the part is used in which something happens
 LONGEST_S = 180.0
-STRIP = 24  # small pictures of a long film
+MOST_BYTES = 8 * 2**30  # of memory; a film of twelve seconds with 60 pictures each takes half of it
+BROKE = {"stage": "over", "refused": {"code": "look_broke", "detail": "", "of": "film"}}
 EXPOSURE_S, READOUT_S = 1 / 60, 0.02  # what a phone does indoors, a guess: nothing in the file says it
+PAGE_CRF = 20  # of the film that the page shows while somebody looks for a moment
+EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is the best guess
+BEFORE_HIT_S = 0.5  # so long the stick has to be seen turning before it hits something
 LOOKS = 12  # pictures in which `ingest.clip` looks whether the camera stands still
 WOOD = (8, 48), 0.18  # hue in degrees and least saturation of a table that is probably of wood
 
@@ -50,27 +59,37 @@ def look(folder: Path) -> None:
     """Everything that a program can find out about the film in this folder."""
     video = folder / read(folder / "about.json")["video"]
     part = read(folder / "said.json", {}).get("part")
-    found: Found = {"stage": "drawing", "refused": None, "part": part, "strip": False, "pieces": [], "preview": False}
+    found: Found = {"stage": "drawing", "refused": None, "part": part, "pieces": [], "preview": False}
     write(folder / "found.json", found)
     if not video.exists():
-        shutil.copyfile(_example().dir("clip") / "clip.mp4", video)
+        truth = _example()
+        shutil.copyfile(truth.dir("clip") / "clip.mp4", video)
+        blocks = [asset for asset in truth.load("assets").items if asset.role == "dynamic"]
+        found["known"] = {"size_m": blocks[0].collision[0].size}  # nobody can measure what was drawn
     found["stage"] = "opening"
     try:
         seen = _opened(video, folder, found, part)
     except Refused as refusal:
         found |= {"stage": "over", "refused": {"code": refusal.code, "detail": refusal.detail, "of": "film"}}
         return write(folder / "found.json", found)
-    media.write_image(folder / "frame-0.jpg", np.ascontiguousarray(seen.frames[0]))
     write(folder / "found.json", found | {"stage": "looking"})
     event = None
     try:
         event = find_event(seen.small, seen.fps)
     except Refused as refusal:
         found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
+    if late := event and _begun_late(seen, event):
+        begin, event = late
+        seen = dataclasses.replace(seen, first=seen.first + begin, frames=seen.frames[begin:], small=seen.small[begin:])
+        found |= {"first": found["first"] + begin, "count": len(seen.frames), "late_s": round(begin / seen.fps, 1)}
+        found["changes"].append("late")
+    media.write_image(folder / "frame-0.jpg", np.ascontiguousarray(seen.frames[0]))
     found |= _happens(event, seen) | {"ground": _ground(seen, event)}
     found["pieces"] = _pieces(folder, seen, event)
     write(folder / "found.json", found | {"stage": "over"})
-    media.write_video(folder / "film.mp4", seen.frames[: found["count"]], seen.fps, crf=20)
+    films.encode(
+        seen.frames[: found["count"]], Fraction(seen.fps).limit_denominator(1001), folder / "film.mp4", PAGE_CRF
+    )
     write(folder / "found.json", found | {"stage": "over", "preview": True})
 
 
@@ -89,18 +108,17 @@ def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> 
     found["size"] = list(size)
     found["shutter"] = {"exposure_s": round(min(EXPOSURE_S, 0.5 / its.fps), 4), "readout_s": READOUT_S}
     write(folder / "found.json", found)
-    if its.seconds > LONGEST_S:
+    if its.seconds > LONGEST_S and not part:
         raise Refused("too_long", f"it lasts {its.seconds:.0f} s, and {LONGEST_S:.0f} s are the most")
     if its.seconds > LONG_S or part:
-        glances = film.glance(video)
-        _strip(folder, glances)
-        found |= {"part": list(part or film.busiest(glances)), "strip": True}
+        found["part"] = list(part or film.busiest(film.glance(video)))
     write(folder / "found.json", found | {"stage": "reading"})
     usable = film.usable(video, folder, found["part"] and tuple(found["part"]))
     seen = open_film(usable.film)
     _stands_still(seen)
     found |= {
         "changes": usable.changes,
+        "fps": round(seen.fps, 2),  # some of the pictures may be left out
         "clip": usable.clip.name,
         "first": usable.first + seen.first,  # of the clip's pictures; everything below counts from it
         "count": len(seen.frames),
@@ -116,6 +134,23 @@ def _stands_still(seen: Film) -> None:
     moves = float(np.nanmax(checks.camera_motion(seen.frames, picks), initial=0))
     if moves > STILL:
         raise Refused("moving_camera", f"the background moves by {moves:.1f} px")
+
+
+def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
+    """Somebody has switched the turntable on after the camera. Then the finder takes the stick for a thing that something has pushed, and a chain
+    wants what pushes to move from the first picture on. So the film is used from when it turns: that picture, and what happens from there on."""
+    if any(thing.role == "driver" for thing in event.things) or len(event.things) < 2:
+        return None
+    starts, hit = sorted(thing.first for thing in event.things)[:2]
+    for wait in EVEN_S:  # not from every picture does the finder see it turn
+        begin = starts + round(wait * seen.fps)
+        if hit - begin < BEFORE_HIT_S * seen.fps:
+            continue
+        with contextlib.suppress(Refused):
+            again = find_event(seen.small[begin:], seen.fps)
+            if [thing.role for thing in again.things].count("driver") == 1 and len(again.things) == len(event.things):
+                return begin, again
+    return None
 
 
 def _happens(event: Event | None, seen: Film) -> Found:
@@ -151,6 +186,7 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
             {
                 "id": name,
                 "frame": frame,
+                "begins": thing.first if thing else None,  # to move
                 "box": made.box,
                 "outline": made.outline,
                 "colour": word(colour),
@@ -184,11 +220,6 @@ def cut_out(folder: Path, entry: Found, pieces: list[Found]) -> Found:
     write_picture(folder / name, made.picture)
     its = {"frame": frame, "outline": made.outline, "picture": name, "shape": things.shape(mask)}
     return its | {"colour": word(np.median(picture[mask], 0)), "box": made.box} | entry
-
-
-def _strip(folder: Path, glances: np.ndarray) -> None:
-    picks = np.linspace(0, len(glances) - 1, STRIP).astype(int)
-    media.write_image(folder / "strip.jpg", np.concatenate(list(glances[picks]), axis=1))
 
 
 def _ground(seen: Film, event: Event | None) -> Found:
@@ -236,8 +267,14 @@ def write_picture(file: Path, picture: np.ndarray) -> None:
 
 
 def main(folder: Path) -> None:
+    """What breaks it, such as a file that is not what it says, is an answer as well."""
     os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-CORES:])
-    look(folder)
+    resource.setrlimit(resource.RLIMIT_DATA, (MOST_BYTES, MOST_BYTES))
+    try:
+        look(folder)
+    except BaseException:
+        write(folder / "found.json", read(folder / "found.json", {"pieces": []}) | BROKE)
+        raise
 
 
 if __name__ == "__main__":

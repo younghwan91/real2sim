@@ -22,6 +22,7 @@ from .tries.measures import BY_THE_ENGINE, IN_FILM_AND_RUN, Ruler
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
 MOST = 5  # facts
+AT_ONCE = 0.1  # s
 BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
 WAY = {"en": "Average distance from the real ones while they move", "ko": "움직이는 동안 실제와의 평균 거리"}
 REST = {
@@ -62,7 +63,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
             "t0": float(frames.t[0]),
             "middle": _middle(run, case, camera, frames.size),
         },
-        "moments": _moments(happens),
+        "moments": _moments(happens, float(run.t[0])),
         "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames),
         "things": [_thing(case, i) for i in case.scene.roles],
         "numbers": knobs(case),
@@ -83,11 +84,11 @@ def _middle(run: Rollout, case: Case, camera: Camera, size: tuple[int, int]) -> 
     return float(np.clip(np.average(share[:, 0], weights=moved), 0.15, 0.85)) if moved.sum() > 1e-3 else 0.5
 
 
-def _moments(happens: Mapping[str, Record]) -> list[Record]:
+def _moments(happens: Mapping[str, Record], start: float) -> list[Record]:
     """When something happens in the simulation that one would point at, in the time of the film."""
     times = {name: fact for name, fact in happens.items() if fact["unit"] == "s" and fact["value"] is not None}
-    if "touches" in times:
-        times.pop("moves", None)  # that is what the touch does
+    if "touches" in times or times.get("moves", {"value": start})["value"] < start + AT_ONCE:
+        times.pop("moves", None)  # that is what the touch does, or everything moves from the start
     if "first_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
         del times["last_falls"]
     made = [{"id": name, "t": round(fact["value"], 3), "say": fact["say"]} for name, fact in times.items()]

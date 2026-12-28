@@ -17,6 +17,7 @@ from real2sim.dashboard.drafts import progress
 
 ORDER = list(made_up_run.STEPS)
 BEGAN = datetime.datetime(2026, 12, 28, 1, 2, 3, tzinfo=datetime.UTC)
+STOP = "STOP: a-job has used {:.3f} of {:.2f} USD, everything {:.3f} of {:.2f}; this may cost 0.041. Shorten --timeout"  # as spend.py says it
 
 
 @pytest.fixture
@@ -94,7 +95,9 @@ def test_a_refusal_says_what_to_do_and_leads_back_to_an_answer(run: Path) -> Non
     ("error", "code"),
     [
         ("ValueError: shapes do not fit", "broke"),
-        ("RuntimeError: not started: STOP: drawn has used 0.8 of 0.80 USD", "cap"),
+        ("RuntimeError: not started: STOP: 0.41 of 0.45 USD are spent, too little is left for this step", "cap"),
+        (f"RuntimeError: not started: {STOP.format(0.8, 0.8, 3.1, 8)}", "cap"),
+        (f"RuntimeError: not started: {STOP.format(0.1, 0.8, 7.98, 8)}", "total"),
         ("AccountClosed: this workspace has exceeded its spend limit", "account"),
     ],
 )
@@ -102,6 +105,14 @@ def test_a_failure_says_whose_it_is(run: Path, error: str, code: str) -> None:
     leave(run, "incomplete", fit={"status": "failed", "error": error})
     said = told(run, alive=False)
     assert (said["state"], said["trouble"]["code"], said["trouble"]["step"]) == ("failed", code, "fit")
+
+
+def test_the_way_out_of_the_cap_on_all_runs_can_be_copied(run: Path) -> None:
+    error = f"RuntimeError: not started: {STOP.format(0.1, 0.8, 7.98, 8)}"
+    leave(run, "incomplete", fit={"status": "failed", "error": error})
+    said = told(run, alive=False)["trouble"]
+    assert "$8," in said["say"]["en"] and "8달러" in said["say"]["ko"]
+    assert all('{"total_usd": 20}' in said["next"][language] for language in ("en", "ko"))
 
 
 @pytest.mark.parametrize(("why", "code"), [("person", "person"), ("cap", "cap"), (None, "gone")])
@@ -112,6 +123,21 @@ def test_a_run_that_was_stopped(run: Path, why: str | None, code: str) -> None:
     said = told(run, alive=False)
     assert (said["state"], said["trouble"]["code"]) == ("stopped", code)
     assert said["steps"][ORDER.index("fit")]["state"] == "stopped" and said["left_s"] is None
+
+
+def test_a_run_ends_its_containers_before_it_is_over(run: Path) -> None:
+    leave(run, "running", fit={"status": "running"})
+    (run / "stopped.json").write_text(json.dumps({"why": "person"}))
+    said = told(run, alive=True)
+    assert (said["state"], said["trouble"], said["left_s"]) == ("stopping", None, None)
+
+
+def test_a_run_that_was_stopped_before_its_first_step(run: Path) -> None:
+    (run / "run.json").unlink()
+    (run / "stopped.json").write_text(json.dumps({"why": "person"}))
+    assert told(run, alive=True)["state"] == "stopping"
+    said = told(run, alive=False)
+    assert (said["state"], said["trouble"]["code"]) == ("stopped", "person")
 
 
 def test_before_the_first_step_and_when_it_never_comes(run: Path) -> None:

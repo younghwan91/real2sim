@@ -23,8 +23,12 @@ FASTEST = 61.0  # pictures a second; what is faster costs more and shows nothing
 HDR = {"smpte2084", "arib-std-b67"}  # as `contract.media` refuses them, together with the colours of BT.2020
 WHITE_NITS = 203  # where HDR puts what ordinary films call white, ITU-R BT.2408
 SHORTEST_SIDE = 1440  # px; a larger HDR film is made smaller on the way
-PATIENCE_S = 300
+PATIENCE_S, ASKED_S = 300, 10  # for reading a whole film, and for what it says of itself
 GLANCES_PER_S, GLANCE_PX = 5, 160  # how often and how wide a long film is looked at first
+STRIP, LONG_S = (
+    24,
+    60.0,
+)  # small pictures of a whole film; of one that lasts longer only the key frames are read for them
 BEFORE_S, AFTER_S = 4.0, 6.0  # of the busiest moment, what is used of a long film
 CHANGED, SHAKEN = (
     12,
@@ -47,7 +51,9 @@ class About:
 def about(video: Path) -> About:
     """What the file says of itself. Raises Refused when it is no video."""
     entries = "stream=width,height,avg_frame_rate,color_transfer,color_space,duration:stream_side_data=rotation:format=duration"
-    said = _run("ffprobe", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", str(video))
+    said = _run(
+        "ffprobe", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", str(video), patience=ASKED_S
+    )
     try:
         stream, whole = json.loads(said)["streams"][0], json.loads(said)["format"]
         turn = next((side["rotation"] for side in stream.get("side_data_list", ()) if "rotation" in side), 0)
@@ -68,8 +74,8 @@ class Usable:
 
 
 def usable(video: Path, folder: Path, part: Part | None = None) -> Usable:
-    """The film to go on with. New files lie in `folder`."""
-    its, made = about(video), folder / "film.mp4"
+    """The film to go on with. New files lie in `folder`, and nobody writes over them afterwards: the run reads the clip."""
+    its, made = about(video), folder / "clip.mp4"
     every = math.ceil(its.fps / FASTEST)
     anew = [name for name, needed in (("hdr", its.hdr), ("fps", every > 1)) if needed]
     changes = ["part", *anew] if part else anew
@@ -110,13 +116,22 @@ def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
     )
 
 
-def glance(video: Path) -> np.ndarray:
-    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second."""
+def glance(video: Path, keys: bool = False) -> np.ndarray:
+    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second. `keys`: only of its key frames, which takes a tenth of the time."""
     its = about(video)
     size = GLANCE_PX, 2 * round(GLANCE_PX * its.height / its.width / 2)
     small = f"fps={GLANCES_PER_S},scale={size[0]}:{size[1]}:flags=area"
-    raw = _run("ffmpeg", "-i", str(video), "-map", "0:v:0", "-vf", small, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    given = [*(("-skip_frame", "nokey") if keys else ()), "-i", str(video), "-map", "0:v:0"]
+    most = str(math.ceil(its.seconds * GLANCES_PER_S) + 1)  # some files go on longer than they say
+    raw = _run("ffmpeg", *given, "-vf", small, "-frames:v", most, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
     return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
+
+
+def strip(video: Path) -> np.ndarray:
+    """(h, w, 3) uint8: the whole film in small pictures beside each other."""
+    glances = glance(video, keys=True) if about(video).seconds > LONG_S else ()
+    glances = glances if len(glances) else glance(video)
+    return np.concatenate(list(glances[np.linspace(0, len(glances) - 1, STRIP).astype(int)]), axis=1)
 
 
 def busiest(glances: np.ndarray) -> Part:
@@ -148,10 +163,12 @@ def _ordinary(its: About) -> str:
     return f"{light},format=gbrpf32le,zscale=t=iec61966-2-1:m=bt709:r=tv,format=yuv420p"
 
 
-def _run(tool: str, *args: str) -> bytes:
+def _run(tool: str, *args: str, patience: float = PATIENCE_S) -> bytes:
     try:
         command = [tool, "-v", "error", *args]
-        return subprocess.run(command, check=True, capture_output=True, timeout=PATIENCE_S).stdout
+        return subprocess.run(command, check=True, capture_output=True, timeout=patience).stdout
+    except subprocess.TimeoutExpired:
+        raise Refused("unreadable", f"{tool} was not done with it after {patience:.0f} s") from None
     except subprocess.CalledProcessError as error:
         said = error.stderr.decode(errors="replace").strip()[-200:]
         raise Refused("unreadable", f"{tool} says: {said}") from None

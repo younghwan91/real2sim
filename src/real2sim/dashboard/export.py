@@ -61,6 +61,14 @@ def file(parts: Parts, name: str) -> Path:
     return target
 
 
+def _in(folder: Path, name: str) -> Path:
+    """A file of this folder. Joined to it an absolute path would take the folder's place, and a link would lead out of it."""
+    path = (folder / name).resolve()
+    if not path.is_file() or not path.is_relative_to(folder.resolve()):
+        raise _nothing()
+    return path
+
+
 def _nothing() -> Trouble:
     return Trouble(404, "no_such_file", "This scene has no such file.", "이 장면에는 그런 파일이 없습니다.")
 
@@ -432,10 +440,9 @@ def _table_chart(camera: Camera, table: np.ndarray) -> np.ndarray:
 
 def _texture(parts: Parts, name: str, target: Path) -> None:
     textures = Appearance.load(parts["appearance"]).textures
-    source = textures and Path(textures) / name.removeprefix("texture/")
-    if not source or not source.is_file():
+    if textures is None:
         raise _nothing()
-    shutil.copyfile(source, target)
+    shutil.copyfile(_in(Path(textures), name.removeprefix("texture/")), target)
 
 
 def _motion(parts: Parts, _: str, target: Path) -> None:
@@ -483,10 +490,7 @@ def _stand(spec: Any, name: str, corners: np.ndarray, pairs: list[Any]) -> None:
 
 
 def _model_file(parts: Parts, name: str, target: Path) -> None:
-    source = Scene.load(parts["scene"]).xml.parent / name.removeprefix("model/")
-    if not source.is_file():
-        raise _nothing()
-    shutil.copyfile(source, target)
+    shutil.copyfile(_in(Scene.load(parts["scene"]).xml.parent, name.removeprefix("model/")), target)
 
 
 def _drivers(parts: Parts, _: str, target: Path) -> None:

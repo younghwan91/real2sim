@@ -23,6 +23,7 @@ import numpy as np
 
 from ...contract import Scene, geom
 from ...contract.artifacts import OBJECT_ID, PARAM_NAME
+from ...contract.engine import SAME_AS_ABSENT
 from ...engines.mujoco import POSSIBLE
 from .changes import SHORTEST, Case, Pose, known_names, mass_of, names_in, places, settled
 from .words import Say, impossible, named, out_of_range, particle, with_particle
@@ -57,8 +58,11 @@ def plain(raw: Mapping[str, Any], case: Case) -> dict[str, Any]:
         raise _not_understood("changes")
     at, now, values = _moment(raw, case.scene), places(settled(case)), case.params.values
     asked = {name: _parameter(name, value, case) for name, value in numbers.items()}
+    own = {
+        name: values[name].value if name in values else SAME_AS_ABSENT.get(name.rpartition(":")[2]) for name in asked
+    }
     made: dict[str, Any] = {
-        "numbers": {k: _short(v) for k, v in asked.items() if k not in values or not _same(v, values[k].value)},
+        "numbers": {name: _short(v) for name, v in asked.items() if own[name] is None or not _same(v, own[name])},
         "things": {i: its for i in things if (its := _thing(i, things[i], case, now if at is None else {}))},
         "added": _new_things(added, case),
         "at": at,

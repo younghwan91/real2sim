@@ -1,35 +1,44 @@
 """Who may ask, what a page may do, and what gets out.
 
-A page from elsewhere can make a browser send requests to 127.0.0.1, and a foreign name can be made to point there. So `Host` has to
-be a name of this computer, `Origin` the very address the page came from, and whatever changes something carries the token that
-only our page was given. What gets out are files of runs, of the store and of the dashboard's cache, and no answer names the home folder.
+Every account of this computer reaches the port. So all but the files of the program itself is only for who has the key of this start:
+it stands in the address that the dashboard prints, and the browser that comes with it is given a cookie. A page from elsewhere can make
+that browser send requests here, and a foreign name can be made to point here: so `Host` has to be a name of this computer, and `Origin`
+the very address the page came from. What gets out are files of runs, of the store and of the dashboard's cache, and no answer names the
+home folder.
 """
 
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import anyio
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..core import runs
 from ..core.store import default_root
 from . import Trouble, kept
 
-NAMES = {"127.0.0.1", "localhost", "::1"}
-TOKEN = "x-real2sim-token"
-CHANGES_NOTHING = {"GET", "HEAD"}
+KEY = "key"  # what it is called in the address
+HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?")
+OPEN = ("/web/", "/lib/")  # the program itself, the same for everybody
+KINDS = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".mp4": "video/mp4",
+    ".json": "application/json",
+}  # all others are only data
 OWN = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 HEADERS = {
     "x-content-type-options": "nosniff",
@@ -40,7 +49,7 @@ HEADERS = {
 }
 
 
-def new_token() -> str:
+def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
@@ -53,7 +62,7 @@ def page_policy(inline: str) -> str:
     return f"{OWN}; script-src 'self' {fingerprint(inline)}"
 
 
-def guarded(app: ASGIApp, token: str, refused: Callable[[Request, Trouble], Response]) -> ASGIApp:
+def guarded(app: ASGIApp, key: str, refused: Callable[[Request, Trouble], Response]) -> ASGIApp:
     """`app` behind the rules above."""
 
     async def ask(scope: Scope, receive: Receive, send: Send) -> None:
@@ -64,25 +73,38 @@ def guarded(app: ASGIApp, token: str, refused: Callable[[Request, Trouble], Resp
                     headers.setdefault(name, value)
             await send(message)
 
-        trouble = _wrong(request := Request(scope), token) if scope["type"] == "http" else None
-        await (refused(request, trouble) if trouble else app)(scope, receive, with_headers)
+        try:
+            reply = _let_in(Request(scope), key) if scope["type"] == "http" else None
+        except Trouble as trouble:
+            reply = refused(Request(scope), trouble)
+        await (reply or app)(scope, receive, with_headers)
 
     return ask
 
 
-def _wrong(request: Request, token: str) -> Trouble | None:
+def _let_in(request: Request, key: str) -> Response | None:
+    """What a browser gets that brings the key in the address: the cookie, and the same address without the key. None: `app` answers."""
     host, origin = request.headers.get("host", ""), request.headers.get("origin")
-    if urlsplit(f"//{host}").hostname not in NAMES:
-        return Trouble(403, "foreign_host", "This page is only for this computer.", "이 컴퓨터에서만 열 수 있습니다.")
+    if not (ours := HOST.fullmatch(host)):
+        raise Trouble(403, "foreign_host", "This page is only for this computer.", "이 컴퓨터에서만 열 수 있습니다.")
     if origin is not None and origin != f"http://{host}":
-        return Trouble(403, "foreign_origin", "Another page asked for this.", "다른 페이지가 보낸 요청입니다.")
-    if request.method not in CHANGES_NOTHING and not secrets.compare_digest(request.headers.get(TOKEN, ""), token):
+        raise Trouble(403, "foreign_origin", "Another page asked for this.", "다른 페이지가 보낸 요청입니다.")
+    cookie = f"real2sim-{ours[1]}"  # a browser gives a cookie to all ports of a computer
+    if _same(request.query_params.get(KEY, ""), key):
+        reply = RedirectResponse(request.url.remove_query_params(KEY), 303)
+        reply.set_cookie(cookie, key, httponly=True, samesite="lax")
+        return reply
+    if not request.scope["path"].startswith(OPEN) and not _same(request.cookies.get(cookie, ""), key):
         en, ko = (
-            "The dashboard was started anew. Load the page again.",
-            "대시보드가 다시 시작되었습니다. 페이지를 새로 고치세요.",
+            "Open the address that the dashboard printed when it was last started. It holds the key.",
+            "대시보드를 마지막으로 시작했을 때 나온 주소로 여세요. 그 주소에 열쇠가 들어 있습니다.",
         )
-        return Trouble(403, "old_page", en, ko)
+        raise Trouble(403, "locked", en, ko)
     return None
+
+
+def _same(given: str, key: str) -> bool:
+    return secrets.compare_digest(given.encode(errors="replace"), key.encode())
 
 
 def text(value: Any) -> str:
@@ -97,7 +119,7 @@ def file(path: Path) -> Response:
     ours = (runs(), default_root(), kept())
     if not real.is_file() or not any(real.is_relative_to(folder.resolve()) for folder in ours):
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
-    return FileResponse(real)
+    return FileResponse(real, media_type=KINDS.get(real.suffix, "application/octet-stream"))
 
 
 async def received(request: Request, target: Path, most_bytes: int) -> None:
@@ -114,6 +136,11 @@ async def received(request: Request, target: Path, most_bytes: int) -> None:
                     raise _too_large(most_bytes)
                 await film.write(chunk)
         part.replace(target)
+    except OSError as error:
+        if error.errno != errno.ENOSPC:
+            raise
+        en, ko = "The disk of this computer is full.", "이 컴퓨터의 디스크가 가득 찼습니다."
+        raise Trouble(507, "disk_full", en, ko) from error
     finally:
         part.unlink(missing_ok=True)
 
