@@ -1,27 +1,56 @@
 name: riders
-# Two test dummies with belts and airbags in a cabin of plates, by the engine in its image: src/real2sim/engines/courant/Dockerfile, and the tests
-# that need it. Elsewhere those are skipped. By hand, or:
-#   git push origin HEAD:riders/test && gh run watch -i 60
+# A trial: riders/a in a made-up cabin, riders/a-other with the bags folded in another way, riders/course-RUN in the cabin that run RUN has computed;
+# riders/course-RUN-REST when structure and impact come from another run.
 permissions:
   contents: read
+  actions: read
 on:
   push:
     branches: ["riders/**"]
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  MODEL: https://media.ccsa.gmu.edu/model/2010-toyota-yaris-coarse-v1l.zip
+  MODEL_SHA384: 4f2b837ba0c85c2ef123a75201ac341c5de6763fb2768b818d41ec4c027af921aabea83f0069bfa8b457a56c44c34ed0
+
 jobs:
-  engine:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  trial:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -q -t courant src/real2sim/engines/courant
-      - name: The tests that need the engine
+      - run: |
+          docker build -q -t courant src/real2sim/engines/courant
+          mkdir -p out && curl -sSfL -o car.zip $MODEL && echo "$MODEL_SHA384  car.zip" | sha384sum -c
+      - if: contains(github.ref_name, 'course-')
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src courant sh -c "
-            python -m pip install -q --disable-pip-version-check --root-user-action ignore pytest &&
-            python -m pytest -q -rP --durations=15 -p no:cacheprovider -m 'not modal and not gpu' tests/riders"
+          runs=($(grep -oE '[0-9]{6,}' <<< "${GITHUB_REF_NAME##*course-}"))
+          for its in course first now; do gh run download "${runs[0]}" -n $its -D given && break; done
+          [ ! -e given/how ] || grep -qx finished given/how
+          if [ -n "${runs[1]}" ]; then
+            gh run download "${runs[1]}" -n course -D rest
+            for its in structure impact; do [ -e "given/$its" ] || mv "rest/$its" given/; done
+            rm -rf rest
+          fi
+          ls given given/course; ls given/structure given/impact || true
+      - run: |
+          folding=usual; case "$GITHUB_REF_NAME" in *other*) folding=other;; esac
+          course=$(find given -name course.json -printf '%h\n' 2>/dev/null | head -1)
+          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src courant sh -c "ulimit -s unlimited; python -u scripts/riders_first/run.py out 0.322 $folding $course"
+      - run: |
+          course=$(find given -name course.json -printf '%h\n' 2>/dev/null | head -1)
+          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src -e OPENBLAS_NUM_THREADS=1 courant python -u scripts/riders_first/draw.py work out 2 $course
+      - if: always()
+        run: sudo rm -rf out/run/_scratch out/build/_scratch out/short; ls -la out out/*; tail -30 out/engine-1.log || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: riders
+          path: out
+          retention-days: 5
+          compression-level: 6
