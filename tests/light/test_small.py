@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Clip, geom, media
-from real2sim.light import fit
+from real2sim.light import fit, rays
 
 WINDOWS = [[10, 11], [37, 42]]
 SUN = (298, 18)  # degrees: from low at the side, so that the camera sees the shadows
@@ -46,6 +46,15 @@ def test_where_nothing_lies_still_before_the_event_a_calm_frame_is_the_other_pic
     """One in which things are elsewhere and nearly stand: of those just before the end, with everything in its last place, there are many."""
     ((first, stop), last) = fit.bench(*seen, [[], [37, 42]]).windows
     assert 9 <= first <= 11 and stop == first + 1 and last == (37, 42)
+
+
+def test_behind_the_end_of_the_table_there_is_none(seen):
+    """What is seen there is a wall that nobody has told us of. Taken for table, its light made the lamps go out."""
+    clip, masks, camera, assets, poses, look = seen
+    end = replace(assets, support=[[1.0, 0.8], [-1.0, 0.8], [-1.0, 0.0], [1.0, 0.0]])
+    shown = fit.bench(clip, masks, camera, end, poses, look, WINDOWS).look(camera.size, {})
+    table = shown.owner == rays.SUPPORT
+    assert table.any() and shown.point[table][:, 1].max() < 0.8 and not table[:20].any()
 
 
 def test_a_small_shadow_tells_where_the_lamp_stands(seen):

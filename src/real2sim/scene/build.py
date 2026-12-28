@@ -133,7 +133,7 @@ def _soft_start(
     if state.info is None:
         raise Refused("soft_thing_moves", f"{i} moves at the start; its nodes are its shape at rest")
     nodes = _in_world(assets.outside(i)[0], state)
-    low = nodes[start.over(assets.support, nodes), 2].min(initial=np.inf)
+    low = nodes[geom.over(assets.support, nodes), 2].min(initial=np.inf)
     if abs(low) > max(start.NEAR, unsure):
         return state, notes
     laid = dataclasses.replace(state, pos=state.pos - [0, 0, low])

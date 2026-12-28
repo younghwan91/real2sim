@@ -37,6 +37,7 @@ NEAR, EACH = 300, 6  # runs that the regression looks at: a quarter of them, so 
 STEP, REPLAYS = 0.3, 6  # of `settle`: sigmas of the first guess for slopes, and replays at most
 UNTOLD = 0.8  # a number that keeps this share of the spread of all draws is one the clip says nothing about
 IDENTIFIED, BOTH, PRIOR = "identified", "with the first guess", "stays its prior"
+PRESSED = "at a bound"
 
 
 @dataclass(frozen=True)

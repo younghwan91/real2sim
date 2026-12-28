@@ -97,17 +97,38 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     assert 0 < rounds <= fit_module.LOWER, "of a motion that follows its numbers"
 
 
-def test_what_rolls_and_bounces_shows_that_the_table_leans(truth_slide_bounce, tmp_path):
-    """By 6 and 4 mm in a metre."""
-    scene, poses, params = (truth_slide_bounce.load(name) for name in ("scene", "poses", "params"))
-    leans = {"/tables/support:lean_x": 0.006, "/tables/support:lean_y": -0.004}
+def on_a_table_that_leans(truth, leans: dict[str, float]) -> Poses:
+    """The poses that the clip would have shown there."""
+    scene, poses, params = (truth.load(name) for name in ("scene", "poses", "params"))
     made = load_engine("mujoco", scene, params).run([leans])[0]
     ways = {i: made.at(i, poses.t) for i in scene.pos0}
-    poses = dataclasses.replace(poses, pos={i: w[0] for i, w in ways.items()}, quat={i: w[1] for i, w in ways.items()})
+    return dataclasses.replace(poses, pos={i: w[0] for i, w in ways.items()}, quat={i: w[1] for i, w in ways.items()})
+
+
+def test_what_rolls_and_bounces_shows_that_the_table_leans(truth_slide_bounce, tmp_path):
+    """By 6 and 4 mm in a metre."""
+    leans = {"/tables/support:lean_x": 0.006, "/tables/support:lean_y": -0.004}
+    poses = on_a_table_that_leans(truth_slide_bounce, leans)
     found, shared, _ = fitted(truth_slide_bounce, tmp_path, poses=poses, rollouts=480)
     for name, lean in leans.items():
         assert abs(found.get(name) - lean) < 2 * found.values[name].sigma and shared.get(name) == found.get(name)
     assert 0.003 < found.get("/tables/support:lean_x") < 0.009, "along which the box slides and the ball hops"
+
+
+def test_a_number_that_ends_at_its_bound_says_so(truth_slide_bounce, tmp_path, monkeypatch):
+    """Something else is wrong then, and the number makes up for it."""
+    lean, found = "/tables/support:lean_x", fit_module.lowered
+
+    def far(bench, coarse, before):
+        words, value, sigma = found(bench, coarse, before)
+        return words, np.where([u.name == lean for u in bench.unknowns], bench.box[1], value), sigma
+
+    monkeypatch.setattr(fit_module, "lowered", far)
+    params, _, _ = fitted(truth_slide_bounce, tmp_path, rollouts=240)
+    end = params.values[lean]
+    assert params.fit["told"][lean] == "at a bound" and "at a bound" in end.source
+    assert end.value == pytest.approx(end.hi) and end.identifiable is False
+    assert list(params.fit["told"].values()).count("at a bound") == 1
 
 
 def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, monkeypatch):

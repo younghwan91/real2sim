@@ -20,7 +20,7 @@ import numpy as np
 from ..contract import Assets, Camera, Params, Poses, Quantity, Refused, Scene, load_engine
 from .agent import Search
 from .motion import Motion
-from .search import BOTH, IDENTIFIED, PRIOR, Answer, Bench, Unknown, conclude, explore, guessed, settle, verdict
+from .search import IDENTIFIED, PRESSED, PRIOR, Answer, Bench, Unknown, conclude, explore, guessed, settle, verdict
 
 COARSER = {
     "mujoco": {"dt": 1 / 480}
@@ -87,6 +87,7 @@ def fit(
     spent = bench.spent + sum(c.spent for c in coarse.values())
     value = start(bench, rng, answer, value, rollouts - spent - 2 * SCATTERED - NEIGHBOURS)
     words, value, sigma = lowered(bench, coarse[name], (words, value, sigma))
+    words = np.where([pressed(u, x) for u, x in zip(bench.unknowns, value)], PRESSED, words)
 
     scattered = [bench.rollouts(bench.near(rng, x, SCATTERED)) for x in (bench.guess, value)]
     losses = [float((motion.residuals(r) ** 2).sum(1).mean()) for r in scattered]
@@ -201,6 +202,11 @@ def lowered(bench: Bench, coarse: Bench, found: tuple) -> tuple[np.ndarray, np.n
     return found
 
 
+def pressed(u: Unknown, x: float) -> bool:
+    """Whether a number ended at one of its ends. Then something else is wrong, such as the camera or a speed, and the number makes up for it."""
+    return min(x - u.low, u.high - x) < 0.01 * (u.high - u.low)
+
+
 def in_time(bench: Bench, rng: np.random.Generator, value: np.ndarray) -> np.ndarray:
     """`value` with the delay for which the first motion comes when the video says so. The loss hardly sees a frame more or
     less."""
@@ -226,7 +232,7 @@ def written(
         elif word == PRIOR:
             made = dataclasses.replace(was, source=f"{was.source}; {PRIOR}: the clip cannot tell", identifiable=False)
         else:
-            said = ("identified", source) if known else ("estimated", f"{source}, {BOTH}: the clip alone cannot tell")
+            said = ("identified", source) if known else ("estimated", f"{source}, {word}: the clip alone cannot tell")
             made = dataclasses.replace(
                 was, value=u.value(x), sigma=s, provenance=said[0], source=said[1], identifiable=known,
                 engine=engine if u.even else None,

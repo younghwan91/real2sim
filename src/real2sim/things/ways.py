@@ -33,8 +33,9 @@ PARTS = [3, 3, 1, 3, 3]
 # sigmas in m, m/s, 1, rad/s, rad of what is hardly known beforehand
 LOOSE = np.repeat([0.3, 5.0, 1.0, 10.0, 1.0], PARTS)
 STEP = np.repeat([0.03, 0.5, 1.0, 5.0, 0.3], PARTS)  # one step may go so far
-# All turns are laid on the outlines of the masks in so many steps, and so many of them are kept; the edges in the light choose among the last ones
-SIFT = (6, 8), (30, 3)
+# All turns are laid on the outlines of the masks in so many steps, and so many of them are kept; the edges in the light choose among the last ones.
+# From 32 random turns of a falling box the right one was found each time; with half the steps from 5 in 6
+SIFT = (12, 12), (30, 4)
 REACHES = (6.0, 4.0, 2.5, 2.5)  # px
 ROUNDS = 3  # steps with each of them
 ENOUGH = 24  # frames

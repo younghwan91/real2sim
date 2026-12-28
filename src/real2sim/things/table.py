@@ -118,14 +118,21 @@ def _from_below(small: np.ndarray, a: np.ndarray) -> np.ndarray:
 
 
 def _corners(camera: Camera, line: np.ndarray) -> list[list[float]]:
-    """The board that ends at this line of the picture and is wider and nearer than anybody sees."""
-    eye, turn = camera.T()[:3, 3], camera.T()[:3, :3]
-    rays = np.c_[line, np.ones(2)] @ (turn @ np.linalg.inv(camera.K)).T
-    if (rays[:, 2] > -1e-3).any():
+    """The board that ends at this line of the picture, wider than anybody sees, and as near as the camera's foot or as far as it sees behind that:
+    all of it in front of the camera, because the photograph is laid on it from there."""
+    width, height = camera.size
+    left, right, *low = _ground(camera, np.array([*line, [0, height], [width, height]]))
+    if not np.isfinite([left, right]).all():
         return []  # above the horizon no table ends
-    left, right = (eye - rays * (eye[2] / rays[:, 2])[:, None])[:, :2]
     middle, half = (left + right) / 2, (right - left) / 2
     toward = np.array([half[1], -half[0]]) / np.linalg.norm(half)
-    near = toward * ((eye[:2] - middle) @ toward + eye[2])
+    near = toward * max((place - middle) @ toward for place in (camera.T()[:2, 3], *low))
     ends = [middle + WIDE * half, middle - WIDE * half]
     return [corner.tolist() for corner in (*ends, ends[1] + near, ends[0] + near)]
+
+
+def _ground(camera: Camera, pixel: np.ndarray) -> np.ndarray:
+    """(N, 2) m, the places on the plane z = 0 that these pixels show; NaN above the horizon."""
+    eye, rays = camera.T()[:3, 3], np.c_[pixel, np.ones(len(pixel))] @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
+    down = np.where(rays[:, 2] < -1e-3, rays[:, 2], np.nan)
+    return eye[:2] - rays[:, :2] * (eye[2] / down)[:, None]

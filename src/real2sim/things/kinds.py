@@ -118,7 +118,7 @@ class Body:
 
     def turns(self) -> list[np.ndarray]:
         """Turns before that of a pose, of which one is never far from any other pose that looks different."""
-        eighths = [geom.rotvec_to_quat(QUARTER / 2 * axis) for axis in np.eye(3)]
+        eighths = [geom.rotvec_to_quat(QUARTER / 2 * axis) for axis in (*np.eye(3), *-np.eye(3))]
         quarters = self.quarter_turns()
         if self.kind in ("sphere", "mesh"):
             return quarters
