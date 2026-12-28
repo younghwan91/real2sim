@@ -28,6 +28,7 @@ export const both = signal(/** @type {Both | null} */ (null)); // while they are
 export const which = signal(/** @type {"live" | "exact"} */ ("live"));
 /** m between the end of the scene as today's engine computes it, here as well, and the run that the film in Compare was drawn from. */
 export const drift = signal(/** @type {number | null} */ (null));
+export const pace = signal(/** @type {number | null} */ (null)); // s that one exact run takes here
 
 /** @param {Changes} before @param {string} id @param {import("../../stage/model.js").Change} its */
 export const withThing = (before, id, its) => ({ ...before, things: { ...before.things, [id]: { ...before.things[id], ...its } } });
@@ -105,10 +106,11 @@ export async function begin(stage, grips, address, film, over) {
 
 /** Asks for `drift` until the server has computed the scene once. @param {string} scene @param {AbortSignal} over */
 export async function compare(scene, over) {
-  drift.value = null;
+  drift.value = pace.value = null;
   while (!over.aborted) {
-    const { original, drift: far } = await get(`tries?scene=${encodeURIComponent(scene)}`);
+    const { original, drift: far, pace: seconds } = await get(`tries?scene=${encodeURIComponent(scene)}`);
     if (over.aborted) return;
+    pace.value = seconds;
     if (original.state !== "waiting" && original.state !== "running") return void (drift.value = far);
     await new Promise((done) => setTimeout(done, AGAIN_MS));
   }
