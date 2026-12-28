@@ -5,7 +5,7 @@ import { say, t } from "../state.js";
 import { Rail } from "./rail.js";
 
 const GAP_PX = 10;
-const ROWS = 3;
+const LEAD_PX = 14;
 
 /** One line of time with the moments that matter named below it; a press on a name goes there. `at` is a signal in seconds, so that the
  * line moves without drawing the page anew. Arrow keys go picture by picture. `onHold` says when the thumb is taken and let go.
@@ -14,60 +14,67 @@ const ROWS = 3;
 export function Timeline({ at, seconds, fps, moments = [], onSeek, onHold }) {
   const steps = Math.max(1, Math.round(seconds * fps));
   const step = useMemo(() => computed(() => Math.min(steps, Math.round(at.value * fps))), [at, fps, steps]);
-  const passed = useMemo(() => computed(() => moments.filter((moment) => Math.round(moment.t * fps) <= step.value).length - 1), [step, moments]);
   const says = useMemo(() => computed(() => t("unit.s", { n: (step.value / fps).toFixed(2) })), [step, fps]);
-  const [row, places] = usePlaces(moments, seconds);
   return html`
-    <div class="timeline" style=${`--rows: ${moments.length ? Math.max(...places.map((place) => place.row)) + 1 : 0}`}>
+    <div class="timeline">
       <${Rail} label=${t("ui.time")} steps=${steps} at=${step} says=${says} onMove=${(/** @type {number} */ to) => onSeek(to / fps)} onHold=${onHold} />
-      ${moments.length > 0 && html`
-        <ol ref=${row}>
-          ${moments.map((moment, i) => html`
-            <li key=${moment.t} style=${`--x: ${moment.t / seconds}; --row: ${places[i].row}`}>
-              <button type="button" style=${`--shift: ${places[i].shift}px`} aria-current=${i === passed.value ? "step" : undefined}
-                onClick=${() => onSeek(moment.t)}>${say(moment.say)}</button>
-            </li>
-          `)}
-        </ol>
-      `}
+      ${moments.length > 0 && html`<${Names} moments=${moments} step=${step} seconds=${seconds} fps=${fps} onSeek=${onSeek} />`}
     </div>
   `;
 }
 
-/** @typedef {{row: number, shift: number}} Spot a row below the line, and by how much the word stands beside its mark */
-
-/** Measures the names as they are drawn, in the chosen language, and puts them where none lies on another.
- * @param {import("../api.js").Moment[]} moments @param {number} seconds @returns {[any, Spot[]]} */
-function usePlaces(moments, seconds) {
-  const list = useRef(/** @type {any} */ (null));
-  const [places, setPlaces] = useState(/** @type {Spot[]} */ ([]));
-  const names = moments.map((moment) => say(moment.say)).join();
+/** The names in one row, each tied by a line to its place on the line of time.
+ * @param {{moments: import("../api.js").Moment[], step: import("@preact/signals").ReadonlySignal<number>, seconds: number, fps: number, onSeek: (t: number) => void}} props */
+function Names({ moments, step, seconds, fps, onSeek }) {
+  const row = useRef(/** @type {any} */ (null));
+  const [its, setIts] = useState({ room: 0, high: 0, widths: /** @type {number[]} */ ([]) });
+  const passed = useMemo(() => computed(() => moments.filter((moment) => Math.round(moment.t * fps) <= step.value).length - 1), [step, moments, fps]);
+  const names = moments.map((moment) => say(moment.say));
   useLayoutEffect(() => {
-    if (!list.current) return;
     const measure = () => {
-      const buttons = /** @type {HTMLElement[]} */ ([...list.current.querySelectorAll("button")]);
-      setPlaces(spread(moments.map((moment) => moment.t / seconds), buttons.map((button) => button.offsetWidth), list.current.offsetWidth));
+      const all = /** @type {HTMLElement[]} */ ([...row.current.querySelectorAll("button")]);
+      setIts({ room: row.current.offsetWidth, high: Math.max(...all.map((one) => one.offsetHeight)), widths: all.map((one) => one.offsetWidth) });
     };
     const watch = new ResizeObserver(measure);
-    watch.observe(list.current);
+    watch.observe(row.current);
+    measure();
     return () => watch.disconnect();
-  }, [names, seconds]);
-  return [list, moments.map((_, i) => places[i] ?? { row: 0, shift: 0 })];
+  }, [names.join()]);
+  const shares = moments.map((moment) => moment.t / seconds);
+  const lefts = its.widths.length === shares.length ? spread(shares, its.widths, its.room) : shares.map(() => 0);
+  return html`
+    <ol ref=${row} style=${`--count: ${moments.length}; height: ${LEAD_PX + its.high}px`}>
+      <svg aria-hidden="true">
+        ${lefts.map((left, i) => html`<path key=${i} d=${`M${shares[i] * its.room} 0v4L${left + (its.widths[i] ?? 0) / 2} ${LEAD_PX}`} />`)}
+      </svg>
+      ${moments.map((moment, i) => html`
+        <li key=${moment.t} style=${`left: ${lefts[i]}px; top: ${LEAD_PX}px`}>
+          <button type="button" aria-current=${i === passed.value ? "step" : undefined} onClick=${() => onSeek(moment.t)}>${names[i]}</button>
+        </li>
+      `)}
+    </ol>
+  `;
 }
 
-/** Names below a line of width `room`, at `shares` of it from the left: in as few rows as let every name still stand under its own mark.
- * @param {number[]} shares @param {number[]} widths @param {number} room @returns {Spot[]} */
+/** Where names begin in a row of width `room` below marks at `shares` of it: each under its mark, and those that would lie on one another
+ * moved apart evenly, in their order. @param {number[]} shares @param {number[]} widths @param {number} room @returns {number[]} */
 export function spread(shares, widths, room) {
-  for (let rows = 1; ; rows++) {
-    const ends = Array(rows).fill(-GAP_PX);
-    const spots = shares.map((share, i) => {
-      const row = i % rows;
-      const wanted = Math.max(0, Math.min(room - widths[i], share * room - widths[i] / 2));
-      const left = Math.max(wanted, ends[row] + GAP_PX);
-      ends[row] = left + widths[i];
-      return { row, shift: Math.round(left - (share * room - widths[i] / 2)) };
-    });
-    const apart = spots.every(({ shift }, i) => Math.abs(shift) <= widths[i] / 2) && ends.every((end) => end <= room);
-    if (apart || rows === ROWS) return spots;
-  }
+  /** @typedef {{members: number[], width: number, sum: number, left: number}} Block names that touch, and move as one */
+  /** @param {Omit<Block, "left">} block @returns {Block} */
+  const placed = (block) => ({ ...block, left: Math.max(0, Math.min(room - block.width, block.sum / block.members.length)) });
+  const blocks = /** @type {Block[]} */ ([]);
+  shares.forEach((share, i) => {
+    let block = placed({ members: [i], width: widths[i], sum: share * room - widths[i] / 2 });
+    for (let before = blocks.at(-1); before && before.left + before.width + GAP_PX > block.left; before = blocks.at(-1)) {
+      const shift = before.width + GAP_PX;
+      block = placed({
+        members: [...before.members, ...block.members],
+        width: shift + block.width,
+        sum: before.sum + block.sum - block.members.length * shift,
+      });
+      blocks.pop();
+    }
+    blocks.push(block);
+  });
+  return blocks.flatMap(({ members, left }) => members.map((_, i) => Math.round(left + members.slice(0, i).reduce((sum, one) => sum + widths[one] + GAP_PX, 0))));
 }
