@@ -23,7 +23,7 @@ export function Drop({ onVideo, children }) {
   useEffect(() => dropping(setOver, take), [onVideo]);
   return html`
     <label class=${over ? "drop over" : "drop"}>
-      <input type="file" accept="video/*" class="unseen" onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
+      <input type="file" accept="video/*" class="unseen" aria-label=${t("drop.choose")} onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
       <${Icon} name="film" />
       <p>
         <strong>${t(over ? "drop.let_go" : isPhone.matches ? "drop.choose" : "drop.here")}</strong>
