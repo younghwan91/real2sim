@@ -258,7 +258,7 @@ export class Grab {
   /** @param {number} x m @param {number} y m @param {number} [z] in front of a step it is on its way up */
   bring(x, y, z = 0) {
     const its = /** @type {Carried} */ (this.carried);
-    its.pos.set(x, y, z);
+    its.pos.set(...this.picture.ground.before(x, y, its.foot), z);
     this.settle();
     its.been.push({ at: performance.now(), pos: its.pos.toArray() });
   }

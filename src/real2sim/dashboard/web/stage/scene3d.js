@@ -89,6 +89,7 @@ export class Scene3D {
 
     this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
     this.ground = new Ground([]); // what stands still and can hold a thing, from above
+    this.walls = /** @type {{normal: THREE.Vector3, point: THREE.Vector3}[]} */ ([]);
     this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
@@ -100,11 +101,13 @@ export class Scene3D {
   /** The table, and what stands around it. @param {Record<string, any>} meshes */
   furnish(meshes) {
     const { room } = this.world;
-    const walls = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
+    const flat = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
       normal: new THREE.Vector3(...chart[0]).cross(new THREE.Vector3(...chart[1])).normalize(),
       point: new THREE.Vector3().fromArray(meshes[id].arrays.position),
     }));
-    this.stand("support", table(this.middle, walls.filter((/** @type {any} */ { normal }) => Math.abs(normal.z) < 0.2)), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
+    this.walls = flat.filter((/** @type {import("./ground.js").Wall} */ { normal }) => Math.abs(normal.z) < 0.2);
+    for (const { normal, point } of this.walls) if (this.middle.clone().sub(point).dot(normal) < 0) normal.negate();
+    this.stand("support", table(this.middle, this.walls), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
     for (const its of room.things) {
       const geometry = drawn(meshes[its.id]);
       this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
@@ -127,7 +130,7 @@ export class Scene3D {
       return solid.geometry.clone().applyMatrix4(solid.matrixWorld);
     });
     const around = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index }));
-    this.ground = new Ground([...around, ...still.map((/** @type {THREE.BufferGeometry} */ its) => ({ corners: its.getAttribute("position").array, index: /** @type {THREE.BufferAttribute} */ (its.index).array }))]);
+    this.ground = new Ground([...around, ...still.map((/** @type {THREE.BufferGeometry} */ its) => ({ corners: its.getAttribute("position").array, index: /** @type {THREE.BufferAttribute} */ (its.index).array }))], this.walls);
   }
 
   /** @param {string} id @param {THREE.BufferGeometry} geometry @param {any} its picture and chart, or its plain colour
@@ -261,7 +264,7 @@ export class Scene3D {
     const shares = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
     const sights = shares.flatMap((y) => shares.map((x) => ({ x, y: 0.25 + 0.7 * y }))).map(({ x, y }) => this.sight(x, y).clone());
     const places = sights.filter(({ direction }) => direction.z < -0.05).map(({ origin, direction }) => origin.addScaledVector(direction, -origin.z / direction.z));
-    return places.filter(({ x, y }) => this.ground.at(x, y) === 0).map(({ x, y }) => ({ x, y }));
+    return places.filter(({ x, y }) => this.ground.at(x, y) === 0 && this.ground.before(x, y, [[0, 0]])[0] === x).map(({ x, y }) => ({ x, y }));
   }
 
   /** The part of the stage that a thing takes up. @param {string} id */
