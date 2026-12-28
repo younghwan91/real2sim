@@ -33,7 +33,7 @@ export function Home() {
     <${Begun} />
     <ul class="home-cards" ref=${list}>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
-      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
+      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
     </ul>
     ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
   `;
