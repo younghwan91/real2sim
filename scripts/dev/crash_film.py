@@ -28,6 +28,7 @@ from real2sim.contract import (
     Clip,
     Course,
     Frames,
+    Haze,
     Impact,
     Material,
     Structure,
@@ -200,6 +201,7 @@ def film(inputs: Path, drawn: Path, out: Path) -> None:
             parts, out / view, [] if said else parts[0].about
         )  # ours, and not the words that came with the pictures
     said = said + [WITH_THEM if riders else IN_ITS_SKIN] * looks
+    said += [Haze.load(inputs / "haze").source["about"]] if (inputs / "haze").exists() else []
     there = computed(inputs)
     want = {
         "crops": CROPS,
