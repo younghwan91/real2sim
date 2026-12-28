@@ -101,7 +101,9 @@ def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Pag
 
 
 def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
+    phone.clock.install()
     stage = live(phone)
+    look.stop_the_clock(phone)  # on a busy computer the finger's steps come so late that it would have rested
     look.swipe(phone, stage, down=-150)
     look.until(phone, "() => scrollY > 50")
     assert not touched(phone)
