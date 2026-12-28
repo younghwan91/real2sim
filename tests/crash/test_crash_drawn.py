@@ -9,7 +9,7 @@ import crash_toys
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Clip, Course, Frames, Impact, Report, Structure, call, geom
+from real2sim.contract import Camera, Clip, Course, Frames, Impact, Refused, Report, Structure, call, geom
 from real2sim.core import PROJECT, runner
 from real2sim.core.discover import discover
 from real2sim.core.recipe import load
@@ -71,6 +71,18 @@ def test_what_broke_away_is_not_drawn(film: Path) -> None:
     np.testing.assert_array_equal(drawing.at(0.01), drawing.empty())
     assert (drawing.at(-0.01) != drawing.empty()).any()
     drawing.canvas.close()
+
+
+def test_the_pictures_end_with_the_course(film: Path, tmp_path: Path) -> None:
+    given = {name: film / name for name in ("structure", "impact", "camera")}
+    course = Course.load(film / "course")
+    short = replace(course, t=course.t[:20], move=course.move[:20])
+    short.save(tmp_path / "course")
+    call(modules.draw, given | {"course": tmp_path / "course"}, tmp_path)
+    impact, frames = Impact.load(film / "impact"), Frames.load(tmp_path / "frames")
+    assert 0 <= short.t[-1] - impact.since(frames.t[-1]) < 0.001
+    with pytest.raises(Refused, match="course_too_short"):
+        call(modules.draw, given | {"course": tmp_path / "course"}, tmp_path, {"pick": [59]})
 
 
 def test_the_film_is_stored_slowly_and_gets_its_clock_back(film: Path, tmp_path: Path) -> None:

@@ -9,12 +9,30 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from real2sim.contract import Axle, Camera, Clip, Course, Impact, Load, Obstacle, Part, Quantity, Structure, geom, media
+from real2sim.contract import (
+    Appearance,
+    Axle,
+    Camera,
+    Clip,
+    Course,
+    Impact,
+    Load,
+    Obstacle,
+    Part,
+    Quantity,
+    Structure,
+    geom,
+    media,
+)
 from real2sim.crash import mock
 
 RATE = 1000.0
 SIZE = (1024, 640)
 TRIGGER, LATE = 0.020, 0.0008  # s on the clip's clock, and the touch so long after it
+CALM, EVERY = (
+    0.12,
+    4,
+)  # from that time of the clip on, s, only every fourth picture is drawn: the car rolls back slowly, and drawing takes long
 RADIUS = 0.066  # m
 PARTS = {  # name: (look, corner, two edges in m, elements along them); own frame, the camera looks at the car's right side
     "hood": ("paint", [0, -0.7, 0.92], [-1.1, 0, 0.03], [0, 1.4, 0], 22, 6),
@@ -26,13 +44,14 @@ PARTS = {  # name: (look, corner, two edges in m, elements along them); own fram
     "sidepanelR": ("paint", [-2.3, -0.8, 0.25], [-1.95, 0, 0], [0, 0, 0.7], 40, 14),
     "roof": ("paint", [-1.7, -0.6, 1.45], [-1.5, 0, 0], [0, 1.2, 0], 20, 12),
     "windshield": ("glass", [-1.1, -0.65, 0.95], [-0.6, 0.05, 0.5], [0, 1.25, 0], 8, 12),
-    "doorfrontwindowR": ("glass", [-1.5, -0.75, 0.96], [-1.6, 0, 0], [0, 0.1, 0.45], 16, 6),
+    "doorfrontwindowR": ("glass", [-1.7, -0.74, 0.94], [-1.5, 0, 0], [0, 0.15, 0.51], 16, 6),
     "tirefrontright": ("rubber", [-1.1, -0.78, 0], [0.6, 0, 0], [0, 0, 0.6], 4, 4),
     "tirerearright": ("rubber", [-3.6, -0.78, 0], [0.6, 0, 0], [0, 0, 0.6], 4, 4),
+    "pillarR": ("paint", [-1.1, -0.75, 0.94], [-0.6, 0.15, 0.51], [-0.6, 0, 0], 8, 6),  # it fills the corner below the windscreen
 }  # fmt: skip
 COLOURS = {
     "paint": (150, 25, 35),
-    "glass": (45, 50, 55),
+    "glass": (120, 128, 135),  # it mirrors the lamps, or nobody could tell it from the dark hall
     "rubber": (20, 20, 20),
     "engine": (90, 90, 90),
     "bare": (120, 120, 120),
@@ -104,12 +123,18 @@ def course(structure: Structure, its: Impact) -> Course:
     return mock.course(structure, its, t, np.arange(round(its.end_s * 100) + 1) / 100)
 
 
-def camera(pictures: int) -> Camera:
+def clock(its: Impact) -> np.ndarray:
+    """s: when the pictures of the film were taken."""
+    t = np.arange(round((LATE + its.end_s) * RATE) + 19) / RATE
+    return t[(t < CALM) | (np.arange(len(t)) % EVERY == 0)]
+
+
+def camera(t: np.ndarray) -> Camera:
     K = np.array([[1150.0, 0, SIZE[0] / 2], [0, 1150.0, SIZE[1] / 2], [0, 0, 1]])
     looks = geom.look_at([0, 0, 1.45], [0, 6.0, 0.95])
     looks[:3, 3] = [-0.3, 0, 1.45]
     return Camera(
-        size=SIZE, K=K, T_world_cam=looks, t=np.arange(pictures) / RATE, dist=np.array([-0.05, 0, 0, 0, 0]), metric=True,
+        size=SIZE, K=K, T_world_cam=looks, t=t, dist=np.array([-0.05, 0, 0, 0, 0]), metric=True,
         scale_anchor="known_size", scale_sigma=0.002, residual_px=0.05,
     )  # fmt: skip
 
@@ -143,26 +168,26 @@ def places(structure: Structure, went: Course, t: float) -> tuple[np.ndarray, np
 
 
 def film(structure: Structure, went: Course, its: Impact, folder: Path) -> tuple[Clip, Camera]:
-    """The course as a camera would have seen it: one picture a millisecond from 20 ms before the trigger on, with noise."""
-    count = round((LATE + its.end_s) * RATE) + 19
-    looks = camera(count)
+    """The course as a camera would have seen it, from 20 ms before the trigger on, with noise."""
+    looks = camera(clock(its))
     faces, part = structure.faces([row for row, p in enumerate(structure.parts) if p.outside])
     colour = np.array([COLOURS[structure.parts[k].look] for k in part], float)
     hall = _hall()
-    rng = np.random.default_rng(0)
+    noise = np.random.default_rng(0).normal(0, 1.5, (8, *SIZE[::-1], 1))
 
     def pictures():
-        for t in looks.t:
-            since = float(its.since(t))
-            yield np.clip(
-                _picture(structure, went, looks, faces, colour, hall, since) + rng.normal(0, 1.5, (*SIZE[::-1], 1)),
-                0,
-                255,
-            ).astype(np.uint8)
+        for k, t in enumerate(looks.t):
+            shown = _picture(structure, went, looks, faces, colour, hall, float(its.since(t))) + noise[k % len(noise)]
+            yield np.clip(shown, 0, 255).astype(np.uint8)
 
     path = folder / "drawn.mp4"
     media.write_video(path, pictures(), RATE, crf=8)
     return Clip(video=path, size=SIZE, t=looks.t), looks
+
+
+def hall() -> Appearance:
+    """The hall without the car, as a lane that has cleared the film would give it."""
+    return Appearance(plate=geom.srgb_to_linear(_hall() / 255), plate_count=np.ones(SIZE[::-1], int))
 
 
 def _hall() -> np.ndarray:

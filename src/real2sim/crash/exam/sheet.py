@@ -88,7 +88,7 @@ def draw(
     page.text(
         GAP,
         54,
-        f"{given.course.engine}; touch {here.touch * 1e3:.1f} ms after the trigger; {'no verdict' if made_up else counted(judged)}",
+        f"{given.course.origin or given.course.engine}; touch {here.touch * 1e3:.1f} ms after the trigger; {'no verdict' if made_up else counted(judged)}",
         15,
         SOFT,
     )

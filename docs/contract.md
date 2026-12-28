@@ -47,9 +47,10 @@ clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─►
    camera, sizes and settings of the main clip. `scene.build` gets its start from `register.place`, which reads only the frames
    before the event, so by ancestry nothing later can reach the engine; `track` on a held-out clip feeds the evaluation alone.
    No `params`, `appearance`, `camera` or `assets` may have a held-out clip among its ancestors; the runner checks this and refuses.
-   One exception by name: `plate.regain` multiplies the plate and `CameraProfile.gain` by three colour gains, because a camera's white
-   balance differs from take to take; `evaluate.audit` checks that nothing else changed. The engine gets the fit's second
-   output, `shared`: the numbers without the start offsets and driver delays of the take they were fitted on.
+   Two exceptions by name. `plate.regain` multiplies the plate and `CameraProfile.gain` by three colour gains, because a camera's white
+   balance differs from take to take; `evaluate.audit` checks that nothing else changed. `crash.exam.cut` copies a held-out film up to before the
+   first touch and refuses the film of another day: its copy is held out no longer, and a camera that stands elsewhere is measured in it.
+   The engine gets the fit's second output, `shared`: the numbers without the start offsets and driver delays of the take they were fitted on.
    Only the evaluation sees the rest, and nobody tunes on a report made from it.
 4. **Every number says where it came from** (`Quantity.provenance`). What the clip cannot tell stays a prior with
    `identifiable = False`; a value at its bound is not identified. Mass is not visible in a video.
@@ -221,13 +222,19 @@ Its types stand in `contract/crash.py`.
   the clip, and a picture taken at `t` shows `course.nodes(impact.since(t))`.
 - **Before the touch** the car rolls towards the obstacle, `Impact.before(structure, t)`. An engine begins a moment before the touch and a film earlier:
   `Course.with_run_up` puts rows before an engine's first one, with the car as the engine has it there and its wheels turning.
+- **A course may end before the film does**, because every hundredth of a second costs an engine minutes. After its last row nothing moves any more, so whoever
+  draws or scores stops at `Course.t[-1]`.
 - **Nothing after the touch comes from the film.** `crash.camera` reads pictures from before it. The engine gets `archive`, `structure` and `impact`, once.
 - **Rows** of `Course.move` are those of `Structure.nodes`, of `strain` and `gone` those of `Structure.shells`; `Structure.node_ids` and `Part.id` are the numbers
   of the deck. `move` counts in steps of 0.1 mm and reaches 3.27 m.
+- **A course says what it is of**: `Course.car` is the digest of the structure, `Course.told` what its engine was told, `Course.origin` in words who computed it and
+  when. An engine needs hours and a camera is measured again and again, so a course that was computed before may be used: `crash.placed` moves it with
+  `Course.into` into the world of the film, and refuses one of another car, obstacle, load, experiment or speed. The words go on with the pictures,
+  `Frames.about`, to the last page of the film.
 - **What a part looks like** is `Part.look`, by its makers' word for it; `Part.outside` is measured in depth pictures from 26 sides, windows open to the eye.
 - **What the car weighs** is what its deck gives it, dummies and payload of the deck included. `Impact.load` is what comes on top until it weighs as much as the
   tested one. `Part.mass_kg` is that of the elements alone.
-- **An experiment** is another `Impact`: speed, obstacle, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
+- **An experiment** is another `Impact`: speed, obstacle, `askew` for a car that does not go where its nose points, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
   every part whose card has the density and the stiffness of steel.
 - **Signals** are `wall_force_x` in N on the obstacle, `accel:<sensor>:x` in m/s^2 along the axes of the sensor, which turn with the car,
   `energy:<kind>` in J and `added_mass` as a share, each with a clock of its own.

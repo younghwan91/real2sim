@@ -73,6 +73,8 @@ READ = {
     "crash/six_rms_mm": 2.0,
     "crash/most_off_mm": 5.0,
     "film/bonnet_rms_mm": 10.0,
+    "film/outline_before_mm": 10.0,
+    "film/outline_rms_mm": 10.0,
 }  # by a tape measure, and off a soft edge in a picture
 
 

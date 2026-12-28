@@ -57,9 +57,8 @@ class Drawing:
         self.canvas.clear()
         self.canvas.fill(*self.hall)
         for corners in (x[paint], x[self.rest[rest]]):
-            self.canvas.fill(
-                corners * [1, 1, 0] + [0, 0, 0.002], np.tile(0.35 * np.array(FLOOR), (len(corners), 1))
-            )  # shadow
+            shadow = corners * [1, 1, 0] + [0, 0, 0.002]
+            self.canvas.fill(shadow, np.tile(0.35 * np.array(FLOOR), (len(shadow), 1)))
         self.canvas.fill(x[self.rest[rest]], lit(x[self.rest[rest]], self.colours[rest]))
         self.canvas.fill(x[paint], self._glossy(x, paint))
         self.canvas.fill(*self.marks.at(x, t))
@@ -67,7 +66,7 @@ class Drawing:
 
     def _glossy(self, x: np.ndarray, faces: np.ndarray) -> np.ndarray:
         """(F, 4, 3) the paint at every corner, with the lamps that it mirrors."""
-        across = normals(x, faces)
+        across = mesh.across(x, faces)
         towards = self.eye - x
         towards /= np.linalg.norm(towards, axis=1, keepdims=True)
         across *= np.where((across * towards).sum(1, keepdims=True) < 0, -1.0, 1.0)
@@ -148,18 +147,9 @@ def lit(corners: np.ndarray, colours: np.ndarray) -> np.ndarray:
     return colours * (0.35 + 0.65 * np.abs(across @ LIGHT))[:, None]
 
 
-def normals(x: np.ndarray, faces: np.ndarray) -> np.ndarray:
-    """(N, 3) across the sheets at every node, the mean of its faces; 0 where it has none."""
-    across = np.cross(x[faces[:, 2]] - x[faces[:, 0]], x[faces[:, 3]] - x[faces[:, 1]])
-    total = np.stack([np.bincount(faces.ravel(), np.repeat(across[:, k], 4), len(x)) for k in range(3)], 1)
-    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)
-
-
 def hall(impact: Impact) -> tuple[np.ndarray, np.ndarray]:
     """Corners and colours of the floor and of the obstacle; behind them it is dark."""
-    x, y = np.meshgrid(
-        np.arange(-8, 8, 0.25), np.arange(-0.5, 12, 0.25), indexing="ij"
-    )  # small squares, for a bent lens
+    x, y = np.meshgrid(np.arange(-8, 8, 0.25), np.arange(-0.5, 12, 0.25), indexing="ij")  # small, for a bent lens
     square = np.array([[0, 0, 0], [0.25, 0, 0], [0.25, 0.25, 0], [0, 0.25, 0]])
     floor = np.stack([x, y, 0 * x], -1).reshape(-1, 1, 3) + square
     grey = 1 - 0.08 * ((np.floor(x) + np.floor(y)) % 2).reshape(-1, 1)

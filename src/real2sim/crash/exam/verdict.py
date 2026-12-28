@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from ...contract import Refused
+from ...contract import Course, Refused
 from ...evaluate.gates import KEPT
 
 Numbers = Mapping[str, float | None]
@@ -92,17 +92,28 @@ def history(before: Sequence[str]) -> list[dict]:
     return [json.loads(note.removeprefix(SCORED)) for note in before if note.startswith(SCORED)]
 
 
+def told_to(course: Course) -> dict:
+    """What its engine was told and what may differ from course to course: how fast, how heavy and how strong the car is."""
+    if not course.told:
+        return {}
+    its = course.impact
+    return {"speed": its.speed.value, "load_kg": round(sum(load.kg for load in its.load), 1), "change": its.change}
+
+
 def listed(earlier: Sequence[dict], this: dict) -> list[str]:
     """One line for every course that was ever scored, this one last."""
     return [SCORED + json.dumps(its) for its in [*earlier, {"number": len(earlier) + 1} | this]]
 
 
 def once(earlier: Sequence[dict], this: dict) -> None:
-    """Refuses to open the sealed test for a course that was not scored on the first one before, with the same settings, or was scored here already."""
+    """Refuses to open the sealed test for a course that was not scored on the first one before, with the same settings, or was scored here already. The car
+    of the other test is heavier or lighter and a little faster or slower; its steel is the same."""
     same = [its for its in earlier if its["course"] == this["course"]]
     if any(its["test"] == this["test"] for its in same):
         raise Refused("scored_already", f"course {this['course']} has had its one score on {this['test']}")
-    if not any(its["engine"] == this["engine"] and its["settings"] == this["settings"] for its in same):
+    steel = lambda its: its.get("told", {}).get("change")
+    alike = lambda its: all(its[name] == this[name] for name in ("engine", "settings")) and steel(its) == steel(this)
+    if not any(map(alike, same)):
         raise Refused(
             "other_settings",
             f"no course {this['course']} with this engine and these settings was scored on the first test",

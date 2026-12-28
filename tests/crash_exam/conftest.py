@@ -30,7 +30,7 @@ def crash(tmp_path_factory: pytest.TempPathFactory) -> Drawn:
     car, impact = drawn.car(), drawn.impact()
     course = drawn.course(car, impact)
     clip, camera = drawn.film(car, course, impact, folder)
-    given = {"clip": clip, "camera": camera, "structure": car, "impact": impact}
+    given = {"clip": clip, "camera": camera, "structure": car, "impact": impact, "appearance": drawn.hall()}
     given["channels"] = Archive(file=drawn.channels(course, folder))
     for name, artifact in given.items():
         artifact.save(folder / name)

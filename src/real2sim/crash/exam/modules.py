@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...contract import (
+    Appearance,
     Archive,
     Camera,
     Clip,
@@ -76,8 +77,8 @@ COMPARED = {
 
 @module(
     "crash.exam.score",
-    inputs={**COMPARED, "channels": Archive, "second": Archive},
-    optional=("second", "before"),
+    inputs={**COMPARED, "channels": Archive, "second": Archive, "appearance": Appearance},
+    optional=("second", "before", "appearance"),
     outputs={"report": Report},
     params={
         "file": "gates-crash.toml",
@@ -93,9 +94,10 @@ def score(job: Job) -> None:
     """A computed course against the film, the laboratory's channels and its tape measure, line by line.
 
     `file` and its `sha256` name the limits, `gates` the sets of them. `channels` is the zip of the test, `second` that of another car in the same
-    test. `course` is "A" for the car as published and "B" for the one with fitted steel; of B the report says for every line what the fit could
-    know. `before` is the last report of this exam, whatever it said: every course that was ever scored stays in the list, each with its
-    settings and with `remark`. A course by a formula gets numbers and no verdict."""
+    test, `appearance` the hall without the car, for the outline of the whole car. `course` is "A" for the car as published and "B" for the one
+    with fitted steel; of B the report says for every line what the fit could know. `before` is the last report of this exam, whatever it said:
+    every course that was ever scored stays in the list, each with its settings and with `remark`. A course by a formula gets numbers and no
+    verdict."""
     from .rules import Rules
 
     _compare(job, "5677", Rules.read(job.params["file"]), job.params["gates"])
@@ -139,6 +141,7 @@ def unseal(job: Job) -> None:
 
 
 def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
+    import functools
     from dataclasses import replace
 
     from ...contract import media
@@ -161,7 +164,9 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
         "course": want["course"],
         "remark": want["remark"],
         "engine": course.engine,
+        "origin": course.origin,
         "settings": course.settings,
+        "told": verdict.told_to(course),
     }
     if test == "6059":
         verdict.once(earlier, this)
@@ -172,9 +177,12 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     touch = impact.touch_s
     clocks = [work.at(given, touch.value + by * touch.sigma) for by in (0, -1, 1)]
     folds = any(line["metric"] == "film/bonnet_rms_mm" for line in lines)
-    edges = [outline.compare(given, its.seen, clip) if folds else outline.Edges() for its in clocks]
+    picture = functools.cache(lambda k: clip.read(k, k + 1)[0])  # the three clocks ask for the same ones
+    edges = [outline.compare(given, its.seen, picture) if folds else outline.Edges() for its in clocks]
     alike = work.always(given)
     numbers = [its.numbers | edge.numbers | alike for its, edge in zip(clocks, edges)]
+    empty = job.load("appearance") if "appearance" in job.inputs else None
+    numbers[0] |= outline.whole(given, clocks[0].seen, picture, empty)
     sigmas = work.sigmas(given, list(zip(clocks, numbers)))
     judged = verdict.judge(lines, *numbers, touch.sigma, rules.touch_sigma_s, sigmas)
     here, knew = clocks[0], verdict.words(fit(want["file"])) if want["course"] == "B" else {}
@@ -228,7 +236,7 @@ def steel(job: Job) -> None:
     from dataclasses import replace
 
     from ...evaluate import gates
-    from . import places
+    from . import places, verdict
     from . import steel as work
     from .rules import Rules, fit
 
@@ -245,11 +253,16 @@ def steel(job: Job) -> None:
     alike = lambda course: (course.engine, {name: x for name, x in course.settings.items() if name != "change"})
     if any(alike(its) != alike(courses[0]) for its in courses):
         raise Refused("other_settings", "the three courses differ in more than their steel")
+    change, factors = rule["number"]["change"], rule["number"]["courses"]
+    for course, factor in zip(courses, factors):
+        had = verdict.told_to(course).get("change")
+        if had != {change: factor} and (had != {} or factor != 1.0):
+            raise Refused("other_steel", f"the engine was told {had}, and not {change} = {factor}")
     seen = [places.follow(car, course, impact, camera, tracks, impact.touch_s.value) for course in courses]
-    found = work.find(seen, rule["number"]["courses"], Rules.read(file), rule["grows_least"], rule["smooth_most"])
+    found = work.find(seen, factors, Rules.read(file), rule["grows_least"], rule["smooth_most"])
     metrics = {"factor": found.factor} | {f"foretold/film/{name}": x for name, x in found.foretold.items()}
-    metrics |= {f"tried/{factor}": x for factor, x in zip(rule["number"]["courses"], found.tried)}
-    said = f"course B: {rule['number']['change']} = {found.factor}. One course at this factor, whatever it scores, and no second round"
+    metrics |= {f"tried/{factor}": x for factor, x in zip(factors, found.tried)}
+    said = f"course B: {change} = {found.factor}. One course at this factor, whatever it scores, and no second round"
     job.save(
         "report", Report(metrics, notes=[said, f"read: {', '.join(rule['reads'])}, and nothing else that was measured"])
     )

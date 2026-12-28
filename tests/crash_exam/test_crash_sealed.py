@@ -81,8 +81,8 @@ def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict
     course.save(folder / "course")
     replace(crash.camera, t=crash.camera.t[:19]).save(folder / "camera")
     inputs = crash.inputs | {"course": folder / "course"}
-    report = call(score, inputs, folder / "score", {"sha256": SHA}).outputs["report"]
-    inputs = {name: path for name, path in inputs.items() if name != "channels"} | {
+    report = call(score, inputs, folder / "score", {"sha256": SHA, "gates": ["run"]}).outputs["report"]
+    inputs = {name: path for name, path in inputs.items() if name not in ("channels", "appearance")} | {
         "camera": folder / "camera",
         "before": report,
     }
