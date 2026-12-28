@@ -81,6 +81,37 @@ def probe(path: str | Path) -> dict:
     }
 
 
+def timed(path: str | Path, out: Path) -> Path:
+    """The video itself, or, when its pictures have no time stamps, the same pictures in the MP4 `out`, none of them encoded anew. AVI
+    files of MPEG-4 pack two pictures into one packet, with an empty one for each behind it that no player shows."""
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-print_format", "json"]
+    cmd += ["-show_entries", "stream=codec_name:packet=pts_time", str(path)]
+    info = json.loads(subprocess.run(cmd, check=True, capture_output=True, text=True).stdout)
+    if not info.get("streams") or all("pts_time" in packet for packet in info["packets"]):
+        return Path(path)
+    unpack = (
+        ["-bsf:v", r"mpeg4_unpack_bframes,noise=drop='lt(size\,10)'"]
+        if info["streams"][0]["codec_name"] == "mpeg4"
+        else []
+    )
+    cmd = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-fflags",
+        "+genpts+bitexact",
+        "-i",
+        str(path),
+        "-map",
+        "0:v:0",
+        "-map_metadata",
+        "-1",
+    ]
+    subprocess.run([*cmd, "-c", "copy", *unpack, str(out)], check=True)
+    return out
+
+
 def _chroma(stream: dict, turn: int) -> tuple[int, int]:
     """Place of the colour samples as in CHROMA, in the picture turned upright; 0 where colour is not halved."""
     layout = stream.get("pix_fmt", "yuv420p")
