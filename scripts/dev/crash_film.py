@@ -12,6 +12,7 @@ crash_film.py film GIVEN DRAWN OUT   puts the pictures of all folders in DRAWN t
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import tomllib
@@ -28,6 +29,7 @@ from real2sim.contract import (
     Course,
     Frames,
     Impact,
+    Material,
     Structure,
     call,
     media,
@@ -125,18 +127,23 @@ def dress(inputs: Path, looks: list[str]) -> None:
     facts = tomllib.loads(Path(LOOK).read_text())["facts"]
     what = {name: inputs / name for name in ("structure", "course")}
     print(call(skin, what, inputs, {name: facts[name] for name in skin.params if name in facts}).notes)
-    from real2sim.riders.paint import PAINTS
-
-    riders = (
-        {f"riders/{name}": paint.material() for name, paint in PAINTS.items()} if (inputs / "ride").exists() else {}
-    )
     for look in looks:
         camera, _, folder = look.partition("=")
         made = Appearance.load(folder)
-        replace(made, materials=made.materials | riders).save(look_of(inputs, camera))
+        replace(made, materials=made.materials | riders("film")).save(look_of(inputs, camera))
+    Appearance(materials=riders("photograph")).save(look_of(inputs, "steel"))
     from real2sim.debris.modules import mirrors  # last, because everything else goes on without it
 
     print(call(mirrors, {name: inputs / name for name in ("skin", "course", "impact")}, inputs).notes)
+
+
+def riders(where: str) -> dict[str, Material]:
+    """What they look like: under the lamps of the hall, as read off the film before the first touch and off what bags are made of; and in white
+    light, as the laboratory photographed them."""
+    from real2sim.riders.paint import PAINTS
+
+    colors = json.loads((Path("work") / "riders.json").read_text())[where]
+    return {f"riders/{name}": paint.material(colors.get(name)) for name, paint in PAINTS.items()}
 
 
 def look_of(inputs: Path, camera: str) -> Path:
@@ -170,7 +177,7 @@ def draw(inputs: Path, out: Path, k: int, n: int) -> None:
             what |= haze if camera == "right" else {}
             notes = call(crash_frames, what, out / view, pick | {"samples": SKIN_SAMPLES, "quick": True}).notes
         else:
-            what |= {"appearance": right} if ride and camera == "right" else {}
+            what |= {"appearance": look_of(inputs, "steel")} if ride and camera == "right" else {}
             want = pick | {"dress": dress, "samples": SAMPLES, "exposure_s": EXPOSURE}
             notes = call(plain_frames, what | {"structure": inputs / "structure"}, out / view, want).notes
         print(view, notes["frames"], "pictures,", notes["seconds_per_frame"], "s each", flush=True)

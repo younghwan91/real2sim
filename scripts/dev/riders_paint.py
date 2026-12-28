@@ -22,7 +22,7 @@ from real2sim.core import clips
 from real2sim.render import crash
 from real2sim.riders.paint import PAINTS
 
-BEFORE, SHOWN = (2, 6, 10, 14, 18), (10, 70)  # pictures that are measured, and that are drawn in the end
+BEFORE, SHOWN = (10,), (10, 70)  # pictures that are measured, and that are drawn in the end
 SAMPLES, EDGE, FEW = 64, 2, 30
 CHALK = Material([0.5] * 3, roughness=1.0, ior=1.0)
 
@@ -105,7 +105,8 @@ def main(given: Path, out: Path) -> None:
     (out / "colors.json").write_text(json.dumps({"colors": screen, "measured": found}, indent=1))
     print(json.dumps(screen, indent=1))
     for n in SHOWN:
-        now, changed = drawn(n, {f"riders/{g}": PAINTS[g].material(screen.get(g)) for g in groups}, 48)
+        told = json.loads((Path("work") / "riders.json").read_text())["film"]
+        now, changed = drawn(n, {f"riders/{g}": PAINTS[g].material(told.get(g)) for g in groups}, 48)
         x0, y0, x1, y1 = window(n)
         picture = (finish(now, changed, n, frame=n) * 255).round().astype(np.uint8)
         cv2.imwrite(
