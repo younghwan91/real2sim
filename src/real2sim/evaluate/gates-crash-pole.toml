@@ -3,7 +3,7 @@
 # Written on 28 December 2026, before anybody had opened anything of this test but its set-up, and before any course of it was computed. `frozen.toml`
 # says when it was frozen.
 #
-# WE EXPECT TO DO BADLY, and say so first. By the paper on this series of tests the pole passes 4 cm outside of the front rail. So wheel, suspension and door
+# WE EXPECT TO DO BADLY, and say so first. The pole passes just outside of the front rail. So wheel, suspension and door
 # pillar carry the load, and in the deck hardly anything of them can break. A course that breaks these lines is a finding all the same: then the page may show
 # such poles as a sketch and as nothing more.
 #
@@ -41,11 +41,13 @@
 #   real2sim.crash.exam.sealed told     the set-up from the record
 #   real2sim.crash.exam.sealed channels what was measured where, without a value
 #   real2sim.crash.exam.sealed door     how far the left door was pushed back, for the score alone
-# THE SET-UP is taken from the paper and from the report on 7144: a pole 254 mm thick whose left side is in line with the middle of the left front tyre, so that
-# its middle is 615 mm to the left of this car's middle, and a car turned by 7 degrees with its nose to its own right. The car does not roll. It stands on a
-# platform that is towed into the pole. If picture 1 shows another set-up, the pole's place and the car's turn are read off that picture alone, with the
-# length of the car as the ruler. What was read, and when, is written down before the course is computed, and the report of the score says it. No limit and no
-# line changes by that.
+# THE SET-UP is taken from the paper and from the report on 7144, by which the middle of the left front tyre is in line with the left side of the pole: along the
+# way of the car. The middle of the pole, which is 254 mm thick, so passes this car's front axle 615 mm to the left of the car's middle. The car is turned
+# by 7 degrees with its nose to its own right, and at its front end, 0.82 m ahead of the axle, the same line lies 715 mm to the left; it passes 2 cm outside
+# of the front end of the rail. In the film of 7144 from above the pole is within 3 cm of where this rule puts it, and 13 cm beside where it would be if the
+# rule held at the bumper. The car does not roll. It stands on a platform that is towed into the pole. If picture 1 shows another set-up, the pole's place
+# and the car's turn are read off that picture alone, with the car itself as the ruler. What was read, and when, is written down before the course is
+# computed, and the report of the score says it. No limit and no line changes by that.
 # The course is computed and stored before the channels are opened, with the settings of the course that was scored on test 5677, and is scored once.
 # It counts as predicted when at least five of the six lines hold.
 #
