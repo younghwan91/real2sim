@@ -24,7 +24,7 @@ CREASE = np.deg2rad(
     35
 )  # an edge that is bent by more than this at the start is an edge, not a facet of something round
 LOOKS = {
-    "paint": Material([0.30, 0.004, 0.012], roughness=0.35, coat=1.0),
+    "paint": Material([0.17, 0.002, 0.007], roughness=0.35, coat=1.0),
     "glass": Material(clear=[0.80, 0.86, 0.85], roughness=0.0),
     "lamp": Material([0.60, 0.62, 0.62], roughness=0.15, coat=1.0),
     "rubber": Material([0.014, 0.014, 0.015], roughness=0.7),
@@ -97,7 +97,7 @@ class Plain:
         room.load(scene)
         room.shine(scene.lamps, 1.0)
         whole = (0, 0, *scene.camera.size)
-        drawn = room._draw(["whole"], whole, self.samples, 0, scene.still, moves={"car": self._moved(t)})
+        drawn = room._draw(["whole"], whole, self.samples, 0, scene.still, moves={"car": self._moved(t)}, quick=True)
         light = np.maximum(drawn["whole/Combined"][..., :3], 0)
         return np.round(255 * np.clip(geom.linear_to_srgb(light), 0, 1)).astype(np.uint8)
 
@@ -171,7 +171,7 @@ def _lamps(impact: Impact, below: bool) -> list[dict[str, Any]]:
     """Two banks of small lamps, left and right above the way of the car, and two soft ones in the pit."""
     ahead, middle = np.asarray(impact.T_world_car)[:3, 0], np.asarray(impact.T_world_car)[:3, 3]
     aside, above = np.asarray(impact.T_world_car)[:3, 1], np.array([0.0, 0.0, 1.0])
-    made = [_lamp("world", [0.16, 0.17, 0.17])]
+    made = [_lamp("world", [0.10, 0.11, 0.11])]
     for side in (-1, 1):
         at = middle - 1.8 * ahead + 4.2 * side * aside + 3.0 * above
         made.append(_bank(at, middle - 1.8 * ahead + 0.8 * above, ahead, (7.0, 1.5), (4, 14), 26.0))

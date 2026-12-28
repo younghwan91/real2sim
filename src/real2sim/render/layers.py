@@ -503,7 +503,7 @@ class Studio:
 
     def _draw(
         self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False,
-        bends: Bends | None = None, moves: Moves | None = None,
+        bends: Bends | None = None, moves: Moves | None = None, quick: bool = False,
     ) -> dict[str, np.ndarray]:  # fmt: skip
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
@@ -517,7 +517,7 @@ class Studio:
         moved = {part: str(out.with_name(f"{out.name}-{part}.npz")) for part in moves or {}}
         for part, file in moved.items():
             np.savez(file, **moves[part])
-        took = self.blender.ask("draw", **what, poses=plain, bends=caches, moves=moved, pinhole=pinhole)
+        took = self.blender.ask("draw", **what, poses=plain, bends=caches, moves=moved, pinhole=pinhole, quick=quick)
         for file in (*(cache for cache, _ in caches.values()), *moved.values()):
             Path(file).unlink()
         self.took.append({"layers": names, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})

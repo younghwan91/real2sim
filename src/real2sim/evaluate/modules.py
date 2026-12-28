@@ -7,7 +7,9 @@ from ..contract import (
     Assets,
     Camera,
     Clip,
+    Course,
     Frames,
+    Impact,
     Job,
     Masks,
     Params,
@@ -73,6 +75,65 @@ def compare(job: Job) -> None:
         media.write_video(folder / "show.mp4", for_people, rate, show.CRF)
     if job.params["sheet"]:
         media.write_image(folder / "sheet.png", video.sheet(clip, frames, job.params["sheet"]))
+
+
+@module(
+    "evaluate.views",
+    inputs={
+        "impact": Impact,
+        "course": Course,
+        "right": Clip,
+        "right_drawn": Frames,
+        "below": Clip,
+        "below_drawn": Frames,
+        "steel": Frames,
+    },
+    outputs={"report": Report},
+    optional=("below", "below_drawn", "steel"),
+    params={
+        "crops": {},  # camera -> x, y, width and height of what is shown of it, on both sides: without what is written into the film
+        "event": [],  # [first, last] pictures that are shown slowly; empty: all that were drawn
+        "sheet": [],  # pictures that `<camera>.png` shows, real above simulated
+        "credit": "",  # whose film and whose car it is
+    },
+    runtime=Runtime(cpu=4),
+)
+def views(job: Job) -> None:
+    """`show.mp4`, the film for people of a crash that several cameras saw. `steel` is the drawing of the camera `right` with the outer panels
+    faded out."""
+    from ..render.plain import SCALE
+    from . import video
+    from . import views as shown
+    from .page import WIDTH, unknown, width
+
+    want, impact, course, steel = job.params, job.load("impact"), job.load("course"), job.load("steel")
+    if impact.touch_s is None:
+        raise Refused("no_clock", "nobody has measured when the first touch was in this film")
+    credit = " ".join(want["credit"].split())
+    if letters := unknown(credit):
+        raise Refused("bad_credit", f"the font that comes with OpenCV has no {' '.join(letters)}")
+    if (wide := width(credit, shown.SMALL)) > WIDTH - 40:
+        raise Refused("bad_credit", f"it is {wide} px long and a page has {WIDTH - 40}: shorten it")
+    seen = {}
+    for name, words in (("right", "seen from the right"), ("below", "seen from below, through the glass floor")):
+        clip, drawn = job.load(name), job.load(f"{name}_drawn")
+        if (clip is None) != (drawn is None):
+            raise Refused(
+                "half_a_pair", f"of the camera {name} only the {'drawing' if clip is None else 'film'} is there"
+            )
+        if clip is not None:
+            seen[name] = shown.view(words, clip, drawn, want["crops"].get(name, []), want["event"])
+    if steel is not None and (crop := want["crops"].get("right")):
+        steel = video.Cut(steel, crop)
+    title = shown.MADE_UP if course.made_up else shown.COMPUTED
+    film = shown.Film(list(seen.values()), steel, impact.touch_s.value, title, credit, SCALE)
+    path = job.scratch / "show.mp4"
+    media.write_video(path, film.pages(), shown.RATE, 17)
+    metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}
+    job.save("report", Report(metrics, compare=path, notes=[f"show.mp4: the film of the test beside {course.engine}"]))
+    for name, one in seen.items():
+        if want["sheet"]:
+            media.write_image(job.outputs["report"] / f"{name}.png", video.sheet(one.clip, one.frames, want["sheet"]))
 
 
 @module(

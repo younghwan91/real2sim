@@ -48,7 +48,7 @@ def start() -> dict:
     cycles.use_animated_seed = False
     cycles.max_bounces = cycles.diffuse_bounces = cycles.glossy_bounces = 8
     cycles.transparent_max_bounces = 24  # one looks through a car's windows, both sheets of each, and through its lamps
-    cycles.sample_clamp_direct = cycles.sample_clamp_indirect = 0.0
+    cycles.sample_clamp_direct = 0.0
     cycles.denoiser = "OPENIMAGEDENOISE"
     things, surfaces = (bpy.data.collections.new(name) for name in ("things", "surfaces"))
     for collection in (things, surfaces):
@@ -265,7 +265,7 @@ def _clear(tree, m: dict):
     through.inputs["Color"].default_value = (*m["clear"], 1.0)
     mirror.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
     mirror.inputs["Roughness"].default_value = m["roughness"]
-    share = _node(tree, "Math", "DIVIDE", twice, all_)
+    share = _node(tree, "Math", "MULTIPLY", _node(tree, "Math", "DIVIDE", twice, all_).outputs[0], m.get("cover", 1.0))
     return _shader(tree, "MixShader", share.outputs[0], through.outputs[0], mirror.outputs[0])
 
 
@@ -439,14 +439,19 @@ def draw(
     bends: dict,
     moves: dict,
     pinhole: bool = False,
+    quick: bool = False,
 ) -> dict:
     """`poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
     `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. `moves` {part: file}, see `_move`, for what
     goes straight while the shutter is open. What is in none of them is not drawn.
-    `pinhole`: without the blur of the lens. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
+    `pinhole`: without the blur of the lens. `quick`: the denoiser takes a third of its time and is about one level off, and no single ray
+    may be so bright that it leaves a speck. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
     began = time.perf_counter()
     scene = bpy.context.scene
     scene.cycles.samples, scene.cycles.seed = samples, seed
+    scene.cycles.denoising_quality, scene.cycles.denoising_prefilter = (
+        ("FAST", "FAST") if quick else ("HIGH", "ACCURATE")
+    )
     camera = scene.camera.data
     camera.dof.use_dof = camera["has_lens"] and not pinhole
     for item in (*bpy.data.collections["things"].objects, *bpy.data.collections["surfaces"].objects):
