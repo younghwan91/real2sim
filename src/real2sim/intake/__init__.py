@@ -1,6 +1,6 @@
 """From a bare video to a draft of its recipe: what a program can find out, and a list of what it cannot.
 
-`new` is the command `r2s new`. `docs/new-clip.md` tells an agent how to go on from there.
+`new` is the command `r2s new`. `r2s run` and `r2s check` begin with it when they are given a video that has no draft yet.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from .advice import refusal as refusal
 from .event import Event, Thing, find_event
 from .film import Film, open_film
 from .names import ids, word
+from .recipe import drafted as drafted
 from .recipe import missing as missing
 from .recipe import recipe_text
 from .sheet import Tile, draw
@@ -41,8 +42,7 @@ class Draft:
         lines += [
             f"  {t['id']:10} {t['role']:8} frame {t['frame']:3}, box {t['box']}, {t['story']}" for t in facts["things"]
         ]
-        lines += [f"look at {self.folder / 'sheet.jpg'}, then complete {self.recipe}, see docs/new-clip.md. Missing:"]
-        return "\n".join([*lines, *(f"  {gap}" for gap in missing(self.recipe))])
+        return "\n".join([*lines, f"look at {self.folder / 'sheet.jpg'}, then complete {self.recipe}"])
 
 
 def new(video: Path, name: str | None, recipes: Path, runs: Path) -> Draft:

@@ -11,7 +11,7 @@ import pytest
 from real2sim.contract import REGISTRY, Assets, Runtime
 from real2sim.core import stage
 from real2sim.core.discover import where
-from real2sim.core.recipe import Recipe, RecipeError, load, unanswered
+from real2sim.core.recipe import Recipe, RecipeError, load
 
 MAKE = '[steps.make]\nuse = "toy.make"\n'
 TWINS = '[steps.pair]\nuse = "toy.twins"\n'
@@ -254,7 +254,6 @@ def test_what_is_not_answered_is_named_once_in_the_words_of_the_chain(clip: Call
         "  [facts] far is not answered: how far it goes, in metres",
         "  [facts] strat: nobody asks for it; there are start, far, extra",
     ]
-    assert unanswered(wrong) == {"start": "the first frame that is drawn", "far": "how far it goes, in metres"}
 
 
 def test_only_what_the_steps_take_has_to_be_answered(clip: Callable[..., Path]) -> None:

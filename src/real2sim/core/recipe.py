@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import graphlib
 import json
+import os
 import re
 import tomllib
 from collections.abc import Iterable
@@ -15,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, get_args
 
-from ..contract import Artifact, Clip, Module, Runtime
+from ..contract import TYPES, Artifact, Clip, Module, Runtime
 from ..contract.artifacts import OBJECT_ID, Role
-from . import stage
+from . import clips, stage
 from .discover import find, image_module
 from .store import artifact_type, code_key, digest, is_holdout
 
@@ -74,7 +75,7 @@ def load(
     path: str | Path, clip: str | Path | None = None, sets: Iterable[str] = (), until: str | None = None
 ) -> Recipe:
     """`clip` replaces the input of that name, `sets` holds `step.param=value`, `until` drops what it does not need."""
-    raw = _read(Path(path).resolve())
+    raw = read(Path(path))
     if clip is not None:
         raw = _merge(raw, {"inputs": {"clip": _input(str(clip), Path.cwd(), "--clip")}}, "--clip")
     for text in sets:
@@ -92,10 +93,8 @@ def load(
     for name, entry in (raw["inputs"] | {ref: {"path": ref} for ref in staged}).items():
         gives[name] = None
         try:
-            place, holdout = _locate(entry.get("path", ""))
-            kind = artifact_type(place)
+            sources[name], kind = _source(entry)
             gives[name] = {kind.TYPE: kind}
-            sources[name] = Source(place, holdout or entry.get("holdout", False) or is_holdout(place))
         except (LookupError, ValueError) as error:
             problems.append((name, str(error)))
     problems += _twins(sources)
@@ -150,12 +149,6 @@ def load(
     return Recipe(Path(path).stem, sources, {name: steps[name] for name in graph}, results)
 
 
-def unanswered(path: str | Path) -> dict[str, str]:
-    """What the chain under a recipe asks for and nobody has answered yet, in the words of the chain."""
-    raw = _read(Path(path).resolve())
-    return {name: words for name, words in raw["asks"].items() if name not in raw["facts"]}
-
-
 def shielded(mod: Module) -> str:
     """What this module makes that must not come from held-out data, or "" when it may read such data."""
     return "" if mod.name in EXEMPT else ", ".join(sorted({kind.TYPE for kind in mod.outputs.values()} & SHIELDED))
@@ -164,8 +157,9 @@ def shielded(mod: Module) -> str:
 # --- the file --------------------------------------------------------------------------------------
 
 
-def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
-    """The recipe on top of the one it extends, with absolute paths."""
+def read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """The tables of a recipe on top of those that it extends, with absolute paths. Whether they make sense is up to `load`."""
+    path = path.resolve()
     if path in seen:
         raise RecipeError(f"{path} extends itself")
     try:
@@ -175,7 +169,7 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
     _check(new, TOP, str(path))
     base = {"asks": {}, "facts": {}, "seed": 0, "inputs": {}, "objects": [], "steps": {}, "results": {}}
     if "extends" in new:
-        base = _read((path.parent / new["extends"]).resolve(), (*seen, path))
+        base = read(path.parent / new["extends"], (*seen, path))
     places = new.get("inputs", {}).items()
     return _merge(
         base, new | {"inputs": {n: _input(e, path.parent, f"{path}: input {n}") for n, e in places}}, str(path)
@@ -261,11 +255,24 @@ def _input(entry: Any, folder: Path, where: str) -> dict[str, Any]:
     place = entry.get("path")
     if not place or _on_stage(place):
         return entry
-    return entry | {"path": str(folder / Path(place).expanduser())}
+    return entry | {"path": os.path.normpath(folder / Path(place).expanduser())}
 
 
 def _on_stage(ref: Any) -> bool:
     return isinstance(ref, str) and ref.startswith("stage:")
+
+
+def _source(entry: dict[str, Any]) -> tuple[Source, type[Artifact]]:
+    """Where an input is and of what type. What `r2s run` can fetch counts as there."""
+    place, holdout = _locate(entry.get("path", ""))
+    source = Source(place, holdout or entry.get("holdout", False) or is_holdout(place))
+    away = {file.path: file for file in clips.away(place)}
+    if any(file.held_out for file in away.values()) and not source.holdout:
+        raise LookupError("is a second take, held out for scoring: write `holdout = true` and it is fetched")
+    if place in away:
+        return source, Clip
+    coming = [kind for name, kind in TYPES.items() if place / f"{name}.json" in away]
+    return source, coming[0] if coming else artifact_type(place)
 
 
 def _locate(place: str) -> tuple[Path, bool]:
@@ -279,11 +286,11 @@ def _locate(place: str) -> tuple[Path, bool]:
 
 
 def _twins(sources: dict[str, Source]) -> list[tuple[str, str]]:
-    """The inputs that are, byte for byte, a video that another input holds out."""
+    """The inputs that are, byte for byte, a video that another input holds out. `r2s run` asks again when all are here."""
     videos = {
         name: Clip.load(source.path).video if source.path.is_dir() else source.path
         for name, source in sources.items()
-        if artifact_type(source.path) is Clip
+        if source.path.exists() and artifact_type(source.path) is Clip
     }
     held = {digest(video): name for name, video in videos.items() if sources[name].holdout}
     if not held:

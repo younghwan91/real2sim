@@ -1,7 +1,7 @@
 # A weight on a pillow on a clip whose truth is known: `synth.pillow` draws it and hands out everything that is true about it.
 #
-#     uv run python scripts/dev/fetch_clip.py mock-pillow     # the motion, one run of an engine
-#     r2s run mock-pillow                                     # camera, masks and followed places run on a graphics card
+#     r2s fetch mock-pillow       the motion, one run of an engine
+#     r2s run mock-pillow         camera, masks and followed places run on a graphics card
 #
 # The steps are those of pillow.toml. `against` says how far every one is from the truth, and the run shows that as `report`. Only two things are
 # said here: what belongs to this clip, and which steps have a stand-in (`synth.*`) that hands the truth on.
