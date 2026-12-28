@@ -8,9 +8,10 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
+from .modules import STILL
+
 CHANGED = 8  # grey levels; more than the noise of a decoded video that stands still
 WIDTH, TILES = 640, 20  # the camera is checked on a picture about this wide, in this many tiles from left to right
-STILL = 0.5  # px by which the background of a camera on a stand may seem to move
 BEND = 1e-3  # s; what a file format that counts milliseconds does to an even clock
 
 
