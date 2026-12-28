@@ -126,6 +126,15 @@ def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, diges
     assert both["hardest"][1] < 3 * alone["hardest"][1]
 
 
+def test_one_crash_read_in_two_ways_says_how_wide_a_computed_number_is(car, digested):
+    """An engine reads the car's model in one way or another; nothing says yet how the error grows away from that crash."""
+    film = digested(15.0)
+    other = replace(film, curves=film.curves | {"decel": np.float32(1.1) * film.curves["decel"]})
+    said = errors(car, {"film": film, "read otherwise": other})["off"]
+    assert said["hardest"] == [pytest.approx(0.1 * film.curves["decel"].max(), rel=0.02), None]
+    assert said["pushed"] == [pytest.approx(0, abs=1e-4), None]
+
+
 def test_a_run_beside_another_is_asked_and_not_learned_from(car, runs, digested):
     """The weights would take their difference for a slope, and what is chance would grow with every km/h along it."""
     beside = digested(15.02)

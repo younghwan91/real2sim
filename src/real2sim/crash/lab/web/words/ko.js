@@ -33,6 +33,7 @@ export default {
   between: "어림값",
   between_more: "가까운 조건에서 계산한 충돌들로 어림했습니다",
   unchecked: "\u2013 얼마나 틀리는지는 아직 확인하지 않았습니다",
+  otherwise: "\u2013 \u00b1는 자동차 모델을 달리 읽으면 바뀌는 만큼입니다",
   unknown: "모릅니다",
   unknown_more: "가까운 조건에서 계산한 충돌이 없습니다",
   made_up: "지어낸 충돌",

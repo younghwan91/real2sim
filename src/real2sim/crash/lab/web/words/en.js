@@ -33,6 +33,7 @@ export default {
   between: "Estimated",
   between_more: "from the nearest computed crashes",
   unchecked: "\u2013 how far off, nobody has checked yet",
+  otherwise: "\u2013 \u00b1 is what another reading of the car's model changes",
   unknown: "We do not know",
   unknown_more: "no computed crash is near enough",
   made_up: "Made up",

@@ -97,7 +97,8 @@ WAYS = {"nearest run": nearest, "mixed at equal times": at_equal_times, "small m
 
 def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> dict[str, Any]:
     """`left_out`: the checks, and every other run that lies among the rest, asked of the rest. `off`: what a number, or a place on the car, may be off: beside a
-    run, which is chance, and what comes to it where no run says anything (`far` 1), less in the measure of `far`."""
+    run, which is chance or another reading of the car, and what comes to it where no run says anything (`far` 1), less in the measure of `far`; None
+    as long as only runs beside each other were asked."""
     asked = {}
     for name, truth in runs.items():
         others = [its for other, its in runs.items() if other != name]
@@ -107,7 +108,7 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
     beside = [its for its in asked.values() if its["far"] < BESIDE]
     away = {name: its for name, its in asked.items() if its["far"] >= BESIDE and not its["split"]}
     away = [its for name, its in away.items() if name in checks] or list(away.values())
-    names = sorted(set().union(*(its["numbers"] for its in away)))  # chance alone says nothing of the distance
+    names = sorted(set().union(*(its["numbers"] for its in [*beside, *away])))
     return {
         "left_out": asked,
         "off": {name: _grows(name, beside, away) for name in names},
@@ -115,12 +116,12 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
     }
 
 
-def _grows(name: str, beside: list[dict], away: list[dict]) -> list[float]:
+def _grows(name: str, beside: list[dict], away: list[dict]) -> list[float | None]:
     """[a, b] of an error that is the root of a^2 + (b far)^2: a from the runs that stand beside another one, b from those that do not."""
     beside, away = ([its for its in some if name in its["numbers"]] for some in (beside, away))
     chance = float(np.mean([its["numbers"][name] ** 2 for its in beside])) if beside else 0.0
-    grown = np.mean([max(its["numbers"][name] ** 2 - chance, 0.0) / its["far"] ** 2 for its in away])
-    return [round(float(np.sqrt(value)), 5) for value in (chance, grown)]
+    grown = [max(its["numbers"][name] ** 2 - chance, 0.0) / its["far"] ** 2 for its in away]
+    return [round(float(np.sqrt(chance)), 5), round(float(np.sqrt(np.mean(grown))), 5) if grown else None]
 
 
 def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nodes] | None = None) -> dict[str, Any]:

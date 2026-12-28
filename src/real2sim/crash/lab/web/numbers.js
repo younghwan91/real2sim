@@ -20,17 +20,19 @@ export function Numbers() {
       : { say: "goes_on", value: its.speed * 3.6, unit: "km/h", name: "speed", scale: 3.6, go: now.stopped },
   ];
   const how = known();
+  const wide = numbers.map((one) => (how === "computed" ? off(one.name, one.scale, 0) : how === "between" ? off(one.name, one.scale, now.far) : ""));
+  const more = how === "between" && !wide.some(Boolean) ? "unchecked" : how === "computed" && wide.some(Boolean) && "otherwise";
   return html`
     <div class="lab-numbers">
-      <p class=${`lab-sure ${how}`}><b>${t(how)}</b> <small>${t(`${how}_more`)}${how === "between" && !about.value.off.pushed && ` ${t("unchecked")}`}</small></p>
+      <p class=${`lab-sure ${how}`}><b>${t(how)}</b> <small>${t(`${how}_more`)}${more && ` ${t(more)}`}</small></p>
       <dl>
-        ${numbers.map((one) => html`
+        ${numbers.map((one, i) => html`
           <div key=${one.say}>
             <dt>${t(one.say)}</dt>
             <dd>
               <button type="button" title=${t("go_there")} onClick=${() => go(one.go)}>
                 ${how === "unknown" ? html`<b>?</b>` : html`<b>${Math.round(one.value)}</b> ${one.unit}`}
-                ${how === "between" && html`<small>${off(one.name, one.scale, now.far)}</small>`}
+                ${wide[i] && html`<small>${wide[i]}</small>`}
               </button>
               ${one.more && how !== "unknown" && html`<small class="lab-more">${one.more}</small>`}
             </dd>
@@ -49,8 +51,10 @@ function go(t) {
   at.value = t;
 }
 
-/** How far a number may be off, from runs that were left out. @param {string} name @param {number} scale @param {number} far */
+/** How far a number may be off, from runs that were left out; nothing where nobody has asked. @param {string} name @param {number} scale @param {number} far */
 function off(name, scale, far) {
-  const its = about.value?.off?.[name];
-  return its ? `\u00b1\u00a0${Math.max(1, Math.round(Math.hypot(its[0], its[1] * far) * scale))}` : "";
+  const [beside, grows] = about.value.off[name] ?? [0, null];
+  if (far && grows === null) return "";
+  const m = Math.hypot(beside, (grows ?? 0) * far);
+  return m * scale >= 0.05 ? `\u00b1\u00a0${Math.max(1, Math.round(m * scale))}` : "";
 }
