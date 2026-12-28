@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -25,17 +25,6 @@ STIFF = (
 def compare(car: Structure, course: Course, rules: Rules) -> dict[str, float | None]:
     """The numbers of `[[crash]]` and what is told beside them, at the end of the course, in the frame of the cabin. None where nothing of the car is
     left at a place."""
-    by = shorter(car, course)
-    six, most = [by(y, rules.six_z_m) for y in rules.six_y_m], by(0.0)
-    out = {f"c{n}_mm": x and x * 1e3 for n, x in enumerate(six, 1)}
-    if rules.six_m:
-        out["six_rms_mm"] = None if None in six else float(np.sqrt(np.mean((np.array(six) - rules.six_m) ** 2))) * 1e3
-    out |= {"most_mm": most and most * 1e3, "most_off_mm": None if most is None else abs(most - rules.most_m) * 1e3}
-    return out | _wheelbase(car, car.nodes.astype(float), _own(car, course, float(course.t[-1])))
-
-
-def shorter(car: Structure, course: Course) -> Callable[..., float | None]:
-    """by(y, z): m, how much shorter the car is beside `y` and between the heights `z` when the course ends."""
     end = float(course.t[-1])
     before, after = car.nodes.astype(float), _own(car, course, end)
     faces, _ = (
@@ -43,17 +32,40 @@ def shorter(car: Structure, course: Course) -> Callable[..., float | None]:
     )  # what lies behind the bumper is not seen before, and is what the tape meets when the bumper is gone
     left = faces[_holds(car, course, end, faces)]
 
-    def by(y: float, z: tuple[float, float] = ANY) -> float | None:
+    def shorter(y: float, z: tuple[float, float] = ANY) -> float | None:
         lengths = _length(before, faces, y, z), _length(after, left, y, z)
         return None if None in lengths else lengths[0] - lengths[1]
 
-    return by
+    six, most = [shorter(y, rules.six_z_m) for y in rules.six_y_m], shorter(0.0)
+    out = {f"c{n}_mm": x and x * 1e3 for n, x in enumerate(six, 1)}
+    if rules.six_m:
+        out["six_rms_mm"] = None if None in six else float(np.sqrt(np.mean((np.array(six) - rules.six_m) ** 2))) * 1e3
+    out |= {"most_mm": most and most * 1e3, "most_off_mm": None if most is None else abs(most - rules.most_m) * 1e3}
+    return out | _wheelbase(car, before, after)
 
 
-def _own(car: Structure, course: Course, t: float) -> np.ndarray:
-    """(N, 3) m: the nodes at that time in the car's own frame, held by the sheets of its cabin."""
+def nearer(car: Structure, course: Course, part: str, heights: Sequence[tuple[float, float]]) -> list[float | None]:
+    """m: by how much the front edge of a sheet has come nearer to the car's rear when the course ends, at the foremost node between each pair of heights.
+    None where there is none, or where it has torn off. The frame is held by the rear half of the cabin, which a crash into its front leaves as it was."""
+    end, before = float(course.t[-1]), car.nodes.astype(float)
+    back = before[:, 0] - _own(car, course, end, behind=float(np.median(before[:, 0])))[:, 0]
+    middle = np.flatnonzero(np.abs(before[:, 1]) < BESIDE)
+    back -= back[middle[before[middle, 0].argmin()]]
+    faces, _ = car.faces(car.rows(part))
+    its, left = np.unique(faces), np.unique(faces[_holds(car, course, end, faces)])
+    out: list[float | None] = []
+    for low, high in heights:
+        there = its[(before[its, 2] >= low) & (before[its, 2] <= high)]
+        foremost = there[before[there, 0].argmax()] if len(there) else None
+        out.append(float(back[foremost]) if foremost in left else None)
+    return out
+
+
+def _own(car: Structure, course: Course, t: float, behind: float = np.inf) -> np.ndarray:
+    """(N, 3) m: the nodes at that time in the car's own frame, held by the sheets of its cabin, or by what of them lies `behind` a place along the car."""
     x = course.nodes(t).astype(float)
     its = car.nodes_of([row for row, part in enumerate(car.parts) if part.name.lower() in STIFF])
+    its = its[car.nodes[its, 0] < behind]
     R, middle = rigid(car.nodes[its].astype(float), x[None, its])
     return (x - middle[0]) @ R[0] + car.nodes[its].astype(float).mean(0)
 

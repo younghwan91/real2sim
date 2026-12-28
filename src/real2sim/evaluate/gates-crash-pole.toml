@@ -7,52 +7,74 @@
 # pillar carry the load, and in the deck hardly anything of them can break. A course that breaks these lines is a finding all the same: then the page may show
 # such poles as a sketch and as nothing more.
 #
-# THE YARDSTICK. There is no second car of this test, so nobody knows by how much two of them would differ. What there is instead is the best guess that
-# anybody can make without computing: the same car at the same speed against a wall, test 5677. A line holds when the computed crash is at most half as wrong
-# as that guess. For what a wall does not do, turning the car and pushing it aside, the guess is nothing. These limits are weaker than those of gates-crash.toml:
-# they ask whether computing was worth it, and not whether the crash is right.
+# THE YARDSTICK. There is no second car of this test, so nobody knows by how much two of them would differ. What there is instead is the guess of somebody who
+# knows how this car goes against a wall at the same speed, test 5677, and computes nothing. A line holds when the computed crash is at most half as wrong
+# as that guess. For what a wall does not do, turning the car, pushing it aside and pushing its door back, the guess is nothing. These limits are weaker than
+# those of gates-crash.toml: they ask whether computing was worth it, and not whether the crash is right. The report says for each line how far off the guess
+# is in its own unit, so that everybody sees what "half as wrong" means.
+#   There may be a better guess: what another car did against the same pole, test 7144. How wrong that one is stands beside every line as well. It decides
+# nothing, and whoever finds the computed crash worse than it should say so.
 #
 #   guess      what stands for "without computing" in this line
 #   expect     what we expect of our first course, said before it exists
 #
-# THE CLOCK. Zero of the channels is the laboratory's trigger. In test 5677 the touch came 0.4 ms after it. Here nobody sees the touch in a film that anybody may
-# open, so every number is also worked out `clock_s` earlier and later, and a line on which the three do not agree is "open": not kept, and not broken either.
+# WHAT TEST 7144 TOLD, and 7145 did not. It is the test that the paper describes: the same laboratory, pole, platform and list of 197 channels one week earlier,
+# with a Ford Taurus. It is not sealed. Its record, channels, report and film from above were opened on 28 December 2026 from 17:47 on, only to learn how this
+# laboratory measures, after the lines had been written and before they were frozen. Four of the six were changed by it:
+#   - the two sensors that tell the turning sit on the cross-member below the rear seat, though the record says "sill". Over a distance of 1 m they turn that car
+#     as the film from above shows it, by 0.8 degrees after 0.1 s where the film has 0.9, by 4.0 where it has 4.0 after 0.15 s, and by 9.3 where it has 10.8
+#     after 0.2 s
+#   - across, this laboratory counts to the right, and we count to the left
+#   - the sensor at the bottom of the engine fails after 90 ms, so the engine is the one at its top alone
+#   - the record's "largest static crush", 435 mm, is neither what the report calls so, 319, nor what its tape measure says at any place. No line uses it. The
+#     lengths that are measured before and after stand in the record as in the report
+#   - 13 % of the pole's push come after 0.15 s and 1 % after 0.2 s, so the lines look at 0.2 s
+# and two things were found to be right: the pole's eight cells, which the record calls "across" after the side tests that such poles are made for, take up 1.06
+# of the momentum that the car loses along its way; and they feel the car 0.7 ms after the trigger.
 #
-# THE RULE. Until the one score nobody opens a film, a thumbnail, a photograph, the report or the channels. The small openings, all by code:
-#   crash.exam.first                    picture 1 of the film from above, v07145C006.wmv, to see where the pole stands before the car: by the paper its middle is 615 mm
-#                                       to the left of the car's middle, 254 mm thick, and the car is turned by 7 degrees with its nose to its own right. If the
-#                                       picture says something else, the engine is told that, and the difference is written down here
+# THE CLOCK. Zero of the channels is the laboratory's trigger. Nobody sees the touch in a film that anybody may open, so every number is also worked out
+# `clock_s` earlier and later, and a line on which the three do not agree is "open": not kept, and not broken either.
+#
+# THE RULE. Until the one score nobody opens a film, a thumbnail, a photograph, the report or the channels of 7145. The small openings, all by code:
+#   crash.exam.first                    picture 1 of the film from above, v07145C006.wmv, to see where the pole stands before the car
 #   real2sim.crash.exam.sealed told     the set-up from the record
 #   real2sim.crash.exam.sealed channels what was measured where, without a value
-#   real2sim.crash.exam.sealed crush    the largest static crush, for the score alone
+#   real2sim.crash.exam.sealed door     how far the left door was pushed back, for the score alone
+# THE SET-UP is taken from the paper and from the report on 7144: a pole 254 mm thick whose left side is in line with the middle of the left front tyre, so that
+# its middle is 615 mm to the left of this car's middle, and a car turned by 7 degrees with its nose to its own right. The car does not roll. It stands on a
+# platform that is towed into the pole. If picture 1 shows another set-up, the pole's place and the car's turn are read off that picture alone, with the
+# length of the car as the ruler. What was read, and when, is written down before the course is computed, and the report of the score says it. No limit and no
+# line changes by that.
 # The course is computed and stored before the channels are opened, with the settings of the course that was scored on test 5677, and is scored once.
 # It counts as predicted when at least five of the six lines hold.
 #
-# OPENED SO FAR, all on 28 December 2026: the set-up from the record by the filter of the lane that makes the page; make, model, year, test weight and length by
-# the lead, before 15:28; the whole set-up through `told`, before 16:31, and the list of channels through `channels`, at 16:35, by the lead.
+# OPENED OF 7145 SO FAR, all on 28 December 2026: the set-up from the record by the filter of the lane that makes the page; make, model, year, test weight and
+# length by the lead, before 15:28; the whole set-up through `told`, before 16:31, and the list of channels through `channels`, at 16:35, by the lead.
 
 [clip]
-span_s = [0.0, 0.15]                    # after the touch
+span_s = [0.0, 0.2]                     # after the touch
 clock_s = 0.001
 speed_class = 180                       # SAE J211, as in gates-crash.toml
 force_class = 60
-sills_apart_m = 1.40                    # between the two sensors that tell the turning: on the rear sills of the real car, good to 7 %
-crush_guess_m = 0.546                   # what the wall of test 5677 left
-crush_least_m = 0.1                     # the guess counts as at least so wrong, or a lucky guess would ask for millimetres
+seats_apart_m = 0.97                    # between the two sensors that tell the turning, as in the car model; good to 15 %, see above
+door_least_m = 0.05                     # the guess for the door counts as at least so wrong, or a lucky guess would ask for millimetres
+other_door_m = [0.020, 0.170]           # test 7144: its left door was pushed back so far at the upper and at the lower end of its front edge
 
-[clip.channels]                         # their numbers in the record, by the list of what was measured where
-sill_left_x = 167
-sill_right_x = 168
+[clip.channels]                         # their numbers in the record, by the list of what was measured where; 7144 has the same list
+seat_left_x = 167
+seat_right_x = 168
+seat_left_y = 160
+seat_right_y = 161
 middle_y = 170                          # at the centre of gravity
-engine_x = [162, 163]
+engine_top_x = 162
 pole = [190, 191, 192, 193, 194, 195, 196, 197]
 
 [[pole]]
 metric = "pole/ahead_share"
 op = "<="
 limit = 0.5
-how = "what the accelerometers ahead on both rear sills add up to from the touch on, class 180, their mean: computed minus real, rms over `span_s`, over the same for the guess. The computed car's sensors sit at the ends of the cross-member below the rear seat"
-guess = "the two accelerometers below the rear seat in test 5677"
+how = "what the accelerometers ahead at both ends of the cross-member below the rear seat add up to from the touch on, class 180, their mean: computed minus real, rms over `span_s`, over the same for the guess"
+guess = "the two at the same place in test 5677"
 expect = "keeps"
 source = "half as wrong as without computing"
 
@@ -69,7 +91,7 @@ source = "as above"
 metric = "pole/aside_share"
 op = "<="
 limit = 0.5
-how = "what the accelerometer across at the centre of gravity adds up to, class 180: computed minus real, rms, over the same for the guess"
+how = "what the accelerometer across at the centre of gravity adds up to, class 180, counted to the left: computed minus real, rms, over the same for the guess"
 guess = "nothing pushes it aside"
 expect = "breaks"
 source = "as above"
@@ -87,16 +109,16 @@ source = "as above"
 metric = "pole/engine_share"
 op = "<="
 limit = 0.5
-how = "what the two accelerometers ahead on the engine add up to, class 180, their mean, as long as both are good: computed, top and bottom, minus real, rms, over the same for the guess"
+how = "what the accelerometer ahead on the top of the engine adds up to, class 180, as long as it is good: computed minus real, rms, over the same for the guess"
 guess = "the top of the engine in test 5677"
 expect = "keeps"
 source = "as above"
 
 [[pole]]
-metric = "pole/crush_share"
+metric = "pole/door_share"
 op = "<="
 limit = 0.5
-how = "largest static crush anywhere across the front, by the tape measure of crash.exam.after: computed minus the record's, over how wrong the guess is, or over `crush_least_m`"
-guess = "`crush_guess_m`"
+how = "by how much the front edge of the left front door has come nearer to the car's rear, at its upper and at its lower end, numbers 5 and 7 of the lengths that the agency has measured before and after each test: computed minus real, rms of both, over how wrong the guess is, or over `door_least_m`"
+guess = "it stays where it is. Against the wall of test 5677 it moved by 6 and 5 mm"
 expect = "breaks"
 source = "as above"

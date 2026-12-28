@@ -76,6 +76,7 @@ def _sentence(its: Line, beside: Mapping[str, Numbers]) -> str:
         ("second", "a second real car"),
         ("makers", "the makers' LS-DYNA"),
         ("published", "published for this engine"),
+        ("other", "another car against the same pole"),
     ):
         x = beside.get(who, {}).get(name)
         x = line.get(who) if x is None else x

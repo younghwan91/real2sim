@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -18,13 +18,14 @@ from .verdict import Line, counted
 BIG = 2  # drawn at twice the size, then halved
 INK, SOFT, GRID, PAPER = (25, 25, 25), (102, 102, 102), (228, 228, 228), (255, 255, 255)
 BLUE, ORANGE, AQUA = (37, 125, 224), (244, 114, 48), (0, 184, 148)
-HUES = {"real": INK, "computed": BLUE, "makers": ORANGE, "second": AQUA, "guess": ORANGE}
+HUES = {"real": INK, "computed": BLUE, "makers": ORANGE, "second": AQUA, "guess": ORANGE, "other": AQUA}
 NAMES = {
     "real": "real car",
     "computed": "computed",
     "makers": "the makers' LS-DYNA",
     "second": "a second real car",
     "guess": "the guess without computing",
+    "other": "another real car, same pole",
 }
 WORDS = {
     "kept": ((10, 172, 35), "+"),
@@ -57,7 +58,7 @@ MEANT = {  # the lines in the words of somebody who has not read them
     "pole/aside_share": "how it is pushed aside",
     "pole/force_share": "force on the pole",
     "pole/engine_share": "speed of the engine",
-    "pole/crush_share": "largest crush",
+    "pole/door_share": "how far the left door is pushed back",
 }
 PICTURES_S = (0.03, 0.06, 0.1, 0.29)  # s after the touch
 
@@ -104,8 +105,17 @@ def draw(
     return page.done()
 
 
-def draw_curves(title: str, below: str, curves: Mapping[str, Mapping], judged: Sequence[Line]) -> np.ndarray:
-    """(H, W, 3): a row of curves and every line beside its limit, for a test of which nobody looks at a film."""
+def draw_curves(
+    title: str,
+    below: str,
+    curves: Mapping[str, Mapping],
+    judged: Sequence[Line],
+    guess: Mapping[str, str],
+    other: Mapping[str, float | None],
+    until: float,
+) -> np.ndarray:
+    """(H, W, 3): a row of curves and every line beside its limit, for a test of which nobody looks at a film. `guess`: {line: how far off it is};
+    `other`: what another car in the same set-up scores. The curves are shown `until` that time, ms."""
     panel, charts, row, top = (WIDE - GAP * (len(curves) + 1)) // len(curves), 300, 26, 100
     page = _Page(top + charts + 70 + row * (len(judged) + 2))
     page.text(GAP, 16, title, 26)
@@ -113,8 +123,10 @@ def draw_curves(title: str, below: str, curves: Mapping[str, Mapping], judged: S
     page.legend(WIDE - GAP, 20, list(next(iter(curves.values()))))
     for n, (name, its) in enumerate(curves.items()):
         left = GAP + n * (panel + GAP)
-        page.chart((left + 46, top, left + panel, top + charts), name, its)
-    page.lines(top + charts + 60, judged, row, True, {})
+        page.chart((left + 46, top, left + panel, top + charts), name, its, until)
+    known = lambda name: {} if other.get(name) is None else {"other": other[name]}
+    judged = [replace(its, line=its.line | known(its.line["metric"])) for its in judged]
+    page.lines(top + charts + 60, judged, row, True, {}, guess)
     return page.done()
 
 
@@ -193,13 +205,17 @@ class _Page:
         self.text(x, y + round(clip.size[1] * scale) + 6, f"{seen.t[k] * 1e3:.0f} ms after the touch", 15)
 
     def chart(
-        self, box: tuple[int, int, int, int], title: str, curves: Mapping[str, tuple[np.ndarray, np.ndarray]]
+        self,
+        box: tuple[int, int, int, int],
+        title: str,
+        curves: Mapping[str, tuple[np.ndarray, np.ndarray]],
+        until: float = 150.0,
     ) -> None:
         x0, y0, x1, y1 = box
         self.text(x0 - 46, y0 - 2, title, 16)
         y0 += 30
         end = max(float(t[np.isfinite(x)][-1]) for who, (t, x) in curves.items() if who in ("real", "computed"))
-        end = 320.0 if "rise" in title or "way" in title else min(end, 150.0)
+        end = 320.0 if "rise" in title or "way" in title else min(end, until)
         shown = {who: (t[(t >= 0) & (t <= end)], x[(t >= 0) & (t <= end)]) for who, (t, x) in curves.items()}
         every = np.concatenate([x[np.isfinite(x)] for _, x in shown.values()])
         step = _round_step(np.ptp(every) / 4)
@@ -215,7 +231,10 @@ class _Page:
             known = np.isfinite(x)
             self.line(at(t[known], x[known]), HUES[who], 2.4 if who in ("real", "computed") else 1.6)
 
-    def lines(self, y: float, judged: Sequence[Line], row: int, verdict: bool, knew: Mapping[str, str]) -> None:
+    def lines(
+        self, y: float, judged: Sequence[Line], row: int, verdict: bool, knew: Mapping[str, str],
+        guess: Mapping[str, str] | None = None,
+    ) -> None:  # fmt: skip
         """One row for a line. The bar is as long as the number is of its limit: what goes past the dashed stroke is broken."""
         value, bar, end = 440, 640, 1500
         limit = bar + (end - bar) / 2
@@ -224,6 +243,8 @@ class _Page:
         self.text(limit, y, "limit", 14, SOFT, "ma")
         self.text(end, y, "twice the limit or more", 14, SOFT, "ra")
         self.text(end + 40, y, "what the fit could know" if knew else "said before the first run", 14, SOFT)
+        if guess:
+            self.text(WIDE - GAP, y, "so far off is the guess", 14, SOFT, "ra")
         at = lambda line, x: bar + _of_limit(line, x) * (limit - bar)
         for n, its in enumerate(judged, 1):
             line, middle = its.line, y + n * row + 10
@@ -244,10 +265,11 @@ class _Page:
                 self.pen.rounded_rectangle([bar * BIG, (middle - 6) * BIG, at(line, its.value) * BIG, (middle + 6) * BIG], 4 * BIG, HUES["computed"], corners=(False, True, True, False))  # fmt: skip
                 if its.sigma:
                     self.line(np.array([[at(line, its.value + s * its.sigma), middle] for s in (-1, 1)]), INK, 1.5)
-            for who in ("second", "makers"):
+            for who in ("second", "makers", "other"):
                 if who in line:
                     self.dot(at(line, line[who]), middle, HUES[who])
             self.text(end + 40, middle, knew.get(line["metric"], line.get("expect", "")), 14, SOFT, "lm")
+            self.text(WIDE - GAP, middle, (guess or {}).get(line["metric"], ""), 14, SOFT, "rm")
         for k in range(round(y + row), round(y + (len(judged) + 1) * row), 10):
             self.line(np.array([[limit, k], [limit, k + 6]]), SOFT, 1.5)
 

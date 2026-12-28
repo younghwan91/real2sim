@@ -41,6 +41,7 @@ PARTS = {  # name: (look, corner, two edges in m, elements along them); own fram
     "enginetransmission": ("engine", [-0.4, -0.4, 0.3], [0, 0.8, 0], [0, 0, 0.4], 6, 4),
     "fenderright": ("paint", [0, -0.8, 0.35], [-1.2, 0, 0], [0, 0, 0.55], 30, 14),
     "doorfrontouterR": ("paint", [-1.2, -0.8, 0.25], [-1.1, 0, 0], [0, 0, 0.7], 22, 14),
+    "doorfrontouter": ("paint", [-1.2, 0.8, 0.25], [-1.1, 0, 0], [0, 0, 0.7], 22, 14),
     "sidepanelR": ("paint", [-2.3, -0.8, 0.25], [-1.95, 0, 0], [0, 0, 0.7], 40, 14),
     "roof": ("paint", [-1.7, -0.6, 1.45], [-1.5, 0, 0], [0, 1.2, 0], 20, 12),
     "windshield": ("glass", [-1.1, -0.65, 0.95], [-0.6, 0.05, 0.5], [0, 1.25, 0], 8, 12),

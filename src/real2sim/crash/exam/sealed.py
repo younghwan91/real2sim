@@ -1,4 +1,4 @@
-"""The sealed test: what may be opened of it before the one score, and nothing else. The rule stands in `gates-crash.toml`."""
+"""The sealed tests: what may be opened of them before the one score, and nothing else. The rules stand in `gates-crash.toml` and `gates-crash-pole.toml`."""
 
 from __future__ import annotations
 
@@ -18,6 +18,12 @@ TOLD = {  # the only fields of the agency's record that are read out before the 
     "TEST": ("TSTNO", "TSTDAT", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),
     "BARRIER": ("BARRIGD", "BARSHPD", "BARANG", "BARDIA"),
+    "OCCUPANT": (
+        "OCCLOC",
+        "OCCTYPD",
+        "DUMSIZD",
+        "OCCSEXD",
+    ),  # who sat where: 01 is the driver, 02 beside. The engine carries their weight
 }
 PLACE = (
     "CURNO",
@@ -28,14 +34,20 @@ PLACE = (
     "YUNITSD",
 )  # of a channel: its number, what, where, along what, in what
 LARGEST = "CRHDST"  # of `VEHICLE`: the largest static crush, mm. For the score alone
+DOOR = (
+    "X5",
+    "X7",
+)  # after B before and A after the test: from the car's rear to the front edge of the left door, above and below, mm. For the score alone
 
 
 def told(record: str | Path) -> dict[str, dict]:
     """The set-up of a test, from its record as the agency's interface answers. What was measured in it is never read out."""
-    tables = _tables(record)
-    return {
-        name: {field: tables[name].get(field) for field in fields} for name, fields in TOLD.items() if name in tables
-    }
+    tables, out = _tables(record), {}
+    for name, fields in TOLD.items():
+        rows = tables.get(name, [])
+        for number, row in enumerate(rows, 1):
+            out[name if len(rows) == 1 else f"{name} {number}"] = {field: row.get(field) for field in fields}
+    return out
 
 
 def channels(record: str | Path) -> list[str]:
@@ -46,13 +58,21 @@ def channels(record: str | Path) -> list[str]:
 
 def largest_crush(record: str | Path) -> float:
     """m. Whoever calls this has opened the exam."""
-    return float(_tables(record)["VEHICLE"][LARGEST]) / 1e3
+    return float(_tables(record)["VEHICLE"][0][LARGEST]) / 1e3
 
 
-def _tables(record: str | Path) -> dict[str, dict]:
+def door(record: str | Path) -> list[float | None]:
+    """m, by how much the front edge of the left door has come nearer to the rear, at its upper and at its lower end. Whoever calls this has opened the exam."""
+    its = _tables(record)["VEHICLE"][0]
+    pairs = [(its.get(f"B{number}"), its.get(f"A{number}")) for number in DOOR]
+    return [None if None in pair else (float(pair[0]) - float(pair[1])) / 1e3 for pair in pairs]
+
+
+def _tables(record: str | Path) -> dict[str, list[dict]]:
+    """The rows of each table."""
     result = json.loads(Path(record).read_text())["results"][0]
-    first = lambda table: table[0] if isinstance(table, list) else table
-    return {name: first(result[name]) for name in TOLD if result.get(name)}
+    rows = lambda table: table if isinstance(table, list) else [table]
+    return {name: rows(result[name]) for name in TOLD if result.get(name)}
 
 
 def first_picture(video: str | Path, size: tuple[int, int]) -> np.ndarray:
@@ -71,8 +91,10 @@ def main(what: str, record: str) -> None:
         print("\n".join(channels(record)))
     elif what == "crush":
         print(f"most_m = {largest_crush(record)}")
+    elif what == "door":
+        print(f"door_m = {door(record)}")
     else:
-        raise SystemExit(f"{what}? There are told, channels and crush")
+        raise SystemExit(f"{what}? There are told, channels, crush and door")
 
 
 if (
