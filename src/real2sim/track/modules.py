@@ -159,6 +159,7 @@ def tied(job: Job) -> None:
         "length_m": None,
         # Pull that it loses when it is let go within seconds over what it would lose at rest: an estimate for latex
         "stiffer": [1.1, 0.07],
+        "layers": 2,  # of it above the bar: 2 when it is laid around that, 1 when it ends there
     },
     runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
     uses=("register", "scene"),
@@ -170,10 +171,11 @@ def band(job: Job) -> None:
     clip, poses, p = job.load("clip"), job.load("poses"), job.params
     if p["touch"] is None:
         raise Refused("touch_unknown", "say in which frame something first touches what hangs on the band")
-    if p["width_m"] is None or p["length_m"] is None:
-        raise Refused("band_unknown", "say how wide and how long the band is without a load, each with its sigma")
+    if p["width_m"] is None or p["length_m"] is None or p["layers"] not in (1, 2):
+        said = "say how wide and how long the band is without a load, each with its sigma, and whether it hangs in 1 or 2 layers"
+        raise Refused("band_unknown", said)
     shutter = shutter_of(clip, poses.exposure_s, poses.readout_s)
     film = Film(clip, job.load("masks"), job.load("camera"), shutter.readout_s, len(clip) - 1)
-    pull, notes = read(film, poses, job.load("assets"), p["touch"], p["width_m"], p["length_m"], p["stiffer"])
+    pull, notes = read(film, poses, job.load("assets"), **p)
     job.save("pull", pull)
     job.note(**notes)

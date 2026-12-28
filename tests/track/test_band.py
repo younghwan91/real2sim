@@ -31,7 +31,7 @@ def read(drawn: Drawn, out, **change) -> tuple[Pull, dict]:
 def test_the_pull_comes_back(drawn: Drawn, tmp_path) -> None:
     pull, notes = read(drawn, tmp_path)
     assert (pull.rope, pull.body) == ("strap", "weight") and pull.free[1] == int(TOUCH) < pull.frames[0, 0]
-    assert pull.frames[-1, 1] == len(drawn.t) - 1 and notes["layers"] == 2
+    assert pull.frames[-1, 1] == len(drawn.t) - 1
     off = pull.share - drawn.mean(pull.frames, "share")
     assert (np.abs(off) < 2 * pull.whole_sigma).all() and np.abs(off).max() < 0.06
     np.testing.assert_allclose(pull.rest, drawn.mean(pull.frames, "rest"), atol=0.06)
@@ -86,11 +86,10 @@ def test_a_reading_is_worth_less_where_its_two_ways_disagree(drawn: Drawn, tmp_p
 def test_one_layer_needs_no_line(tmp_path) -> None:
     """A band that only goes up shows both edges of the same layer against the wall."""
     made = make(tmp_path / "made", layers=1)
-    pull, notes = read(made, tmp_path)
-    assert notes["layers"] == 1
+    pull, _ = read(made, tmp_path, layers=1)
     assert (np.abs(pull.share - made.mean(pull.frames, "share")) < 2 * pull.whole_sigma).all()
     with pytest.raises(Refused, match="another_band"):
-        read(made, tmp_path, width_m=[0.0175, 0.0006])
+        read(made, tmp_path, layers=1, width_m=[0.0175, 0.0006])
 
 
 def test_a_reading_rests_on_its_own_frames_and_the_free_ones(drawn: Drawn, tmp_path) -> None:
@@ -123,6 +122,7 @@ def _filmed_again(clip: Clip, folder: Path, grey_from: int | None = None) -> Pat
     [
         ("touch_unknown", {"touch": None}),
         ("band_unknown", {"width_m": None}),
+        ("band_unknown", {"layers": 3}),
         ("nothing_hangs_free", {"touch": 5.0}),  # the bar comes into the picture in frame 7
         ("no_shutter", {"inputs": {"poses": {"readout_s": None}, "clip": {"readout_s": None}}}),
         ("band_not_seen", {"inputs": {"masks": "empty"}}),
@@ -165,11 +165,12 @@ def test_the_drawn_pillow_at_the_sizes_of_its_recipes(synth, size, tmp_path) -> 
         "width_m": [bending.BAND * about["stretch"] ** 0.5, 0.0005],
         "length_m": [about["strap_m"] / about["stretch"], 0.01],
         "stiffer": [1.0, 0.01],
+        "layers": 1,
     }
     job = call(band, {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets", "poses")}, tmp_path, told)
     pull = Pull.load(job.outputs["pull"])
     share = np.interp(clip.t, rollout.t, rollout.rope_pull["strap"]) / (about["weight_kg"] * geom.GRAVITY)
     true = np.array([share[a : b + 1].mean() for a, b in pull.frames])
     print("read", pull.share.round(3), "true", true.round(3), "stretch", np.round(pull.stretch, 3))
-    assert job.notes["layers"] == 1 and (np.abs(pull.share - true) < 2 * pull.whole_sigma).all()
+    assert (np.abs(pull.share - true) < 2 * pull.whole_sigma).all()
     assert np.abs(pull.share - true).max() < 0.06 and abs(pull.stretch[0] - about["stretch"]) < 2 * pull.stretch[1]

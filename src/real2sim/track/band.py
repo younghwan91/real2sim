@@ -5,7 +5,7 @@
     zero    as long as the thing on it touches nothing it carries the whole weight. How far it is stretched then follows from
             its width without a load, which a clip in which it is never slack cannot show
 
-A band that is laid around a bar hangs in two layers. How much wider the near one gets shows in two ways, and each may be off by
+A band that is laid around a bar hangs above it in two layers. How much wider the near one gets shows in two ways, and each may be off by
 a tenth of a millimetre, which is five newtons at 13 kg. It ends before the far one at a thin light line in the dark, and codecs
 smear that. And the two outer edges of the band stand against the background, where codecs keep them; but one belongs to the near
 layer and one to the far one, so they also move against each other when the thing turns, by what its poses say. The two errors have
@@ -212,7 +212,7 @@ class Widths:
     growth: Growth  # in the readings
 
 
-def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, long: float) -> Band:
+def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, long: float, layers: int) -> Band:
     """The band of a clip, by the frames up to `touch`; `wide` and `long`, m, without a load."""
     places = {i: x[np.isfinite(x).all(1) & (poses.frames <= touch), 2] for i, x in poses.pos.items()}
     rigid = [i for i, z in places.items() if len(z) and assets.get(i).role == "dynamic" and not assets.get(i).soft]
@@ -222,10 +222,9 @@ def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, 
     if not thick:
         said = f"{thing} has no bar around which {rope} could lie: nothing says how its flat side is turned"
         raise Refused("no_bar", said)
-    loop = np.ptp(mesh.read_obj(assets.visual_path(rope)).vertices[:, 1]) > thick
     usual = float(np.mean(LOADED))  # near enough for how thick a layer is and how far up the hand
     layer, up_to = THICK * usual * wide, long * usual ** (-1 / EXPONENT[0])
-    return Band(film, poses, rope, thing, under + thick / 2, thick / 2, along, layer, 2 if loop else 1, up_to)
+    return Band(film, poses, rope, thing, under + thick / 2, thick / 2, along, layer, layers, up_to)
 
 
 def widths(band: Band, frames: np.ndarray, touch: float, wide: float) -> Widths:
@@ -346,30 +345,38 @@ def lifted(poses: Poses, thing: str, first: int, last: int) -> float:
 
 
 def read(
-    film: Film, poses: Poses, assets: Assets, touch: float, wide: Known, long: Known, stiffer: Known
+    film: Film,
+    poses: Poses,
+    assets: Assets,
+    *,
+    touch: float,
+    width_m: Known,
+    length_m: Known,
+    stiffer: Known,
+    layers: int,
 ) -> tuple[Pull, dict[str, Any]]:
-    """`touch`: the frame of the first contact. `wide` and `long`: m, the band without a load, from the bar to the hand.
-    `stiffer`: as in `Rubber`."""
-    band = around(film, poses, assets, touch, wide[0], long[0])
-    seen = widths(band, poses.frames[np.isfinite(poses.pos[band.thing]).all(1)], touch, wide[0])
+    """The params are those of `track.band`."""
+    (wide, _), (long, _) = width_m, length_m
+    band = around(film, poses, assets, touch, wide, long, layers)
+    seen = widths(band, poses.frames[np.isfinite(poses.pos[band.thing]).all(1)], touch, wide)
     wider, own = seen.growth.wider, seen.growth.own
-    if not seen.free < wide[0]:
-        said = f"{1e3 * seen.free:.1f} mm wide under its load and {1e3 * wide[0]:.1f} without it"
+    if not seen.free < wide:
+        said = f"{1e3 * seen.free:.1f} mm wide under its load and {1e3 * wide:.1f} without it"
         raise Refused("another_band", f"{band.rope} would be {said}")
     if np.abs(wider).max() < 3 * np.hypot(seen.growth.shift, own.min()):
         raise Refused("band_does_not_change", f"{band.rope} stays as wide as it was: that says nothing of its load")
 
     first, last = seen.frames
     hung = lifted(poses, band.thing, min(first, last - EVERY + 1), last)
-    rubber = Rubber(seen.free, hung, wide[0], EXPONENT[0], stiffer[0])
-    unsure = {"free": seen.unsure, "wide": wide[1], "exponent": EXPONENT[1], "stiffer": stiffer[1]}
+    rubber = Rubber(seen.free, hung, wide, EXPONENT[0], stiffer[0])
+    unsure = {"free": seen.unsure, "wide": width_m[1], "exponent": EXPONENT[1], "stiffer": stiffer[1]}
     stretch, off = rubber.stretch, rubber.sigma(lambda r: r.stretch, unsure)
     pull = Pull(
         band.rope,
         band.thing,
         free=seen.frames,
         stretch=(stretch, off),
-        length=(long[0] * stretch, float(np.hypot(long[1] * stretch, long[0] * off))),
+        length=(long * stretch, float(np.hypot(length_m[1] * stretch, long * off))),
         frames=seen.spans,
         share=rubber.share(wider),
         lift=np.array([lifted(poses, band.thing, a, b) for a, b in seen.spans]),
@@ -379,4 +386,4 @@ def read(
         lag=LAG,
     )
     told = {"width_mm": 1e3 * np.r_[seen.free, seen.free + wider], "share": pull.share, "stretch": pull.stretch}
-    return pull, {"layers": band.layers} | {name: np.round(value, 3).tolist() for name, value in told.items()}
+    return pull, {name: np.round(value, 3).tolist() for name, value in told.items()}

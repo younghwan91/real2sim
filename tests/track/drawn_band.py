@@ -109,7 +109,7 @@ def make(
     things = [ObjectInfo("weight", "a weight", "dynamic"), ObjectInfo("strap", "a band", "drawn")]
     bits = {o.id: Masks.pack(np.stack([s == k + 1 for s in shown])) for k, o in enumerate(things)}
     Masks(things, SIZE, np.arange(FRAMES), bits).save(folder / "masks")
-    _assets(folder, layers)
+    _assets(folder)
     _poses(eye.t, np.radians(turn), rng).save(folder / "poses")
     return Drawn(folder, rubber, eye.t)
 
@@ -126,15 +126,13 @@ def _poses(t: np.ndarray, turn: float, rng: np.random.Generator) -> Poses:
                  {"weight": np.zeros(len(t), int)}, metric=True, exposure_s=EXPOSURE, readout_s=READOUT)  # fmt: skip
 
 
-def _assets(folder: Path, layers: int) -> None:
+def _assets(folder: Path) -> None:
     meshes = folder / "meshes"
     meshes.mkdir(exist_ok=True)
     bar = mesh.cylinder(BAR, 0.12, 96)
     bar.vertices = bar.vertices[:, [2, 0, 1]] + [0, 0, HIGH]
     mesh.write_obj(meshes / "weight.obj", mesh.join(mesh.sphere(0.07), bar))
-    sheet = mesh.box((0.025, 0.001, 1.0))
-    sides = [sheet.moved((0, y, 0.5)) for y in ((0.0,) if layers == 1 else (-0.018, 0.018))]
-    mesh.write_obj(meshes / "strap.obj", mesh.join(*sides))
+    mesh.write_obj(meshes / "strap.obj", mesh.box((0.025, 0.001, 1.0)).moved((0, 0, 0.5)))
     Assets([Asset("weight", "dynamic", [Shape("sphere", [0.07])], "weight.obj", 0.0017, [0.004] * 3),
             Asset("strap", "drawn", [], "strap.obj", 0.0, [])], meshes, metric=True).save(folder / "assets")  # fmt: skip
 
