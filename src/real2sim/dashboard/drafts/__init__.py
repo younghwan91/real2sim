@@ -1,7 +1,7 @@
 """A new video: what is checked at once, what was found in it, what somebody has answered, and the recipe that comes out.
 
     runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it
-                     video.*       as it was given; film.mp4 is the used part of it for the page
+                     video.*       as it was given; clip.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
                      found.json    what `look` has found, with frame-*.jpg and a picture of every thing
                      said.json     what somebody has answered
                      <id>.toml     the recipe

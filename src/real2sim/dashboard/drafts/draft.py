@@ -95,7 +95,7 @@ def _at(folder: Path, name: str) -> str:
 
 def _film(folder: Path, found: Found) -> Found:
     first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
-    chosen = first is not None and found["seconds"] > LEAST_CHOICE_S
+    chosen = first is not None and found.get("seconds", 0) > LEAST_CHOICE_S
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),
@@ -139,8 +139,9 @@ def _numbers(found: Found) -> Found:
         "seconds": f"{found['count'] / fps if 'count' in found else part[1] - part[0]:.1f}",
         "late": f"{part[0] + found.get('late_s', 0):.1f}",
         "fps": f"{fps:.0f}",
-        "begin": f"{event[0] / fps:.1f}" if event else f"{part[0]:.0f}",
-        "end": f"{part[1]:.0f}",
+        "from": f"{part[0]:.0f}",
+        "to": f"{part[1]:.0f}",
+        "begin": f"{event[0] / fps:.1f}" if event else "",
         "count": sum(piece["role"] != "driver" and not piece["small"] for piece in found["pieces"]),
     }
 
@@ -166,7 +167,13 @@ def _thing(folder: Path, answers: Answers, thing: Found) -> Found:
         )
     }
     called = names.thing(thing["colour"])  # before anybody has said what it is
-    return its | {"say": answers.label(thing["id"]), "called": called, "picture": _picture(folder, thing)}
+    alike = answers.like.get(thing["id"])  # None: it drives
+    return its | {
+        "like": alike,
+        "say": answers.label(thing["id"]),
+        "called": called,
+        "picture": _picture(folder, thing),
+    }
 
 
 def _piece(folder: Path, piece: Found) -> Found:

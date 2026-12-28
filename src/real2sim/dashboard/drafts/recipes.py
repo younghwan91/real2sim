@@ -117,15 +117,16 @@ def _object(answers: Answers, thing: dict[str, Any]) -> dict[str, Any]:
 
 
 def _surfaces(answers: Answers) -> dict[str, str]:
-    """One plain word for all things of one kind: they share friction."""
+    """One plain word for all things that are called the same and are made of the same: they share friction."""
     words = {thing["id"]: answers.starter["kind"] for thing in answers.things if thing["role"] == "driver"}
-    for name, head in answers.like.items():
-        if head == name:
-            what = answers.what(name)
+    given: dict[tuple[str, str], str] = {}
+    for name in answers.like:
+        what = answers.what(name)
+        if (its := (what["name"], what["material"])) not in given:
             word = (re.findall("[a-z]+", what["name"].casefold()) or [what["material"].replace(" ", "_")])[-1]
             taken = {"support", *words.values()}
-            words[name] = next(one for one in (word, *(f"{word}_{n}" for n in range(2, 99))) if one not in taken)
-        words[name] = words[head]
+            given[its] = next(one for one in (word, *(f"{word}_{n}" for n in range(2, 99))) if one not in taken)
+        words[name] = given[its]
     return words
 
 

@@ -286,8 +286,8 @@ good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
 
 [changes.part]
 check = "length"
-en = "Of {whole} s the part from {begin} to {end} s is used"
-ko = "{whole}초 가운데 {begin}초부터 {end}초까지 씁니다"
+en = "Of {whole} s the part from {from} to {to} s is used"
+ko = "{whole}초 가운데 {from}초부터 {to}초까지 씁니다"
 
 [changes.late]
 check = "event"

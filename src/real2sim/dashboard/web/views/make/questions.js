@@ -19,6 +19,7 @@ const CM = 100;
 const LONGEST_CM = 300;
 const FIRST_CHIPS = 6;
 const FEW = 3;
+const MANY = 12;
 
 /** What the page can offer, the same for every film. */
 const useOffers = () => useAnswer("drafts").value?.offers;
@@ -49,6 +50,9 @@ function Head({ its, question, ask, children }) {
     ${ways.map((one) => html`<${Note} key=${one.code} kind="warn"><p><strong>${say(one.say)}</strong></p><p>${say(one.next)}</p><//>`)}
   `;
 }
+
+/** Many things are easier to go through by their kinds. @param {Thing[]} things */
+const alikeTogether = (things) => (things.length > MANY ? [...Map.groupBy(things, (thing) => thing.like).values()].flat() : things);
 
 /** Of a name that also stands in the middle of a sentence. @param {string} name */
 const capital = (name) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -106,8 +110,8 @@ function Things({ its, question, tell, onward, mode, setMode }) {
   return html`
     <${Head} its=${its} question=${question} ask=${its.things.length ? t("make.are_these") : t("make.none_found")}>${its.things.length ? t("make.are_these_how") : t("make.none_found_how")}<//>
     ${its.example && html`<${Note}>${t("make.example_answers")}<//>`}
-    <div class="make-things">
-      ${its.things.map((thing) => html`
+    <div class=${its.things.length > MANY ? "make-things many" : "make-things"}>
+      ${alikeTogether(its.things).map((thing) => html`
         <button type="button" key=${thing.id} aria-pressed=${chosen.includes(thing.id)} onClick=${() => toggle(thing.id)}>
           <img src=${thing.picture} alt="" /><span>${thing.role === "driver" ? t("make.moves_itself") : say(thing.called)}</span>
         </button>
@@ -237,6 +241,7 @@ function Size({ its, question, tell, onward, mode, setMode }) {
       </p>
     `)}
     ${question.answer?.by === "known" && html`<p><small>${t("make.size_known")}</small></p>`}
+    ${question.answer?.by === "same" && html`<p><small>${t("make.size_same")}</small></p>`}
     ${question.answer?.by === "example" && html`<p><small>${t("make.size_example")}</small></p>`}
     ${question.answer?.by === "line" && html`<${Note} kind="warn">${t("make.size_guessed")}<//>`}
     ${(question.sizes?.length ?? 0) > 0 && html`

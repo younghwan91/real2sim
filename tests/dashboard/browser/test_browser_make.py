@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import fcntl
 import json
+import signal
+import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -19,7 +21,7 @@ from real2sim.dashboard import app, jobs, libraries
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Page, Route
 
 REFUSED = {"code": "no_lock", "detail": "62% of the drawn lines were found in the picture"}
 DARK = {"code": "too_dark", "detail": "even the brightest parts of the picture are nearly black", "of": "film"}
@@ -174,7 +176,7 @@ def test_what_is_no_thing_goes_and_comes_back(page: Page, dashboard: Dashboard) 
     page.goto("/new/play-0007")
     page.locator(".make-things button", has_text="purple").click()
     page.locator(".make-thing.chosen").wait_for(state="attached")
-    page.get_by_role("button", name="No thing, take it away").click()
+    page.get_by_role("button", name="Not a thing, take it away").click()
     page.get_by_text("Taken away.").first.wait_for()
     assert names(page) == ["the first to move", *made_up_draft.BLOCKS[1:]]
     page.get_by_role("button", name="Undo").click()
@@ -267,3 +269,52 @@ def test_the_moments_are_found_in_the_video(page: Page, dashboard: Dashboard) ->
     page.locator(".spend").wait_for()
     when = said(dashboard, "later-0003")["when"]
     assert when["still"] == 3 and 45 < when["rest"] < 60
+
+
+def _press_stop(page: Page, dashboard: Dashboard) -> None:
+    page.goto(f"/job/{dashboard.going}")
+    page.locator(".make-open .button").click()
+    page.get_by_role("dialog").get_by_role("button", name="Stop").click()
+
+
+def test_a_run_that_is_stopped_says_so_until_it_has_ended(page: Page, dashboard: Dashboard) -> None:
+    job = dashboard.runs / dashboard.going / "job.json"
+    asked = json.loads(job.read_text())
+    with subprocess.Popen(["sleep", "60"]) as run:
+        job.write_text(json.dumps(asked | {"pid": run.pid}))
+        _press_stop(page, dashboard)
+        page.get_by_role("heading", name="Stopping").wait_for()
+        assert run.wait(5) == -signal.SIGTERM
+    page.reload()  # its containers are still being given back
+    page.get_by_role("heading", name="Stopping").wait_for()
+    assert page.locator(".make-open .button").count() == 0
+    (dashboard.runs / dashboard.going / "stopped.json").unlink()
+    job.write_text(json.dumps(asked))
+
+
+def test_a_stop_that_is_refused_is_said(chromium: Browser, dashboard: Dashboard) -> None:
+    words = {"en": "The dashboard was started anew. Load the page again.", "ko": "대시보드가 다시 시작되었습니다."}
+    with look.opened(chromium, dashboard.address, "en", 1440) as (page, errors):
+        page.route("**/stop", lambda route: route.fulfill(status=403, json={"code": "old_page", "say": words}))
+        _press_stop(page, dashboard)
+        page.get_by_text("this could not stop it").wait_for()
+        page.get_by_text("Load the page again").wait_for()
+        page.get_by_role("button", name="Stop").wait_for()
+        assert len(errors) == 1 and "403" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["IMG_2041.MOV", "blocks.mp4"])
+def test_a_video_goes_in_and_pulls_nobody_away(page: Page, name: str) -> None:
+    coming: list[Route] = []
+    page.route("**/api/drafts?name=*", lambda route: coming.append(route))
+    video = {"name": name, "mimeType": "" if name.endswith("MOV") else "video/mp4", "buffer": b"a film"}
+    for leaves in (True, False):
+        page.goto("/new")
+        page.locator(".drop input").set_input_files(files=[video])
+        page.get_by_text("Sending the video").wait_for()
+        if leaves:
+            page.locator(".top-home").click()
+            page.wait_for_url("**/")
+        coming.pop().fulfill(status=201, json={"id": "fresh-0001"})
+        page.wait_for_timeout(300)
+        assert page.url.endswith("/" if leaves else "/new/fresh-0001")

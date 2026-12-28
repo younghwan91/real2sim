@@ -69,12 +69,17 @@ class Answers:
         return self._kept("what", name) or _as_answer(self.names(name)[0])
 
     def size(self, name: str) -> dict[str, Any] | None:
-        """What was said; else what the example knows of its things; else what is known of such a thing; else what a line in the picture gives."""
+        """What was said; else what the example knows of its things; else what was said of others of this name; else what is known of such a thing; else
+        what a line in the picture gives."""
         if said := self._kept("size", name):
             return said
         if known := self.found.get("known"):
             return {"size_m": known["size_m"], "sigma": MEASURED_M / min(known["size_m"]), "by": "example"}
-        what, shape = common.named(self.what(name)["name"]), self.what(name)["shape"]
+        called, shape = self.what(name)["name"], self.what(name)["shape"]
+        for other in dict.fromkeys(self.like.values()):
+            if self._kept("what", name) and self.what(other)["name"] == called and (said := self._kept("size", other)):
+                return said | {"by": "same"}
+        what = common.named(called)
         if what and what["size_m"] and what["shape"] == shape:
             return {"size_m": what["size_m"], "sigma": what["sigma"], "by": "known"}
         if (scale := self.scale) is None:
@@ -110,14 +115,18 @@ class Answers:
         return {language: f"{colour[language]} {called[language]}" for language in ("en", "ko")}
 
     def title(self) -> dict[str, str] | None:
-        """`6 wooden blocks`, as soon as somebody has said what they are."""
+        """`6 wooden blocks, 2 balls and 3 more`, as soon as somebody has said what they are."""
         if "what" not in self.said or not (heads := list(dict.fromkeys(self.like.values()))):
             return None
-        counted = [(self.what(head)["name"], len(self.group(head))) for head in heads[:2]]
-        english = [
-            common.many(name, n) if (name := common.named(called)) else f"{n} × {called}" for called, n in counted
-        ]
-        return {"en": ", ".join(english), "ko": ", ".join(f"{_both(called)['ko']} {n}개" for called, n in counted)}
+        counts: dict[str, int] = {}
+        for head in heads:
+            called = self.what(head)["name"]
+            counts[called] = counts.get(called, 0) + len(self.group(head))
+        first, others = list(counts.items())[:2], sum(list(counts.values())[2:])
+        english = [common.many(name, n) if (name := common.named(called)) else f"{n} × {called}" for called, n in first]
+        korean = [f"{_both(called)['ko']} {n}개" for called, n in first]
+        more = (f" and {others} more", f" 외 {others}개") if others else ("", "")
+        return {"en": ", ".join(english) + more[0], "ko": ", ".join(korean) + more[1]}
 
     def names(self, name: str) -> list[common.Name]:
         thing = next(thing for thing in self.things if thing["id"] == name)
