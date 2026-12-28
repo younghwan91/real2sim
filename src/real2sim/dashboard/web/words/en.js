@@ -70,6 +70,7 @@ export default {
     starting: "Starting",
     progress: "How far it is",
     failed: "Could not be made. See why",
+    libraries: "Libraries",
   },
   scene: {
     places: "Views of this scene",

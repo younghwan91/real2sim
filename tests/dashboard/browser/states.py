@@ -86,6 +86,13 @@ STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
     State("home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN}}),
+    State(
+        "home-libraries",
+        "/",
+        ".home-foot",
+        answers={"scenes": []},
+        act=lambda page: page.locator(".home-foot button").click(),
+    ),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
     State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),

@@ -70,6 +70,7 @@ export default {
     starting: "시작하는 중",
     progress: "진행 정도",
     failed: "만들지 못했습니다. 이유 보기",
+    libraries: "라이브러리",
   },
   scene: {
     places: "이 장면 보기",
