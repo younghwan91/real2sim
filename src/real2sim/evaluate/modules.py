@@ -93,6 +93,7 @@ def compare(job: Job) -> None:
     optional=("below", "below_drawn", "steel"),
     params={
         "crops": {},  # camera -> x, y, width and height of what is shown of it, on both sides: without what is written into the film
+        "clear": {},  # camera -> the same for all that may be shown, where one picture has a page for itself; none: the crop
         "event": [],  # [first, last] pictures that are shown slowly; empty: all that were drawn
         "sheet": [],  # pictures that `<camera>.png` shows, real above simulated
         "credit": "",  # whose film and whose car it is
@@ -126,13 +127,16 @@ def views(job: Job) -> None:
             )
         if clip is not None:
             seen[name] = shown.view(words, clip, drawn, want["crops"].get(name, []), want["event"])
-    if steel is not None and (crop := want["crops"].get("right")):
-        steel = video.Cut(steel, crop)
+    first, clear = want["crops"].get("right", []), want["clear"].get("right", [])
+    alone = shown.view("seen from the right", job.load("right"), job.load("right_drawn"),
+                       shown.grown(first, clear, WIDTH / shown.HIGH), want["event"])  # fmt: skip
+    if steel is not None and first:
+        steel = video.Cut(steel, shown.grown(first, clear, (shown.LEGEND - shown.EDGE) / shown.HIGH))
     about = list(dict.fromkeys(line for one in seen.values() for line in one.frames.about)) + want["about"]
     title = shown.MADE_UP if course.made_up or MADE_UP in about else shown.COMPUTED
     if letters := unknown("".join(about)):
         raise Refused("bad_words", f"the font that comes with OpenCV has no {' '.join(letters)}")
-    film = shown.Film(list(seen.values()), steel, impact.touch_s.value, title, credit, SCALE, about)
+    film = shown.Film(list(seen.values()), alone, steel, impact.touch_s.value, title, credit, SCALE, about)
     path = job.scratch / "show.mp4"
     media.write_video(path, film.pages(), shown.RATE, 17)
     metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}
