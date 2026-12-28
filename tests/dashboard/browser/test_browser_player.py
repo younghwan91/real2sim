@@ -159,8 +159,19 @@ def _seen(page: Page) -> np.ndarray:
     return np.asarray(Image.open(io.BytesIO(page.locator(".stage canvas").screenshot())).convert("RGB")).astype(int)
 
 
+# Without a graphics card Firefox reckons strong blues up to 9 levels off, on both sides alike. A film with a wrong colour tag is 14 to 19 off.
+OFF = {"chromium": 3, "firefox": 10, "webkit": 10}
+
+
 def test_colours_are_those_of_the_file(page: Page, scene: str, tmp_path: Path) -> None:
     """On the canvas, and on the picture of the screen."""
+    drawn, seen = _colours(page, scene, tmp_path)
+    limit = OFF[page.context.browser.browser_type.name]
+    assert np.abs(drawn - COLOURS).max() <= limit, drawn
+    assert np.abs(seen - COLOURS).max() <= limit, seen
+
+
+def _colours(page: Page, scene: str, tmp_path: Path) -> tuple[np.ndarray, np.ndarray]:
     _show(page, scene, _patches(tmp_path))
     places = [((column + 0.3) / 4, (row + 0.4) / 2) for row in range(2) for column in range(4)]
     drawn = page.evaluate(
@@ -169,11 +180,7 @@ def test_colours_are_those_of_the_file(page: Page, scene: str, tmp_path: Path) -
         places,
     )
     screen = _seen(page)
-    seen = [screen[int(y * screen.shape[0]), int(x * screen.shape[1])] for x, y in places]
-    # Without a graphics card Firefox reckons strong blues up to 9 levels off, on both sides alike. A film with a wrong colour tag is 14 to 19 off.
-    off = 3 if page.context.browser.browser_type.name == "chromium" else 10
-    assert np.abs(np.array(drawn) - COLOURS).max() <= off, drawn
-    assert np.abs(np.array(seen) - COLOURS).max() <= off, seen
+    return np.array(drawn), np.array([screen[int(y * screen.shape[0]), int(x * screen.shape[1])] for x, y in places])
 
 
 def test_two_equal_sides_have_no_difference_not_even_at_the_edge(page: Page, scene: str, tmp_path: Path) -> None:

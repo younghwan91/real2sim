@@ -1,5 +1,7 @@
 // The one door to what every view is made of. The page /ui shows it all; how each is used stands above it in its own file.
 
+import "./focus.js";
+
 export { amount } from "./amount.js";
 export { Button } from "./button.js";
 export { Chips, Segmented, Tabs } from "./choice.js";

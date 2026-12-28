@@ -155,7 +155,7 @@ export function Picture({ scene }) {
   const wipes = look.value === "over";
   const held = useHands({ slide: wipes ? slide : undefined });
   return html`
-    <video ref=${video} hidden></video>
+    <video ref=${video} class="decoded" aria-hidden="true"></video>
     <div class="compare-hands" ...${held}>
       <canvas ref=${canvas} class=${`lab-picture ${look.value}`} role="img" aria-label=${t("lab.picture")}></canvas>
       ${wipes && html`<${Line} at=${line.value} put=${put} />`}

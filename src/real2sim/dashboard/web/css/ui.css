@@ -199,6 +199,16 @@ main {
   color-scheme: dark; /* what stands on it, such as a button, is dressed for the dark */
 }
 
+/* A video that a canvas draws. Safari plays none that is not laid out inside of the window, so it lies on its stage unseen. */
+.decoded {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* what a picture is: a recording, a simulation, a live preview */
 .stage-tag {
   position: absolute;

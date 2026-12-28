@@ -142,7 +142,7 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   const point = ({ offsetX: x, offsetY: y }) => onPick && matchMedia("(hover: hover)").matches && setPointed(under({ x, y }));
   const at = line.value * width;
   return html`
-    ${film.both && html`<video ref=${video} hidden onError=${why}></video>`}
+    ${film.both && html`<video ref=${video} class="decoded" aria-hidden="true" onError=${why}></video>`}
     <div class="compare-hands" onMouseMove=${point} onMouseLeave=${() => setPointed(null)} ...${held}>
       <canvas ref=${canvas} class=${["compare-picture", look.value, zoom > 1 && "close", pointed !== null && "pointed"].filter(Boolean).join(" ")} tabindex="0"
         role="img" aria-label=${t("both.picture")} onKeyDown=${press}></canvas>
