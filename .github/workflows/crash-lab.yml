@@ -92,7 +92,8 @@ jobs:
       - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: uv sync --all-extras && uv pip install --torch-backend cpu nvidia-physicsnemo==2.3.0 torch==2.13.0
       - run: uv run --no-sync pytest -q -p no:xdist --durations=3 tests/crash_lab/test_crash_lab_rival.py
-      - run: uv run --no-sync r2s run crash-lab-rival --until rival --local --set rival.steps=1500 --set rival.tokens=4096
+      # The best one by its makers' own ranking, and a fifth of the training that a graphics card would do
+      - run: uv run --no-sync r2s run crash-lab-rival --until rival --local --set rival.solvers='["GeoFLARE"]' --set rival.steps=1200 --set rival.tokens=4096
       - run: uv run --no-sync r2s show "$(basename runs/crash-lab-rival-*)" | tail -40
       - uses: actions/upload-artifact@v4
         if: always()
