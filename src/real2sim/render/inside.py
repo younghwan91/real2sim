@@ -259,6 +259,8 @@ def _surface(tree, made, m: dict):
         tree.links.new(_on_scale(tree, m["scale"]), shader.inputs["Base Color"])
     elif "color" not in m:
         shader.inputs["Base Color"].default_value = (*m["base_color"], 1.0)
+    if m.get("through"):
+        shader = _thin(tree, shader, m["through"])
     where = _seen_at(tree) if "color" in m or "glows" in m else None
     if "color" in m:
         shader = _painted(tree, shader, m, where)
@@ -266,6 +268,13 @@ def _surface(tree, made, m: dict):
     if "glows" in m:
         shader = _glowing(tree, shader, m, where)
     return _clear(tree, m) if m.get("clear") else shader
+
+
+def _thin(tree, shader, share: float):
+    """The same as cloth or paper: this share of the light comes out on the other side."""
+    color = shader.inputs["Base Color"]
+    beyond = _shader(tree, "BsdfTranslucent", color.links[0].from_socket if color.is_linked else color.default_value[:])
+    return _shader(tree, "MixShader", share, shader.outputs[0], beyond.outputs[0])
 
 
 def _on_scale(tree, scale: list):
@@ -351,16 +360,18 @@ def _picture(tree, path: str, where):
 
 
 def _shader(tree, kind: str, *inputs):
-    node = tree.nodes.new("ShaderNode" + kind)
-    for socket, given in zip(node.inputs, inputs):
-        tree.links.new(given, socket)
-    return node
+    return _fed(tree, tree.nodes.new("ShaderNode" + kind), inputs)
 
 
 def _node(tree, kind: str, operation: str, *inputs):
-    """A Math or VectorMath node; each input is a value or the output of another node."""
+    """A Math or VectorMath node."""
     node = tree.nodes.new("ShaderNode" + kind)
     node.operation = operation
+    return _fed(tree, node, inputs)
+
+
+def _fed(tree, node, inputs: tuple):
+    """Each input is a value or the output of another node."""
     for socket, given in zip(node.inputs, inputs):
         if isinstance(given, bpy.types.NodeSocket):
             tree.links.new(given, socket)

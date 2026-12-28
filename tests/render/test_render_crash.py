@@ -178,6 +178,17 @@ def test_a_pane_lets_light_through_and_mirrors_on_both_faces(tmp_path: Path) -> 
 
 
 @blender
+def test_cloth_scatters_a_share_of_the_light_to_its_other_side() -> None:
+    """Under a sun that makes white chalk shine with 1: lit from behind the share that goes through is seen, from the front the rest."""
+    cloth, sheet = made(Material([0.8] * 3, roughness=1.0, ior=1.0, through=0.25)), panes(upright(0, 0, 4, 4, 3.0))
+    for turn, share in ((np.pi / 2, 0.75), (-np.pi / 2, 0.25)):
+        quat = geom.rotvec_to_quat(np.array([turn, 0.0, 0.0])).tolist()
+        sun = Light("sun", [1 / np.sin(0.005) ** 2] * 3, quat=quat, size=[0.01, 0.0])
+        seen = shown(sheet, [cloth], eye(), [lamp(sun, None)])[74, 131, :3]
+        np.testing.assert_allclose(seen, 0.8 * share, atol=0.01)
+
+
+@blender
 def test_a_lamp_seen_in_two_mirrors_is_as_bright_as_it_is() -> None:
     """Blender by itself cuts such light at ten."""
     side, up = np.array([0.6, 0, 0]), np.array([0, 0.6, 0.6])

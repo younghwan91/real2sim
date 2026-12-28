@@ -310,7 +310,7 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
 
 def plain(m: Material) -> dict[str, Any]:
     """What `inside.py` wants to know of every material, whatever its colour is."""
-    names = ("roughness", "ior", "metallic", "coat", "coat_roughness", "clear", "glow")
+    names = ("roughness", "ior", "metallic", "coat", "coat_roughness", "through", "clear", "glow")
     return {name: getattr(m, name) for name in names}
 
 
