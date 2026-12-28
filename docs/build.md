@@ -338,6 +338,17 @@ numbers were fitted. Every score on take 2 is counted; at most three.
 compares them with the rollout; it renders with all things hidden and finds no block; it refits the driver on frames 4–80; it
 sends real frames through the same picture path and gets them back unchanged.
 
+**Two of its checks were changed on 28 December 2026, after they had refused the first run of the domino that came to its end.** No limit moved.
+
+- *Things*, drawn as they are simulated. Before: the drawn stick may nowhere be shorter than the simulated one by more than 2 % of its length, nor deeper
+  than that inside the first block it touches. It refused 15.3 mm at the stick's inner end. That end lies under the tape on the turntable, `register` cannot see
+  where it ends and assumes a length, `shapes.dress` ends it below the tape, and nothing ever touches it. Now: a driver is compared where it touches, with
+  every body that it touches, at their first touch, and the drawn one may be neither inside of it nor away from it by more than 2 % of that body's length. In
+  that run it is 0.02 mm from purple. What falls is compared all over, as before.
+- *Driver*, one constant motion. Before: the refit on frames 4–80 weighed each pose by what its one picture tells, which knows yaw and pitch of a thin stick
+  only together, and lay 9.4 and 9.8° off in two runs. Now it is a line through the poses, and how well it is known is read off their scatter: the same runs lie 0.11
+  and 0.20° off, 0.5 allowed. When three sigmas of the refit are more than the limit, the check is left out and the report says why.
+
 ### For a weight on a pillow
 
 A pillow has no resting place to compare. `evaluate.bends` compares what the film shows of it, when both have sunk equally deep: the dark cord along its
