@@ -50,16 +50,21 @@ def filmed(folder: Path, impact: Impact) -> dict:
 
 
 @pytest.fixture(scope="module")
-def served(car, crash, tmp_path_factory) -> Iterator[Callable[[dict | str], str]]:
-    """The address of a page: of a folder, or of these runs."""
+def served(car, crash, tmp_path_factory) -> Iterator[Callable[..., str]]:
+    """The address of a page: of a folder, or of these runs. `measured`: on the real car of the film."""
     servers = []
 
-    def at(its: dict | str) -> str:
+    def at(its: dict | str, measured: dict | None = None) -> str:
         folder = its if isinstance(its, str) else tmp_path_factory.mktemp("page")
         if not isinstance(its, str):
             tests = [
-                {**asdict(Setting(speed, 1.0, "wall", 1.0, 1200.0)), "id": str(speed), "sealed": True, "measured": None}
-                for speed in (15.0, 11.0)
+                {
+                    **asdict(Setting(speed, 1.0, "wall", 1.0, 1200.0)),
+                    "id": str(speed),
+                    "sealed": not its,
+                    "measured": its,
+                }
+                for speed, its in ((15.0, measured), (11.0, None))
             ]
             about = {"tests": tests, "credit": ["a car of plates"], "film": filmed(folder, crash(15.0)[0])}
             writer.write(folder, car, build(car, its), about)
@@ -218,6 +223,18 @@ def test_a_computed_number_is_as_wide_as_two_readings_of_the_car_differ(opened, 
     most = film.curves["decel"].max() / 9.81
     assert "".join(hardest.split()) == f"{most:.0f}g\u00b1{0.1 * most:.0f}" and "\u00b1" not in pushed
     assert page.locator(".lab-sure").inner_text().endswith("what another reading of the car's model changes")
+
+
+def test_beside_the_real_car_it_says_how_far_the_front_gives_way_and_springs_back(opened, digested, served):
+    """A cabin that goes nearly as far may still belong to a front that stands out again."""
+    film = {"film": digested(15.0)}
+    said = []
+    for shorter in (0.3, 0.41):
+        measured = {"shorter": [shorter, 0.42], "way": [0.47, 0.5], "source": "a test"}  # computed, real
+        page = opened(at=served(film, measured))
+        said.append(page.locator(".panel", has=page.locator(".against")).inner_text())
+    assert all("gives way 6% less" in text for text in said)
+    assert ["springs back 17 cm, the real one's 8 cm" in text for text in said] == [True, False]
 
 
 def test_the_steel_slider_says_that_its_answer_is_rough(opened, digested, served):

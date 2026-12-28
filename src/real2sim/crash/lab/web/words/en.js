@@ -85,6 +85,7 @@ export default {
   too_stiff: "The computed car is still too stiff: it gives way {n}% less than the real one.",
   too_soft: "The computed car is still too soft: it gives way {n}% more than the real one.",
   gives_alike: "The computed car gives way as far as the real one, within {n}%.",
+  springs_back: "After that its front springs back {ours} cm, the real one's {real} cm.",
 
   inside: "Look inside",
   peel: "Take apart",

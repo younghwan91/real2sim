@@ -128,17 +128,22 @@ function Tests() {
 }
 
 const CLOSE = 3; // percent
+const APART_CM = 2; // by which two fronts spring back differently
 /** The computed crash beside what was measured on the real car, by the same definitions: [computed, real] in m. And what one is to think of it.
  * @param {{shorter: number[], way: number[], source: string}} props */
 function Against({ shorter, way, source }) {
   const less = Math.round(100 * (1 - way[0] / way[1]));
+  const [ours, real] = way.map((far, i) => Math.round(100 * (far - shorter[i]))); // cm, that the front stands out again after the cabin has stopped
   const row = (/** @type {string} */ say, /** @type {number[]} */ both) => html`<tr><th scope="row">${t(say)}</th>${both.map((m, i) => html`<td key=${i}>${Math.round(100 * m)} cm</td>`)}</tr>`;
   return html`
     <table class="against">
       <thead><tr><td></td><th scope="col">${t("computed")}</th><th scope="col">${t("in_the_test")}</th></tr></thead>
       <tbody>${row("got_shorter", shorter)}${row("cabin_went", way)}</tbody>
     </table>
-    <p>${t(Math.abs(less) < CLOSE ? "gives_alike" : less > 0 ? "too_stiff" : "too_soft", { n: Math.abs(less) })}</p>
+    <p>
+      ${t(Math.abs(less) < CLOSE ? "gives_alike" : less > 0 ? "too_stiff" : "too_soft", { n: Math.abs(less) })}
+      ${Math.abs(ours - real) >= APART_CM && ` ${t("springs_back", { ours, real })}`}
+    </p>
     <details class="note"><summary>${t("source")}</summary>${source}</details>
   `;
 }
