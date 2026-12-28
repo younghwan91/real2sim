@@ -20,7 +20,7 @@ const SMOOTH = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilte
 
 /** @typedef {import("./model.js").Body} Body */
 /** `solid` is what a pointer hits, `reach` how far the thing goes from its origin, `wide` the same as large as it is now.
- * @typedef {{thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number, wide: number}} Its */
+ * @typedef {{thing: THREE.Mesh, casts: THREE.Mesh, solid: THREE.Mesh, reach: number, wide: number}} Its */
 
 export class Scene3D {
   /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world @param {AbortSignal} [over] */
@@ -89,9 +89,11 @@ export class Scene3D {
 
     this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
     this.ground = new Ground([]); // what stands still and can hold a thing, from above
+    this.walls = /** @type {{id: string, normal: THREE.Vector3, point: THREE.Vector3, mesh?: THREE.Mesh}[]} */ ([]);
     this.look(this.film);
     this.furnish(meshes);
     for (const thing of world.things) this.add(thing, meshes[thing.id]);
+    this.survey(meshes);
   }
 
   // --- the room ---
@@ -99,16 +101,18 @@ export class Scene3D {
   /** The table, and what stands around it. @param {Record<string, any>} meshes */
   furnish(meshes) {
     const { room } = this.world;
-    const walls = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
+    const flat = room.things.filter((/** @type {any} */ { chart }) => chart).map((/** @type {any} */ { id, chart }) => ({
+      id,
       normal: new THREE.Vector3(...chart[0]).cross(new THREE.Vector3(...chart[1])).normalize(),
       point: new THREE.Vector3().fromArray(meshes[id].arrays.position),
     }));
-    this.stand("support", table(this.middle, walls.filter((/** @type {any} */ { normal }) => Math.abs(normal.z) < 0.2)), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
+    this.walls = flat.filter((/** @type {import("./ground.js").Wall} */ { normal }) => Math.abs(normal.z) < 0.2);
+    for (const { normal, point } of this.walls) if (this.middle.clone().sub(point).dot(normal) < 0) normal.negate();
+    this.stand("support", table(this.middle, this.walls), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
     for (const its of room.things) {
-      const geometry = drawn(meshes[its.id]);
-      this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
+      const mesh = this.stand(its.id, drawn(meshes[its.id]), its, { gloss: 0, soft: 3, clear: 5e-3 });
+      for (const wall of this.walls) if (wall.id === its.id) wall.mesh = mesh;
     }
-    this.ground = new Ground(room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index })));
     // Once: how far the film's camera could see
     this.room.overrideMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...DEPTH, side: THREE.DoubleSide });
     this.renderer.setRenderTarget(this.seen);
@@ -116,6 +120,18 @@ export class Scene3D {
     this.renderer.render(this.room, this.eye);
     this.renderer.setRenderTarget(null);
     this.room.overrideMaterial = null;
+  }
+
+  /** What can hold a thing and stands still: of the room, and of the things. @param {Record<string, any>} meshes */
+  survey(meshes) {
+    const { room, things } = this.world;
+    const still = things.filter((/** @type {Body} */ { role }) => role === "static").map((/** @type {Body} */ { id }) => {
+      const { solid } = this.its[id];
+      solid.updateMatrixWorld();
+      return solid.geometry.clone().applyMatrix4(solid.matrixWorld);
+    });
+    const around = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => ({ corners: meshes[id].arrays.position, index: meshes[id].arrays.index }));
+    this.ground = new Ground([...around, ...still.map((/** @type {THREE.BufferGeometry} */ its) => ({ corners: its.getAttribute("position").array, index: /** @type {THREE.BufferAttribute} */ (its.index).array }))], this.walls);
   }
 
   /** @param {string} id @param {THREE.BufferGeometry} geometry @param {any} its picture and chart, or its plain colour
@@ -140,6 +156,7 @@ export class Scene3D {
     const mesh = new THREE.Mesh(geometry, look);
     this.surfaces.push({ mesh, look, change: this.shade.lit({ ...CHANGE, ...surface }) });
     this.room.add(mesh);
+    return mesh;
   }
 
   // --- the things ---
@@ -173,19 +190,10 @@ export class Scene3D {
   add(thing, mesh) {
     const { materials } = this.world;
     const paints = mesh ? mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? PLAIN)) : this.paint(PLAIN);
-    const body = new THREE.Mesh(mesh ? drawn(mesh) : solid(thing.shapes[0]), paints);
+    const its = solid(thing.shapes);
+    const body = new THREE.Mesh(mesh ? drawn(mesh) : its, paints);
     body.frustumCulled = false;
-    const [casts, hits] = [new THREE.Group(), new THREE.Group()];
-    for (const shape of thing.shapes) {
-      const geometry = solid(shape);
-      const [caster, hit] = [this.shade.caster(geometry), new THREE.Mesh(geometry, HIT)];
-      for (const one of [caster, hit]) {
-        one.position.set(shape.pos[0], shape.pos[1], shape.pos[2]);
-        one.quaternion.set(shape.quat[1], shape.quat[2], shape.quat[3], shape.quat[0]);
-      }
-      casts.add(caster);
-      hits.add(hit);
-    }
+    const [casts, hits] = [this.shade.caster(its), new THREE.Mesh(its, HIT)];
     this.things.add(body);
     this.shade.casters.add(casts);
     const ball = new THREE.Sphere();
@@ -246,8 +254,8 @@ export class Scene3D {
     let nearest = /** @type {{id: string, point: THREE.Vector3, distance: number} | null} */ (null);
     for (const [id, { solid }] of Object.entries(this.its)) {
       if (!solid.visible) continue;
-      solid.updateMatrixWorld(true);
-      const [first] = this.pointer.intersectObject(solid, true);
+      solid.updateMatrixWorld();
+      const [first] = this.pointer.intersectObject(solid);
       if (first && first.distance < (nearest?.distance ?? Infinity)) nearest = { id, point: first.point, distance: first.distance };
     }
     return nearest;
@@ -258,7 +266,7 @@ export class Scene3D {
     const shares = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
     const sights = shares.flatMap((y) => shares.map((x) => ({ x, y: 0.25 + 0.7 * y }))).map(({ x, y }) => this.sight(x, y).clone());
     const places = sights.filter(({ direction }) => direction.z < -0.05).map(({ origin, direction }) => origin.addScaledVector(direction, -origin.z / direction.z));
-    return places.filter(({ x, y }) => this.ground.at(x, y) === 0).map(({ x, y }) => ({ x, y }));
+    return places.filter(({ x, y }) => this.ground.at(x, y) === 0 && this.ground.before(x, y, [[0, 0]])[0] === x).map(({ x, y }) => ({ x, y }));
   }
 
   /** The part of the stage that a thing takes up. @param {string} id */
@@ -282,13 +290,16 @@ export class Scene3D {
     this.stale = true;
   }
 
-  /** Where the eye stands. @param {THREE.Matrix4} pose world from eye; `film` itself is the film's camera */
+  /** Where the eye stands. From behind a wall is not there: it would hide everything. @param {THREE.Matrix4} pose world from eye; `film` itself is the
+   * film's camera */
   look(pose) {
     this.tells.apart.value = pose === this.film ? 0 : 1;
     this.eye.matrixWorld.copy(pose);
     this.eye.matrixWorldInverse.copy(pose).invert();
     this.eye.projectionMatrix.copy(this.lens);
     this.eye.projectionMatrixInverse.copy(this.lens).invert();
+    const here = new THREE.Vector3().setFromMatrixPosition(pose);
+    for (const { normal, point, mesh } of this.walls) if (mesh) mesh.visible = here.clone().sub(point).dot(normal) > 0;
     this.stale = true;
   }
 
@@ -332,7 +343,8 @@ export class Scene3D {
     for (const { mesh, look } of this.surfaces) mesh.material = look;
 
     renderer.setRenderTarget(null);
-    renderer.setClearColor(new THREE.Color(...tells.stage.value.toArray()), 1);
+    const { x, y, z } = tells.stage.value;
+    renderer.setClearColor(new THREE.Color().setRGB(x, y, z, THREE.SRGBColorSpace), 1); // it is a display value, as the shaders have it
     renderer.clear();
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
