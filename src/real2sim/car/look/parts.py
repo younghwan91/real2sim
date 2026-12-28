@@ -34,6 +34,8 @@ DRAWN = [
     ("dash", r"dash.*|door.*trim.*|centerconsol.*|steeringcolm.*|emergencybreak.*"),
     ("engine", r"engine.*|e[nm]?i?nemount.*|starter|alternator|exhaustmanifold.*|beltwheel.*"),
 ]  # fmt: skip
+# A windshield holds when its glass breaks: the sheet that is drawn shows what has become of the pane in front of it
+IN_FRONT = {"windshield-midlayer": "windshield"}
 OF_LOOK = {"paint": "paint", "glass": "window", "lamp": "lamp_body", "rubber": "rubber", "wheel": "rim", "plastic": "black_plastic",
            "bare": "steel", "engine": "black_plastic", "seat": "seat", "trim": "dash"}  # fmt: skip
 # Seen from near and from outside: their elements are cut in four

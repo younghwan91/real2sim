@@ -13,10 +13,10 @@ from ...contract import Course, Job, Runtime, Skin, Structure, module
     params={
         "left_out": [],  # parts of the model that this car does not have, such as windows that were let down
         "sprayed": [],  # {color, parts}: what was painted for the test, by patterns of the makers' names
-        "wheels": [],  # {part, holes, nuts}: steel wheels with their holes, see `skin.turn_out`
-        "areas": [],  # {side, points, material}: what else covers the paint, black film or tape, as corners of polygons without dents
-        "stickers": [],  # see `skin.stick`
-        "pieces": [],  # {kind, foot, ...}: what the model leaves out, see `skin.MAKE`
+        "wheels": [],  # {part, holes, nuts}: steel wheels with their holes, see `fittings.turn_out`
+        "areas": [],  # {side, points, material, on}: black film, tape, the amber part of a lamp, see `outside.cover`
+        "stickers": [],  # see `outside.stick`
+        "pieces": [],  # {kind, foot, ...}: what the model leaves out, see `fittings.MAKE`
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
 )
