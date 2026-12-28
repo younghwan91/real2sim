@@ -107,7 +107,7 @@ class Deck:
         self.add(f"/TH/{kind}", title, f"{values:<10}", *_tens(things))
 
     def wall(self, title: str, at: Sequence[float], normal: Sequence[float], curve: int, group: int) -> None:
-        """An endless one that keeps these nodes on the side to which `normal` points and goes along x, y or z as the curve says, in m."""
+        """An endless one that keeps these nodes, and no others, on the side to which `normal` points. It goes along x, y or z as the curve says, in m."""
         [main] = self.nodes(at)
         way = "XYZ"[int(np.argmax(np.abs(normal)))]
         self.add(

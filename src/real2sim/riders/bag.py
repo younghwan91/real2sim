@@ -74,7 +74,7 @@ def driver_bag(litres: float, step: float) -> Sewn:
 
 def passenger_bag(width: float, step: float) -> Sewn:
     x, faces, panel = pillow(SIDE, MOUTH, width, step)
-    return Sewn(x, faces, panel, np.unique(faces[panel == 3]), ((-0.03, 0.29), (-0.15, 0.15), (0.0, 0.085)), 0.70)
+    return Sewn(x, faces, panel, np.unique(faces[panel == 3]), ((-0.076, 0.25), (-0.15, 0.15), (0.0, 0.085)), 0.70)
 
 
 def area(x: np.ndarray, faces: np.ndarray) -> float:

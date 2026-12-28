@@ -54,7 +54,7 @@ def compose(
             pressed_away(seats[f"seat {side}"], solids[r.name], numbers.cushion - 0.010),
             _of(pieces, f"rails {side}"),
         )
-        pieces[seat.name] = Piece(seat.name, seat.x, seat.faces, rails.centre, rails.turn, rails.way, seat.off)
+        pieces[seat.name] = dataclasses.replace(seat, centre=rails.centre, turn=rails.turn, way=rails.way)
     model = Model(numbers, impact.speed.value, fire)
     model.cabin(list(pieces.values()), course.t, end)
     for r in riders:

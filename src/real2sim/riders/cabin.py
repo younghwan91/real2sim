@@ -38,6 +38,7 @@ class Piece:
     turn: np.ndarray
     way: np.ndarray
     off: np.ndarray  # (K,) m, how far the farthest of the car's own nodes is from where the piece has it
+    rows: np.ndarray  # (N,) of the nodes of the car
 
     def at(self, k: int, x: np.ndarray) -> np.ndarray:
         return (x - self.centre) @ self.turn[k].T + self.centre + self.way[k]
@@ -56,21 +57,15 @@ def rows(car: Structure, name: str) -> np.ndarray:
 
 
 def cut(car: Structure, course: Course, names: list[str], loose: float, most: int = 6) -> list[Piece]:
-    """Every piece, cut in halves until no node is farther than `loose` m from where the stiff piece has it, or `most` parts are reached."""
+    """Every piece, cut in two until no node is farther than `loose` m from where the stiff piece has it, or `most` parts are reached."""
     made = []
     for name in names:
-        shells = car.shells[rows(car, name)]
-        waiting = [shells]
-        done: list[Piece] = []
+        done, waiting = [], [_stiff(name, car.shells[rows(car, name)], course)]
         while waiting:
-            faces = waiting.pop()
-            piece = _stiff(name, faces, course)
-            if piece.off.max() > loose and len(waiting) + len(done) + 1 < most and len(faces) > 40:
-                middle = course.nodes(0.0, faces.ravel()).reshape(-1, 4, 3).mean(1)
-                axis = int(np.argmax(np.ptp(middle, axis=0)))
-                low = middle[:, axis] < np.median(middle[:, axis])
-                waiting += [faces[low], faces[~low]]
-            else:
+            piece = waiting.pop()
+            halves = _halved(piece, course) if piece.off.max() > loose and len(waiting) + len(done) + 2 <= most else []
+            waiting += halves
+            if not halves:
                 done.append(piece)
         if len(done) > 1:
             done.sort(key=lambda p: tuple(p.centre))
@@ -78,6 +73,16 @@ def cut(car: Structure, course: Course, names: list[str], loose: float, most: in
                 piece.name = f"{name} {k}"
         made += done
     return made
+
+
+def _halved(piece: Piece, course: Course) -> list[Piece]:
+    """Across the axis that leaves the two halves nearest to the real nodes."""
+    middle, tried = piece.x[piece.faces].mean(1), []
+    for axis in range(3):
+        low = middle[:, axis] < np.median(middle[:, axis])
+        if min(low.sum(), (~low).sum()) >= 8:
+            tried.append([_stiff(piece.name, piece.rows[piece.faces[its]], course) for its in (low, ~low)])
+    return min(tried, key=lambda pair: max(p.off.max() for p in pair), default=[])
 
 
 def _stiff(name: str, faces: np.ndarray, course: Course) -> Piece:
@@ -93,7 +98,7 @@ def _stiff(name: str, faces: np.ndarray, course: Course) -> Piece:
         turn.append(R)
         way.append(middle - centre)
         off.append(np.linalg.norm((x0 - centre) @ R.T + middle - x, axis=1).max())
-    return Piece(name, x0, number.reshape(-1, 4), centre, np.stack(turn), np.stack(way), np.array(off))
+    return Piece(name, x0, number.reshape(-1, 4), centre, np.stack(turn), np.stack(way), np.array(off), used)
 
 
 def spin(piece: Piece, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -103,10 +103,11 @@ def _in_wheel(car: Structure, wheel: Wheel, numbers: Numbers) -> tuple[Sewn, np.
 
 
 def _in_dash(car: Structure, numbers: Numbers) -> tuple[Sewn, np.ndarray]:
-    """On the lid in the top of the dashboard. The bag's x runs towards the passenger."""
+    """On the lid in the top of the dashboard, 4 cm back from its middle, where it does not touch the windscreen. The bag's x runs towards the
+    passenger."""
     lid = car.nodes[np.unique(car.shells[_named(car, r"dashairbagframe")])].astype(float)
     under = car.nodes[np.unique(car.shells[_named(car, r"dash(uppermain|main)")])].astype(float)
-    middle = lid.mean(0)
+    middle = lid.mean(0) - [0.04, 0, 0]
     near = under[np.hypot(under[:, 0] - middle[0], under[:, 1] - middle[1]) < 0.17]
     place = np.eye(4)
     place[:3, :3] = np.diag([-1.0, -1.0, 1.0])

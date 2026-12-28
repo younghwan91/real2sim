@@ -5,7 +5,7 @@ The deck's axes are those of the world, its origin is where the own frame of the
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -433,7 +433,7 @@ def pressed_away(piece: Piece, solid: Solid, clear: float) -> Piece:
         if not near.any():
             break
         x[near] += np.minimum(deep[near], 0.02)[:, None] * slope(solid, x[near], 2e-3)
-    return Piece(piece.name, x, piece.faces, piece.centre, piece.turn, piece.way, piece.off)
+    return replace(piece, x=x)
 
 
 def _squares(faces: np.ndarray) -> np.ndarray:
@@ -446,7 +446,7 @@ def _spring(k: float, c: float, law: int = 0, plastic: int = 0) -> tuple[str, st
 
 def _pull_only(d: Deck, k: float, most: float, c: float, slack: float = 0.0) -> tuple[str, ...]:
     """A spring that pulls once its slack is out, up to `most`, and does not push. What it gave way by it does not take back."""
-    law = d.curve("pull", [-1.0, slack, slack + most / k, 1.0], [0.0, 1e-3, most, most * 1.001])
+    law = d.curve("pull", [-1.0, slack, slack + most / k, slack + most / k + 1.0], [0.0, 1e-3, most, most * 1.001])
     return (
         reals(1e-3) + " " * 30 + whole(0, 0, 0),
         reals(k, c, 0, 0, 0),
