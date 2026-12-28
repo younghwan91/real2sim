@@ -5,21 +5,25 @@ is used, so it needs neither a plate nor the paint of the car.
     picture = drawing.at(0.045)      # (H, W, 3) uint8, 0.045 s after the first touch
 
 `car` is painted as the laboratory did it, the parts below in the colours that tell them apart in the film from the pit. In `strain` every sheet
-has the colour of its plastic strain, and the outer panels are ghosts.
+has the colour of its plastic strain, and the outer panels fade before the first touch, together with the doors and wheels on the side of the
+camera, so that one sees into the cabin. `riders` sit there in the colours of a `look`, when somebody does.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ..contract import Camera, Course, Impact, Material, Obstacle, Structure, geom, mesh
-from .crash import part_of, scene_of, solid, through_the_floor
+from ..contract import Appearance, Camera, Course, Impact, Material, Obstacle, Structure, geom, mesh
+from .crash import RIDERS, _dressed, _moved, part_of, scene_of, solid, through_the_floor
 from .layers import Moment, plain, studio, whole
 from .parts import Part
+
+if TYPE_CHECKING:
+    from ..car.look import Worn
 
 CREASE = np.deg2rad(35)  # what is bent by more than this at the start is an edge, and not a facet of something round
 LOOKS = {
@@ -54,15 +58,16 @@ PIT: tuple[tuple[str, Where, list[float]], ...] = (
 )
 SCALE = (  # plastic strain and its colour, linear. One scale for all films, or nobody could compare them
     (0.00, [0.33, 0.35, 0.38]),
-    (0.02, [0.33, 0.35, 0.38]),
-    (0.05, [0.85, 0.62, 0.10]),
-    (0.15, [0.80, 0.16, 0.02]),
-    (0.35, [0.40, 0.004, 0.05]),
+    (0.01, [0.33, 0.35, 0.38]),
+    (0.03, [0.85, 0.62, 0.10]),
+    (0.10, [0.80, 0.16, 0.02]),
+    (0.30, [0.40, 0.004, 0.05]),
     (0.70, [0.07, 0.00, 0.09]),
 )
 GHOSTS = ("paint", "glass", "lamp", "plastic", "seat", "trim", "vinyl", "cloth", "bag", "belt")  # what hides the steel
-GHOST = 0.08  # how much of a ghost is there in the end
-FADE = (-0.018, -0.007)  # s after the first touch, in which the ghosts fade: about half a second when 0.13 s last 6 s
+BETWEEN = r"(.+_)?door.*|window.*|tire.*"  # the makers' words for what stands between the cabin and a camera beside the car, whatever it is made of
+GHOST = 0.04  # how much of a ghost is there in the end
+FADE = (-0.018, -0.002)  # s after the first touch, in which the ghosts fade: most of a second when 0.13 s last 6 s
 FLOOR, WALL = Material([0.30, 0.31, 0.30], roughness=0.25), Material([0.62, 0.62, 0.60], roughness=0.7)
 
 
@@ -79,31 +84,40 @@ class Plain:
         dress: str,
         exposure_s: float,
         samples: int,
+        riders: Worn | None = None,
+        look: Appearance | None = None,
     ) -> None:
         if dress not in ("car", "strain"):
             raise ValueError(f"dress is car or strain, not {dress}")
-        self.course, self.dress, self.exposure_s, self.samples = course, dress, exposure_s, samples
+        self.course, self.riders, self.exposure_s, self.samples = course, riders, exposure_s, samples
         self.faces, part, self.shell = _faces(structure)
         self.materials, index = _painted(structure, self.faces, part, dress == "strain")
+        self.ghosts: set[int] = set()
+        if dress == "strain":  # every material once more for what stands between
+            count = len(self.materials)
+            self.ghosts = {list(LOOKS).index(its) for its in GHOSTS} | set(range(count, 2 * count))
+            index = index + count * _between(structure, impact, camera)[part]
+            self.materials = 2 * self.materials
         car = Part(course.nodes(0.0), self.faces, None, None, index=index, crease=CREASE)
         below = through_the_floor(camera)
         surfaces, lamps = _hall(impact.obstacle, below), _lamps(impact, below)
-        self.scene = scene_of(camera, {"car": (car, self.materials)}, surfaces, lamps, exposure_s)
+        moving = {"car": (car, self.materials)} | ({RIDERS: _dressed(RIDERS, riders, look)} if riders else {})
+        self.scene = scene_of(camera, moving, surfaces, lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
         self.scene.parts[0]["material"] = self._faded(t)
-        light = whole(self.scene, Moment(self.scene.still, moves={"car": self._moved(t)}), self.samples, quick=True)
+        moves = {"car": self._moved(t)} | ({RIDERS: _moved(self.riders, t, self.exposure_s)} if self.riders else {})
+        light = whole(self.scene, Moment(self.scene.still, moves=moves), self.samples, quick=True)
         light = np.maximum(light[..., :3], 0)
         return np.round(255 * np.clip(geom.linear_to_srgb(light), 0, 1)).astype(np.uint8)
 
     def _faded(self, t: float) -> list[dict[str, Any]]:
-        """The car's materials at this time: what hides the steel disappears step by step, when it is the steel that one wants to see."""
-        if self.dress != "strain":
-            return self.materials
-        share = np.clip((t - FADE[0]) / (FADE[1] - FADE[0]), 0, 1)
-        cover = float(1 + (GHOST - 1) * share)
-        ghosts = {list(LOOKS).index(look) for look in GHOSTS}
-        return [m | {"cover": cover} if number in ghosts else m for number, m in enumerate(self.materials)]
+        """The car's materials at this time: what hides the steel disappears step by step, when it is the steel that one wants to see. In the end
+        a ghost mirrors nothing: of the few rays that meet it, each that found a lamp there would leave a white speck."""
+        left = 1 - float(np.clip((t - FADE[0]) / (FADE[1] - FADE[0]), 0, 1))
+        cover = GHOST + (1 - GHOST) * left
+        fading = lambda m: m | {"cover": cover, "coat": left * m["coat"], "ior": 1 + left * (m["ior"] - 1)}
+        return [fading(m) if number in self.ghosts else m for number, m in enumerate(self.materials)]
 
     def _moved(self, t: float) -> dict[str, np.ndarray]:
         opens, places, closes = self.course.nodes(t + self.exposure_s * np.array([-0.5, 0.0, 0.5]))
@@ -123,6 +137,17 @@ def _faces(structure: Structure) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     shell[len(structure.shells) :] = -1
     once = np.sort(np.unique(np.sort(faces, 1), axis=0, return_index=True)[1])
     return faces[once], part[once], shell[once]
+
+
+def _between(structure: Structure, impact: Impact, camera: Camera) -> np.ndarray:
+    """(P,) bool: the parts that hide the cabin from a camera beside the car."""
+    side = geom.transform(geom.invert(impact.T_world_car), camera.T()[None, :3, 3])[0, 1]
+    faces, part = structure.faces()
+    beside = np.bincount(
+        part, structure.nodes[faces].mean(1)[:, 1], len(structure.parts)
+    )  # m to the left, times its faces
+    named = [re.fullmatch(BETWEEN, its.name, re.IGNORECASE) is not None for its in structure.parts]
+    return np.array(named) & (beside * side > 0)
 
 
 def _painted(

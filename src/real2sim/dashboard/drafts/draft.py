@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import names
-from . import recipes, says, takes
+from . import price as prices
+from . import questions, recipes, says, takes
 from .answers import Answers
 
 Found = dict[str, Any]
@@ -26,6 +27,7 @@ CHECKED_BY = {  # which check a refusal of the film belongs to
 ASKS_FOR_A_PART = {"too_long"}  # refusals after which somebody can go on with a part of the same film
 KNOWN_AT = {"reading": 1, "looking": 4, "over": 5}  # so many checks are done when the first look is there
 EXAMPLE = {"en": "Example", "ko": "예제"}
+SHORT = 24  # letters of a file's name behind what is in the video
 LEAST_CHOICE_S = 3.0  # of a shorter film there is no part to choose
 
 
@@ -40,7 +42,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         "film": _film(folder, found),
         "checks": _checks(found),
         "refused": None,
-        **{key: [] for key in ("things", "aside", "questions", "obstacles")},
+        **{key: [] for key in ("things", "aside", "questions", "obstacles", "better")},
         "open": None,
         "price": None,
     }
@@ -50,22 +52,26 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         return its | {"state": "refused", "refused": _refused(found)}
     answers = Answers(found, said)
     if answers.refused:
-        return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
-    _, obstacles = takes.choose(answers.scene())
-    asks = answers.chain.asks
-    ready = answers.open() is None and not obstacles
+        return its | {"state": "refused", "refused": _refused(found, answers) | {"may_go_on": True}}
+    if not set(said) - {"part"} and (why := takes.hopeless(answers.seeming)):
+        meant = [_thing(folder, answers, thing) for thing in answers.things if thing["id"] in why["things"]]
+        return its | {"state": "refused", "refused": why | {"detail": "", "may_go_on": True}, "things": meant}
+    chain, obstacles = takes.choose(answers.scene)
+    asked = questions.asked(answers)
+    still_open = questions.first_open(asked, obstacles)
+    ready = still_open is None and not obstacles
     return its | {
-        "title": answers.title() or its["title"],
+        "title": named(about, answers.title()),
         "state": "ready" if ready else "open",
         "things": [_thing(folder, answers, thing) for thing in answers.things],
         "aside": [_piece(folder, piece) for piece in answers.aside],
-        "questions": answers.questions(),
-        "open": answers.open(),
+        "questions": asked,
+        "open": still_open,
         "obstacles": obstacles,
-        "line": said.get("line"),
+        "better": takes.better(chain, answers.scene),
         "when": answers.when,
-        "ground": {"wall": found["ground"]["wall"] if "wall" in asks else None},
-        "several": answers.chain.several,
+        "ground": {"wall": found["ground"]["wall"] if "wall" in chain.asks else None},
+        "several": chain.several,
         "price": _price(folder, answers, its, ready),
     }
 
@@ -73,7 +79,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
 def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
     """What the run would cost, without the steps that an earlier one has done with the same answers."""
     chain, found = recipes.base(answers, its["example"]), answers.found
-    asked = chain, folder / found["clip"], recipes.length(found)
+    asked = chain, folder / found["clip"], recipes.length(answers)
     whole = left = recipes.price(*asked)
     kept: frozenset[str] = frozenset()
     if ready and its["job"]:
@@ -82,15 +88,22 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
         left = recipes.price(*asked, kept)
     return {
         "usd": round(left.usd, 2),
-        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.limits else 0.0,
+        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.runtimes else 0.0,
         "minutes": round(left.seconds / 60, 1),
         "kept": len(kept),
+        "first": prices.FIRST,
     }
 
 
-def named(about: Found) -> says.Say:
-    """What a draft is called before anybody has said what is in it: as its file."""
-    return {"en": about["name"], "ko": about["name"]} if about["name"] else EXAMPLE
+def named(about: Found, shows: says.Say | None = None) -> says.Say:
+    """What a draft is called: as its file, and before that what is in it as soon as somebody has said so. Many a video shows six wooden blocks, and so
+    does the example."""
+    number = f" {about['number']}" if about.get("number", 1) > 1 else ""
+    if about["name"] is None:
+        return {way: f"{word}{number}" + (f": {shows[way]}" if shows else "") for way, word in EXAMPLE.items()}
+    file = f"{about['name']}{number}"
+    short = file if len(file) <= SHORT else f"{file[:SHORT].rstrip()}…"
+    return {way: f"{shows[way]} ({short})" if shows else file for way in ("en", "ko")}
 
 
 def _at(folder: Path, name: str) -> str:
@@ -153,8 +166,9 @@ def _numbers(found: Found) -> Found:
     }
 
 
-def _refused(found: Found) -> Found:
-    return says.refusal(found["refused"]["code"], found["refused"]["detail"]) | {"may_go_on": False}
+def _refused(found: Found, answers: Answers | None = None) -> Found:
+    area = "things" if answers and answers.chain.several else ""  # what to film instead hangs on the chain
+    return says.refusal(found["refused"]["code"], found["refused"]["detail"], area) | {"may_go_on": False}
 
 
 def _thing(folder: Path, answers: Answers, thing: Found) -> Found:

@@ -3,10 +3,11 @@
 // The address says which question is open, `?ask=size.purple`, so a reload and a copied link lead to the same one.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { send } from "../../api.js";
 import { go, keep, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
+import { dollars } from "../../ui/spend.js";
 import { NoAccount, useAccount } from "./account.js";
 import { FilmChecks } from "./film.js";
 import { useSteps } from "./head.js";
@@ -18,14 +19,16 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {{id: string, role: string, frame: number, box: number[], outline: [number, number][][], pieces: string[], many_colours: boolean, cut_off: boolean,
  *   comes_later: boolean, like: string | null, say: Say, called: Say, picture: string}} Thing */
 /** @typedef {{id: string, frame: number, box: number[], outline: [number, number][][], small: boolean, picture: string}} Piece */
-/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], shape?: string, quiet?: boolean, below?: Record<string, string[]>}} Question */
-/** @typedef {{code: string, say: Say, next: Say, ask: string, things: string[]}} Obstacle */
+/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], lengths?: Length[], shape?: string, quiet?: boolean, tells?: boolean, below?: Record<string, string[]>,
+ *   free?: boolean, by_hand?: boolean, usual?: {size_m: number[], like: Say | null}}} Question */
+/** @typedef {{id: string, say: Say, m: number[]}} Length something that is as large everywhere: both sides of a sheet of paper, or one length */
+/** `final`: only another video helps. @typedef {{code: string, say: Say, next: Say, ask: string, things: string[], final: boolean}} Obstacle */
 /** @typedef {{seconds: number, fps: number, size: [number, number], count: number, part: [number, number] | null, strip: string | null, first: string | null, film: string | null}} FilmFacts */
 /** @typedef {{id: string, state: "good" | "doubt" | "bad" | "waiting", say: Say, more: Say | null, notes: Say[]}} Check */
 /** @typedef {{id: string, title: Say, state: "looking" | "refused" | "open" | "ready", example: boolean, job: string | null, film: FilmFacts, checks: Check[],
- *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
- *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number}, several: boolean,
- *   line: {from: [number, number], to: [number, number], length_m: number} | null}} Draft */
+ *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean, final?: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
+ *   obstacles: Obstacle[], better: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number, first: {usd: number, minutes: number}}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number | null}, several: boolean}} Draft
+ * `better` stands in the way of nothing */
 /** @typedef {(answer: Record<string, any>) => Promise<Draft | null>} Tell */
 
 const LOOK_S = 0.4;
@@ -84,7 +87,9 @@ function Arriving({ its, tell }) {
   const { film, refused } = its;
   return html`
     <div class="stage make-stage">
-      ${refused && film.film
+      ${refused && its.things.length > 0
+        ? html`<${Meant} its=${its} />`
+        : refused && film.film
         ? html`<${Played} its=${its} />`
         : film.first && film.size
           ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />`
@@ -99,7 +104,7 @@ function Arriving({ its, tell }) {
         <//>
         <div class="acts">
           <${Button} kind="main" to="/new">${t("make.another_video")}<//>
-          ${refused.may_go_on && html`<${Button} onPress=${() => tell({ go_on: true })}>${t("make.film_is_right")}<//>`}
+          ${refused.may_go_on && html`<${Button} onPress=${() => tell({ go_on: true })}>${t(refused.final ? "make.not_right" : "make.film_is_right")}<//>`}
         </div>
         ${refused.detail && html`<details class="make-exact"><summary>${t("make.exactly")}</summary><p lang="en">${refused.detail}</p></details>`}
       `}
@@ -107,30 +112,43 @@ function Arriving({ its, tell }) {
   `;
 }
 
+/** The things because of which it cannot be used, in the picture that shows them. @param {{its: Draft}} props */
+function Meant({ its }) {
+  const { frame } = its.things[0];
+  const marks = its.things.filter((thing) => thing.frame === frame);
+  return html`<${Picture} src=${its.film.first?.replace("frame-0", `frame-${frame}`)} size=${its.film.size} says=${t("make.first_picture")} marks=${marks} />`;
+}
+
 /** The video itself, to see what was said about it. @param {{its: Draft}} props */
 const Played = ({ its }) => html`<video class="make-played" src=${its.film.film} poster=${its.film.first} controls muted loop playsinline preload="metadata" aria-label=${t("common.video")}></video>`;
 
 /** One question at a time, the video beside it. @param {{its: Draft, at: string, tell: Tell, wrong: Trouble | null}} props */
 function Asking({ its, at, tell, wrong }) {
-  const [mode, setMode] = useState(/** @type {any} */ (null)); // what the open question does on the stage: things chosen, a box or a line being drawn
+  const [kept, keepMode] = useState({ of: at, mode: /** @type {any} */ (null) });
+  const mode = kept.of === at ? kept.mode : null; // what the open question does on the stage: things chosen, a box or a line being drawn
+  const here = useRef(at);
+  here.current = at;
+  /** It goes with its question, and one that has been left has no say any more. @param {any} mode */
+  const setMode = (mode) => here.current === at && keepMode({ of: at, mode });
   const list = useRef(/** @type {any} */ (null));
   const question = its.questions.find((one) => one.id === at) ?? null;
 
   /** @param {string} to */
   const goTo = (to) => keep({ ask: to });
-  /** The next open question behind this one, else the first open one, else the end. @param {Draft} now */
+  /** The next open question behind this one, else the first open one, else the end. An answer that stands in the way keeps its question open, and
+   * where only another video helps nobody is asked anything else. @param {Draft} now */
   const onward = (now) => {
+    if (now.open === at) return open(list.current); // it says why
     const from = now.questions.findIndex((one) => one.id === at);
-    const next = now.questions.slice(from + 1).find((one) => !one.answered) ?? now.questions.find((one) => !one.answered);
-    goTo(next?.id ?? MAKE);
+    const next = isOver(now) ? null : now.questions.slice(from + 1).find((one) => !one.answered);
+    goTo(next?.id ?? now.open ?? MAKE);
   };
   const first = useRef(true);
   const drawing = Boolean(mode?.drawing);
-  useEffect(() => {
-    if (!first.current) open(list.current);
+  useLayoutEffect(() => {
+    if (!first.current) open(list.current); // with the first picture: later it would take the focus from a field that somebody types in already
     first.current = false;
   }, [at, drawing]);
-  useEffect(() => () => setMode(null), [at]);
 
   const Open = question && kindOf(question).View;
   return html`
@@ -138,7 +156,7 @@ function Asking({ its, at, tell, wrong }) {
     <aside class="scene-beside make-beside" ref=${list}>
       ${at === VIDEO ? html`<${FilmChecks} its=${its} tell=${tell} onDone=${() => goTo(its.open ?? MAKE)} />` : html`<${Answered} said=${its.checks[0].more} title=${t("common.video")} icon="down" onOpen=${() => goTo(VIDEO)} />`}
       <ol class="make-questions">
-        ${its.questions.filter((one) => !one.quiet || one.id === at).map((one) => html`
+        ${its.questions.filter((one) => one.id === at || (one.answered ? !one.quiet : !isOver(its) || one.id === its.open)).map((one) => html`
           <li key=${one.id}>
             ${one.id === at
               ? html`<section class="make-open" tabindex="-1" data-open aria-label=${kindOf(one).title(one)}>
@@ -162,6 +180,9 @@ function open(list) {
   card?.focus({ preventScroll: true });
   card?.scrollIntoView({ block: matchMedia("(width < 900px)").matches ? "start" : "nearest" });
 }
+
+/** Whether something is in the way that only another video helps against. @param {Draft} its */
+const isOver = (its) => its.obstacles.some((one) => one.final);
 
 /** @param {Question} question */
 const kindOf = (question) => QUESTIONS[question.id.split(".")[0]];
@@ -208,11 +229,20 @@ function MakeIt({ its, goTo, wrong }) {
           <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t("make.change")}<//>
         <//>
       `)}
+      ${!obstacles.length && its.better.map((one) => html`
+        <${Note} key=${one.code}>
+          <p>${say(one.say)}</p>
+          <p>${say(one.next)}</p>
+          <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t(one.ask === "ruler" ? "make.point_at_it" : "make.change")}<//>
+        <//>
+      `)}
       ${missing.length > 0 && html`<p>${t("make.missing", { what: missing.map((one) => kindOf(one).title(one)).join(", ") })}</p>`}
-      ${!obstacles.length && !missing.length && html`<p>${t(its.example ? "make.example_free" : "make.what_happens")}</p>`}
+      ${!obstacles.length && !missing.length && html`<p>${t(its.example ? "make.example_free" : "make.what_happens")} ${!its.example && account && t("make.on_account")}</p>`}
       ${poor && html`<${NoAccount} />`}
-      <${Spend} say=${t("make.start")} usd=${price.usd} most=${price.at_most_usd} minutes=${price.minutes} busy=${busy} off=${its.state !== "ready" || poor} onStart=${start} />
-      ${price.usd > 0 && html`<p><small>${t(price.kept ? "make.goes_on" : "make.stops_early")}</small></p>`}
+      ${!obstacles.length && html`
+        <${Spend} say=${t("make.start")} usd=${price.usd} most=${price.at_most_usd} minutes=${price.minutes} busy=${busy} off=${its.state !== "ready" || poor} onStart=${start} />
+        ${price.usd > 0 && html`<p><small>${price.kept ? t("make.goes_on") : `${t("make.stops_early")} ${t("make.first_time", { usd: dollars(price.first.usd), n: price.first.minutes })}`}</small></p>`}
+      `}
       ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
     </section>
   `;

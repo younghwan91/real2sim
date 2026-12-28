@@ -3,6 +3,7 @@ as it would be but the renting."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import time
@@ -14,11 +15,10 @@ import pytest
 from made_up_run import SCENE, with_own
 from starlette.testclient import TestClient
 
-from real2sim.core import discover
+from real2sim.core import discover, remote
 from real2sim.core.recipe import load
 from real2sim.core.store import step_key
 from real2sim.dashboard import jobs, kept, tries
-from real2sim.dashboard.drafts import price
 from real2sim.dashboard.tries import away
 
 ASK = {"scene": SCENE, "vary": {"name": "/pairs/block__support:friction", "low": 0.1, "high": 0.5, "count": 2}}
@@ -117,7 +117,8 @@ def test_a_range_is_one_run_of_the_pipeline_under_the_price_that_was_agreed_to(f
     assert made.status_code == 201, made.text
     [job], [recipe] = rented().glob("tries-*"), rented().parent.glob("tries-*.toml")
     assert json.loads((job / "job.json").read_text())["at_most_usd"] == most
-    longest = [price.rented(step.runtime, 1e9).at_most_usd for step in load(recipe).steps.values()]
+    rented_ones = [dataclasses.asdict(step.runtime) for step in load(recipe).steps.values()]
+    longest = [remote.at_most(its, its, its["timeout_s"]) for its in rented_ones]
     assert len(longest) == 2 and sum(longest) <= most + 1e-9  # however long its computers work
     assert [card["id"] for card in far.get("/api/scenes").json()] == [SCENE]  # it is no scene on its way
     path, states = f"/api/tries/sweep/{made.json()['id']}", set()

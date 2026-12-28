@@ -179,13 +179,17 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
     return answer(pictures, began)
 
 
-def answer(pictures: list[dict[str, Any]], began: float, about: str = "") -> dict[str, Any]:
-    """What one call hands back. `about`: what whoever sees the film has to know."""
+def answer(
+    pictures: list[dict[str, Any]], began: float, course: Course | None = None, ride: Course | None = None
+) -> dict[str, Any]:
+    """What one call hands back. Whoever sees the film has to know who computed the `course` in it, and the `ride`."""
     from .layers import studio
 
     blender = studio().blender.about
+    about = [course.origin] if course and course.origin else []
+    about += [f"the riders: {ride.origin}"] if ride and ride.origin else []
     return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": blender["device"],
-            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": [about] if about else []}  # fmt: skip
+            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": about}  # fmt: skip
 
 
 def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
@@ -250,25 +254,37 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     for n in numbers:
         now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
-    return answer(pictures, began, course.origin)
+    return answer(pictures, began, course, ride)
 
 
 @module(
     "render.plain",
-    inputs={"structure": Structure, "course": Course, "impact": Impact, "camera": Camera},
+    inputs={
+        "structure": Structure,
+        "course": Course,
+        "impact": Impact,
+        "camera": Camera,
+        "riders": Skin,  # who sits in the car,
+        "ride": Course,  # their way through the crash,
+        "appearance": Appearance,  # and what they look like; nothing else of it is used
+    },
     outputs={"frames": Frames},
+    optional=("riders", "ride", "appearance"),
     params={
         "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
-        "dress": "car",  # strain: every sheet has the colour of its plastic strain, and the outer panels are ghosts
+        "dress": "car",  # strain: every sheet has the colour of its plastic strain, and what hides the cabin fades
         "exposure_s": 0.0,  # how long the shutter is open
         "samples": 16,  # rays per pixel
     },
     runtime=Runtime(where="modal", cpu=1, timeout_s=1800),
     items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=12, timeout_s=900),
+    uses=("car.look",),
 )
 def plain_frames(job: Job) -> None:
     """The film of a crash within minutes, for whoever wants to see what an engine computed. No pixel of it is real."""
+    if len({name in job.inputs for name in ("riders", "ride", "appearance")}) > 1:
+        raise ValueError("riders are drawn on their ride, as they look: render.plain takes all three or none")
     camera = job.load("camera")
     numbers = computed(job, camera)
     done = job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
@@ -276,11 +292,12 @@ def plain_frames(job: Job) -> None:
 
 
 def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
+    from ..car.look import Worn
     from .plain import Plain
 
     began = time.perf_counter()
-    structure, course, impact, camera = (job.load(name) for name in ("structure", "course", "impact", "camera"))
+    structure, course, impact, camera, riders, ride, look = (job.load(name) for name in job.module.inputs)
     want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
-    scene = Plain(structure, course, impact, camera, **want)
+    scene = Plain(structure, course, impact, camera, riders=Worn(riders, ride) if riders else None, look=look, **want)
     pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
-    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course.origin)
+    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course, ride)

@@ -72,6 +72,10 @@ def test_a_chain_that_takes_a_scene_gets_it(monkeypatch: pytest.MonkeyPatch) -> 
     assert takes.choose(dataclasses.replace(GOOD, things=[*BLOCKS, BALL])) == (takes.THINGS, [])
     unsaid = dataclasses.replace(GOOD, still=(0, 0), rest=None)  # when it happens tells nothing about which one to take
     assert takes.choose(unsaid)[0] is takes.RIGID and len(takes.choose(unsaid)[1]) == 2
+    assert takes.choose(dataclasses.replace(GOOD, rest=None)) == (
+        takes.THINGS,
+        [],
+    )  # which is content with the beginning
     late = dataclasses.replace(BALL, comes_later=True, begins=30)
     mixed = dataclasses.replace(
         GOOD, things=[*BLOCKS, late, Thing("speck", "dynamic", "box", share=0.02), Thing("car", "dynamic", "other")]

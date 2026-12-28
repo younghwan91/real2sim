@@ -5,10 +5,11 @@ import { get } from "../../api.js";
 import { bring } from "../../stage/bring.js";
 import { Grab } from "../../stage/grab.js";
 import { Live } from "../../stage/live.js";
-import { NOTHING, withEngine } from "../../stage/model.js";
+import { bodies, NOTHING, withEngine } from "../../stage/model.js";
 import { Orbit } from "../../stage/orbit.js";
 import { Pace } from "../../stage/pace.js";
 import { Scene3D } from "../../stage/scene3d.js";
+import { places } from "../../stage/stand.js";
 
 const LIBRARY = import.meta.resolve("@mujoco/mujoco");
 const LEANS = 0.35; // sine of the angle from which on a thing can be stood up again
@@ -28,6 +29,7 @@ export const both = signal(/** @type {Both | null} */ (null)); // while they are
 export const which = signal(/** @type {"live" | "exact"} */ ("live"));
 /** m between the end of the scene as today's engine computes it, here as well, and the run that the film in Compare was drawn from. */
 export const drift = signal(/** @type {number | null} */ (null));
+export const pace = signal(/** @type {number | null} */ (null)); // s that one exact run takes here
 
 /** @param {Changes} before @param {string} id @param {import("../../stage/model.js").Change} its */
 export const withThing = (before, id, its) => ({ ...before, things: { ...before.things, [id]: { ...before.things[id], ...its } } });
@@ -44,6 +46,10 @@ export async function begin(stage, grips, address, film, over) {
   const close = () => ends.forEach((end) => end());
   if (over.aborted) return close();
   over.addEventListener("abort", close);
+  live.places = (changes) => {
+    const fresh = new Set(changes.added.map(({ id }) => id).filter((id) => !live.now?.ids.includes(id)));
+    return Object.fromEntries(bodies(world, changes).filter(({ id }) => fresh.has(id)).map((thing) => [thing.id, places(thing, thing.pos, thing.quat, picture.ground)]));
+  };
   await live.ready;
   const before = sessionStorage.getItem(`move ${address}`);
   if (before) await live.ask("resume", JSON.parse(before)).catch(() => live.ask("begin", NOTHING)); // it was kept by an older page
@@ -105,10 +111,11 @@ export async function begin(stage, grips, address, film, over) {
 
 /** Asks for `drift` until the server has computed the scene once. @param {string} scene @param {AbortSignal} over */
 export async function compare(scene, over) {
-  drift.value = null;
+  drift.value = pace.value = null;
   while (!over.aborted) {
-    const { original, drift: far } = await get(`tries?scene=${encodeURIComponent(scene)}`);
+    const { original, drift: far, pace: seconds } = await get(`tries?scene=${encodeURIComponent(scene)}`);
     if (over.aborted) return;
+    pace.value = seconds;
     if (original.state !== "waiting" && original.state !== "running") return void (drift.value = far);
     await new Promise((done) => setTimeout(done, AGAIN_MS));
   }
