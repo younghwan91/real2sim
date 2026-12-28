@@ -25,6 +25,8 @@ LOCALES = {"en": "en-US", "ko": "ko-KR"}
 READS, READS_LARGE = 4.5, 3.0  # contrast
 NOT_OURS = (
     "ERR_NETWORK_CHANGED",  # a network of this computer came or went, and Chromium dropped what it was loading; the page loads it again
+    "Refused to apply a stylesheet",  # WebKit, about the one with which Playwright stands the page still for a picture
+    "ResizeObserver loop completed",  # WebKit says so when what an observer changes comes into the next picture
     "error loading dynamically imported module",  # Firefox, when a page is left before it was there; Chromium would tell a real one
 )
 SWIPE_STEPS = 10

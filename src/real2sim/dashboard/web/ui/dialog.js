@@ -11,9 +11,13 @@ export function Dialog({ title, full = false, onClose, actions, children }) {
   const box = useRef(/** @type {any} */ (null));
   useLayer(true, onClose);
   useEffect(() => {
+    const dialog = box.current;
     const before = /** @type {HTMLElement | null} */ (document.activeElement);
-    box.current.showModal();
-    return () => before?.focus();
+    dialog.showModal();
+    return () => {
+      dialog.close(); // as long as it is open, nothing beside it can have the focus
+      before?.focus();
+    };
   }, []);
   /** @param {Event} event */
   const cancel = (event) => {
