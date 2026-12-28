@@ -59,7 +59,8 @@ def test_a_box_in_which_nothing_stands_out_is_taken_as_it_is(film: np.ndarray) -
     assert found.sum() == 80 * 80 and found[100:180, 400:480].all()
 
 
-BOXES = {"a": [100, 100, 140, 260], "b": [180, 104, 222, 262], "c": [260, 96, 296, 250], "book": [400, 200, 600, 260]}
+# three blocks, the last one turned so that it shows two of its sides, and a book
+BOXES = {"a": [100, 100, 140, 260], "b": [180, 104, 222, 262], "c": [260, 96, 330, 250], "book": [400, 200, 600, 260]}
 
 
 def test_what_looks_alike_is_taken_for_one_kind() -> None:

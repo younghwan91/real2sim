@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .. import names
 from . import recipes, says, takes
 from .answers import Answers
 
@@ -48,7 +49,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
     _, obstacles = takes.choose(answers.scene())
-    price = recipes.price(recipes.base(answers, its["example"]), folder / found["clip"], found["count"])
+    price = recipes.price(recipes.base(answers, its["example"]), folder / found["clip"], recipes.length(found))
     ready = answers.open() is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],
@@ -76,6 +77,7 @@ def named(about: Found) -> says.Say:
 
 def _film(folder: Path, found: Found) -> Found:
     at = f"/api/drafts/{folder.name}"
+    first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),
@@ -83,7 +85,7 @@ def _film(folder: Path, found: Found) -> Found:
         "count": found.get("count"),
         "part": found.get("part"),
         "strip": f"{at}/strip.jpg" if found.get("strip") else None,
-        "first": f"{at}/frame-0.jpg" if (folder / "frame-0.jpg").exists() else None,
+        "first": first and f"{at}/{first}",
         "film": f"{at}/film.mp4" if found.get("preview") else None,
     }
 
@@ -144,7 +146,8 @@ def _thing(folder: Path, answers: Answers, thing: Found) -> Found:
             "comes_later",
         )
     }
-    return its | {"say": answers.label(thing["id"]), "picture": _picture(folder, thing)}
+    called = names.thing(thing["colour"])  # before anybody has said what it is
+    return its | {"say": answers.label(thing["id"]), "called": called, "picture": _picture(folder, thing)}
 
 
 def _piece(folder: Path, piece: Found) -> Found:

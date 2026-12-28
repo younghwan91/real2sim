@@ -121,7 +121,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": _title(folder, card["recipe"])}
+    return card and card | {"title": title(folder, card["recipe"])}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -172,7 +172,7 @@ def _job_card(folder: Path, state: str) -> Record:
     job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
     return {
         "id": folder.name,
-        "title": _title(folder, job["recipe"]),
+        "title": title(folder, job["recipe"]),
         "recipe": job["recipe"],
         "kind": "rigid",
         "state": state,
@@ -214,7 +214,7 @@ def _went_wrong(folder: Path) -> bool:
     return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
 
 
-def _title(folder: Path, recipe: str) -> dict[str, str]:
+def title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
     return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
 

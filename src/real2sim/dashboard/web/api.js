@@ -43,7 +43,7 @@ async function ask(path, how = {}) {
 /** @param {string} path */
 export const get = (path) => ask(path);
 
-/** @param {string} path @param {object} [body] @param {"POST" | "PUT"} [method] */
+/** @param {string} path @param {object} [body] @param {"POST" | "PUT" | "DELETE"} [method] */
 export const send = (path, body = {}, method = "POST") =>
   ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } });
 
