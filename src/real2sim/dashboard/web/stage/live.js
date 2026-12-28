@@ -7,7 +7,7 @@ import { NOTHING } from "./model.js";
 const LONGEST = 1 / 15; // s; after a longer wait the scene goes on slower instead of jumping
 const EVEN = [1 / 60, 1 / 120, 1 / 90, 1 / 75, 1 / 144]; // s; a wait near one of these is one of these: the browser's clock trembles, screens do not
 
-/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, over: boolean, moves: boolean, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
+/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, over: boolean, moves: boolean, held: string | null, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
 /** @typedef {import("./model.js").Changes} Changes */
 /** @typedef {import("../ui/transport.js").Player} Player */
 
@@ -27,9 +27,13 @@ export class Live {
     this.touched = signal(false); // it is no longer the scene of the film
     this.changes = signal(NOTHING);
     this.undoable = signal(0);
+    this.rested = signal(0); // how often everything has come to rest
+    this.later = signal(/** @type {Changes | null} */ (null)); // what was changed after the time that one has gone back to
+    this.acts = 0; // how often somebody has changed something
+    this.places = /** @type {(changes: Changes) => Record<string, number[][]>} */ (() => ({})); // for `Engine.change`
     this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
     this.moves = false; // whether there is anything to compute
-    this.over = false; // the clock has run and everything has come to rest
+    this.over = false; // nothing more comes from here on
     this.now = /** @type {Now | null} */ (null);
     this.last = 0;
     this.busy = false;
@@ -53,6 +57,7 @@ export class Live {
   hear(now) {
     this.now = now;
     this.at.value = Math.min(this.seconds, now.seconds);
+    if (this.moves && !now.moves) this.rested.value++;
     this.moves = now.moves;
     this.over = now.over;
     this.playing.value = now.plays;
@@ -82,18 +87,35 @@ export class Live {
     this.ask("advance", (Math.min(even(passed), LONGEST) * this.speed.peek()) / (this.aim ? 1 : this.slower)).finally(() => (this.busy = false));
   }
 
-  /** At the end it begins anew, as a film does. */
-  play = () => {
-    if (this.over) this.seek(0);
+  /** At the end it begins anew, as a film does, with all that was changed on the way: what somebody has just put in does not go again. */
+  play = async () => {
+    if (this.over) {
+      const changed = this.changes.peek();
+      await this.seek(0);
+      if (this.later.peek()) await this.change(() => changed);
+    }
     this.ask("play");
   };
+  /** After the thumb has been let go: the end stays the end. */
+  goOn = () => void this.ask("play");
   pause = () => void this.ask("pause");
-  /** @param {number} seconds */
-  seek = (seconds) => void this.ask("seek", seconds);
+  /** Before a change it is not there, and on the way back to it it comes again; who plays from there goes on without it. @param {number} seconds */
+  seek = async (seconds) => {
+    const [acts, changed] = [this.acts, this.later.peek() ?? this.changes.peek()];
+    await this.ask("seek", seconds);
+    if (acts === this.acts) this.later.value = JSON.stringify(changed) === JSON.stringify(this.now?.changes) ? null : changed;
+  };
+
+  /** What comes now is no longer before anything. */
+  act() {
+    this.acts++;
+    this.later.value = null;
+  }
 
   /** @param {(before: Changes) => Changes} how @param {boolean} [remembered] whether undo comes back to before it */
   change(how, remembered = true) {
-    if (remembered && this.wanted) this.ask("change", this.wanted);
+    this.act();
+    if (remembered && this.wanted) this.ask("change", this.wanted, this.places(this.wanted));
     if (remembered) this.ask("remember");
     this.changes.value = this.wanted = how(this.changes.peek());
     this.changing ??= this.settle();
@@ -104,22 +126,32 @@ export class Live {
   async settle() {
     for (let sent = null; sent !== this.wanted; ) {
       sent = this.wanted;
-      await this.ask("change", sent);
+      await this.ask("change", sent, this.places(/** @type {Changes} */ (sent)));
     }
     this.wanted = this.changing = null;
   }
 
   /** The scene of the film, without any change. */
   asFilmed() {
+    this.act();
     this.ask("remember");
     return this.ask("begin", NOTHING);
   }
 
-  undo = () => this.ask("undo");
+  undo = () => {
+    this.act();
+    return this.ask("undo");
+  };
 
-  /** Let go of what is held; time goes on. @param {number[]} speed m/s with which it flies on */
+  /** Let go of what is held; time goes on. What was taken and let go between two pictures was held all the same.
+   * @param {number[]} speed m/s with which it flies on */
   letGo(speed) {
+    const { aim } = this;
     this.aim = null;
+    if (aim && this.now?.held !== aim.id) {
+      this.ask("hold", aim.id, aim.pos, aim.quat);
+      this.ask("advance", LONGEST); // so long the hand needs to bring it there
+    }
     return this.ask("release", speed);
   }
 

@@ -1,0 +1,31 @@
+# The page on which anybody changes the crash, with the computed one of crash.toml. As long as that is the only one, the page shows it from all
+# sides and beside the film, and its sliders for the crash stand still.
+#
+#     r2s run crash-page --until page
+#     python -m real2sim.crash.lab runs/crash-page-<time>/artifacts/page.page/page
+#
+# Every further crash of `plan` brings three steps: `crash.lab.impact` with its name, the engine, and a digest that `library` takes as run02 and so on.
+# So does the same crash with the car's model read in another way: nothing is learned from it, and the computed numbers get their width from it.
+
+extends = "crash.toml"
+
+[steps.plan] # here only for the real tests of this car, which the page shows
+use = "crash.lab.plan"
+inputs = { structure = "car" }
+
+[steps.digest]
+use = "crash.lab.digest"
+inputs = { structure = "car", course = "engine", impact = "camera" }
+
+[steps.library]
+use = "crash.lab.reduce"
+inputs = { structure = "car", run01 = "digest" }
+params = { names = { run01 = "film" } }
+
+[steps.page]
+use = "crash.lab.export"
+inputs = { structure = "car", library = "library", plan = "plan", clip = "film", camera = "camera", impact = "camera" }
+params = { sprayed = "$sprayed", left_out = "$left_out", credit = ["Film: NHTSA test 5677, public domain.", "Car model: CCSA, George Mason University, for FHWA."] }
+
+[results]
+page = "page"

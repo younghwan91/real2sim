@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import made_up_run
 import numpy as np
@@ -14,7 +16,7 @@ from made_up_run import SCENE
 from starlette.testclient import TestClient
 
 from real2sim.contract import Frames
-from real2sim.dashboard import drafts, jobs, scenes
+from real2sim.dashboard import Trouble, about, drafts, jobs, scenes, tries
 from real2sim.synth.truth import Truth
 
 BLOCKS = ["purple", "blue", "green", "pink", "red", "yellow"]
@@ -87,7 +89,7 @@ def test_the_second_take_is_nobodys_scene(page: TestClient, another) -> None:
     }
     (folder / "run.json").write_text(json.dumps(record))
     film = page.get("/api/scenes/both-20261228T020000.000Z").json()
-    assert film["title"]["en"] == "Both"
+    assert film["recipe"] == "both"
 
 
 def test_the_motion_in_the_film_is_that_of_its_own_take(page: TestClient, another, runs: Path) -> None:
@@ -119,10 +121,9 @@ def test_a_card(page: TestClient, another) -> None:
     cards = {card["id"].partition("-")[0]: card for card in shown(page).values()}
     assert {name: card["drawn"] for name, card in cards.items()} == {"drawn": True, "offline": True, "mine": False}
     assert {name: card["known"] for name, card in cards.items()} == {"drawn": False, "offline": True, "mine": False}
-    assert (
-        cards["offline"]["title"] == {"en": "Drawn domino", "ko": "그려서 만든 도미노"}
-        and cards["mine"]["title"]["en"] == "Mine"
-    )
+    assert cards["offline"]["title"] == {"en": "Drawn domino", "ko": "그려서 만든 도미노"} and cards["mine"]["title"][
+        "en"
+    ].startswith("Trial")
     for key in ("preview", "still"):
         assert page.get(cards["offline"][key]).status_code == 200
 
@@ -139,6 +140,19 @@ def begun(runs: Path, job: str, **about: str | None) -> Path:
     }
     (folder / "job.json").write_text(json.dumps(its | about))
     return folder
+
+
+def test_a_trial_of_the_project_says_when_it_was(page: TestClient, another, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its recipe has a name that says something only to whoever wrote it, and one trial looks like the other."""
+    monkeypatch.setenv("TZ", "Asia/Seoul")
+    time.tzset()
+    trial = another("second-far-20261228T160500.000Z")
+    assert shown(page)[trial.name]["title"] == {
+        "en": "Trial \u201csecond far\u201d, 29 December, 01:05",
+        "ko": "시험 \u2018second far\u2019, 12월 29일 01:05",
+    }
+    monkeypatch.undo()
+    time.tzset()
 
 
 def test_what_is_being_made_is_a_card_too(page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,6 +205,7 @@ def test_one_card_that_breaks_is_not_the_whole_list(
 ) -> None:
     """The name of a scene is read from the draft it was made of, and somebody may be changing that right now."""
     mine = another("mine-20261228T030000.000Z", source="clip")
+    begun(runs, mine.name)
 
     def title(name: str) -> None:
         if name == mine.name:
@@ -203,7 +218,10 @@ def test_one_card_that_breaks_is_not_the_whole_list(
     assert list(shown(page)) == [SCENE]
 
 
-def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scene_can_be_called_otherwise_at_any_time(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    begun(runs, SCENE)
     assert shown(page)[SCENE]["title"]["en"] == "Drawn"
     monkeypatch.setattr(drafts, "title", lambda _: {"en": "My cat", "ko": "My cat"})
     assert shown(page)[SCENE]["title"]["en"] == page.get(f"/api/scenes/{SCENE}").json()["title"]["en"] == "My cat"
@@ -214,11 +232,32 @@ def test_what_somebody_stopped_or_forgot_did_not_fail(
 ) -> None:
     (begun(runs, "one-20261228T050000.000Z") / "stopped.json").write_text('{"why": "person"}')
     begun(runs, "two-20261228T050000.000Z", draft="two")
-    monkeypatch.setattr(drafts, "title", lambda _: None)
-    assert list(shown(page)) == [SCENE]
+    monkeypatch.setattr(drafts, "title", lambda _: {"en": "Two", "ko": "둘"})
+    assert list(shown(page)) == [SCENE], "a draft whose run came to nothing says so itself, where one can go on with it"
 
 
 # --- what a scene says -----------------------------------------------------------------------------
+
+
+def test_compare_says_the_same_numbers_as_try_out(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One said 2.44 mm and the other 2.64 of the same scene: the engine had changed after its film was drawn."""
+    before = page.get(f"/api/scenes/{SCENE}").json()
+    shown = {fact["id"]: fact for fact in before["facts"]}
+    today = {"facts": [shown["fall"] | {"value": 5}], "far": {"way": 0.00264, "rest": None}, "drift": 0.0032}
+    monkeypatch.setattr(tries, "own", lambda *_: today)
+    after = page.get(f"/api/scenes/{SCENE}").json()
+    now = {fact["id"]: fact["value"] for fact in after["facts"]}
+    assert (now["fall"], now["way"], now["rest"]) == (5, 0.00264, shown["rest"]["value"])
+    assert after["moments"] == before["moments"], "the line of time is that of the film one sees"
+    assert (before["drift"], after["drift"]) == (None, 0.0032), "and the page says that both are not the same run"
+
+    def cannot(*_: object) -> None:
+        raise Trouble(409, "not_repeatable", "", "")
+
+    monkeypatch.setattr(tries, "own", cannot)
+    assert page.get(f"/api/scenes/{SCENE}").json() == before
 
 
 def test_the_things_have_names_and_weights(page: TestClient) -> None:
@@ -233,6 +272,20 @@ def test_the_moments_are_those_of_the_simulation(page: TestClient) -> None:
     assert [moment["id"] for moment in moments] == ["touches", "first_falls", "last_falls", "rests"]
     assert [moment["t"] for moment in moments] == sorted(moment["t"] for moment in moments)
     assert moments[0]["t"] == pytest.approx(0.30, abs=0.03) and set(moments[0]["say"]) == {"en", "ko"}
+
+
+def test_a_moment_that_the_video_shows_is_that_of_the_video() -> None:
+    """The line of time said 4.10 for "all are at rest", beside "4.2 s, video 4.3 s"."""
+
+    def fact(value: float, real: float | None) -> dict[str, Any]:
+        return {"unit": "s", "value": value, "real": real, "say": {"en": "", "ko": ""}}
+
+    happens = {"touches": fact(2.91, None), "first_falls": fact(3.31, 3.3), "rests": fact(4.1, 4.3)}
+    assert {one["id"]: one["t"] for one in about._moments(happens, 0.1)} == {
+        "touches": 2.91,
+        "first_falls": 3.3,
+        "rests": 4.3,
+    }
 
 
 def test_that_something_moves_from_the_start_is_no_moment(
@@ -259,7 +312,7 @@ def test_the_numbers_are_those_that_somebody_can_vary(page: TestClient) -> None:
     numbers = {number["name"]: number for number in page.get(f"/api/scenes/{SCENE}").json()["numbers"]}
     friction = numbers["/pairs/block__support:friction"]
     assert friction["low"] < friction["value"] < friction["high"] and friction["provenance"] == "truth"
-    assert friction["say"]["ko"] == "미끄러움"
+    assert friction["say"]["ko"] == "마찰"
 
 
 def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> None:
@@ -270,6 +323,21 @@ def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> N
     (folder / "run.json").write_text(json.dumps(record))
     scene = page.get("/api/scenes/bound-20261228T020000.000Z").json()
     assert scene["terms"] == ["for research only"] and scene["credit"] == "Drawn, its truth is known"
+
+
+def test_a_drawn_film_borrows_nobody_elses_name(page: TestClient, runs: Path) -> None:
+    """Some of the project's clips name their source and have no hash yet, because nobody has fetched them. A drawn film has none either."""
+    report = (runs / SCENE / "artifacts" / "compare.report").resolve()
+    (report.parent / "step.json").write_text(json.dumps({"params": {}, "holdout": False}))
+    assert page.get(f"/api/scenes/{SCENE}").json()["credit"] is None
+
+
+def test_a_run_that_comes_from_another_computer_is_shown(page: TestClient, runs: Path) -> None:
+    """A runner packs the folder with all that it made. What the store there wrote beside every artifact stays behind."""
+    report = (runs / SCENE / "artifacts" / "compare.report").resolve()
+    (report.parent / "step.json").unlink()
+    scene = page.get(f"/api/scenes/{SCENE}")
+    assert scene.status_code == 200 and scene.json()["credit"] is None
 
 
 # --- its files -------------------------------------------------------------------------------------
@@ -300,12 +368,32 @@ def test_a_fact_that_the_renderer_counted_says_so_even_where_nobody_followed_the
     assert "engine" in facts["overlap"]["measured_by"]["en"]
 
 
+def test_a_distance_stands_beside_something_one_can_see(
+    page: TestClient, runs: Path, truth_slide_bounce: Truth
+) -> None:
+    """Nobody knows whether 1.5 mm is good. The thickness of a block is in the picture."""
+    told = page.get(f"/api/scenes/{SCENE}").json()
+    thickness = min(min(thing["size_m"]) for thing in told["things"] if thing["role"] == "dynamic")
+    block = {"say": {"en": "a block's thickness", "ko": "블록 두께"}, "value": pytest.approx(thickness)}
+    yardstick = {fact["id"]: fact["yardstick"] for fact in told["facts"]}
+    assert yardstick["way"] == yardstick["rest"] == yardstick["overlap"] == block
+    assert yardstick["fall"] is None and yardstick["rests"] is None
+    other = made_up_run.make(runs.parent, truth_slide_bounce, "bounce-20261228T020000.000Z").name
+    [ball] = {
+        json.dumps(fact["yardstick"])
+        for fact in page.get(f"/api/scenes/{other}").json()["facts"]
+        if fact["id"] in ("way", "rest", "overlap")
+    }
+    assert json.loads(ball)["say"]["en"] in ("the rubber ball's width", "the wooden box's thickness")
+
+
 def test_the_two_distances_say_what_they_leave_out(page: TestClient) -> None:
     """One camera: how far away a thing is counts in neither, and what has left the picture not in the one at the end."""
     facts = {fact["id"]: fact for fact in page.get(f"/api/scenes/{SCENE}").json()["facts"]}
     for name in ("way", "rest"):
         assert "sideways and up or down" in facts[name]["measured_by"]["en"]
         assert "옆과 위아래" in facts[name]["measured_by"]["ko"]
+    assert not any("real" in fact["say"]["en"] for fact in facts.values()), "this video was drawn"
     assert "still in the picture" in facts["rest"]["say"]["en"] and "화면에 남은" in facts["rest"]["say"]["ko"]
 
 

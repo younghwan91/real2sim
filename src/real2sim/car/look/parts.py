@@ -44,6 +44,10 @@ SMOOTH = {"paint", "window", "window_front", "window_rear", "lamp_cover", "lamp_
           "headliner", "trim_light"}  # fmt: skip
 
 
+# What does not go with the body: by material, and by name what hangs on rubbers or clips
+SWINGS = {"tyre", "rim", "brake", "suspension", "engine", "seat"}, r"(exhaust|bumperplastic).*"
+
+
 def materials(car: Structure, sprayed: list[dict] = ()) -> list[str]:
     """One material for every part, "" for what is not drawn. `sprayed`, [{color, parts}]: paint that some wear for the test, by patterns."""
     found = []
@@ -53,6 +57,13 @@ def materials(car: Structure, sprayed: list[dict] = ()) -> list[str]:
         name = next((group for group, pattern in DRAWN if re.fullmatch(pattern, word)), OF_LOOK[part.look])
         found.append(f"spray_{spray}" if spray and name else name)
     return found
+
+
+def firm(car: Structure) -> np.ndarray:
+    """(P,) bool: the parts that go with the body, so that something may be fixed to them."""
+    materials_, names = SWINGS
+    return np.array([made not in materials_ and not re.fullmatch(names, part.name.lower())
+                     for made, part in zip(materials(car), car.parts, strict=True)])  # fmt: skip
 
 
 def shown(car: Structure, names: list[str], left_out: list[str]) -> np.ndarray:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import subprocess
 import time
 import zipfile
@@ -58,9 +59,26 @@ def test_what_can_be_tried_is_said_and_how_long_it_takes_is_measured(lab: TestCl
     assert said["pace"] is None  # nothing has run yet, so nobody knows, and nobody says a number
     said = until(lab, f"tries?scene={SCENE}", lambda said: said["pace"])
     assert 0 < said["pace"] < 30 and said["original"]["state"] == "done"
-    assert 0 <= said["drift"] < 0.01  # from the run that its film was drawn from
     luck = until(lab, f"tries?scene={SCENE}", lambda said: said["luck"])["luck"]
     assert 0 < luck["way"] < 0.01 and 0 < luck["rest"] < 0.01
+
+
+def test_all_views_say_the_same_of_the_scenes_own_run(lab: TestClient, runs: Path) -> None:
+    """Compare asks for it, and Try out has it as a point among the others: one question, one number."""
+    assert tries.own(runs, SCENE) is None
+    tries.beforehand(runs, SCENE)
+    end = time.monotonic() + PATIENCE_S
+    while not (own := tries.own(runs, SCENE)):
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert not list(kept("tries", SCENE).glob("luck-*"))  # nobody waits for that yet
+    vary = {"name": ON_TABLE, "low": 0.1, "high": 0.6, "count": 2}
+    made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
+    swept = until(lab, f"tries/sweep/{made['id']}", lambda sweep: sweep["state"] == "done")
+    assert swept["own"]["far"] == {measure: own["far"][measure] for measure in ("way", "rest")}
+    assert 0 <= lab.get(f"/api/tries?scene={SCENE}").json()["drift"] < 0.01  # from the run that its film was drawn from
+    assert lab.get(f"/api/tries?scene={SCENE}").json()["original"]["id"] == swept["own"]["id"]
+    assert lab.get(f"/api/tries/{swept['own']['id']}").json()["facts"] == own["facts"]
 
 
 def test_one_try_from_the_change_to_the_facts(lab: TestClient) -> None:
@@ -104,11 +122,37 @@ def test_a_range_of_values_and_the_nearest_of_them(lab: TestClient) -> None:
     own = swept["own"]
     assert own["value"] == pytest.approx(0.251, abs=1e-3)  # the truth of this drawn scene
     assert swept["nearest"]["way"]["values"] == [own["value"]] and swept["nearest"]["way"]["kind"] == "nearest"
+    for measure, each in (("way", "ways"), ("rest", "things")):
+        near = swept["nearest"][measure]
+        best = min([*swept["tries"], own], key=lambda one: one["far"][measure])["id"]
+        off = lab.get(f"/api/tries/{best}").json()["against"]["real"][each]
+        most = max(off.values())
+        assert near["most"] is None or near["most"]["far"] == most and set(near["most"]["of"]) == {"en", "ko"}
+        assert (near["most"] is None) == (most < max(1.5 * near["far"], 1e-3))
     assert lab.post("/api/tries/sweep", json=ask).json()["id"] == made.json()["id"]
 
     rows = list(csv.reader(io.StringIO(lab.get(f"/api/{path}/numbers.csv").text)))
     assert rows[0][0] == "friction: block on the table" and len(rows) >= 6
     assert {row[0] for row in rows[1:6]} == {"0.08", "0.17", "0.251159", "0.37", "0.8"}
+
+
+def test_a_range_says_what_happens_in_it(lab: TestClient) -> None:
+    """Before it says which value is nearest to the film: somebody who takes gravity away wants to know what becomes of it. That nothing becomes of
+    it, however heavy the blocks are, is an answer as well."""
+
+    def ranged(name: str, low: float, high: float) -> dict[str, Any]:
+        vary = {"name": name, "low": low, "high": high, "count": 3}
+        made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
+        return until(lab, f"tries/sweep/{made['id']}", lambda sweep: sweep["state"] == "done" and sweep["luck"])
+
+    weak = ranged("/gravity", 1.0, 20.0)
+    light, _, strong = weak["tries"]
+    assert weak["strikes"] == light["id"] and light["off"] > 0.01
+    assert [one["en"] for one in light["tells"]] == ["Not everything comes to rest by the end."]
+    assert "earlier" in strong["tells"][0]["en"] and weak["own"]["tells"] == []
+    assert lab.get(f"/api/tries/{light['id']}").json()["tells"] == light["tells"]
+    heavy = ranged("/surfaces/block:mass_kg", 0.01, 0.05)
+    assert heavy["strikes"] is None and all(one["tells"] == [] for one in heavy["tries"])
 
 
 def test_the_scenes_own_value_within_a_range_counts_once(lab: TestClient) -> None:
@@ -163,6 +207,25 @@ def test_a_name_keeps_it_and_finds_it_again(lab: TestClient) -> None:
     lab.put(f"/api/tries/{name}", json={"name": None})
     assert lab.get(f"/api/tries?scene={SCENE}").json()["kept"] == []
     assert lab.put(f"/api/tries/{name}", json={"name": "x" * 500}).status_code == 422
+
+
+def test_what_nobody_keeps_is_forgotten_after_a_month(lab: TestClient) -> None:
+    alone, named = (start(lab, {"gravity": value}) for value in (2.0, 3.0))
+    vary = {"name": ON_TABLE, "low": 0.1, "high": 0.4, "count": 2}
+    ranges = [lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary | {"count": n}}).json() for n in (2, 3)]
+    lab.put(f"/api/tries/{named}", json={"name": "Mine"})
+    lab.put(f"/api/tries/sweep/{ranges[0]['id']}", json={"name": "My range"})
+    for name in (alone, named, *ranges[1]["tries"]):
+        finished(lab, name)
+    tries.close()
+    shelf, old = kept("tries", SCENE), time.time() - 31 * 86400
+    for path in shelf.iterdir():
+        os.utime(path, (old, old))
+    recent = start(lab, {"gravity": 4.0})  # a new desk opens, and clears the shelf before
+    left = {path.stem for path in shelf.iterdir()}
+    assert {named, recent, ranges[0]["id"], *ranges[0]["tries"]} <= left
+    assert not left & ({alone, ranges[1]["id"], *ranges[1]["tries"]} - set(ranges[0]["tries"]))
+    assert [one["name"] for one in lab.get(f"/api/tries?scene={SCENE}").json()["kept"]] == ["My range", "Mine"]
 
 
 def test_a_try_can_be_taken_along_as_a_scene_for_mujoco(lab: TestClient, tmp_path: Path) -> None:

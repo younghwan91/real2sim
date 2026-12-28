@@ -15,12 +15,16 @@ import pytest
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, Locator, Page, Route
 
 GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
 UNDO = "[aria-label=Undo]"
 CAN_UNDO = f"() => !document.querySelector('{UNDO}').ariaDisabled"
 REST_MS = 400  # a finger that stays this long holds on
+AT_THE_END = "document.querySelector('.clock b').textContent === '2.00'"
+PICTURES = (
+    "(count) => new Promise((done) => { const next = () => (count-- ? requestAnimationFrame(next) : done()); next(); })"
+)
 
 
 @pytest.fixture
@@ -100,6 +104,20 @@ def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Pag
     look.until(page, CAN_UNDO)
 
 
+def test_what_is_let_go_before_the_next_picture_was_held_all_the_same(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    page.clock.install()
+    stage = live(page)
+    page.get_by_role("button", name="Red wooden block").click()
+    stage.focus()
+    look.stop_the_clock(page)  # as if the computer were too busy to draw another picture
+    page.keyboard.press("PageUp")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="As in the video").wait_for()
+    page.get_by_role("button", name="Pause").wait_for()  # it falls
+
+
 def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
     phone.clock.install()
     stage = live(phone)
@@ -158,6 +176,129 @@ def _rest_then_down(page: Page, x: float, y: float) -> None:
     session.detach()
 
 
+def test_what_one_adds_is_in_sight_and_can_be_taken_by_its_middle(page: Page, live: Callable[[Page], Locator]) -> None:
+    """It stood behind the row, and whoever took it by the middle of its frame had a green block in the hand."""
+    live(page)
+    for kind in ("Box", "Can"):
+        page.get_by_role("button", name="Add a thing").click()
+        page.get_by_role("menuitem", name=kind).click()
+        page.get_by_role("heading", name=kind).wait_for()
+        for _ in range(
+            30
+        ):  # it falls a little, and its handles come after it with the next picture: here that may take a second
+            above, beside = (
+                page.get_by_role("button", name=name, exact=True).bounding_box() for name in ("Lift", "Turn")
+            )
+            page.get_by_role("button", name="Close").click()
+            page.mouse.click(above["x"] + above["width"] / 2, beside["y"] + beside["height"] / 2)
+            page.wait_for_timeout(200)
+            if (taken := page.locator(".panel h2").inner_text()) != "Things in the scene":
+                break
+            page.get_by_role("button", name=kind, exact=True).click()
+        assert taken == kind
+
+
+def test_what_one_adds_at_the_end_is_there_when_play_begins_anew(page: Page, live: Callable[[Page], Locator]) -> None:
+    """Everybody plays the scene once, puts something in and plays again. That begins at 0, and there the thing was gone."""
+    live(page)
+    page.get_by_role("slider", name="Time").press("End")
+    look.until(page, AT_THE_END)
+    _add_a_box(page)
+    page.get_by_role("button", name="Play", exact=True).click()  # whether it lies there already or still falls
+    look.until(page, f"!({AT_THE_END})")
+    page.get_by_role("button", name="Box", exact=True).wait_for()
+    assert not page.get_by_text("What you changed comes later").count()
+
+
+def test_who_goes_back_to_before_a_change_reads_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    rail, box = page.get_by_role("slider", name="Time"), page.get_by_role("button", name="Box", exact=True)
+    later = page.get_by_text("What you changed comes later. Playing from here leaves it out.")
+    rail.press("End")
+    _add_a_box(page)
+    rail.press("Home")
+    later.wait_for()
+    box.wait_for(state="detached")
+    rail.press("End")  # on the way back to it, it comes again
+    box.wait_for()
+    later.wait_for(state="detached")
+    rail.press("Home")
+    page.get_by_role("button", name="Change it from here on").click()
+    box.wait_for()
+    later.wait_for(state="detached")
+    assert page.locator(".clock b").inner_text() == "0.00"
+
+
+def _add_a_box(page: Page) -> None:
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Box").click()
+    page.get_by_role("heading", name="Box").wait_for()
+    page.get_by_role("button", name="As in the video").wait_for()  # the engine has it
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Box", exact=True).wait_for()
+
+
+def test_what_has_fallen_over_stands_up_again(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role(
+        "button", name="All are at rest"
+    ).click()  # which stops the clock there, as somebody does who looks around
+    for color in ("Red", "Blue"):
+        page.get_by_role("button", name=f"{color} wooden block").click()
+        page.get_by_role("button", name="Stand it up").click()
+        page.get_by_role("button", name="Stand it up").wait_for(state="detached")
+        page.get_by_role("button", name="Close").click()
+    page.locator(UNDO).click()
+    page.get_by_role("button", name="Blue wooden block").click()
+    page.get_by_role("button", name="Stand it up").wait_for()
+
+
+def test_letting_go_lets_go_and_undo_stays_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
+    stage, undo = live(page), page.locator(UNDO)
+    before = undo.bounding_box()
+    page.mouse.move(*at(stage, *GREEN))
+    page.mouse.down()
+    page.mouse.move(*at(stage, GREEN[0], 0.75), steps=5)
+    page.mouse.up()
+    look.until(page, "() => parseFloat(document.querySelector('.clock b').textContent) > 0")
+    assert undo.bounding_box() == before
+    undo.click()
+    page.get_by_role("button", name="As in the video").wait_for(state="detached")
+    assert undo.bounding_box() == before
+
+
+def test_handles_go_with_their_thing_and_changes_outlive_a_reload(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Ball").click()
+    page.get_by_role("heading", name="Ball").wait_for()
+    page.locator(".move-grips").wait_for()
+    page.locator(UNDO).click()
+    page.locator(".move-grips").wait_for(state="hidden")
+    page.get_by_role("button", name="Pink wooden block").click()
+    page.get_by_role("button", name="Take away").click()
+    page.get_by_role("button", name="Pink wooden block").wait_for(state="detached")
+    look.until(page, "() => JSON.stringify(sessionStorage).includes('gone')")
+    page.reload()
+    page.locator(".move-stage.ready").wait_for()
+    page.get_by_role("button", name="Green wooden block").wait_for()
+    assert not page.get_by_role("button", name="Pink wooden block").count()
+    page.get_by_role("button", name="As in the video").click()
+    page.get_by_role("button", name="Pink wooden block").wait_for()
+
+
+def test_on_a_phone_play_and_undo_stay_above_the_sheet(phone: Page, live: Callable[[Page], Locator]) -> None:
+    live(phone)
+    phone.get_by_role("button", name="Pink wooden block").tap()
+    sheet = phone.locator(".panel.opened")
+    sheet.wait_for()
+    sheet.evaluate("(it) => Promise.all(it.getAnimations().map(({ finished }) => finished))")
+    look.until(phone, "() => scrollY === 0")  # the stage comes back into sight by itself
+    for name in ("Play", "Undo"):
+        box = phone.get_by_role("button", name=name, exact=True).bounding_box()
+        assert box["y"] + box["height"] <= sheet.bounding_box()["y"], f"{name} {box} {sheet.bounding_box()}"
+
+
 def test_the_numbers_of_a_thing_can_be_changed_and_it_can_be_taken_away(
     page: Page, live: Callable[[Page], Locator]
 ) -> None:
@@ -199,6 +340,19 @@ def test_the_page_passes_on_what_the_server_says(browser: Browser, address: str,
         page.goto(f"/scene/{scene}/move")
         page.get_by_text("A part of this scene is missing.").wait_for()
     assert all("410" in error for error in errors), errors
+
+
+def test_a_mark_is_where_it_happens_on_the_clock_of_the_live_scene(page: Page, live: Callable[[Page], Locator]) -> None:
+    """That clock begins with the simulation, and the video may have begun long before: two balls come out of their pipes after 2.8 s."""
+
+    def later(route: Route) -> None:
+        world = route.fetch().json()
+        route.fulfill(json=world | {"t0": world["t0"] + 0.2})
+
+    page.route("**/world.json", later)
+    live(page)
+    page.get_by_role("button", name="The wooden stick touches").click()  # at 0.30 s in the video
+    page.locator(".transport .clock b", has_text=re.compile(r"^0\.1\d$")).wait_for()
 
 
 def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:

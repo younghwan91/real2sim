@@ -16,6 +16,12 @@ from .outside import cover, foremost, stick
 from .surface import refine
 
 FRAME = 0.013  # m, the black rubber around a window
+BELOW = (
+    -4.4,
+    0.2,
+    -1.0,
+    1.0,
+)  # m, own frame: from where to where the picture of the car from below goes, along it and across
 EDGE = {"window_front": 0.045, "window_rear": 0.05}  # m, the black print along the edge of a glued window
 
 
@@ -54,7 +60,9 @@ def bare(car: Structure, gone: np.ndarray, sprayed: list[dict], left_out: list[s
     fine = refine(car.nodes, faces, sheet=part, fine=np.isin(part, [r for r in kept if named[r] in parts.SMOOTH]),
                   lost=np.isfinite(until), inside=car.nodes[np.unique(faces)].mean(0))  # fmt: skip
     draft = Draft.of(car.nodes, fine, groups, number[part[fine.owner]], _in_front(car)[element][fine.owner])
+    draft.firm = np.unique(car.shells[parts.firm(car)[car.shell_part]])
     draft.until = until[fine.owner]
+    draft.uv[:] = below(draft.rest[draft.faces])
     for row in kept:
         if named[row] == "window":
             draft.even_out(np.flatnonzero(part[fine.owner] == row))
@@ -71,3 +79,11 @@ def _in_front(car: Structure) -> np.ndarray:
         if len(its) and len(panes):
             shows[its] = panes[cKDTree(middle[panes]).query(middle[its])[1]]
     return shows
+
+
+def below(places: np.ndarray) -> np.ndarray:
+    """(..., 2) where places (..., 3) lie in a picture of the whole car seen from below, its front to the right: for all that has no other."""
+    return np.stack([places[..., 0] - BELOW[0], places[..., 1] - BELOW[2]], -1) / [
+        BELOW[1] - BELOW[0],
+        BELOW[3] - BELOW[2],
+    ]

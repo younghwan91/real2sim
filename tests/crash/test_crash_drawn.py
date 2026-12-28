@@ -14,7 +14,7 @@ from real2sim.core import PROJECT, runner
 from real2sim.core.discover import discover
 from real2sim.core.recipe import load
 from real2sim.core.store import Store
-from real2sim.crash import modules
+from real2sim.crash import canvas, modules
 from real2sim.ingest.modules import clip as ingest
 from real2sim.synth.against import against
 
@@ -59,7 +59,8 @@ def test_a_picture_shows_every_thing_where_the_camera_sees_it(film: Path) -> Non
         near = grey[np.abs(grey - pixels.mean(0)).max(1) < 18]
         middle = (pixels.min(0) + pixels.max(0)) / 2
         np.testing.assert_allclose((near.min(0) + near.max(0)) / 2, middle, atol=0.6)
-        np.testing.assert_allclose(np.ptp(near, axis=0) + 1, np.ptp(pixels, axis=0), atol=1.5)
+        seen = np.ptp(pixels, axis=0) - 2 * canvas.GAP  # its rim is dark
+        np.testing.assert_allclose(np.ptp(near, axis=0) + 1, seen, atol=1.5)
 
 
 def test_what_broke_away_is_not_drawn(film: Path) -> None:
@@ -128,10 +129,22 @@ model = "plates.zip"
 [facts]
 seconds = 0.06
 still_in = [[30, 280, 200, 318]]
-event = [15, 59]
+event = [18, 24]
 sheet = [0, 30, 59]
 [steps.staged]
 params = {{ size = [480, 320], pictures = 60 }}
+[steps.drawn] # nothing is measured in it, for a camera is found by a whole car and not by seven plates
+params = {{ fine = 2 }}
+[steps.camera]
+use = false
+[steps.engine]
+inputs = {{ impact = "staged" }}
+[steps.frames]
+inputs = {{ impact = "staged", camera = "staged" }}
+[steps.compare]
+inputs = {{ impact = "staged" }}
+[steps.against]
+inputs = {{ made_impact = "staged", made_camera = "staged" }}
 """)
     discover()
     record = runner.run(load(tmp_path / "small.toml"), Store(tmp_path / "store"), tmp_path / "run", say=lambda _: None)
@@ -142,7 +155,7 @@ params = {{ size = [480, 320], pictures = 60 }}
     assert [part.name for part in read.parts] == list(crash_toys.PARTS)
     assert [axle.parts for axle in read.axles] == [axle.parts for axle in meant.axles]
     np.testing.assert_allclose([axle.place for axle in read.axles], [axle.place for axle in meant.axles])
-    assert Report.load(tmp_path / "run/artifacts/compare.report").metrics["frames"] == 60
+    assert Report.load(tmp_path / "run/artifacts/compare.report").metrics["right/frames"] == 60
     assert Report.load(tmp_path / "run/artifacts/against.report").metrics["course/nodes_off_mm_95th"] == 0
     assert (tmp_path / "run/show.mp4").exists()
     assert any("no result" in text for text in record["steps"]["compare"]["terms"])
