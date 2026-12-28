@@ -10,7 +10,7 @@ import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
-/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null}} Begun */
+/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null, why?: Say}} Begun `why` it cannot be used */
 
 const isPhone = matchMedia("(pointer: coarse)");
 
@@ -66,7 +66,8 @@ export function Begin() {
         <p><small>${t("make.stays")}</small></p>
       </section>
     </div>
-    ${value?.drafts.length > 0 && html`<${BegunFilms} films=${value.drafts} ask=${ask} />`}
+    ${value?.drafts.length > 0 && html`<${Films} title=${t("make.begun")} films=${value.drafts} ask=${ask} />`}
+    ${value?.refused.length > 0 && html`<${Films} title=${t("make.useless")} films=${value.refused} ask=${ask} />`}
   `;
 }
 
@@ -87,8 +88,8 @@ function Sketch() {
   `;
 }
 
-/** @param {{films: Begun[], ask: () => void}} props */
-function BegunFilms({ films, ask }) {
+/** Videos that are here already, each with the way to it and the way to be rid of its copy. @param {{title: string, films: Begun[], ask: () => void}} props */
+function Films({ title, films, ask }) {
   const [asked, setAsked] = useState(/** @type {Begun | null} */ (null));
   const forget = async () => {
     await send(`drafts/${asked?.id}`, {}, "DELETE");
@@ -97,13 +98,13 @@ function BegunFilms({ films, ask }) {
   };
   return html`
     <section class="make-begun">
-      <h2>${t("make.begun")}</h2>
+      <h2>${title}</h2>
       <ul>
         ${films.map((film) => html`
           <li key=${film.id}>
             <${Link} to=${`/new/${film.id}`}>
               <span class="stage">${film.picture && html`<img src=${film.picture} alt="" />`}</span>
-              <strong>${say(film.title)}</strong>
+              <span><strong>${say(film.title)}</strong>${film.why && html`<small>${say(film.why)}</small>`}</span>
             <//>
             <${Button} kind="quiet" icon="remove" label=${t("make.forget", { name: say(film.title) })} onPress=${() => setAsked(film)} />
           </li>

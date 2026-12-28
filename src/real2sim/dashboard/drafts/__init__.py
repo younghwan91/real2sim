@@ -11,13 +11,14 @@ The folder is all there is to a draft: it can be left at any time and gone on wi
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import datetime
+import fcntl
 import re
 import secrets
 import shutil
-import subprocess
-import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from starlette.requests import Request
 from ...contract import Refused, media
 from ...core import runs
 from .. import Trouble, guard
-from . import answers, common, draft, film, recipes, says, takes
+from . import answers, common, draft, film, looking, recipes, says, takes
 from .look import cut_out
 from .look import read as _read
 from .look import write as _write
@@ -39,26 +40,24 @@ KEPT = datetime.timedelta(
 ID = re.compile(r"[A-Za-z0-9-]+-[0-9a-f]{4}")
 SHOWN = re.compile(r"film\.mp4|(strip|first|frame-\d+)\.jpg|[a-z0-9_-]+\.png")
 
-_looks: dict[str, subprocess.Popen] = {}  # by draft, the process of its first look, when this server has started it
-
-
 # --- coming and going ------------------------------------------------------------------------------
 
 
 async def receive(name: str, request: Request) -> dict[str, Any]:
     """A video as the body of a request."""
-    folder = _place(name)
+    folder = await asyncio.to_thread(_place, name)
     try:
         video = folder / f"video{_ending(name)}"
         await guard.received(request, video, MOST_BYTES)
-        film.about(video)
-        return _begin(folder, video.name, Path(name).stem.strip()[:LONGEST_NAME] or "video")
+        await asyncio.to_thread(film.about, video)  # it runs a program, and nobody shall wait for that
+        called = Path(name).stem.strip()[:LONGEST_NAME] or "video"
+        return await asyncio.to_thread(_begin, folder, video.name, called)
     except Refused as refusal:
         said = says.refusal(refusal.code, refusal.detail)["say"]
         raise Trouble(415, refusal.code, said["en"], said["ko"]) from None
     finally:
         if not (folder / "about.json").exists():
-            shutil.rmtree(folder)
+            await asyncio.to_thread(shutil.rmtree, folder)
 
 
 def example() -> dict[str, Any]:
@@ -93,25 +92,25 @@ def _ending(name: str) -> str:
 def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
     now = datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
     _write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
-    _look(folder)
     return read(folder.name)
 
 
-def _look(folder: Path) -> None:
-    """In a process of its own, so that the server stays quick and a broken film breaks nothing else."""
-    with open(folder / "look.log", "ab") as log:
-        command = [sys.executable, "-m", "real2sim.dashboard.drafts.look", str(folder)]
-        _looks[folder.name] = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
-
-
 def forget(draft_id: str) -> dict[str, Any]:
-    """The draft with its video."""
-    folder = _open(draft_id)
-    if process := _looks.pop(draft_id, None):
-        process.kill()
-        process.wait()
-    shutil.rmtree(folder)
+    """The draft with its video. One that a run was started with has to stay: the scene shows its video."""
+    with _alone(draft_id) as folder:
+        if _read(folder / "about.json")["job"]:
+            raise Trouble(409, "in_use", "A scene is made of this video.", "이 영상으로 만든 장면이 있습니다.")
+        with looking.ended(folder):
+            shutil.rmtree(folder)
     return {"id": draft_id}
+
+
+@contextlib.contextmanager
+def _alone(draft_id: str) -> Iterator[Path]:
+    """Its folder, which nobody else changes meanwhile, on no other server either."""
+    with open(_open(draft_id) / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield _open(draft_id)  # it may have been forgotten while one waited
 
 
 # --- what the page asks ----------------------------------------------------------------------------
@@ -119,41 +118,35 @@ def forget(draft_id: str) -> dict[str, Any]:
 
 def read(draft_id: str) -> dict[str, Any]:
     folder = _open(draft_id)
-    found = _found(folder)
+    found = looking.found(folder)
     return draft.told(folder, _read(folder / "about.json"), found, _read(folder / "said.json", {}))
 
 
-def _found(folder: Path) -> dict[str, Any]:
-    """What the first look has found so far. One that ended without a word, with its server or by a crash, is begun once more."""
-    waiting = {"stage": "waiting", "refused": None, "pieces": []}
-    found = _read(folder / "found.json", waiting)
-    process = _looks.get(folder.name)
-    if found["stage"] == "over" or (process and process.poll() is None):
-        return found
-    if process and process.returncode:
-        return found | {"stage": "over", "refused": {"code": "look_broke", "detail": "", "of": "film"}}
-    _look(folder)
-    return _read(folder / "found.json", waiting)
-
-
-def listed() -> list[dict[str, Any]]:
-    """Those that can be gone on with, the newest first: not the refused ones, and none whose scene is being made or done."""
-    cards = []
+def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Those that can be gone on with, and the videos that cannot be used, each with the reason; the newest first. None whose scene is being made
+    or done."""
+    begun, useless = [], []
     for folder in _folder("").glob("*"):
         with contextlib.suppress(OSError, ValueError, KeyError, Trouble):  # a broken one costs its own line
             its = read(folder.name)
-            if its["state"] != "refused" and its["job"] is None:
-                cards.append(
-                    {key: its[key] for key in ("id", "title", "state", "made")} | {"picture": its["film"]["first"]}
-                )
-    return sorted(cards, key=lambda card: card["made"], reverse=True)
+            card = {key: its[key] for key in ("id", "title", "state", "made")} | {"picture": its["film"]["first"]}
+            refused = its["refused"]
+            if its["job"] is not None:
+                continue
+            if refused and not refused["may_go_on"]:
+                useless.append(card | {"why": refused["say"]})
+            else:
+                begun.append(card | ({"state": "open"} if refused else {}))
+    return tuple(sorted(cards, key=lambda card: card["made"], reverse=True) for cards in (begun, useless))
 
 
 def offers() -> dict[str, Any]:
     """What the page needs before there is a draft: what works today, what can be chosen from, and what somebody can go on with."""
     choices = {"materials": common.MATERIALS, "grounds": common.GROUNDS, "starters": common.STARTERS}
+    begun, useless = listed()
     return {
-        "drafts": listed(),
+        "drafts": begun,
+        "refused": useless,
         "takes": takes.rules(),
         "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
     }
@@ -181,19 +174,18 @@ def _write_strip(path: Path, video: Path) -> None:
 
 def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """One or more answers, see `answers`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
-    folder = _open(draft_id)
-    found, before = _read(folder / "found.json"), _read(folder / "said.json", {})
-    said = answers.taken(found, before, body)
-    if said.get("part") != before.get("part"):
-        _write(folder / "said.json", {"part": said["part"]} if "part" in said else {})
-        (folder / "found.json").unlink()
-        _look(folder)
+    with _alone(draft_id) as folder:
+        found, before = looking.found(folder), _read(folder / "said.json", {})
+        said = answers.taken(found, before, body)
+        if said.get("part") != before.get("part"):
+            only = {"part": said["part"]} if "part" in said else {}
+            looking.again(folder, lambda: _write(folder / "said.json", only))
+            return read(draft_id)
+        if listed := said.get("things", {}).get("list"):
+            cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
+            said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
+        _write(folder / "said.json", said)
         return read(draft_id)
-    if listed := said.get("things", {}).get("list"):
-        cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
-        said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
-    _write(folder / "said.json", said)
-    return read(draft_id)
 
 
 def _mark(entry: dict[str, Any]) -> tuple[Any, ...]:
@@ -209,23 +201,23 @@ def _shown(folder: Path, found: dict[str, Any], entry: dict[str, Any]) -> dict[s
 # --- for the runs ----------------------------------------------------------------------------------
 
 
-def recipe(draft_id: str) -> Path:
-    """The recipe of a draft that is ready."""
-    its, folder = read(draft_id), _folder(draft_id)
+def recipe(draft_id: str, folder: Path | None = None) -> Path:
+    """The recipe of a draft that is ready, written into the folder of its run: no later answer changes what a run was started with."""
+    its, drafted = read(draft_id), _folder(draft_id)
     if its["state"] != "ready":
         en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
         raise Trouble(409, "not_ready", en, ko)
-    return recipes.write(recipes.place(folder), _answers(folder), its["example"])
+    return recipes.write(folder or drafted, drafted, _answers(drafted), its["example"])
 
 
 def began(draft_id: str, job_id: str) -> None:
     """A run was started with this draft."""
-    folder = _open(draft_id)
-    _write(folder / "about.json", _read(folder / "about.json") | {"job": job_id})
+    with _alone(draft_id) as folder:
+        _write(folder / "about.json", _read(folder / "about.json") | {"job": job_id})
 
 
 def title(run_id: str) -> dict[str, str] | None:
-    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads two small files and no more."""
+    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads three small files and no more."""
     draft_id = run_id.rpartition("-")[0]
     if not ID.fullmatch(draft_id) or not (folder := _folder(draft_id)).is_dir():
         return None
@@ -233,7 +225,9 @@ def title(run_id: str) -> dict[str, str] | None:
 
 
 def _answers(folder: Path) -> answers.Answers:
-    return answers.Answers(_read(folder / "found.json"), _read(folder / "said.json", {}))
+    """While the film is looked at again, there are none."""
+    found = _read(folder / looking.FOUND, looking.WAITING)
+    return answers.Answers(found, _read(folder / "said.json", {}) if found["stage"] == "over" else {})
 
 
 def _open(draft_id: str) -> Path:

@@ -150,7 +150,7 @@ class Answers:
             return []
         count, pushed = len(self.things), [thing for thing in self.things if thing["role"] == "driver"]
         right = self.said.get("things", {}).get("right", False)
-        made = [_question("things", right, {"en": f"{count} things", "ko": f"물건 {count}개"})]
+        made = [_question("things", right, {"en": f"{count} thing{'s'[: count != 1]}", "ko": f"물건 {count}개"})]
         for head in dict.fromkeys(self.like.values()):
             made += self._of_a_kind(head)
         if pushed:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +74,8 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
     whole = left = recipes.price(*asked)
     kept: frozenset[str] = frozenset()
     if ready and its["job"]:
-        kept = recipes.kept(recipes.write(recipes.place(folder), answers, its["example"]))
+        with tempfile.TemporaryDirectory() as place:
+            kept = recipes.kept(recipes.write(Path(place), folder, answers, its["example"]))
         left = recipes.price(*asked, kept)
     return {
         "usd": round(left.usd, 2),

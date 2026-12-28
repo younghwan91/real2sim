@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from pathlib import Path
 
@@ -190,3 +191,15 @@ def test_a_whole_film_beside_itself(plain: Path, monkeypatch: pytest.MonkeyPatch
     strip = film.strip(plain)
     assert strip.shape == (90, 160 * film.STRIP, 3)
     assert longest_s < 3 or np.all(np.diff(strip.reshape(90, film.STRIP, 160, 3).mean((0, 2, 3))) >= 0)
+
+
+def test_a_film_that_goes_on_longer_than_it_says_is_cut_off(plain: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = dataclasses.replace(film.about(plain), seconds=1.0)
+    monkeypatch.setattr(film, "about", lambda _: said)
+    assert len(film.glance(plain)) <= film.GLANCES_PER_S + 1
+
+
+def test_what_takes_for_ever_is_refused(plain: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(film, "ASKED_S", 0.001)
+    with pytest.raises(Refused, match="unreadable: ffprobe was not done"):
+        film.about(plain)

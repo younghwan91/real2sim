@@ -94,6 +94,15 @@
   object-fit: cover;
 }
 
+.make-begun a > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.make-begun + .make-begun {
+  margin-top: var(--s-6);
+}
+
 /* --- the film and the questions beside it: `.scene` with its stage --- */
 
 .make-stage > img {
@@ -508,7 +517,7 @@
     border-color: var(--field);
   }
 
-  .make-begun a:hover > strong {
+  .make-begun a:hover strong {
     color: var(--accent);
   }
 
