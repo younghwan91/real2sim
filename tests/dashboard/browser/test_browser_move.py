@@ -15,7 +15,7 @@ import pytest
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Locator, Page
+    from playwright.sync_api import Browser, Locator, Page
 
 GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
 UNDO = "[aria-label=Undo]"
@@ -134,11 +134,13 @@ def test_the_exact_run_ends_where_the_live_one_does(page: Page, live: Callable[[
     page.get_by_role("button", name="Compute exactly").wait_for()
 
 
-def test_the_page_passes_on_what_the_server_says(page: Page, scene: str) -> None:
+def test_the_page_passes_on_what_the_server_says(browser: Browser, address: str, scene: str) -> None:
     said = {"code": "gone", "say": {"en": "A part of this scene is missing.", "ko": "이 장면의 일부가 없습니다."}}
-    page.route("**/world.json", lambda route: route.fulfill(status=410, json=said))
-    page.goto(f"/scene/{scene}/move")
-    page.get_by_text("A part of this scene is missing.").wait_for()
+    with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.route("**/world.json", lambda route: route.fulfill(status=410, json=said))
+        page.goto(f"/scene/{scene}/move")
+        page.get_by_text("A part of this scene is missing.").wait_for()
+    assert all("410" in error for error in errors), errors
 
 
 def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:
