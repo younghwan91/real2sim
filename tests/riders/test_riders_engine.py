@@ -33,15 +33,12 @@ def ran(tmp_path_factory) -> Job:
 
 
 def _ahead(ran: Job, sensor: str, t: float) -> float:
-    """m by which a body has come nearer to the front of the cabin since the touch."""
-    riders, ride, cabin = (
-        Structure.load(ran.inputs["riders"]),
-        Course.load(ran.outputs["course"]),
-        Course.load(ran.inputs["course"]),
-    )
-    floor = np.array([len(cabin.x0) - 1])
+    """m by which a body has come nearer to the front of the car since the touch. The car is taken where its own frame begins: it also nods."""
+    riders, ride = Structure.load(ran.inputs["riders"]), Course.load(ran.outputs["course"])
+    row, frame = np.array([riders.sensors[sensor]]), np.zeros((1, 3))
     here, there = (
-        c.nodes(t, row) - c.nodes(0.0, row) for c, row in ((ride, np.array([riders.sensors[sensor]])), (cabin, floor))
+        ride.nodes(t, row) - ride.nodes(0.0, row),
+        toys.moved(frame, toys.impact(), t) - toys.moved(frame, toys.impact(), 0.0),
     )
     return float((here - there)[0, 0])
 
