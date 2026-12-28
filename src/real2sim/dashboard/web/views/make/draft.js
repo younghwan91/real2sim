@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { send } from "../../api.js";
 import { go, keep, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
+import { NoAccount, useAccount } from "./account.js";
 import { FilmChecks } from "./film.js";
 import { useSteps } from "./head.js";
 import { Picture } from "./picture.js";
@@ -160,12 +161,12 @@ function Answered({ said, title, icon, onOpen }) {
 
 /** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void}} props */
 function MakeIt({ its, goTo }) {
-  const { value: here } = useAnswer("here", (now) => (now.account ? null : 3));
+  const account = useAccount();
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   const [busy, setBusy] = useState(false);
   const { price, obstacles } = its;
   const missing = its.questions.filter((one) => !one.answered);
-  const poor = price.usd > 0 && !obstacles.length && here && !here.account; // nobody opens an account for a scene that cannot be made
+  const poor = price.usd > 0 && !obstacles.length && account === false; // nobody opens an account for a scene that cannot be made
   const start = () => {
     setBusy(true);
     send("jobs", { draft: its.id, at_most_usd: price.at_most_usd }).then(
@@ -193,19 +194,5 @@ function MakeIt({ its, goTo }) {
       ${price.usd > 0 && html`<p><small>${t(price.kept ? "make.goes_on" : "make.stops_early")}</small></p>`}
       ${trouble && html`<${Note} kind="bad">${say(trouble.say)}<//>`}
     </section>
-  `;
-}
-
-/** What is missing on this computer. The page notices by itself when it is there. */
-function NoAccount() {
-  return html`
-    <${Note} kind="warn">
-      <p><strong>${t("make.no_account")}</strong></p>
-      <p>${t("make.account_why")}</p>
-      <ol class="make-how">
-        <li><a href="https://modal.com/signup" target="_blank" rel="noreferrer">${t("make.account_open")}</a></li>
-        <li>${t("make.account_command")} <code lang="en">uv run modal setup</code></li>
-      </ol>
-    <//>
   `;
 }

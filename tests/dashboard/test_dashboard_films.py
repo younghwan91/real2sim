@@ -69,6 +69,15 @@ def test_the_two_sides_do_not_run_into_each_other(tmp_path: Path, monkeypatch: p
             assert np.abs(half.astype(int) - colour).max() <= 3, name
 
 
+def test_every_picture_says_its_number_between_the_two_sides(pair: tuple[Clip, Frames]) -> None:
+    """Not every browser knows which picture of a film it shows."""
+    pictures = media.read_video(films.file(*pair, "both.mp4"))
+    for number, both in enumerate(pictures):
+        code = both[both.shape[0] // 2 - 2 : both.shape[0] // 2 + 2].mean((0, 2))
+        cells = [part.mean() > 128 for part in np.array_split(code, films.BITS)]
+        assert sum(int(cell) << bit for bit, cell in enumerate(cells)) == number
+
+
 def plain(folder: Path, real: np.ndarray, drawn: np.ndarray) -> tuple[Clip, Frames]:
     """A film of three equal pictures, and three equal drawings."""
     media.write_video(folder / "real.mp4", np.stack([real] * 3), 30, crf=1)

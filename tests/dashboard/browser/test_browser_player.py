@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import coded
+import look
 import numpy as np
 import pytest
 from PIL import Image
@@ -78,8 +79,14 @@ def _show(page: Page, scene: str, film: Path) -> None:
     page.locator(".stage:has(canvas):not(:has(.compare-wait))").wait_for(timeout=10_000)
 
 
-@pytest.fixture
-def stage(page: Page, scene: str, film: Path) -> Page:
+@pytest.fixture(params=["chromium", "firefox"])
+def stage(request: pytest.FixtureRequest, address: str, scene: str, film: Path) -> Iterator[Page]:
+    with look.opened(request.getfixturevalue(request.param), address, "en", 1440) as (page, errors):
+        yield _readable(page, scene, film)
+    assert not errors, "\n".join(errors)
+
+
+def _readable(page: Page, scene: str, film: Path) -> Page:
     _show(page, scene, film)
     page.evaluate(
         READ,

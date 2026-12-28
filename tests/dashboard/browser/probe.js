@@ -14,13 +14,17 @@
   /** Behind an open dialog nothing can be pressed or has to be read. */
   const all = (selector) => [...(document.querySelector("dialog:modal") ?? document.body).querySelectorAll(selector)].filter(visible);
 
+  /** What makes the page scroll sideways. */
+  function beyond() {
+    if (root.scrollWidth <= root.clientWidth) return [];
+    const out = [...document.querySelectorAll("body *")].filter((one) => one.getBoundingClientRect().right > root.clientWidth + 0.5 && visible(one));
+    const inner = out.filter((one) => !out.some((other) => other !== one && one.contains(other)));
+    return inner.slice(0, 3).map((one) => `scrolls sideways by ${root.scrollWidth - root.clientWidth} px: ${called(one)}`);
+  }
+
   /** What is wrong wherever one has scrolled to, in words. */
   function problems({ language, phone }) {
-    const found = new Set();
-    const beyond = [...document.querySelectorAll("body *")].filter((one) => one.getBoundingClientRect().right > root.clientWidth + 0.5 && visible(one));
-    const inner = beyond.filter((one) => !beyond.some((other) => other !== one && one.contains(other)));
-    if (root.scrollWidth > root.clientWidth)
-      for (const one of inner.slice(0, 3)) found.add(`scrolls sideways by ${root.scrollWidth - root.clientWidth} px: ${called(one)}`);
+    const found = new Set(beyond());
 
     if (root.lang !== language) found.add(`<html lang> is ${root.lang}, not ${language}`);
     const heads = [...document.querySelectorAll("h1")].filter(visible).length;
@@ -93,5 +97,5 @@
     return { of: called(one), ring, inside: inside || box.height > innerHeight, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
   }
 
-  return { problems, texts, focus };
+  return { problems, texts, focus, beyond };
 })()

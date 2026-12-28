@@ -25,7 +25,7 @@ from .changes import Case, mass_of, places, settled
 from .words import Say, impossible, named, with_particle
 
 KINDS: dict[str, tuple[Say, Say, Say]] = {  # in words: what it is, its low end, its high end. Its exact name is one of the page's words
-    "friction": ({"en": "Slipperiness", "ko": "미끄러움"}, {"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}),
+    "friction": ({"en": "Slipperiness", "ko": "미끄러움"}, {"en": "slippery", "ko": "잘 미끄러짐"}, {"en": "grippy", "ko": "뻑뻑함"}),
     "stiffness": ({"en": "Stiffness", "ko": "단단함"}, {"en": "soft", "ko": "물렁함"}, {"en": "stiff", "ko": "단단함"}),
     "weight": ({"en": "Weight", "ko": "무게"}, {"en": "light", "ko": "가벼움"}, {"en": "heavy", "ko": "무거움"}),
     "gap": ({"en": "Gap", "ko": "간격"}, {"en": "close", "ko": "촘촘함"}, {"en": "far apart", "ko": "듬성함"}),
@@ -313,7 +313,7 @@ def told(changes: Mapping[str, Any], case: Case) -> list[Say]:
     """What is different, one line each."""
     lines, by_name = [], {knob["name"]: knob for knob in knobs(case)}
     if at := changes.get("at"):
-        lines.append({"en": f"From {at:.3g} s of the film on", "ko": f"영상 {at:.3g}초부터"})
+        lines.append({"en": f"From {at:.3g} s of the video on", "ko": f"영상 {at:.3g}초부터"})
     for name, value in changes.get("numbers", {}).items():
         knob = by_name.get(name) or {"say": {"en": name, "ko": name}, "of": None, "value": None, "unit": ""}
         now, was = shown(value, knob["unit"]), None if knob["value"] is None else shown(knob["value"], knob["unit"])

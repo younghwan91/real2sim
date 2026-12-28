@@ -67,7 +67,11 @@
   right: var(--s-3);
 }
 
-/* One line high with or without its button, so that nothing jumps when the first thing is touched */
+.move-held {
+  top: auto;
+  bottom: var(--s-3);
+}
+
 .move-foot {
   display: flex;
   align-items: center;
@@ -80,6 +84,7 @@
 
 .move-note {
   color: var(--ink-quiet);
+  font-size: var(--fs-small);
 }
 
 .move-things {
@@ -87,4 +92,16 @@
   flex-wrap: wrap;
   gap: var(--s-1);
   margin-inline: calc(-1 * var(--s-3));
+}
+
+/* The same start once more by the scene's own engine */
+.move-exact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.move-trouble {
+  color: var(--bad);
 }

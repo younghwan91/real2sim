@@ -32,32 +32,40 @@ from . import kept
 
 CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 640  # px of one side
 KEYS_PER_S = 2
-SEAM = 16  # rows between the two sides of `both.mp4`
+SEAM, EDGE, BITS = (
+    32,
+    12,
+    16,
+)  # rows between the two sides of `both.mp4`, those of either edge, and cells of the number between them
 AROUND = 0.6, 0.8  # seconds that the preview shows before the event and after it
 MADE_BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()  # other code makes other films
 
-Pair = Callable[[np.ndarray, np.ndarray], np.ndarray]
+Pair = Callable[[np.ndarray, np.ndarray, int], np.ndarray]  # real, drawn, number of the picture
 Event = tuple[float, float]  # the clip's time of the first and of the last thing that happens
 
 _asked: dict[Path, threading.Lock] = defaultdict(threading.Lock)  # who asks for a file that is being made waits for it
 _encoder = threading.Lock()  # one film at a time, so that the computer stays usable
 
 
-def _above(upper: np.ndarray, lower: np.ndarray) -> np.ndarray:
-    """Between the two, both edges go on for a few rows: a codec keeps colour coarsely, and whoever scales a picture looks at the rows
-    beside it, so the last row of one would take on colours of the other."""
-    seam = [np.repeat(edge, SEAM // 2, axis=0) for edge in (upper[-1:], lower[:1])]
-    return np.concatenate([upper, *seam, lower])
+def _above(upper: np.ndarray, lower: np.ndarray, number: int) -> np.ndarray:
+    """Between the two both edges go on for a few rows: a codec keeps colour coarsely, and whoever scales a picture looks at the rows
+    beside it, so the last row of one would take on colours of the other. In the middle stands the number of the picture as black and
+    white cells, the lowest bit first, for browsers that do not know which one they show."""
+    bit = np.arange(upper.shape[1]) * BITS // upper.shape[1]
+    cells = np.uint8(255 * (number >> bit & 1))[None, :, None]
+    code = np.broadcast_to(cells, (SEAM - 2 * EDGE, *upper.shape[1:]))
+    end, begin = (np.repeat(edge, EDGE, axis=0) for edge in (upper[-1:], lower[:1]))
+    return np.concatenate([upper, end, code, begin, lower])
 
 
-def _beside(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:
+def _beside(real: np.ndarray, drawn: np.ndarray, _: int) -> np.ndarray:
     return np.concatenate([real, drawn], axis=1)
 
 
 SIDES: dict[str, Pair] = {
     "both.mp4": _above,
-    "real.mp4": lambda real, _: real,
-    "simulated.mp4": lambda _, drawn: drawn,
+    "real.mp4": lambda real, _, __: real,
+    "simulated.mp4": lambda _, drawn, __: drawn,
 }
 FILES = (*SIDES, "both.jpg", "preview.mp4", "preview.jpg")
 
@@ -85,7 +93,7 @@ def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> P
 
 def piece(clip: Clip, frames: Frames, first: int, last: int, real_above: bool) -> Path:
     """These drawn pictures and the film's own at the same moments, above each other: as a film, or a single one as a still."""
-    order = _above if real_above else lambda real, drawn: _above(drawn, real)
+    order = _above if real_above else lambda real, drawn, number: _above(drawn, real, number)
     name = f"{first}-{last}-{'real' if real_above else 'simulated'}-above"
     if first == last:
         return _kept(clip, frames, f"{name}.jpg", lambda path: _still(clip, frames, first, order, path))
@@ -108,7 +116,7 @@ def _film(
     crf: int,
     size: tuple[int, int] | None = None,
 ) -> None:
-    pictures = (pair(real, drawn) for _, real, drawn in video.pairs(clip, frames, which))
+    pictures = (pair(real, drawn, n) for n, (_, real, drawn) in enumerate(video.pairs(clip, frames, which)))
     encode(pictures, rate(frames), path, crf, size)
 
 
@@ -116,7 +124,7 @@ def _still(
     clip: Clip, frames: Frames, number: int, pair: Pair, path: Path, size: tuple[int, int] | None = None
 ) -> None:
     [(_, real, drawn)] = video.pairs(clip, frames, np.array([number]))
-    picture = Image.fromarray(pair(real, drawn))
+    picture = Image.fromarray(pair(real, drawn, 0))
     (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=96, subsampling=0)
 
 

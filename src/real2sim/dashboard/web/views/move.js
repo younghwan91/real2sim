@@ -1,35 +1,15 @@
-// The scene live: take a thing, move it, let go, and physics goes on from there. The picture is stage/scene3d.js, the physics stage/live.js,
-// the hand stage/grab.js.
+// The scene live: take a thing, move it, let go, and physics goes on from there. What is open stands in move/open.js.
 
-import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { bring } from "../stage/bring.js";
-import { Grab } from "../stage/grab.js";
-import { Live } from "../stage/live.js";
 import { added } from "../stage/model.js";
-import { Orbit } from "../stage/orbit.js";
-import { Pace } from "../stage/pace.js";
-import { Scene3D } from "../stage/scene3d.js";
 import { say, t } from "../state.js";
-import { Button, Icon, Menu, Nothing, Panel, Slider, Tag, toast, Transport, Waiting } from "../ui/parts.js";
-
-const LIBRARY = import.meta.resolve("@mujoco/mujoco");
-const SIZES = { low: 0.5, high: 2 }; // times the size in the film
-const LEANS = 0.35; // sine of the angle from which on a thing can be stood up again
-const GAP = 0.02; // shares of the stage between a thing and its handles
+import { Button, Icon, Menu, Nothing, Panel, Segmented, Tag, Transport, Waiting } from "../ui/parts.js";
+import { Exact, turn } from "./move/exact.js";
+import { Numbers } from "./move/numbers.js";
+import { away, begin, both, open, which } from "./move/open.js";
 
 /** @typedef {{scene: import("../api.js").Scene}} Props */
-/** @typedef {import("../stage/model.js").Changes} Changes */
-/** @typedef {{live: Live, picture: Scene3D, grab: Grab, orbit: Orbit}} Open */
-
-/** What Stage, Under and Beside share: the scene that is open. */
-const open = signal(/** @type {Open | null} */ (null));
-const away = signal(false); // whether one looks from elsewhere than the film's camera
-const lies = signal(false); // whether what is chosen fell over
-
-/** @param {Changes} before @param {string} id @param {import("../stage/model.js").Change} its */
-const withThing = (before, id, its) => ({ ...before, things: { ...before.things, [id]: { ...before.things[id], ...its } } });
 
 /** Fills the stage. @param {Props} props */
 export function Stage({ scene }) {
@@ -64,77 +44,20 @@ export function Stage({ scene }) {
       <button type="button" class="move-grip" aria-label=${t("move.turn")} title=${t("move.turn")} aria-keyshortcuts="Q E" ...${grab?.handle("turn")}><${Icon} name="turn" /></button>
     </div>
     ${trouble ? html`<${Nothing} title=${trouble} />` : !open.value && html`<${Waiting} what=${t("move.opening")} />`}
-    ${!trouble && html`<${Tag} is=${scene.kind === "soft" ? "live" : "here"} />`}
+    ${!trouble && html`<${Tag} is=${both.value && which.value === "exact" ? "exact" : scene.kind === "soft" ? "live" : "here"} />`}
+    ${held && html`<span class="stage-tag move-held">${t(matchMedia("(pointer: coarse)").matches ? "move.holding_finger" : "move.holding")}</span>`}
     ${away.value && html`<div class="move-back"><${Button} kind="film" icon="film" onPress=${() => orbit?.back()}>${t("move.film_view")}<//></div>`}
   `;
-}
-
-/** @param {HTMLElement} stage @param {HTMLElement} grips @param {string} address @param {number} fps @param {AbortSignal} over */
-async function begin(stage, grips, address, fps, over) {
-  const read = async (/** @type {string} */ name) => (await bring(`${address}/${name}`, over)).json();
-  const [world, ways] = await Promise.all([read("world.json"), read("model/drivers.json")]);
-  const picture = await Scene3D.open(/** @type {HTMLCanvasElement} */ (stage.querySelector("canvas")), address, world, over);
-  const live = new Live(LIBRARY, world, ways, fps, (now) => picture.show(now));
-  const ends = [() => live.close(), () => picture.close()];
-  const close = () => ends.forEach((end) => end());
-  if (over.aborted) return close();
-  over.addEventListener("abort", close);
-  await live.ready;
-
-  away.value = lies.value = false;
-  const orbit = new Orbit(picture.film, picture.middle, (pose) => {
-    picture.look(pose);
-    away.value = !orbit.atHome;
-  });
-  const grab = new Grab(stage, picture, live, orbit);
-  const pace = new Pace((share) => picture.resize(stage.clientWidth, stage.clientHeight, share * Math.min(devicePixelRatio, 2)));
-  pace.fit();
-  const watch = new ResizeObserver(() => {
-    pace.fit();
-    picture.draw(); // at once: a canvas of a new size is empty
-  });
-  watch.observe(stage);
-  ends.push(() => watch.disconnect());
-  ends.push(effect(() => picture.follow(live.changes.value)));
-  ends.push(effect(() => picture.point(grab.chosen.value, grab.pointed.value)));
-  open.value = { live, picture, orbit, grab };
-
-  const frame = (/** @type {number} */ at) => {
-    if (over.aborted) return;
-    live.tick(at);
-    pace.turn(at, picture.stale);
-    const drawn = picture.draw();
-    const chosen = grab.chosen.peek();
-    if (drawn && chosen && picture.its[chosen]) {
-      lies.value = !grab.carried && grab.leans(chosen) > LEANS;
-      place(grips, picture.frame(chosen));
-    }
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
-/** The handles stand above a thing and to its right, on the stage. @param {HTMLElement} grips @param {{left: number, right: number, top: number, below: number}} frame */
-function place(grips, { left, right, top, below }) {
-  const [lift, turn] = /** @type {HTMLElement[]} */ ([...grips.children]);
-  const { clientWidth: width, clientHeight: height } = grips;
-  /** @param {HTMLElement} grip @param {number} x @param {number} y */
-  const put = (grip, x, y) => {
-    const { offsetWidth, offsetHeight } = grip;
-    const [most, lowest] = [width - offsetWidth, height - offsetHeight];
-    grip.style.translate = `${Math.round(Math.min(most, Math.max(0, x)))}px ${Math.round(Math.min(lowest, Math.max(0, y)))}px`;
-  };
-  put(lift, ((left + right) / 2) * width - lift.offsetWidth / 2, (top - GAP) * height - lift.offsetHeight);
-  put(turn, (right + GAP) * width, ((top + below) / 2) * height - turn.offsetHeight / 2);
 }
 
 /** Right below the stage. @param {Props} props */
 export function Under({ scene }) {
   const { live, grab } = open.value ?? {};
   if (!live || !grab) return null;
+  if (both.value) return html`<${Twice} />`;
   /** @param {"box" | "ball" | "plank"} kind */
   const add = (kind) => {
-    const { picture } = /** @type {Open} */ (open.peek());
+    const { picture } = /** @type {import("./move/open.js").Open} */ (open.peek());
     const taken = Object.values(picture.its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ x: thing.position.x, y: thing.position.y, wide }));
     const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces());
     live.change((before) => ({ ...before, added: [...before.added, thing] })).then(() => (grab.chosen.value = thing.id));
@@ -145,25 +68,38 @@ export function Under({ scene }) {
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
   return html`
-    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments}>
-      <${Menu} icon="plus" items=${things}>${t("move.add")}<//>
+    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments} note=${t("move.changed")}>
       <${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />
+      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
     <//>
     <div class="move-foot">
       <p>${hint(scene)}</p>
-      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
+      <${Menu} icon="plus" items=${things}>${t("move.add")}<//>
     </div>
+  `;
+}
+
+/** The two courses from one start, one after the other or whichever one asks for. */
+function Twice() {
+  const its = /** @type {import("./move/open.js").Both} */ (both.value);
+  const options = [
+    { value: "live", say: t("move.here") },
+    { value: "exact", say: t("move.engine") },
+  ];
+  return html`
+    <${Transport} key=${which.value} player=${its[which.value]} note=${t("move.same_start")}>
+      <${Segmented} label=${t("move.whose")} options=${options} value=${which.value} onChange=${turn} />
+    <//>
   `;
 }
 
 /** One sentence about what one can do now. @param {import("../api.js").Scene} scene */
 function hint(scene) {
-  const { grab, live } = /** @type {Open} */ (open.value);
+  const { grab, live } = /** @type {import("./move/open.js").Open} */ (open.value);
   const finger = matchMedia("(pointer: coarse)").matches;
-  if (grab.held.value) return t(finger ? "move.holding_finger" : "move.holding");
   if (grab.chosen.value && grab.free(grab.chosen.value)) return t(finger ? "move.chosen_finger" : "move.chosen");
   const driver = scene.things.find(({ role }) => role === "driver");
-  if (live.touched.value && !live.begun.value && driver) return t("move.play_starts", { thing: say(driver.label) });
+  if (live.touched.value && !live.begun.value && !grab.held.value && driver) return t("move.play_starts", { thing: say(driver.label) });
   return t(finger ? "move.hint_finger" : "move.hint");
 }
 
@@ -175,13 +111,17 @@ export function Beside({ scene }) {
   const here = all.filter(({ id }) => !live.changes.value.things[id]?.gone);
   const chosen = here.find(({ id }) => id === grab.chosen.value);
   // On a phone the numbers lie over what is below the stage, so only a press brings them, not a pull
-  if (chosen && (grab.asked.value || !matchMedia("(width < 900px)").matches)) return html`<${Numbers} key=${chosen.id} scene=${scene} id=${chosen.id} name=${chosen.name} />`;
+  if (chosen && !both.value && (grab.asked.value || !matchMedia("(width < 900px)").matches)) {
+    return html`<${Numbers} key=${chosen.id} scene=${scene} id=${chosen.id} name=${chosen.name}><${Exact} scene=${scene} /><//>`;
+  }
+  if (both.value) return html`<${Panel} title=${t("move.twice")}><${Exact} scene=${scene} /><//>`;
   return html`
     <${Panel} title=${t("move.things")}>
       <ul class="move-things">
         ${here.map(({ id, name }) => html`<li key=${id}><${Button} kind="quiet" onPress=${() => grab.choose(id)}>${name}<//></li>`)}
       </ul>
       <p class="move-note">${t("move.same")}</p>
+      <${Exact} scene=${scene} />
     <//>
   `;
 }
@@ -196,73 +136,3 @@ function called(id) {
   return number === "1" ? name : `${name} ${number}`;
 }
 
-/** The numbers of one thing, in words and on sliders. @param {Props & {id: string, name: string}} props */
-function Numbers({ scene, id, name }) {
-  const { grab, live, picture } = /** @type {Open} */ (open.value);
-  const sliding = useRef(false);
-  const changes = live.changes.value;
-  const close = () => grab.choose(null);
-  const body = grab.body(id);
-  if (!body) return null;
-  if (body.role !== "dynamic") return html`<${Panel} title=${name} onClose=${close}><p>${t("move.driven")}</p><//>`;
-  /** All that happens while one slides is one step for undo. @param {(before: Changes) => Changes} how @param {boolean} ends */
-  const change = (how, ends) => {
-    live.change(how, !sliding.current);
-    sliding.current = !ends;
-  };
-  const film = scene.things.find((thing) => thing.id === id);
-  const own = picture.world.things.find((/** @type {any} */ thing) => thing.id === id) ?? body;
-  const scale = changes.things[id]?.scale ?? 1;
-  const weight = scene.numbers.find((number) => number.name === `/things/${id}:mass_kg`);
-  const table = scene.numbers.filter((number) => number.name.startsWith("/pairs/") && names(number.name).join() === [body.surface, "support"].sort().join());
-  return html`
-    <${Panel} title=${name} onClose=${close}>
-      <${Slider} label=${t("move.weight")} unit="kg" log value=${body.mass} was=${own.mass * scale ** 3} low=${own.mass / 10} high=${own.mass * 10}
-        source=${film ? from(weight) : t("move.own_choice")}
-        onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), false)}
-        onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), true)} />
-      ${table.map((number) => html`<${Pair} key=${number.name} number=${number} change=${change} />`)}
-      <${Slider} label=${t("move.size")} unit="×" log value=${scale} was=${1} low=${SIZES.low} high=${SIZES.high}
-        onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), false)}
-        onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), true)} />
-      <div class="acts">
-        ${lies.value && html`<${Button} icon="lift" onPress=${() => grab.stand(id)}>${t("move.stand")}<//>`}
-        <${Button} icon="remove" onPress=${() => gone(id, name)}>${t("move.take_away")}<//>
-      </div>
-    <//>
-  `;
-}
-
-/** Where a number is from. @param {import("../api.js").Quantity | undefined} number */
-function from(number) {
-  if (number?.provenance === "truth") return t("move.known");
-  if (number?.provenance === "measured") return t("move.measured");
-  return number?.tells ? t("move.fitted") : t("move.guessed");
-}
-
-/** @param {string} name of a parameter of two surfaces */
-const names = (name) => name.replace(/^\/pairs\//, "").replace(/:.*$/, "").split("__");
-
-/** A number that belongs to two kinds of things, not to one alone. @param {{number: import("../api.js").Quantity, change: (how: (before: Changes) => Changes, ends: boolean) => void}} props */
-function Pair({ number, change }) {
-  const { live } = /** @type {Open} */ (open.value);
-  const value = live.changes.value.numbers[number.name] ?? number.value;
-  const log = number.kind === "friction";
-  const share = log ? Math.log(value / number.low) / Math.log(number.high / number.low) : (value - number.low) / (number.high - number.low);
-  const word = share < 1 / 3 ? say(number.ends[0]) : share > 2 / 3 ? say(number.ends[1]) : t("move.between");
-  /** @param {number} to */
-  const set = (to) => (/** @type {Changes} */ before) => ({ ...before, numbers: { ...before.numbers, [number.name]: to } });
-  return html`
-    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
-      source=${`${from(number)} ${t("move.all_alike")}`}
-      onInput=${(/** @type {number} */ to) => change(set(to), false)} onChange=${(/** @type {number} */ to) => change(set(to), true)} />
-  `;
-}
-
-/** @param {string} id @param {string} name */
-function gone(id, name) {
-  const { live, grab } = /** @type {Open} */ (open.peek());
-  grab.choose(null);
-  live.change((before) => withThing(before, id, { gone: true }));
-  toast(t("move.taken_away", { thing: name }), { say: t("move.undo"), onPress: live.undo });
-}

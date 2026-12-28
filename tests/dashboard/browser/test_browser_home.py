@@ -86,6 +86,21 @@ def test_a_video_is_taken_wherever_it_is_dropped(page: Page) -> None:
     page.wait_for_url("**/new")
 
 
+def test_language_and_theme_change_at_once_and_stay(page: Page) -> None:
+    ground = "getComputedStyle(document.documentElement).backgroundColor"
+    page.goto("/")
+    light = page.evaluate(ground)
+    page.get_by_role("button", name="한국어").click()
+    expect(page.get_by_role("heading", name="영상을 시뮬레이션으로 바꿔 보세요")).to_be_visible()
+    page.get_by_role("button", name="어둡게").click()
+    look.until(page, f"(light) => {ground} !== light", light)
+    page.reload()
+    expect(page.get_by_role("button", name="밝게")).to_be_visible()
+    assert page.evaluate(ground) != light and page.evaluate("document.documentElement.lang") == "ko"
+    page.get_by_role("button", name="English").click()
+    expect(page.get_by_role("heading", name="Turn a video into a simulation")).to_be_visible()
+
+
 def test_on_a_phone_the_film_in_the_middle_of_the_window_plays(phone: Page, scene: str) -> None:
     of = {"preview": f"/api/scenes/{scene}/preview.mp4", "still": f"/api/scenes/{scene}/preview.jpg"}
     _answer(phone, [card(name, **of) for name in ("One", "Two", "Three", "Four")])

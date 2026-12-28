@@ -49,8 +49,6 @@ def test_a_job_is_a_run_of_its_own(page: TestClient, runs: Path, pretend: Callab
     assert job.startswith("offline-") and jobs.running(runs) == job
     about = json.loads((runs / job / "job.json").read_text())
     assert os.getsid(about["pid"]) == about["pid"], "Ctrl-C on the server would reach it"
-    ours, its = os.getpriority(os.PRIO_PROCESS, 0), os.getpriority(os.PRIO_PROCESS, about["pid"])
-    assert its == min(ours + 10, 19), "the computer has to stay usable while a scene is made"
     until(lambda: jobs.running(runs) is None)
     assert json.loads((runs / job / "run.json").read_text())["status"] == "done"
     assert (runs / job / "output.log").read_text() == "it begins\n"
@@ -102,6 +100,16 @@ def test_a_draft_brings_its_recipe_and_hears_of_its_job(
     monkeypatch.setattr(drafts, "began", lambda draft, job: heard.append((draft, job)), raising=False)
     job = page.post("/api/jobs", json={"draft": "mine"}).json()["id"]
     assert heard == [("mine", job)]
+
+
+def test_the_computer_stays_usable_while_a_scene_is_made(
+    page: TestClient, runs: Path, pretend: Callable[[float], None]
+) -> None:
+    pretend(30)
+    job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
+    until((runs / job / "run.json").exists)
+    ours, its = (os.getpriority(os.PRIO_PROCESS, pid) for pid in (0, jobs.read(runs, job)["pid"]))
+    assert its == min(ours + 10, 19)
 
 
 def test_it_is_stopped_with_care(page: TestClient, runs: Path, pretend: Callable[[float], None]) -> None:

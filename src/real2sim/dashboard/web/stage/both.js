@@ -8,7 +8,7 @@ import { file, Trouble } from "../api.js";
 import { t } from "../state.js";
 import { Button, Icon, Lost, Nothing, Tag } from "../ui/parts.js";
 import { useHands } from "./hands.js";
-import { CLOSEST, laid, moved, paint, STRONGER, WHOLE } from "./pair.js";
+import { CLOSEST, laid, moved, paint, sideAt, STRONGER, WHOLE } from "./pair.js";
 import { filmPlayer } from "./player.js";
 
 /** @typedef {import("./pair.js").Look} Look */
@@ -29,15 +29,16 @@ export const newView = (look) => ({ look: signal(look), line: signal(0.5), eye: 
 
 /** @typedef {"real" | "drawn" | "simulated"} Side */
 
-/** @param {{film: Pictures, view: View, sides?: [Side, Side], onPlayer?: (player: FilmPlayer | null) => void}} props `sides`: what the two are;
- *   without that nothing says it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
-export function Both({ film, view, sides, onPlayer }) {
+/** @param {{film: Pictures, view: View, sides?: [Side, Side], onPick?: (side: 0 | 1) => void, onPlayer?: (player: FilmPlayer | null) => void}} props
+ *   `sides`: what the two are; without that nothing says it. `onPick`: a press on a picture chooses it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
+export function Both({ film, view, sides, onPick, onPlayer }) {
   const { look, line, eye, room } = view;
   const [width, height] = room.value;
   const canvas = useRef(/** @type {any} */ (null));
   const video = useRef(/** @type {any} */ (null));
   const player = useRef(/** @type {FilmPlayer | null} */ (null));
   const [there, setThere] = useState(false);
+  const [pointed, setPointed] = useState(/** @type {0 | 1 | null} */ (null));
   const [trouble, setTrouble] = useState(/** @type {Trouble | "unplayable" | null} */ (null));
   const [tries, setTries] = useState(0);
   const again = () => {
@@ -50,6 +51,7 @@ export function Both({ film, view, sides, onPlayer }) {
     let picture = /** @type {CanvasImageSource | null} */ (null);
     let asked = 0;
     const draw = () => {
+      cancelAnimationFrame(asked); // drawn now, it need not be drawn again
       asked = 0;
       if (picture && on.width) paint(on, picture, film.size, { look: look.peek(), line: line.peek(), eye: eye.peek() });
     };
@@ -120,20 +122,29 @@ export function Both({ film, view, sides, onPlayer }) {
       "+": { factor: ZOOM_STEP }, "=": { factor: ZOOM_STEP }, "-": { factor: 1 / ZOOM_STEP }, 0: { factor: 0 },
       ArrowLeft: close && { dx: PULL_PX }, ArrowRight: close && { dx: -PULL_PX }, ArrowUp: close && { dy: PULL_PX }, ArrowDown: close && { dy: -PULL_PX },
     }[event.key];
-    if (event.key === " " && player.current) player.current.playing.peek() ? player.current.pause() : player.current.play();
-    else if (act) move(act);
-    else return;
+    if (!act) return;
     event.preventDefault();
+    move(act);
   };
 
   const { zoom } = eye.value;
   const over = look.value === "over";
-  const held = useHands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 });
+  /** @param {{x: number, y: number}} point */
+  const under = (point) => sideAt(look.peek(), room.peek(), film.size, eye.peek(), point);
+  /** @param {{x: number, y: number}} point */
+  const choose = (point) => {
+    const side = under(point);
+    if (side !== null) onPick?.(side);
+  };
+  const held = useHands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1, pick: onPick && choose });
+  /** @param {any} event */
+  const point = ({ offsetX: x, offsetY: y }) => onPick && matchMedia("(hover: hover)").matches && setPointed(under({ x, y }));
   const at = line.value * width;
   return html`
     ${film.both && html`<video ref=${video} hidden onError=${why}></video>`}
-    <canvas ref=${canvas} class=${`compare-picture ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("both.picture")}
-      onKeyDown=${press} ...${held}></canvas>
+    <canvas ref=${canvas} class=${["compare-picture", look.value, zoom > 1 && "close", pointed !== null && "pointed"].filter(Boolean).join(" ")} tabindex="0" role="img"
+      aria-label=${t("both.picture")} onKeyDown=${press} onMouseMove=${point} onMouseLeave=${() => setPointed(null)} ...${held}></canvas>
+    ${pointed !== null && html`<div class="compare-pointed" style=${placed(laid(look.value, room.value, film.size, eye.value)[pointed].pane)}></div>`}
     ${sides && width > 0 && look.value !== "difference" && named(sides)}
     ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
     ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
@@ -157,7 +168,7 @@ export function Both({ film, view, sides, onPlayer }) {
     const panes = laid(look.value, room.value, film.size, eye.value).map(({ pane }) => pane);
     const boxes = over ? [{ ...panes[0], width: at }, { ...panes[0], x: at, width: width - at }] : panes;
     return boxes.map((box, side) => html`
-      <div class="compare-side" style=${`left: ${box.x}px; top: ${box.y}px; width: ${box.width}px; height: ${box.height}px`}>
+      <div class="compare-side" style=${placed(box)}>
         <${Tag} is=${side ? right : left} right=${over && side === 1} />
       </div>
     `);
@@ -166,7 +177,7 @@ export function Both({ film, view, sides, onPlayer }) {
 
 /** The line between the two sides: with the mouse, a finger, or the arrow keys.
  * @param {{at: number, put: (to: number) => void, slide: (x: number) => void}} props */
-function Line({ at, put, slide }) {
+export function Line({ at, put, slide }) {
   /** @param {KeyboardEvent} event */
   const press = (event) => {
     const to = {
@@ -186,3 +197,6 @@ function Line({ at, put, slide }) {
     </div>
   `;
 }
+
+/** @param {import("./pair.js").Box} box */
+const placed = ({ x, y, width, height }) => `left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px`;

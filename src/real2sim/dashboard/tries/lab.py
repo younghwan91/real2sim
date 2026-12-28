@@ -36,19 +36,19 @@ from .measures import Ruler
 
 HERE = Path(__file__).resolve().parents[2]
 CODE = ("contract", "engines/mujoco", "evaluate", "scene", "dashboard/tries")  # what decides a result besides the scene
-ENGINE = "mujoco"  # the only one that computes on any computer
+ENGINES_HERE = ("mujoco",)  # those that compute on any computer
 PACES = 8  # so many runs back the pace is remembered
 
 
 @dataclass(frozen=True)
 class Lab:
+    runs: Path
     id: str
     parts: Mapping[str, Path]  # artifact type -> directory, of the scene
     case: Case
     ruler: Ruler
     engine: str  # name@version, that of the run that is shown
     seconds: float  # that it took
-    usd: float  # that it cost
     terms: tuple[str, ...]  # that bind the scene and whatever is made from it
     credit: str | None  # whose film it is
     key: str  # of everything but the change
@@ -58,9 +58,13 @@ class Lab:
         return kept("tries", self.id)
 
     @property
+    def engine_name(self) -> str:
+        return self.engine.partition("@")[0]
+
+    @property
     def here(self) -> bool:
         """Whether the scene's own engine computes on this computer."""
-        return self.engine.partition("@")[0] == ENGINE
+        return self.engine_name in ENGINES_HERE
 
 
 def lab(runs: Path, scene: str) -> Lab:
@@ -72,19 +76,29 @@ def lab(runs: Path, scene: str) -> Lab:
 @functools.lru_cache(maxsize=8)
 def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts, said = scenes.parts(runs, scene), scenes.described(runs, scene)
-    record = json.loads((runs / scene / "run.json").read_text())
+    steps = json.loads((runs / scene / "run.json").read_text())["steps"]
+    computed = _computed(steps, parts["rollout"].name)
+    parts["rollout"] = parts["rollout"].with_name(computed)
     camera = Camera.load(parts["camera"])
     room = {its["id"]: np.array(its["solid"]) for its in export.room(parts, camera) if its["solid"]}
     made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
     called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
+    engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
+    if engine.partition("@")[0] not in ENGINES_HERE:
+        room = {}  # what is computed elsewhere gets the scene as it is
     case = standing_apart(Case(*made, called, room))
     ruler = Ruler(case, camera, Poses.load(track) if (track := parts.get("track")) else None)
-    engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
-    step = record["steps"].get(parts["rollout"].name.partition(".")[0], {})
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
     key = hashlib.sha256(json.dumps([made_of, track and content_key(track.resolve()), _code()]).encode()).hexdigest()
-    took = float(step.get("seconds") or 0), float(step.get("cost_usd") or 0)
-    return Lab(scene, parts, case, ruler, engine, *took, tuple(said["terms"]), said["credit"], key)
+    seconds = float(steps.get(computed.partition(".")[0], {}).get("seconds") or 0)
+    return Lab(runs, scene, parts, case, ruler, engine, seconds, tuple(said["terms"]), said["credit"], key)
+
+
+def _computed(steps: Mapping[str, Any], shown: str) -> str:
+    """The run that the engine computed. What the film was drawn from can be a later one, in which folds were laid over the finished motion."""
+    while before := steps.get(shown.partition(".")[0], {"inputs": {}})["inputs"].get("rollout"):
+        shown = before
+    return shown
 
 
 @functools.cache

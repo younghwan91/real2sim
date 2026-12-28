@@ -80,20 +80,31 @@ function middling({ kind, size, vertices }) {
   return 2 * (kind === "box" ? [...size].sort((a, b) => a - b)[1] : size[0]);
 }
 
-/** How far the lowest point of a thing is above its origin when it is turned like this. @param {Body} thing @param {ArrayLike<number>} quat */
-export function lowest({ shapes }, quat) {
-  const heights = shapes.map(({ kind, size, pos, quat: own, vertices }) => {
-    const turn = after(quat, own);
-    const height = (/** @type {number[]} */ point) => turned(turn, point)[2];
-    const middle = turned(quat, pos)[2];
-    if (kind === "mesh") return middle + Math.min(.../** @type {number[][]} */ (vertices).map(height));
-    if (kind === "sphere") return middle - size[0];
-    const [x, y, z] = [height([1, 0, 0]), height([0, 1, 0]), height([0, 0, 1])];
-    if (kind === "box") return middle - Math.abs(x) * size[0] - Math.abs(y) * size[1] - Math.abs(z) * size[2];
-    const along = Math.abs(z) * size[1];
-    return middle - along - (kind === "capsule" ? size[0] : Math.sqrt(Math.max(0, 1 - z * z)) * size[0]);
+const RING = Array.from({ length: 32 }, (_, k) => [Math.cos((k * Math.PI) / 16), Math.sin((k * Math.PI) / 16)]);
+
+/** Every shape of a thing as points around its origin when it is turned like this, and how far the shape goes beyond them on all sides.
+ * @param {Body} thing @param {ArrayLike<number>} quat @returns {{points: number[][], beyond: number}[]} */
+function outline({ shapes }, quat) {
+  return shapes.map(({ kind, size: [a, b, c], pos, quat: own, vertices = [] }) => {
+    const makers = {
+      box: () => [-a, a].flatMap((x) => [-b, b].flatMap((y) => [-c, c].map((z) => [x, y, z]))),
+      cylinder: () => [-b, b].flatMap((z) => RING.map(([x, y]) => [a * x, a * y, z])),
+      capsule: () => [-b, b].map((z) => [0, 0, z]),
+      sphere: () => [[0, 0, 0]],
+    };
+    const points = makers[/** @type {keyof typeof makers} */ (kind)]?.() ?? vertices;
+    const [turn, middle] = [after(quat, own), turned(quat, pos)];
+    return { points: points.map((point) => turned(turn, point).map((x, axis) => x + middle[axis])), beyond: kind === "sphere" || kind === "capsule" ? a : 0 };
   });
-  return Math.min(...heights);
+}
+
+/** How far the lowest point of a thing is above its origin when it is turned like this. @param {Body} thing @param {ArrayLike<number>} quat */
+export const lowest = (thing, quat) => Math.min(...outline(thing, quat).flatMap(({ points, beyond }) => points.map(([, , z]) => z - beyond)));
+
+/** Where a thing is, seen from above: places around its origin. @param {Body} thing @param {ArrayLike<number>} quat */
+export function foot(thing, quat) {
+  const rim = outline(thing, quat).flatMap(({ points, beyond }) => points.flatMap(([x, y]) => (beyond ? RING.map(([dx, dy]) => [x + beyond * dx, y + beyond * dy]) : [[x, y]])));
+  return rim.flatMap(([x, y]) => [[x, y], [x / 2, y / 2]]);
 }
 
 /** Friction and restitution between two surfaces. @param {any} engine @param {Changes} changes @param {string} a @param {string} b */

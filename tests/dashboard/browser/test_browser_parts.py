@@ -89,6 +89,20 @@ def test_the_line_of_time_goes_to_its_moments_and_picture_by_picture(page: Page)
     expect(page.get_by_role("radio", name="½×")).to_be_checked()
 
 
+def test_the_space_bar_plays_and_stops_but_not_while_one_types(page: Page) -> None:
+    page.goto("/ui")
+    page.get_by_role("button", name="Play").wait_for()
+    page.keyboard.press("Space")
+    pause = page.get_by_role("button", name="Pause")
+    expect(pause).to_be_visible()
+    page.get_by_role("slider", name="Time").focus()
+    page.keyboard.press("Space")
+    expect(pause).to_be_hidden()
+    page.get_by_label("What is this?").focus()
+    page.keyboard.press("Space")
+    expect(pause).to_be_hidden()
+
+
 @pytest.mark.parametrize(
     ("shares", "widths", "room", "lefts"),
     [

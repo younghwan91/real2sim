@@ -10,8 +10,8 @@ export const handed = signal(/** @type {File | null} */ (null));
 const isPhone = matchMedia("(pointer: coarse)");
 
 /** Where a video goes in. It may be dropped anywhere on the page while this is on it; a press opens the list of files, on a phone the camera
- * roll. What is no video is refused in words. @param {{onVideo: (file: File) => void}} props */
-export function Drop({ onVideo }) {
+ * roll. What is no video is refused in words. `children` stand beside the words. @param {{onVideo: (file: File) => void, children?: any}} props */
+export function Drop({ onVideo, children }) {
   const [over, setOver] = useState(false);
   const [refused, setRefused] = useState("");
   /** @param {File | undefined} file */
@@ -23,12 +23,13 @@ export function Drop({ onVideo }) {
   useEffect(() => dropping(setOver, take), [onVideo]);
   return html`
     <label class=${over ? "drop over" : "drop"}>
-      <input type="file" accept="video/*" class="unseen" onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
+      <input type="file" accept="video/*" class="unseen" aria-label=${t("drop.choose")} onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
       <${Icon} name="film" />
       <p>
         <strong>${t(over ? "drop.let_go" : isPhone.matches ? "drop.choose" : "drop.here")}</strong>
         <span role="status">${refused ? t("drop.no_video", { name: refused }) : t("drop.what")}</span>
       </p>
+      ${children}
     </label>
   `;
 }

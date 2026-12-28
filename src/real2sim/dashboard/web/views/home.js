@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { go, say, t, useAnswer } from "../state.js";
 import { handed } from "../ui/drop.js";
-import { Button, Drop, Halves, Icon, Link, Lost, timeLeft, Waiting } from "../ui/parts.js";
+import { Button, Dialog, Drop, Halves, Icon, Link, Lost, timeLeft, Waiting } from "../ui/parts.js";
 
 /** @typedef {import("../api.js").Card} Card */
 
@@ -21,34 +21,38 @@ const begin = (video) => {
 
 export function Home() {
   const { value: cards, trouble, ask } = useAnswer("scenes", (/** @type {Card[]} */ all) => (all.some((card) => card.state === "running") ? WATCH_S : null));
+  const begun = useAnswer("drafts", (/** @type {{drafts: Draft[]}} */ its) => (its.drafts.some((one) => one.state === "looking") ? WATCH_S : null));
   const [all, showAll] = useState(false);
-  const ours = cards?.some((card) => card.known);
-  const known = (cards ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
+  const there = cards && (begun.value || begun.trouble) ? cards : null; // together, so that nothing moves when the second one comes
+  const ours = there?.some((card) => card.known);
+  const known = (there ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
   const films = known.filter((card) => card.state !== "failed");
   const list = useLooking(films);
   return html`
     <h1>${t("home.title")}</h1>
-    <div class="home-drop"><${Drop} onVideo=${begin} /></div>
-    <${Begun} failed=${known.filter((card) => card.state === "failed")} />
+    <div class="home-drop">
+      <${Drop} onVideo=${begin}><${Button} kind="quiet" icon="right" to="/new">${t("home.which")}<//><//>
+    </div>
+    ${there && html`<${Begun} drafts=${begun.value?.drafts ?? []} failed=${known.filter((card) => card.state === "failed")} />`}
     <ul class="home-cards" ref=${list}>
       ${films.map((card) => html`<li key=${card.id} data-id=${card.id}><${card.state === "ready" ? Ready : Running} card=${card} /></li>`)}
-      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
+      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !there && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
     </ul>
-    <p class="home-more"><${More} n=${(cards?.length ?? 0) - known.length} onPress=${() => showAll(true)} /></p>
+    ${there && html`
+      <p class="home-more"><${More} n=${there.length - known.length} onPress=${() => showAll(true)} /></p>
+      <${Foot} />
+    `}
   `;
 }
 
 const MOST_BEGUN = 3;
-const LOOKING_S = 3;
 const BEGUN = { looking: "common.looking", open: "home.open", ready: "home.ready" };
 /** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
 
 /** What somebody has begun and is not there yet: videos with questions left, and scenes that could not be made. Each leads back to where they were.
- * @param {{failed: Card[]}} props */
-function Begun({ failed }) {
-  const { value } = useAnswer("drafts", (/** @type {{drafts: Draft[]}} */ its) => (its.drafts.some((one) => one.state === "looking") ? LOOKING_S : null));
+ * @param {{drafts: Draft[], failed: Card[]}} props */
+function Begun({ drafts, failed }) {
   const [all, showAll] = useState(false);
-  const drafts = /** @type {Draft[]} */ (value?.drafts ?? []);
   const begun = [
     ...drafts.map((one) => ({ ...one, to: `/new/${one.id}`, word: t(BEGUN[one.state]) })),
     ...failed.map((card) => ({ ...card, picture: null, to: `/job/${card.job}`, word: t("home.failed") })),
@@ -126,6 +130,34 @@ function Running({ card }) {
         </p>
       </div>
       <strong>${say(card.title)}</strong>
+    <//>
+  `;
+}
+
+/** Whose work this is: the project's own, and that of the libraries it stands on. */
+function Foot() {
+  const { value: here } = useAnswer("here");
+  const [opened, open] = useState(false);
+  return html`
+    <footer class="home-foot">
+      ${here && html`<span lang="en">real2sim ${here.version}, MIT</span>`}
+      <${Button} kind="quiet" onPress=${() => open(true)}>${t("home.libraries")}<//>
+      ${opened && html`<${Libraries} onClose=${() => open(false)} />`}
+    </footer>
+  `;
+}
+
+/** @param {{onClose: () => void}} props */
+function Libraries({ onClose }) {
+  const { value: all, trouble, ask } = useAnswer("libraries");
+  return html`
+    <${Dialog} title=${t("home.libraries")} onClose=${onClose}>
+      ${trouble && html`<${Lost} trouble=${trouble} again=${ask} />`}
+      <ul class="home-libraries">
+        ${all?.map((/** @type {{name: string, version: string, licence: string, text: string}} */ one) => html`
+          <li key=${one.name}><span>${one.name} <small>${one.version}</small></span><${Button} kind="quiet" href=${one.text} target="_blank">${one.licence}<//></li>
+        `)}
+      </ul>
     <//>
   `;
 }

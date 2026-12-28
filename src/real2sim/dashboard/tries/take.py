@@ -1,16 +1,23 @@
-"""What somebody takes along: the numbers of a range as a table, a try as a scene for MuJoCo, each with the licences that bind it."""
+"""What somebody takes along: the numbers of a range as a table, a try as a scene for MuJoCo or as a film, each with the licences that bind it."""
 
 from __future__ import annotations
 
 import csv
 import io
 import json
+import os
+import subprocess
+import uuid
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from .. import export
+import numpy as np
+from PIL import Image, UnidentifiedImageError
+
+from ...contract import media
+from .. import Trouble, export
 from .lab import Lab, case_of, parts_of
 from .measures import MEASURES
 
@@ -86,6 +93,47 @@ def packed(its: Lab, name: str, said: Sequence[Mapping[str, str]]) -> bytes:
         for file, body in files.items():
             zipped.writestr(f"{Path(its.id).name}-{name[:6]}/{file}", body)
     return out.getvalue()
+
+
+MOST_PICTURES, MOST_PX, CRF = 3600, 4096, 18
+
+
+def film(its: Lab, pictures: Path, target: Path) -> None:
+    """`pictures` is what the page sends: uint32 how many, uint32 how long each is, then a jpeg for each. All have one even size."""
+    part = target.with_name(f".{uuid.uuid4().hex}.mp4")
+    tagged = part.with_name(f"{part.stem}-tagged.mp4")
+    try:
+        with pictures.open("rb") as file:
+            media.write_video(part, _pictures(file), 1 / float(np.median(np.diff(its.ruler.camera.t))), CRF)
+        tags = {"title": f"real2sim: {its.id}", "copyright": its.credit or "", "comment": "\n".join(terms(its))}
+        said = [word for name, text in tags.items() for word in ("-metadata", f"{name}={text}")]
+        copied = ["-c", "copy", "-movflags", "+faststart", str(tagged)]
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(part), *said, *copied], check=True)
+        os.replace(tagged, target)
+    except (ValueError, UnidentifiedImageError, subprocess.CalledProcessError) as error:
+        said = "영상을 만들지 못했습니다. 다시 해 보세요."
+        raise Trouble(400, "no_film", "The video could not be made. Try again.", said) from error
+    finally:
+        for left in (part, tagged):
+            left.unlink(missing_ok=True)
+
+
+def _pictures(file: BinaryIO) -> Iterator[np.ndarray]:
+    """(H, W, 3) uint8, one after the other. ValueError: that is no such file."""
+    count = int.from_bytes(_whole(file, 4), "little")
+    if not 0 < count <= MOST_PICTURES:
+        raise ValueError(f"{count} pictures")
+    for length in np.frombuffer(_whole(file, 4 * count), "<u4"):
+        with Image.open(io.BytesIO(_whole(file, int(length)))) as picture:
+            if max(picture.size) > MOST_PX:
+                raise ValueError(f"a picture of {picture.size} px")
+            yield np.asarray(picture.convert("RGB"))
+
+
+def _whole(file: BinaryIO, length: int) -> bytes:
+    if len(body := file.read(length)) < length:
+        raise ValueError("it ends too early")
+    return body
 
 
 def terms(its: Lab) -> list[str]:

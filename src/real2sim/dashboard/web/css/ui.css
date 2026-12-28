@@ -257,7 +257,7 @@ main {
 
 .button {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
@@ -399,6 +399,7 @@ main {
 
 @media (width < 900px) {
   .segmented {
+    flex-wrap: wrap; /* with large letters */
     max-width: 100%;
   }
 
@@ -680,6 +681,13 @@ main {
   }
 }
 
+/* as high as a row of names */
+.timeline-note {
+  min-height: calc(var(--s-4) + 1.5 * var(--fs-small));
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
 /* transport.js */
 
 .transport {
@@ -736,6 +744,7 @@ main {
 
 .transport-own {
   display: flex;
+  flex: 1 1 auto; /* a child with margin-left: auto stands at the right edge of the stage */
   grid-area: own;
   flex-wrap: wrap;
   align-items: center;
@@ -765,6 +774,15 @@ main {
   }
 }
 
+/* Whatever opens over the page looks the same, wherever in the page it was opened. */
+.dialog,
+.menu,
+.toast,
+.panel.opened {
+  color: var(--ink);
+  font-size: var(--fs-text);
+}
+
 /* panel.js */
 
 .panel {
@@ -791,7 +809,7 @@ main {
     right: 0;
     bottom: 0;
     left: 0;
-    max-height: 56dvh;
+    max-height: max(43dvh, var(--around)); /* the stage and the row with Play stay in sight */
     padding: 0 var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
     overflow-y: auto;
     border: var(--hair) solid var(--line);
@@ -829,7 +847,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
   overscroll-behavior: contain;
 }
@@ -919,7 +936,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
 }
 
@@ -964,7 +980,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
 }
 
@@ -1096,9 +1111,10 @@ progress::-moz-progress-bar {
 
 .drop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--s-4);
+  gap: var(--s-2) var(--s-4);
   padding: var(--s-6) var(--s-4);
   border: var(--bold) dashed var(--rim);
   border-radius: var(--r-2);

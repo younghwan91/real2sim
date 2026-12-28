@@ -4,16 +4,6 @@
   color: var(--ink-quiet);
 }
 
-/* the exact name stands below the plain one */
-.lab-kinds > .chips > label > span {
-  flex-direction: column;
-  gap: 0;
-  align-items: start;
-  justify-content: center;
-  padding: var(--s-1) var(--s-3);
-  line-height: 1.3;
-}
-
 .lab-which {
   margin-top: calc(-1 * var(--s-2));
 }
@@ -161,7 +151,32 @@
   font-weight: var(--fw-strong);
 }
 
+/* alone.js */
+
+.lab-changes {
+  display: grid;
+  gap: var(--s-1);
+  font-weight: var(--fw-strong);
+}
+
 /* found.js */
+
+.lab-making {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  color: var(--ink-quiet);
+}
+
+.lab-making > progress {
+  grid-column: 1;
+}
+
+.lab-making > .button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
 
 .lab-verdict {
   display: grid;
@@ -192,6 +207,33 @@
   font-size: var(--fs-small);
 }
 
+/* facts.js */
+
+.lab-fold > summary {
+  display: flex;
+  width: fit-content;
+  min-height: var(--control);
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--ink-quiet);
+  cursor: pointer;
+  font-weight: var(--fw-strong);
+  list-style: none;
+}
+
+.lab-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lab-fold[open] > summary > .icon {
+  rotate: 180deg;
+}
+
+.lab-fold > p {
+  margin-top: var(--s-2);
+  color: var(--ink-quiet);
+}
+
 .lab-facts {
   width: 100%;
   border-collapse: collapse;
@@ -217,7 +259,8 @@
   text-align: left;
 }
 
-.lab-facts thead th {
+.lab-facts thead th,
+.lab-facts td {
   white-space: nowrap;
 }
 
@@ -346,25 +389,46 @@
 /* stage.js */
 
 .lab-picture {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  touch-action: pan-y;
 }
 
+.lab-picture.over {
+  cursor: ew-resize;
+}
+
+/* lies on the picture of a side; what it is called ends where that ends */
 .lab-side {
   position: absolute;
-  top: var(--s-2);
-  left: var(--s-2);
+  display: grid;
+  overflow: hidden;
+  align-items: start;
+  justify-items: start;
+  pointer-events: none;
 }
 
-.lab-line-over {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--line) * 100%);
-  width: var(--bold);
-  margin-left: calc(var(--bold) / -2);
-  background: var(--stage-ink);
-  pointer-events: none;
+.lab-side > .button {
+  margin: var(--s-2);
+}
+
+.lab-side > :is(.button, .menu) {
+  pointer-events: auto;
+}
+
+.lab-side > .stage-tag {
+  white-space: nowrap;
+}
+
+/* where the run would be, while there is no picture of it */
+.lab-missing {
+  align-self: center;
+  justify-self: center;
+  padding: var(--s-4);
+  color: var(--stage-ink-quiet);
+  text-align: center;
 }
 
 /* strip.js */
