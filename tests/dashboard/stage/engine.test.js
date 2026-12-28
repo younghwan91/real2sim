@@ -246,7 +246,8 @@ test("at the end there is nothing to stop: what one changes there goes its way a
   assert.ok(engine.stopped, "elsewhere time stands still");
   engine.seek(2);
   engine.change({ ...NOTHING, added: [box] });
-  assert.ok(engine.moves());
+  engine.advance(0.05);
+  assert.ok(engine.moves() && !engine.plays() && engine.over(), "it falls, and Play begins anew whether it lies already or not");
   engine.advance(2);
   const lies = () => Math.abs(placeOf(engine, "box_1")[2] - 0.015) < 1e-4 && !engine.moves();
   assert.ok(lies() && engine.sample > 2 * 480, "what falls then takes longer than the film");

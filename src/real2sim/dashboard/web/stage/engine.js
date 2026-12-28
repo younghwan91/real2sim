@@ -234,9 +234,19 @@ export class Engine {
     return this.hand !== null || this.falling !== null || (!this.stopped && !this.asleep);
   }
 
+  /** The line of time ends with the film, also for what somebody has let go there and still falls. */
+  past() {
+    return this.sample >= Math.round(this.world.seconds * this.world.engine.hz);
+  }
+
   /** The clock runs, and there is still something to see. */
   plays() {
-    return this.running && this.moves() && !this.stopped;
+    return this.running && this.moves() && !this.stopped && !this.past();
+  }
+
+  /** Nothing more comes from here on: who presses Play wants to see it once more. */
+  over() {
+    return this.running && !this.hand && (this.past() || (this.asleep && !this.moves()));
   }
 
   /** The clock runs from here on. */

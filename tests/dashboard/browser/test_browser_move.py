@@ -104,6 +104,20 @@ def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Pag
     look.until(page, CAN_UNDO)
 
 
+def test_what_is_let_go_before_the_next_picture_was_held_all_the_same(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    page.clock.install()
+    stage = live(page)
+    page.get_by_role("button", name="Red wooden block").click()
+    stage.focus()
+    look.stop_the_clock(page)  # as if the computer were too busy to draw another picture
+    page.keyboard.press("PageUp")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="As in the video").wait_for()
+    page.get_by_role("button", name="Pause").wait_for()  # it falls
+
+
 def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
     phone.clock.install()
     stage = live(phone)
@@ -190,7 +204,7 @@ def test_what_one_adds_at_the_end_is_there_when_play_begins_anew(page: Page, liv
     page.get_by_role("slider", name="Time").press("End")
     look.until(page, AT_THE_END)
     _add_a_box(page)
-    page.get_by_role("button", name="Play", exact=True).click()  # as soon as it has come to rest
+    page.get_by_role("button", name="Play", exact=True).click()  # whether it lies there already or still falls
     look.until(page, f"!({AT_THE_END})")
     page.get_by_role("button", name="Box", exact=True).wait_for()
     assert not page.get_by_text("What you changed comes later").count()

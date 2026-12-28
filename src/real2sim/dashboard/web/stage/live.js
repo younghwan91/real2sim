@@ -7,7 +7,7 @@ import { NOTHING } from "./model.js";
 const LONGEST = 1 / 15; // s; after a longer wait the scene goes on slower instead of jumping
 const EVEN = [1 / 60, 1 / 120, 1 / 90, 1 / 75, 1 / 144]; // s; a wait near one of these is one of these: the browser's clock trembles, screens do not
 
-/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, over: boolean, moves: boolean, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
+/** @typedef {{ids: string[], poses: Float32Array, begun: boolean, plays: boolean, over: boolean, moves: boolean, held: string | null, seconds: number, touched: boolean, changes: Changes, undoable: number}} Now */
 /** @typedef {import("./model.js").Changes} Changes */
 /** @typedef {import("../ui/transport.js").Player} Player */
 
@@ -33,7 +33,7 @@ export class Live {
     this.places = /** @type {(changes: Changes) => Record<string, number[][]>} */ (() => ({})); // for `Engine.change`
     this.aim = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null); // where the hand wants what it holds
     this.moves = false; // whether there is anything to compute
-    this.over = false; // the clock has run and everything has come to rest
+    this.over = false; // nothing more comes from here on
     this.now = /** @type {Now | null} */ (null);
     this.last = 0;
     this.busy = false;
@@ -143,9 +143,15 @@ export class Live {
     return this.ask("undo");
   };
 
-  /** Let go of what is held; time goes on. @param {number[]} speed m/s with which it flies on */
+  /** Let go of what is held; time goes on. What was taken and let go between two pictures was held all the same.
+   * @param {number[]} speed m/s with which it flies on */
   letGo(speed) {
+    const { aim } = this;
     this.aim = null;
+    if (aim && this.now?.held !== aim.id) {
+      this.ask("hold", aim.id, aim.pos, aim.quat);
+      this.ask("advance", LONGEST); // so long the hand needs to bring it there
+    }
     return this.ask("release", speed);
   }
 
