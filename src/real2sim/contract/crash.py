@@ -262,9 +262,7 @@ class Impact(Artifact):
     def since(self, t: np.ndarray | float) -> np.ndarray | float:
         """s since the first touch, of times on the clock of the clip."""
         if self.touch_s is None:
-            raise ValueError(
-                "this impact was never filmed: nobody knows when the first touch is on the clock of a clip"
-            )
+            raise ValueError("this impact was never filmed: nobody knows the first touch on the clock of a clip")
         return t - self.touch_s.value
 
     def plain(self) -> dict:
@@ -384,6 +382,8 @@ class Course(Artifact):
         """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
         then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
         without a load and flat where they stand."""
+        if not len(times):
+            return self
         x, ahead, turned = self.x0.astype(np.float64), impact.ahead(), np.asarray(impact.T_world_car)[:3, :3]
         left = np.array([-turned[1, 0], turned[0, 0], 0.0]) / np.hypot(turned[0, 0], turned[1, 0])  # the axles, level
         wheels = []
@@ -421,11 +421,9 @@ class Course(Artifact):
         turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
         here = [np.asarray(its.T_world_car)[:3, 3] * [1.0, 1.0, 0.0] for its in (told, meant)]
         shift, touch = here[1] - turn @ here[0], self.nodes(0.0) @ turn.T
-        for _ in range(3):  # a round obstacle is reached elsewhere when the car has moved
-            shift = (
-                shift
-                - meant.obstacle.depth(touch + shift).max() / (way @ np.asarray(meant.obstacle.T_world)[:3, 0]) * way
-            )
+        into = way @ np.asarray(meant.obstacle.T_world)[:3, 0]  # share of the way that leads into the obstacle
+        for _ in range(3):  # a round one is reached elsewhere when the car has moved
+            shift = shift - meant.obstacle.depth(touch + shift).max() / into * way
         move = np.stack([np.clip(np.rint(row @ turn.T), -32767, 32767).astype(np.int16) for row in self.move])
         return replace(self, x0=(self.x0 @ turn.T + shift).astype(np.float32), move=move)
 

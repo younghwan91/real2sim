@@ -3,8 +3,8 @@
 # A chain: the steps, and under [asks] what the recipe of a clip has to tell them; recipes/toy.toml explains both. crash.toml is such a clip,
 # mock-crash.toml a made-up one whose truth is known. docs/contract.md, "Things that crumple", says what goes from step to step.
 #
-# The recipe brings two inputs: `clip`, the film, and `model`, the zip of the car. Nothing after the first touch goes from the film to the
-# engine: `camera` looks at pictures from before it, and the engine reads no picture.
+# The recipe brings three inputs: `clip`, the film, `model`, the zip of the car, and `empty`, a film that shows the hall without the car. Nothing
+# after the first touch goes from the film to the engine: `camera` looks at pictures from before it, and the engine reads no picture.
 
 # Pictures are counted from 0, the first one of the film.
 [asks]
@@ -12,9 +12,16 @@ rate_hz = "pictures a second when the film was taken, when the file plays slower
 seconds = "how long the part of the film is that is used, from its first picture on, in the time in which it happened"
 still_in = "boxes [x0, y0, x1, y1] in the picture on things that cannot move, for a film that a car fills"
 free = "[first, last] pictures in which the car certainly touches nothing yet"
+stands = "where the camera was measured to stand, m: { from_wall, beside (the car's right counts from 0 up), above, sigma }, and its focal length f_px to a sixth"
+wall = "the sheet on the face of the wall, m: { width, height, above the floor, sheet (its thickness), depth (of the whole wall) }"
+load = "what the car carried beyond its model: { name, kg, place, in m and the car's own frame }"
 source = "what is said about the model of the car wherever it is shown: { version, address, credit }"
 springs = "N that a spring of the suspension bears as the model draws it, by the number of its curve, so that the car stands as it was filmed"
 left_out = "parts of the model that the filmed car does not show, by name, such as windows that were let down"
+above_m = "how high over the car's outline something is fixed on it that the model does not have"
+letters = "boxes [x0, y0, x1, y1] in the picture with lines that a player burnt into the film"
+empty_points = "places of the hall in `empty`: [px, py, x, y, z], the hall's numbers from the wall towards the car, to its right, up; nan for one that nobody knows"
+empty_aspect = "the width of a pixel of `empty` over its height"
 sprayed = "parts that were painted for the test, and with what"
 wheels = "wheels that look otherwise than in the model, such as steel ones with holes"
 areas = "what else covers the paint: black film or tape, as polygons on a side of the car"
@@ -26,6 +33,8 @@ credit = "whose film and whose car it is, for the footer of the film"
 
 [facts]
 still_in = []
+letters = []
+load = []
 springs = {}
 left_out = []
 sprayed = []
@@ -50,7 +59,7 @@ params = { source = "$source" }
 [steps.camera] # where the camera stood; where the car is, how it stands, how fast it comes, and when it touches
 use = "crash.camera.solve"
 inputs = { clip = "film", structure = "car" }
-params = { free = "$free" }
+params = { free = "$free", letters = "$letters", stands = "$stands", wall = "$wall", load = "$load" }
 
 # ---- how it crumples ----
 
@@ -61,9 +70,15 @@ params = { springs = "$springs" }
 
 # ---- how it looks ----
 
-[steps.hall] # the hall without the car, its lamps, and what the camera does to a picture
+[steps.other] # the hall without the car, filmed from the other side
+use = "ingest.clip"
+inputs = { clip = "empty" }
+params = { duration_s = 0.8, height = 480 }
+
+[steps.hall] # the hall without the car, its lamps, and what the camera makes of light
 use = "crash.hall.build"
-inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera" }
+inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera", empty = "other" }
+params = { gone = "$left_out", above_m = "$above_m", letters = "$letters", empty_frames = [0, 24], empty_points = "$empty_points", empty_aspect = "$empty_aspect" }
 
 [steps.dress] # the whole car as one sees it, for the paint alone; `skin` is the same with the breaks of the course
 use = "car.look.skin"

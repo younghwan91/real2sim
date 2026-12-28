@@ -237,6 +237,7 @@ def test_an_engine_that_begins_shortly_before_the_touch_gets_a_run_up() -> None:
     step = whole.nodes(-0.001) - whole.nodes(-0.0011)
     np.testing.assert_allclose(step[[0, 9, 11]], [[0.0015, 0, 0], [0.003, 0, 0], [0, 0, 0]], atol=1.1e-4)
     assert whole.problems() == [] and whole.signals is began.signals
+    assert began.with_run_up(car, impact, np.arange(-0.0005, began.t[0], 1e-3)) is began  # it is early enough
 
 
 def test_a_course_moves_into_the_world_of_another_camera() -> None:
