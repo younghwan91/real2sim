@@ -1,0 +1,31 @@
+# On branch feat/whole-run alone, until lane chain's recipes are there: synthetic.toml on a computer without a graphics card.
+extends = "synthetic.toml"
+
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
+
+[steps.masks2]
+use = "synth.segment"
+inputs = { masks = "truth2", clip = "start2" }
+
+[steps.track]
+runtime = { timeout_s = 6000 }
+
+[steps.fit]
+runtime = { timeout_s = 6000 }
+
+[steps.light]
+runtime = { timeout_s = 12000 }
+
+[steps.frames]
+params = { pick = [8, 10, 12, 14, 17, 20, 30, 59] }
+runtime = { timeout_s = 12000 }
+
+[steps.against]
+use = "synth.against"
+inputs = { true_masks = "truth", made_masks = "masks", true_camera = "truth", made_camera = "register", true_assets = "truth", made_assets = "register", true_poses = "truth", made_poses = "track", true_tracks = false, made_tracks = false, true_scene = "truth", made_scene = "scene", true_params = "truth", made_params = "fit.params", true_rollout = "truth", made_rollout = "roll", true_appearance = "truth", made_appearance = "plate", true_frames = "truth", made_frames = "frames" }
+params = { readout_s = 0.030 }
+
+[results]
+against = "against"

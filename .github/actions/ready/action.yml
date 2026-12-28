@@ -1,0 +1,48 @@
+name: ready
+description: The project on a runner, with ffmpeg, EGL and the small files that tests need; if asked, with Blender and SuperDex as well
+inputs:
+  blender:
+    description: Blender, the file and the place of src/real2sim/render/image.py
+    default: "false"
+  superdex:
+    description: SuperDex with our two laws. Its library is kept between runs, as engine.yml keeps it
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+    - shell: bash
+      run: |
+        (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
+        uv sync --all-extras
+        uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
+    - if: inputs.blender == 'true'
+      shell: bash
+      run: |
+        read -r release sum place libraries < <(uv run python -c "
+        from real2sim.render import image as i
+        print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
+        sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
+        curl -fsSL -o /tmp/blender.tar.xz "$release"
+        echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
+        sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
+        rm /tmp/blender.tar.xz && "$place/blender" --version
+    - if: inputs.superdex == 'true'
+      uses: actions/cache@v4
+      with:
+        path: keep
+        key: superdex-${{ hashFiles('src/real2sim/engines/superdex/*.patch', 'src/real2sim/engines/superdex/*.cpp', 'src/real2sim/engines/superdex/library.sh', 'scripts/dev/superdex_here.sh') }}
+    - if: inputs.superdex == 'true'
+      shell: bash
+      run: |
+        read -r base version < <(uv run python -c "
+        from real2sim.engines.superdex import image as i
+        print(i.BASE, i.VERSION)")
+        mkdir -p keep
+        [ -f keep/libmochi_physics.so ] || docker run --rm -v "$PWD:/repo" -w /repo -v "$PWD/keep:/keep" \
+          -v "$(command -v uv):/usr/local/bin/uv:ro" "$base" bash scripts/dev/superdex_here.sh /keep true
+        uv pip install "superdex-physics==$version"
+        native=$(uv run python -c "import superdex.physics as s; print(s.__path__[0])")/_native
+        cp keep/libmochi_physics.so "$native/" && uv run python -c "import superdex.physics"

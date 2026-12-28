@@ -20,25 +20,12 @@ jobs:
     timeout-minutes: 350 # GitHub ends a job after 360
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/ready
         with:
-          enable-cache: true
-      - run: (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
-      - run: uv sync --all-extras
-      - run: uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
-      - name: Blender, the file and the place of src/real2sim/render/image.py
-        if: startsWith(github.ref_name, 'slow/render') || startsWith(github.ref_name, 'slow/light')
-        run: |
-          read -r release sum place libraries < <(uv run python -c "
-          from real2sim.render import image as i
-          print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
-          sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
-          curl -fsSL -o /tmp/blender.tar.xz "$release"
-          echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
-          sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
-          rm /tmp/blender.tar.xz && "$place/blender" --version
-          # What a file draws for all of its tests is drawn once: spread over four workers it was drawn four times, side by side
-          printf 'WHICH=not modal and not gpu\nDIST=loadfile\n' >> "$GITHUB_ENV"
+          blender: ${{ startsWith(github.ref_name, 'slow/render') || startsWith(github.ref_name, 'slow/light') }}
+      - if: startsWith(github.ref_name, 'slow/render') || startsWith(github.ref_name, 'slow/light')
+        # What a file draws for all of its tests is drawn once: spread over four workers it was drawn four times, side by side
+        run: printf 'WHICH=not modal and not gpu\nDIST=loadfile\n' >> "$GITHUB_ENV"
       - run: |
           name="${GITHUB_REF_NAME#slow/}"
           area="tests/${name%%-*}"

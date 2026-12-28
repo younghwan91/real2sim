@@ -1,0 +1,42 @@
+# On branch feat/whole-run alone, until lane chain's recipes are there: take 1 of domino.toml from its masks on, without a graphics card.
+extends = "domino.toml"
+
+[inputs]
+masks = "../data/clips/physiq-block-domino/masks-1"
+
+[steps.masks]
+use = false
+
+[steps.track]
+runtime = { timeout_s = 6000 }
+
+[steps.fit]
+runtime = { timeout_s = 6000 }
+
+[steps.dress]
+runtime = { timeout_s = 6000 }
+
+[steps.light]
+runtime = { timeout_s = 15000 }
+
+[steps.frames]
+params = { pick = [84, 92, 98, 102, 108, 120, 135, 239] }
+runtime = { timeout_s = 12000 }
+
+[steps.start2]
+use = false
+
+[steps.masks2]
+use = false
+
+[steps.place2]
+use = false
+
+[steps.scene2]
+use = false
+
+[steps.roll2]
+use = false
+
+[steps.preflight2]
+use = false

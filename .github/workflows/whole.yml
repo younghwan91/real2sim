@@ -1,0 +1,53 @@
+name: whole runs
+# Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
+# CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
+#   git push origin HEAD:whole/all && gh run watch
+# whole/synthetic, whole/pillow and whole/domino run that one alone, with or without another word behind it: whole/domino/2.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["whole/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      recipes: ${{ steps.which.outputs.recipes }}
+    steps:
+      - id: which
+        run: |
+          name=$(cut -d/ -f2 <<< "$GITHUB_REF_NAME")
+          case $name in synthetic | pillow | domino) all="\"$name\"" ;; *) all='"synthetic", "pillow", "domino"' ;; esac
+          echo "recipes=[$all]" >> "$GITHUB_OUTPUT"
+
+  whole:
+    needs: which
+    runs-on: ubuntu-latest
+    timeout-minutes: 350 # GitHub ends a job after 360
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(needs.which.outputs.recipes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ready
+        with:
+          blender: true
+          superdex: ${{ matrix.recipe == 'pillow' }}
+      - if: matrix.recipe == 'domino'
+        run: uv run python scripts/dev/fetch_clip.py physiq-block-domino
+      - run: uv run r2s run "recipes/whole-${{ matrix.recipe }}.toml" --local
+      - if: always()
+        run: uv run r2s show "$(ls runs)"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.recipe }}
+          path: runs
+          retention-days: 5
