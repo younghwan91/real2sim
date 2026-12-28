@@ -9,6 +9,7 @@ import subprocess
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,36 @@ def test_a_range_of_values_and_the_nearest_of_them(lab: TestClient) -> None:
     rows = list(csv.reader(io.StringIO(lab.get(f"/api/{path}/numbers.csv").text)))
     assert rows[0][0] == "friction: block on the table" and len(rows) >= 6
     assert {row[0] for row in rows[1:6]} == {"0.08", "0.17", "0.251159", "0.37", "0.8"}
+
+
+def test_the_scenes_own_value_within_a_range_counts_once(lab: TestClient) -> None:
+    """Things in this scene do not bounce, so the first of these runs is the scene as it was."""
+    vary = {"name": "/pairs/block__support:restitution", "low": 0.0, "high": 0.8, "count": 3}
+    made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
+    path = f"tries/sweep/{made['id']}"
+    swept = until(lab, path, lambda sweep: sweep["state"] == "done" and sweep["luck"])
+    assert swept["own"]["id"] == swept["tries"][0]["id"]
+    assert all(len(set(near["values"])) == len(near["values"]) for near in swept["nearest"].values())
+    rows = list(csv.reader(io.StringIO(lab.get(f"/api/{path}/numbers.csv").text)))
+    assert [row[0] for row in rows[1:5]] == ["0", "0.4", "0.8", "video"]
+
+
+def test_a_cache_with_what_json_does_not_know_breaks_nothing(lab: TestClient) -> None:
+    until(lab, f"tries?scene={SCENE}", lambda said: said["luck"])
+    [file] = kept("tries", SCENE).glob("luck-*.json")
+    file.write_text('{"way": 0.001, "rest": NaN}')  # as an earlier version wrote it
+    said = lab.get(f"/api/tries?scene={SCENE}")
+    assert said.status_code == 200 and said.json()["luck"] == {"way": 0.001, "rest": None}
+
+
+def test_the_same_try_asked_for_many_times_at_once(lab: TestClient) -> None:
+    ask = {"scene": SCENE, "changes": {"gravity": 3.0}}
+    for n in range(3):  # each time another one, so that nobody finds it on its shelf
+        ask["changes"]["gravity"] = 3.0 + n
+        with ThreadPoolExecutor(6) as people:
+            answers = list(people.map(lambda _: lab.post("/api/tries", json=ask), range(6)))
+        assert [answer.status_code for answer in answers] == [201] * 6, answers[-1].text
+        assert len({answer.json()["id"] for answer in answers}) == 1
 
 
 def test_what_waits_and_what_runs_can_be_stopped(lab: TestClient) -> None:

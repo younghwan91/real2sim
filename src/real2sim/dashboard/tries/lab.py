@@ -154,8 +154,9 @@ def write(path: Path, value: Any) -> None:
 
 
 def read(path: Path, missing: Any = None) -> Any:
+    """What `write` wrote. A number that is none is None: the page's JSON knows no NaN."""
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(), parse_constant=lambda _: None)
     except FileNotFoundError:
         return missing
 

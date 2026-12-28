@@ -3,10 +3,11 @@
 
 import { computed, effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
-import { laid, paint, WHOLE } from "../../stage/pair.js";
+import { onLine } from "../../stage/moments.js";
+import { high, laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
 import { Menu, Segmented, Transport } from "../../ui/parts.js";
@@ -20,7 +21,7 @@ const LOOKS = /** @type {const} */ ([
   { value: "over", word: "compare.over", icon: "wipe" },
   { value: "beside", word: "compare.beside", icon: "beside" },
 ]);
-const [REAL, SIMULATED] = [0, 1]; // the halves of the film in Compare
+const [REAL, SIMULATED] = [0, 1]; // the sides of the film in Compare, the first at its upper edge and the second at its lower one
 
 const look = signal(/** @type {"over" | "beside"} */ ("over"));
 const line = signal(0.5);
@@ -64,7 +65,7 @@ export function Picture({ scene }) {
       const at = film.t0 + (player.peek()?.at.peek() ?? 0);
       sides.forEach(({ half, motion, painter }, k) => {
         if (motion && painter) g.drawImage(painter.draw(motion, at), 0, k * size[1], ...size);
-        else if (half !== null && picture) g.drawImage(picture, 0, half * height, width, height, 0, k * size[1], ...size);
+        else if (half !== null && picture) g.drawImage(picture, 0, half && high(picture) - height, width, height, 0, k * size[1], ...size);
         else g.clearRect(0, k * size[1], ...size);
       });
       paint(canvas.current, both, size, { look: look.peek(), line: line.peek(), eye: WHOLE });
@@ -196,9 +197,10 @@ function Sides({ scene: { drawn, film } }) {
 
 /** Below the stage: time, and how both sides lie. @param {{scene: Scene}} props */
 export function Time({ scene }) {
+  const moments = useMemo(() => onLine(scene), [scene]);
   if (!player.value) return null;
   return html`
-    <${Transport} player=${player.value} moments=${scene.moments}>
+    <${Transport} player=${player.value} moments=${moments}>
       <${Segmented} label=${t("compare.look")} value=${look.value} onChange=${(/** @type {any} */ to) => (look.value = to)}
         options=${LOOKS.map(({ value, word, icon }) => ({ value, icon, say: t(word) }))} />
     <//>

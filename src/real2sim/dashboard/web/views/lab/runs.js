@@ -13,7 +13,8 @@ import { named, written } from "./values.js";
 /** @typedef {{name: string, kind: string, say: Say, of: Say | null, ends: [Say, Say], unit: string, value: number, low: number, high: number,
  *   least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null}} Knob */
 /** @typedef {{id: string, value: number, state: "waiting" | "running" | "done" | "failed" | "stopped", far: Far | null, why: Say | null}} Run */
-/** @typedef {{kind: "nearest" | "alike" | "flat", values: number[], far: number, edge: "low" | "high" | null}} Nearest */
+/** @typedef {{kind: "nearest" | "alike" | "flat", values: number[], in_a_row: boolean, far: number, edge: "low" | "high" | null}} Nearest
+ *   `in_a_row`: every value between the first and the last of them is as near, too */
 /** @typedef {{id: string, name: string | null, vary: Knob, say: Say[], tries: Run[], own: Run, luck: Far | null,
  *   luck_to_come: boolean, nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
 /** @typedef {{id: string, kind: "try" | "sweep", name: string, say: Say[]}} Kept */

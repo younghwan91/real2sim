@@ -42,7 +42,8 @@ def table(asked: Mapping[str, Any], swept: Mapping[str, Any], tries: Mapping[str
     """One row for each value, in order, and rows for the video and the terms below. `tries`: as `find` gives them, by their names."""
     knob = asked["vary"]
     what = f"{knob['name'].rpartition(':')[2].strip('/')}{': ' + knob['of']['en'] if knob['of'] else ''}"
-    rows = sorted([*swept["tries"], swept["own"]], key=lambda one: one["value"])
+    once = {one["id"]: one for one in [*swept["tries"], swept["own"]]}  # its own value can be one of the range
+    rows = sorted(once.values(), key=lambda one: one["value"])
     facts = {fact["id"]: fact for one in rows for fact in tries[one["id"]]["facts"]}
     things = sorted({i for one in rows for i in _far(tries[one["id"]]).get("things", {})})
     head = [what, "state", *(f"{measure}_mm" for measure in MEASURES), *(_column(fact) for fact in facts.values())]

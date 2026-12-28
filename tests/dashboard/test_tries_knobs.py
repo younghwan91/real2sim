@@ -156,6 +156,12 @@ def test_several_values_are_as_near() -> None:
     assert (said["kind"], said["values"], said["edge"]) == ("alike", [0.2, 0.3], None)
 
 
+def test_values_that_are_as_near_need_not_stand_together() -> None:
+    said = nearest([(0.1, 2.0), (0.2, 9.0), (0.3, 2.3), (0.4, 5.0)], luck=0.5)
+    assert (said["kind"], said["values"], said["in_a_row"]) == ("alike", [0.1, 0.3], False)  # not "0.1 to 0.3"
+    assert nearest([(0.1, 2.0), (0.2, 2.1), (0.3, 9.0)], luck=0.5)["in_a_row"]
+
+
 def test_a_film_that_cannot_tell() -> None:
     assert nearest([(0.1, 2.9), (0.2, 2.8), (0.3, 3.1)], luck=0.5)["kind"] == "flat"
 

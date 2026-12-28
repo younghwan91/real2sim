@@ -205,6 +205,7 @@ export default {
     flat: "이 영상으로는 알 수 없는 값입니다",
     flat_scene: "달라지는 것이 없습니다",
     alike: "{low}에서 {high}까지 똑같이 가깝습니다",
+    alike_apart: "똑같이 가까운 값: {values}",
     nearest: "영상과 가장 가까운 값: {value}",
     nearest_scene: "원래 장면과 가장 가까운 값: {value}",
     flat_more: "{low}에서 {high}까지 어느 값이든 {far}쯤 벌어집니다.",
