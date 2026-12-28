@@ -9,6 +9,7 @@ import numpy as np
 
 from ...contract import Course, Refused, Structure, geom
 from .files import Histories, Picture, read_picture
+from .solve import pictures
 
 MM, MJ = 1e-3, 1e-3  # the engine's units in m and J
 ENERGIES = ("internal", "contact", "hourglass", "plastic", "external", "total")
@@ -22,7 +23,7 @@ READERS = 4  # pictures at a time, 25 MB each
 def crumpling(folder: Path, structure: Structure, shell_ids: np.ndarray, to_world: np.ndarray, touch: float) -> dict:
     """The arrays of a course that come from the pictures. `shell_ids`: the engine's numbers of the structure's shells, `touch`: s after
     the engine's start. Where a run went on from another one, the rows of that one come first."""
-    files = sorted(folder.glob("runA[0-9][0-9][0-9]"))
+    files = pictures(folder)
     before = dict(np.load(folder / ROWS)) if (folder / ROWS).exists() else None
     if len(files) < (1 if before else 2):
         raise Refused("no_pictures", f"the engine wrote {len(files)} pictures of the mesh")
