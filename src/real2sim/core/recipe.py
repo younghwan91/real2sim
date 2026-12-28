@@ -218,7 +218,7 @@ def read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
 
 def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, Any]:
     """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it, and `use = false`
-    leaves it out."""
+    leaves it out. So does `false` with a result."""
     _check(new, TOP, where)
     for name, words in new.get("asks", {}).items():
         if not re.fullmatch(NAME, name) or not isinstance(words, str) or not words:
@@ -236,9 +236,13 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
         steps[name] = (
             old | step | {key: old.get(key, {}) | step.get(key, {}) for key in ("params", "inputs", "runtime")}
         )
-    for name in new.get("results", {}):
+    results = dict(base["results"])
+    for name, ref in new.get("results", {}).items():
         if not re.fullmatch(NAME, name) or name in ("run", "logs", "artifacts", "store"):
             raise RecipeError(f"{where}: a result cannot be called {name!r}")
+        if ref is False and name not in results:
+            raise RecipeError(f"{where}: there is no result {name!r} to leave out; so far: {', '.join(results)}")
+        results[name] = ref
     # Another path does not set a held-out input free: only `holdout = false` does.
     inputs = {name: base["inputs"].get(name, {}) | entry for name, entry in new.get("inputs", {}).items()}
     return {
@@ -248,7 +252,7 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
         "objects": new.get("objects", base["objects"]),
         "inputs": base["inputs"] | inputs,
         "steps": steps,
-        "results": base["results"] | new.get("results", {}),
+        "results": {name: ref for name, ref in results.items() if ref is not False},
     }
 
 

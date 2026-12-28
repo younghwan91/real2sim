@@ -21,7 +21,7 @@
 # ANOTHER RECIPE AS THE START:   extends = "domino.toml"
 # A step in the new file that says `use` replaces the step of the same name. One that does not say `use` changes only the
 # params, inputs, runtime or seed that it names; `use = false` leaves the step out. A fact, an input or a result replaces the one
-# of its name, `objects` the list.
+# of its name, `objects` the list. A result that is `false` is left out as well.
 
 seed = 7 # for every step that has none of its own; 0 when it is left out
 
