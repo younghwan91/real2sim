@@ -5,7 +5,8 @@
 // for each half: without a graphics card that costs a quarter of the pictures.)
 //
 // Which picture it is, the line of time learns from the picture. Not every browser knows: Firefox gives all of them the time 0, and what it says
-// beside them belongs now and then to another one. So the film carries the number of each picture between its two halves (`media.py`).
+// beside them belongs now and then to another one. So the film carries the number of each picture between its two halves (`media.py`). WebKit
+// gives a picture that was gone to the time that one asked for, anywhere between its own and that of the next one.
 
 import { effect, signal } from "@preact/signals";
 
@@ -15,15 +16,16 @@ import { effect, signal } from "@preact/signals";
 const BITS = 16; // black and white cells beside each other, the lowest bit first
 const ROWS = 4; // that are read, in the middle of the picture
 const SURE = 12;
+const NEAR = 0.05; // pictures: so much a time may be too early, as it is rounded to microseconds
 
 const cells = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(BITS, 1).getContext("2d", { willReadFrequently: true }));
-/** So many pictures in a row bore the very time that belongs to their number. Reading takes some milliseconds, so after `SURE` of them this
+/** So many pictures in a row bore a time that belongs to their number. Reading takes some milliseconds, so after `SURE` of them this
  * browser is believed. */
 let agreed = 0;
 
 /** @param {VideoFrame} picture @param {number} fps */
 function numberOf(picture, fps) {
-  const said = Math.round((picture.timestamp * fps) / 1e6);
+  const said = Math.floor((picture.timestamp * fps) / 1e6 + NEAR);
   if (agreed >= SURE) return said;
   cells.drawImage(picture, 0, picture.displayHeight / 2 - ROWS / 2, picture.displayWidth, ROWS, 0, 0, BITS, 1);
   const { data } = cells.getImageData(0, 0, BITS, 1);
