@@ -7,6 +7,7 @@ frame says has one, too.
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -99,8 +100,9 @@ def certain(pose: Pose, sigma_m: float = 2e-4, sigma_rad: float = 3e-3) -> Belie
     return Belief(pose, Motion(), np.diag(1 / np.repeat([sigma_m, sigma_rad, 1e-3, 0.02], 3) ** 2))
 
 
-def expect(seen: dict[int, Belief], f: int, dt: float) -> Belief | None:
-    """What the frames of `seen` other than `f` say about frame `f`: None when there are none within `REACH`."""
+def expect(seen: dict[int, Belief], f: int, dt: float, falling: Container[int] = ()) -> Belief | None:
+    """What the frames of `seen` other than `f` say about frame `f`: None when there are none within `REACH`. Between two frames of
+    `falling` the speed changes as gravity wants it, otherwise not at all is the likeliest."""
     near = sorted(k for k in seen if k != f and abs(k - f) <= REACH)
     if not near:
         return None
@@ -109,10 +111,12 @@ def expect(seen: dict[int, Belief], f: int, dt: float) -> Belief | None:
     looked = _Looked(at, *(np.array([seen[k].pose[j] for k in near]) for j in (0, 1)),
                      np.array([seen[k].motion.speed for k in near]), _softened(np.array([seen[k].info for k in near])))  # fmt: skip
     pos, quat = _between(looked, n, dt)
+    free = np.array([a in falling and a + 1 in falling for a in frames[:-1].tolist()], float)
+    gains = free[:, None] * np.array([0, 0, -geom.GRAVITY * dt, 0, 0, 0])
     step = np.concatenate([np.diff(pos, axis=0), turn(quat[:-1], quat[1:])], 1) / dt
     speed = 0.5 * (np.concatenate([step[:1], step]) + np.concatenate([step, step[-1:]]))
     for k in range(9):  # first as if a blow could fall anywhere, so that what was misread stands out
-        H, g = _equations(looked, pos, quat, speed, here, dt, k < 4)
+        H, g = _equations(looked, pos, quat, speed, gains, here, dt, k < 4)
         size = np.sqrt(np.diag(H))
         x = (np.linalg.solve(H / size / size[:, None], g / size) / size).reshape(-1, 12)
         pos, speed = pos + x[:, :3], speed + x[:, 6:]
@@ -165,8 +169,10 @@ def _between(looked: _Looked, n: int, dt: float) -> tuple[np.ndarray, np.ndarray
     return pos, quat
 
 
-def _equations(looked: _Looked, pos, quat, speed, here: int, dt: float, wide: bool) -> tuple[np.ndarray, np.ndarray]:
-    """Normal equations of the chain around the present state."""
+def _equations(
+    looked: _Looked, pos, quat, speed, gains, here: int, dt: float, wide: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """Normal equations of the chain around the present state. `gains` (n - 1, 6): by how much the speed should change from frame to frame."""
     n = len(pos)
     H, g = 1e-6 * np.eye(12 * n), np.zeros(12 * n)
     at = looked.at
@@ -178,10 +184,10 @@ def _equations(looked: _Looked, pos, quat, speed, here: int, dt: float, wide: bo
         g[12 * k : 12 * k + 12] += w * p
     if n < 2:
         return H, g
-    jump = np.diff(speed, axis=0)
+    jump = np.diff(speed, axis=0) - gains
     around = jump.copy()  # nobody knows whether a blow fell just before or just after the frame in question
     if 0 < here < n - 1:
-        around[here - 1 : here + 1] = speed[here + 1] - speed[here - 1]
+        around[here - 1 : here + 1] = jump[here - 1] + jump[here]
     change = np.sqrt((CALM**2 + _length(around) ** 2) / 2)
     unseen = (np.arange(n - 1) >= at[-1]) | (np.arange(n - 1) < at[0])
     change[unseen | wide] = np.hypot(OPEN, PULL * np.median(_length(speed), axis=0))

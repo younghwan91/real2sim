@@ -268,3 +268,16 @@ def test_the_report_leaves_the_film_beside_the_video(clip: Path, tmp_path: Path)
     assert film["fps"] == pytest.approx(FPS) and report.compare == folder / "compare.mp4"
     assert any("frames 8 to 9 5 times slower" in note for note in report.notes)
     assert not (compared(clip, same, tmp_path / "without") / "show.mp4").exists()
+
+
+def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(clip: Path, tmp_path: Path) -> None:
+    line = "Computed before this film was made, on another computer. " * 4
+    other = rendered(tmp_path, painted())
+    drawn = Frames.load(other)
+    drawn.about = [line]
+    known = drawn.save(tmp_path / "known")
+    ink = lambda page: int((page[show.HEAD : show.HEAD + show.HIGH, :, 1] > 150).sum())
+    plain, told = (pages(clip, frames, [6, 8], of=ink) for frames in (other, known))
+    assert told[: len(plain)] == plain and len(told) - len(plain) == round(show.READING * FPS)
+    assert len(set(told[len(plain) :])) == 1 and told[-1] > 1000
+    assert line in Report.load(compared(clip, known, tmp_path / "out")).notes
