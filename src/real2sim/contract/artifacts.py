@@ -1569,6 +1569,11 @@ class Material:
     metallic: float = 0.0
     coat: float = 0.0
     through: float = _later(default=0.0)  # share of the scattered light that leaves on the far side of a thin sheet
+    coat_roughness: float = _later(default=0.03)  # of the clear layer that `coat` puts on top
+    # RGB, share of the light that goes straight through a thin sheet, such as a window; it mirrors by `ior`. []: nothing does
+    clear: list[float] = _later(default_factory=list)
+    glow: list[float] = _later(default_factory=list)  # RGB, linear, light of its own, as `Light.radiance`. []: none
+    worn: str = _later(default="")  # the name of the material that shows where this one is broken off a bent sheet
 
 
 @dataclass

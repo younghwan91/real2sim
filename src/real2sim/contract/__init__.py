@@ -33,10 +33,12 @@ from .artifacts import (
     Tracks,
     rescale,
 )
+from .crash import LOOKS, Axle, Course, Deck, Impact, Load, Obstacle, Part, Skin, Structure
 from .engine import Simulator, firmness, load_engine, only_simulated, placed
 from .module import REGISTRY, Job, Module, Refused, Runtime, call, module
 
 __all__ = [
+    "LOOKS",
     "PARAMETERS",
     "POSE_STATES",
     "REGISTRY",
@@ -47,17 +49,24 @@ __all__ = [
     "ArtifactError",
     "Asset",
     "Assets",
+    "Axle",
     "Camera",
     "CameraProfile",
     "Clip",
+    "Course",
+    "Deck",
     "Frames",
+    "Impact",
     "Job",
     "Light",
+    "Load",
     "Masks",
     "Material",
     "Module",
     "ObjectInfo",
+    "Obstacle",
     "Params",
+    "Part",
     "Poses",
     "Pull",
     "Quantity",
@@ -70,7 +79,9 @@ __all__ = [
     "Scene",
     "Shape",
     "Simulator",
+    "Skin",
     "Soft",
+    "Structure",
     "Tracks",
     "call",
     "firmness",
