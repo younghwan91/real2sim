@@ -114,13 +114,25 @@ def table_and_faces(views: Sequence[View], painted: np.ndarray) -> tuple[list[Ce
     here, there = (_joined([(pair[side], pair[2]) for pair in pairs]) for side in (0, 1))
     changed = np.abs(np.log(np.maximum(here.real, 1e-3) / np.maximum(there.real, 1e-3))).mean(1) > CHANGED
     keep = _even(changed.astype(int), MOST)
-    parts = [cells(v, n, NARROW) for n, v in enumerate(views[:2])]
-    faces = _joined([(c, w & np.isin(c.owner, painted)) for c, w in parts])
+    faces = sides(views[:2], painted)
     if not len(faces.owner):
         raise Refused("no_flat_side", "no thing shows a flat side in either window, so their paint cannot be compared")
-    sides = np.round(np.column_stack([faces.view, faces.owner, faces.normal]), 1)
-    side = np.unique(sides, axis=0, return_inverse=True)[1].ravel()
-    return [here.of(keep), there.of(keep)], faces.of(_even(side, MOST))
+    return [here.of(keep), there.of(keep)], faces
+
+
+def sides(stills: Sequence[View], things: np.ndarray) -> Cells:
+    """Cells of these things, about as many of each of their flat sides."""
+    faces = _joined([(c, w & np.isin(c.owner, things)) for c, w in (cells(v, n, NARROW) for n, v in enumerate(stills))])
+    kinds = np.round(np.column_stack([faces.view, faces.owner, faces.normal]), 1)
+    return faces.of(_even(np.unique(kinds, axis=0, return_inverse=True)[1].ravel(), MOST))
+
+
+def paint(shown: Cells, radiance: np.ndarray, mirrors: float) -> np.ndarray:
+    """(3,) factor on the paint that these cells were drawn with, when the lamps have this radiance and the surface mirrors
+    `mirrors` times as much as it was drawn with."""
+    scattered = shown.real - mirrors * np.einsum("ksc,sc->kc", shown.mirrored, radiance)
+    arrives = np.einsum("ksc,sc->kc", shown.light, radiance)
+    return np.median(scattered / np.maximum(arrives, 1e-3), axis=0)
 
 
 def _joined(parts: Sequence[tuple[Cells, np.ndarray]]) -> Cells:
