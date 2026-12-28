@@ -64,6 +64,14 @@ def film(runs: Path, scene_id: str, name: str) -> Path:
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
+def on_its_way(runs: Path, job: str) -> Record:
+    """What a run is about that the page has started; how it goes comes with its events."""
+    asked = jobs.read(runs, job)
+    return {key: asked[key] for key in ("draft", "at_most_usd", "started")} | {
+        "title": _title(runs / job, asked["recipe"])
+    }
+
+
 def prepare(runs: Path, made: set[str]) -> None:
     """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
     which that is done, or did not work."""
@@ -174,7 +182,7 @@ def _job_card(folder: Path, state: str) -> Record:
     job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
     return {
         "id": folder.name,
-        "title": title(folder, job["recipe"]),
+        "title": _title(folder, job["recipe"]),
         "recipe": job["recipe"],
         "kind": "rigid",
         "state": state,
@@ -220,7 +228,7 @@ def _went_wrong(folder: Path) -> bool:
     return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
 
 
-def title(folder: Path, recipe: str) -> dict[str, str]:
+def _title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
     return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
 
