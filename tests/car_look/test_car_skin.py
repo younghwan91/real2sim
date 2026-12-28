@@ -91,6 +91,36 @@ def test_the_paint_of_a_mirror_ends_in_straight_lines(car, tmp_path):
     assert len(rim) > 40 and np.minimum(np.abs(rim[:, 0] + 0.36), np.abs(rim[:, 2] + 0.36)).max() < 1e-4
 
 
+def test_a_wheel_house_is_closed_behind_the_wheel(car, tmp_path):
+    out = made(
+        car,
+        tmp_path,
+        pieces=[
+            {"kind": "liner", "axle": [0.0, 0.3], "radius": 0.2, "across": [-0.7, -0.88], "start": -20, "end": 200}
+        ],
+    )
+    assert out.stiff.max() == 7  # it goes with the edge of the arch in pieces, as that is crushed
+    x = out.rest[out.stiff >= 0] - [0.0, 0.0, 0.3]
+    assert np.allclose(np.hypot(x[:, 0], x[:, 2]), 0.2, atol=1e-5) and np.allclose(
+        [x[:, 1].min(), x[:, 1].max()], [-0.88, -0.7]
+    )
+    assert abs(x[:, 2].min() + 0.2 * np.sin(np.radians(20))) < 1e-5 and "liner" in out.groups
+
+
+def test_a_cover_goes_smoothly_through_the_lines_that_it_is_given(car, tmp_path):
+    y = np.linspace(-0.6, 0.6, 5)
+    lines = [np.stack([0.1 - 0.1 * y**2, y, 0 * y + 0.3], 1), np.stack([-0.1 - 0.1 * y**2, y, 0.05 * y + 0.32], 1)]
+    out = made(car, tmp_path, pieces=[{"kind": "cover", "lines": [line.tolist() for line in lines]}])
+    x = out.rest[out.stiff >= 0]
+    front, rear = (x[np.abs(x[:, 0] + 0.1 * x[:, 1] ** 2 - at) < 2e-3] for at in (0.1, -0.1))
+    assert (
+        out.stiff.max() == 7
+        and np.abs(front[:, 2] - 0.3).max() < 1e-3
+        and np.abs(rear[:, 2] - 0.32 - 0.05 * rear[:, 1]).max() < 1e-3
+    )
+    assert len(front) > 40 and len(rear) > 40
+
+
 def test_what_nobody_knows_is_refused(car, tmp_path):
     from real2sim.contract import Refused
 

@@ -85,7 +85,7 @@ def _mirror(draft: Draft, middle, size, arm) -> Made:
     glass.vertices[:, 0] = glass.vertices[:, 0].min() + 0.004
     inner = middle + [0.02, np.sign(arm[1] - middle[1]) * size[1] * 0.42, -0.25 * size[2]]
     bar = pieces.smooth_path([inner, (inner + arm) / 2, arm], 0.01)
-    bar = pieces.tube(bar, np.full((len(bar), 2), [0.055, 0.04]), sides=14)
+    bar = pieces.tube(bar, np.full((len(bar), 2), [0.045, 0.03]), sides=14)
     return [(arm, [("paint", high), ("black", low), ("mirror", glass), ("black", bar)])]
 
 
@@ -138,4 +138,20 @@ def _cable(draft: Draft, places, side="", width=0.005, group="cable") -> Made:
     ]
 
 
-MAKE = {"mirror": _mirror, "handle": _handle, "plate": _plate, "cable": _cable}
+def _liner(draft: Draft, axle, radius, across, start, end) -> Made:
+    """What closes a wheel house around its wheel, see `pieces.arch`: eight pieces, each of which goes with the edge of the arch beside it."""
+    made = []
+    for a, b in pairwise(np.linspace(start, end, 9)):
+        middle = np.radians((a + b) / 2)
+        foot = np.array([axle[0] + radius * np.cos(middle), across[1], axle[1] + radius * np.sin(middle)])
+        made.append((foot, [("liner", pieces.arch(axle, radius, across, a, b, steps=6))]))
+    return made
+
+
+def _cover(draft: Draft, lines, group="black_plastic") -> Made:
+    """A sheet between two lines of places, as below the windscreen: eight pieces, each of which goes with what is beside the second line."""
+    grid = pieces.loft(lines)
+    return [(grid[-1, a : a + 6].mean(0), [(group, pieces.net(grid[:, a : a + 6]))]) for a in range(0, 40, 5)]
+
+
+MAKE = {"mirror": _mirror, "handle": _handle, "plate": _plate, "cable": _cable, "liner": _liner, "cover": _cover}

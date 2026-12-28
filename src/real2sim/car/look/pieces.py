@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.interpolate import CubicSpline
 
 from ...contract import mesh
 
@@ -66,6 +67,33 @@ def tube(path: np.ndarray, width, sides: int = 10, up=(0.0, 0.0, 1.0)) -> Shape:
              np.stack([np.full(sides, end), k, (k + 1) % sides], 1),
              np.stack([np.full(sides, end + 1), last + (k + 1) % sides, last + k], 1)]  # fmt: skip
     return Shape(vertices, np.concatenate(faces))
+
+
+def arch(axle, radius: float, across, start: float, end: float, steps: int = 48) -> Shape:
+    """A strip of a tube around an axle at (x, z), from one y to the other and between two angles, degrees from straight ahead over the top."""
+    turn = np.radians(np.linspace(start, end, steps + 1))
+    ring = np.stack([axle[0] + radius * np.cos(turn), 0 * turn, axle[1] + radius * np.sin(turn)], 1)
+    vertices = np.concatenate([ring + [0, y, 0] for y in across])
+    a, b = np.arange(steps), np.arange(steps) + steps + 1
+    return Shape(vertices, np.concatenate([np.stack([a, a + 1, b], 1), np.stack([a + 1, b + 1, b], 1)]))
+
+
+def loft(lines, steps: int = 40, rows: int = 4) -> np.ndarray:
+    """(rows + 1, steps + 1, 3) places on a smooth sheet from one line (P, 3) to another."""
+    ends = []
+    for line in np.asarray(lines, float):
+        way = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        ends.append(CubicSpline(way / way[-1], line)(np.linspace(0, 1, steps + 1)))
+    share = np.linspace(0, 1, rows + 1)[:, None, None]
+    return (1 - share) * ends[0] + share * ends[1]
+
+
+def net(places: np.ndarray) -> Shape:
+    """The sheet through a grid of places (R, S, 3)."""
+    rows, columns = places.shape[:2]
+    row = np.arange(rows * columns).reshape(rows, columns)
+    a, b, c, d = (x.ravel() for x in (row[:-1, :-1], row[1:, :-1], row[1:, 1:], row[:-1, 1:]))
+    return Shape(places.reshape(-1, 3), np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)]))
 
 
 def smooth_path(points, step: float = 0.01) -> np.ndarray:
