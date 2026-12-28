@@ -462,6 +462,7 @@ def _model(parts: Parts, _: str, target: Path) -> None:
     simulator = Written(scene, Params.load(parts["params"]), adapter.Settings(), 1)
     start = placed(scene, simulator.values)
     simulator.spec.copy_back(simulator._with(simulator.values))
+    simulator.spec.stat.meaninertia = np.nan  # MuJoCo no longer reads it, and says so
     for i in scene.pos0:
         simulator.spec.body(i).pos, simulator.spec.body(i).quat = start.pos0[i], start.quat0[i]
     for its in room(parts, Camera.load(parts["camera"])):

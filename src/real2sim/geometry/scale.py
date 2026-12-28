@@ -34,20 +34,28 @@ def in_metres(
     world = (xyz @ T[:3, :3].T + T[:3, 3]).astype(np.float32)
     fine = cv2.resize(world, camera.size, interpolation=cv2.INTER_LINEAR)
     sized = {o["id"]: o for o in objects if "size_m" in o and o["id"] in seen}
+    cut = [i for i in sized if _cut_off(seen[i])]
+    whole = {i: o for i, o in sized.items() if i not in cut}
     ways = {"sphere": ball, "round": round_thing}
     found = [
         (ways[o["kind"]](camera, seen[i], fine, o["size_m"][0]), o.get("size_sigma", SIGMA))
-        for i, o in sized.items()
+        for i, o in whole.items()
         if o.get("kind") in ways
     ]
-    if standing_boxes := [i for i in on if sized.get(i, {}).get("kind") == "box"]:
-        sizes = np.array([sized[i]["size_m"] for i in standing_boxes], float)
-        sigma = max(sized[i].get("size_sigma", SIGMA) for i in standing_boxes)
+    if standing_boxes := [i for i in on if whole.get(i, {}).get("kind") == "box"]:
+        sizes = np.array([whole[i]["size_m"] for i in standing_boxes], float)
+        sigma = max(whole[i].get("size_sigma", SIGMA) for i in standing_boxes)
         found.append((boxes(camera, [seen[i] for i in standing_boxes], sizes, fine), sigma))
     for k in known:
         ends = np.array(k["px"], float)
         factor = across(camera, ends, fine, k["m"]) if k.get("round") else on_support(camera, ends, k["m"])
         found.append((factor, k.get("sigma", SIGMA)))
+    if not found and cut:
+        raise Refused(
+            "cut_off",
+            f"{', '.join(cut)}: the picture's border cuts it off, so its size tells nothing here; choose a `frame` that shows it whole, "
+            "or say a length in `known`",
+        )
     if not found:
         return camera, xyz, []
     factors, sigmas = (np.array(x) for x in zip(*found))
@@ -61,6 +69,10 @@ def in_metres(
     unsure = float(np.hypot(sigmas.min(), np.std(np.log(factors))))
     camera = replace(camera, T_world_cam=T, metric=True, scale_anchor="known_size", scale_sigma=unsure)
     return camera, xyz * factor, np.round(factors, 4).tolist()
+
+
+def _cut_off(mask: np.ndarray) -> bool:
+    return bool(mask[[0, -1]].any() or mask[:, [0, -1]].any())
 
 
 def _rays(camera: Camera, pixels: np.ndarray) -> np.ndarray:

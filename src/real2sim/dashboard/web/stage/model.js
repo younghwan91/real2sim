@@ -56,15 +56,17 @@ function made({ id, kind, size_m, pos, quat }, { surface, density }) {
   return { ...rest, mass, inertia, shapes: [{ kind: "box", size: size_m.map((x) => x / 2), rounding: Math.min(1e-3, 0.05 * Math.min(a, b, c)), ...here }] };
 }
 
-/** Something new, of a size that suits the things of the scene, above a free place near them. @param {"box" | "ball" | "plank"} kind @param {any} world
- * @param {Changes} changes @param {{x: number, y: number, wide: number}[]} places where things are now, and how wide they are @returns {Added} */
-export function added(kind, world, changes, places) {
+/** Something new, of a size that suits the things of the scene, a little above a free place. @param {"box" | "ball" | "plank"} kind @param {any} world
+ * @param {Changes} changes @param {{x: number, y: number, wide: number}[]} taken where things are now, and how wide they are
+ * @param {{x: number, y: number}[]} places the best one first @returns {Added} */
+export function added(kind, world, changes, taken, places) {
   const own = world.things.filter((/** @type {Body} */ { role }) => role === "dynamic");
   const thick = own.map((/** @type {Body} */ { shapes }) => middling(shapes[0])).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b)[own.length >> 1];
   const [a, b, c] = { box: [1.3, 1.3, 1.3], plank: [5, 1.3, 0.25], ball: [0.65, 0.65, 0.65] }[kind].map((share) => share * thick);
   const wide = kind === "ball" ? a : Math.hypot(a, b) / 2;
+  const room = (/** @type {{x: number, y: number}} */ at) => Math.min(...taken.map((other) => Math.hypot(at.x - other.x, at.y - other.y) - wide - other.wide / 2));
+  const { x, y } = places.find((at) => room(at) > 0) ?? places.reduce((best, at) => (room(at) > room(best) ? at : best));
   const number = 1 + Math.max(0, ...changes.added.filter(({ id }) => id.startsWith(kind)).map(({ id }) => Number(id.split("_")[1])));
-  const [x, y] = freePlace(places, wide, own);
   const size_m = kind === "ball" ? [a] : [a, b, c];
   return { id: `${kind}_${number}`, kind: kind === "ball" ? "ball" : "box", size_m, pos: [x, y, (kind === "ball" ? a : c / 2) + thick], quat: [1, 0, 0, 0], like: own[0].id };
 }
@@ -76,18 +78,6 @@ function middling({ kind, size, vertices }) {
     return sides.sort((a, b) => a - b)[1];
   }
   return 2 * (kind === "box" ? [...size].sort((a, b) => a - b)[1] : size[0]);
-}
-
-/** The nearest place to the middle of the things, on the side of the film's camera, that is free. The camera looks along +y.
- * @param {{x: number, y: number, wide: number}[]} places @param {number} wide @param {Body[]} own */
-function freePlace(places, wide, own) {
-  const middle = [0, 1].map((axis) => own.reduce((sum, { pos }) => sum + pos[axis] / own.length, 0));
-  for (let ring = 1; ; ring++) {
-    for (const around of [0, 0.5, -0.5, 1, -1]) {
-      const [x, y] = [middle[0] + ring * wide * Math.sin(around), middle[1] - ring * wide * Math.cos(around)];
-      if (places.every((other) => Math.hypot(x - other.x, y - other.y) > 1.1 * (wide + other.wide / 2)) || ring > 40) return [x, y];
-    }
-  }
 }
 
 /** How far the lowest point of a thing is above its origin when it is turned like this. @param {Body} thing @param {ArrayLike<number>} quat */
@@ -122,10 +112,11 @@ function room(world) {
     .map((/** @type {any} */ { id, solid }) => ({ id, ...still, shapes: [{ kind: "mesh", vertices: solid, size: [], ...here }] }));
 }
 
-/** @param {any} world @param {Changes} changes @param {Body[]} things as `bodies` gives them */
-export function mjcf(world, changes, things) {
+/** @param {any} world @param {Changes} changes @param {Body[]} things as `bodies` gives them @param {boolean} touched whether what stands around
+ * is solid */
+export function mjcf(world, changes, things, touched) {
   const { engine } = world;
-  const around = room(world);
+  const around = touched ? room(world) : [];
   const parts = [...things, ...around].flatMap((body) => body.shapes.map((shape, k) => ({ body, shape, name: `${body.id}/${k}`, round: shape.kind === "box" ? (shape.rounding ?? 0) : 0 })));
   const rounds = [...new Set([0, ...parts.map((part) => part.round)])];
   const pairs = [];

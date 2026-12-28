@@ -64,14 +64,6 @@ def film(runs: Path, scene_id: str, name: str) -> Path:
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
-def on_its_way(runs: Path, job: str) -> Record:
-    """What a run is about that the page has started; how it goes comes with its events."""
-    asked = jobs.read(runs, job)
-    return {key: asked[key] for key in ("draft", "at_most_usd", "started")} | {
-        "title": _title(runs / job, asked["recipe"])
-    }
-
-
 def prepare(runs: Path, made: set[str]) -> None:
     """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
     which that is done, or did not work."""
@@ -129,7 +121,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": _title(folder, card["recipe"])}
+    return card and card | {"title": title(folder, card["recipe"])}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -156,16 +148,18 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
         refs = _refs(record)
         if not NEEDED <= set(refs) or any(_kept_back(folder, record, ref) for ref in _shown(record, refs)):
             return None
-        scene = json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text())
+        soft = bool(json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text()).get("soft"))
         return {
             "id": folder.name,
             "recipe": record["recipe"],
-            "kind": "soft" if scene.get("soft") else "rigid",
+            "kind": "soft" if soft else "rigid",
             "state": "ready",
             "made": record["started"],
             "preview": f"/api/scenes/{folder.name}/preview.mp4",
             "still": f"/api/scenes/{folder.name}/preview.jpg",
-            "can": ["compare", "move", "lab"],
+            "can": ["compare"]
+            if soft
+            else ["compare", "move", "lab"],  # the browser draws and moves nothing that bends yet
             "known": _known(folder, record["recipe"]),
             "drawn": _drawn(record, refs["clip"]),
             "job": None,
@@ -180,7 +174,7 @@ def _job_card(folder: Path, state: str) -> Record:
     job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
     return {
         "id": folder.name,
-        "title": _title(folder, job["recipe"]),
+        "title": title(folder, job["recipe"]),
         "recipe": job["recipe"],
         "kind": "rigid",
         "state": state,
@@ -205,7 +199,11 @@ def _job(folder: Path) -> Record | None:
 
 def _progress(folder: Path) -> Record | None:
     """In one line: what is done now, and how far it is."""
-    told = progress.told(folder, alive=True)
+    try:
+        told = progress.told(folder, alive=True)
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        LOG.warning("%s cannot be read: %r", folder.name, error)
+        return None
     now = next((step["say"] for step in told["steps"] if step["state"] == "running"), None)
     if now is None or told["left_s"] is None:
         return None
@@ -222,7 +220,7 @@ def _went_wrong(folder: Path) -> bool:
     return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
 
 
-def _title(folder: Path, recipe: str) -> dict[str, str]:
+def title(folder: Path, recipe: str) -> dict[str, str]:
     words = recipe.replace("-", " ").replace("_", " ").capitalize()
     return drafts.title(folder.name) or TITLES.get(recipe) or {"en": words, "ko": words}
 

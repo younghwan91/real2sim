@@ -135,6 +135,24 @@ def test_a_ball_and_a_length_make_metres(truth_slide_bounce):
     assert scale.on_support(far, ends, np.hypot(0.22, 0.2)) == pytest.approx(1 / 3, rel=1e-6)
 
 
+@pytest.mark.parametrize("kind", ["sphere", "round"])
+def test_a_thing_that_goes_on_outside_of_the_picture_tells_no_length(truth_slide_bounce, kind):
+    """A weight hangs into the picture from above: where it is widest nobody sees."""
+    truth = truth_slide_bounce.load("camera")
+    fine = SIZE[0] / truth.size[0]
+    camera = replace(truth, size=SIZE, K=truth.K * [[fine], [fine], [1]])
+    points = exact(camera, [(UP, 0.0), (WALL, 1.6)], (512, 288))
+    above = geom.transform(camera.T(), 0.9 * rays(camera, np.array([[SIZE[0] / 2, 0.0]])))[0]
+    seen = {"weight": with_ball(camera, points, above, 0.035)}
+    assert seen["weight"][0].any() and not seen["weight"][-1].any()
+    things = [{"id": "weight", "kind": kind, "size_m": [0.07]}]
+    with pytest.raises(Refused, match="cut_off: weight"):
+        scale.in_metres(camera, points.xyz, seen, [], things, [])
+    ends = camera.project(np.array([[-0.1, 0.7, 0], [0.12, 0.9, 0]]))[0].tolist()
+    told = [{"px": ends, "m": float(np.hypot(0.22, 0.2))}]
+    assert scale.in_metres(camera, points.xyz, seen, [], things, told)[2] == [pytest.approx(1, rel=1e-3)]
+
+
 # --- the module ------------------------------------------------------------------------------------
 
 

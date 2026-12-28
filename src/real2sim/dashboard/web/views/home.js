@@ -41,7 +41,7 @@ export function Home() {
 
 const MOST_BEGUN = 3;
 const LOOKING_S = 3;
-const BEGUN = { looking: "home.looking", open: "home.open", ready: "home.ready" };
+const BEGUN = { looking: "common.looking", open: "home.open", ready: "home.ready" };
 /** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
 
 /** What somebody has begun and is not there yet: videos with questions left, and scenes that could not be made. Each leads back to where they were.
