@@ -1,8 +1,9 @@
 // The questions about a film, one component each. Every one comes with its guess filled in, shows on the stage what it is about, and gives its answer to
-// the server when somebody goes on. How they are called and what was said in one line stands beside them.
+// the server when somebody goes on. How they are called and what was said in one line stands beside them. What a question sets by itself when it is
+// opened it sets before the first picture: later it would undo what somebody has already typed or chosen.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { capital, keep, say, t, useAnswer } from "../../state.js";
 import { Button, Chips, Icon, Note, NumberField, Segmented, TextField, Timeline, toast } from "../../ui/parts.js";
 import { clock, Picture } from "./picture.js";
@@ -25,7 +26,7 @@ const MANY = 12;
 /** What the page can offer, the same for every film. */
 const useOffers = () => useAnswer("drafts").value?.offers;
 
-/** @param {{off?: boolean, onNext: () => void, say?: string}} props */
+/** @param {{off?: boolean, onNext: (event: MouseEvent) => void, say?: string}} props */
 const Next = ({ off = false, onNext, say: word }) => html`<${Button} kind="main" off=${off} onPress=${onNext}>${word ?? t("make.next")}<//>`;
 
 /** The first few of many choices, with the chosen one, until somebody asks for the others.
@@ -120,7 +121,7 @@ function Things({ its, question, tell, onward, mode, setMode }) {
   /** @param {string} id */
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((/** @type {string} */ other) => other !== id) : [...chosen, id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!its.things.length) begin(); // there is nothing else to do
   }, []);
 
@@ -188,7 +189,7 @@ function Ruler({ its, question, tell, onward, mode, setMode }) {
   const known = lengths.find((one) => one.id === of);
   const points = of === NONE ? 0 : known?.m.length === 2 ? 4 : 2;
   const drawing = /** @type {Drawing | undefined} */ (mode?.drawing);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const px = given?.px.length === points ? given.px : inShares(its.film.size, FIRST_PLACE[points] ?? []);
     setMode(points ? { drawing: { kind: points === 4 ? "sheet" : "line", px } } : null);
   }, [points]);
@@ -307,11 +308,14 @@ function Size({ its, question, tell, onward }) {
   };
   const [lit, light] = useState(-1); // the edge whose field has the focus
   const whole = edges.length === words.length && edges.every((edge) => edge !== null);
-  useEffect(() => {
+  const begun = edges.some((edge) => edge !== null);
+  useLayoutEffect(() => {
     if (question.answer) setEdges(asAsked(shape, question.answer.size_m)); // the line has given a first size
   }, [JSON.stringify(question.answer)]);
   const measured = question.answered && !question.answer; // by the run
-  const next = async () => {
+  /** @param {any} event */
+  const next = async ({ currentTarget }) => {
+    if (begun && !whole) return currentTarget.closest("section").querySelectorAll(".make-edge input")[edges.indexOf(null)].focus(); // half a size is none
     const size = guessing ? { usual: true } : { size_m: asGiven(shape, edges) };
     const now = whole ? await tell({ size: { of: question.things?.[0], ...size } }) : its;
     if (now) onward(now);
@@ -343,7 +347,7 @@ function Size({ its, question, tell, onward }) {
     `}
     ${its.several && !question.answered && !pushes && html`<${Others} its=${its} question=${question} />`}
     <div class="acts">
-      <${Next} off=${!whole && !measured} onNext=${next} />
+      <${Next} off=${!begun && !measured} onNext=${next} />
       ${usual && !guessing && !question.answer && !measured && html`<${Button} kind="quiet" onPress=${() => (setEdges(usual), guess(true))}>${t("make.no_ruler")}<//>`}
       ${guessing && html`<${Button} kind="quiet" icon="ruler" onPress=${() => keep({ ask: "ruler" })}>${t("make.has_ruler")}<//>`}
     </div>
@@ -481,7 +485,7 @@ function When({ its, question, tell, onward }) {
   const { still, rest, start } = marks;
   const ordered = (still ?? 0) < (rest ?? count) && (!free || (start !== null && start < (rest ?? count)));
   const right = ordered && (its.several ? still !== null || rest !== null : still !== null && rest !== null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (free && start !== null) clock.value = start / fps; // one look at it tells whether anybody still holds something
   }, []);
   const next = async () => {

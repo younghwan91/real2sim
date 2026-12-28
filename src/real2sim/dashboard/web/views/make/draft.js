@@ -3,7 +3,7 @@
 // The address says which question is open, `?ask=size.purple`, so a reload and a copied link lead to the same one.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { send } from "../../api.js";
 import { go, keep, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
@@ -145,8 +145,8 @@ function Asking({ its, at, tell, wrong }) {
   };
   const first = useRef(true);
   const drawing = Boolean(mode?.drawing);
-  useEffect(() => {
-    if (!first.current) open(list.current);
+  useLayoutEffect(() => {
+    if (!first.current) open(list.current); // with the first picture: later it would take the focus from a field that somebody types in already
     first.current = false;
   }, [at, drawing]);
 

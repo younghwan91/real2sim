@@ -161,6 +161,27 @@ def test_the_size_of_another_thing_will_do_as_well(browser: Browser, address: st
     assert size["red"]["size_m"] == [0.08, 0.055, 0.09] and size["yellow"] == size["red"]
 
 
+def test_what_somebody_types_at_once_is_not_lost(browser: Browser, address: str) -> None:
+    """The next question takes the focus with its first picture. Later it would take it out of a field in which somebody types already."""
+    with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.clock.install()
+        page.goto("/new/kinds-0005")
+        page.get_by_role("heading", name="How large is it?").wait_for()
+        look.stop_the_clock(page)  # as if the computer were too busy to draw another picture
+        page.get_by_role("button", name="red plastic cup").click()
+        assert page.evaluate("document.activeElement.matches('[data-open]')")
+        fields = page.locator(".make-edge input")
+        fields.nth(0).fill("8")
+        fields.nth(1).fill("5.5")
+        page.locator(
+            ".make-open .button.main"
+        ).click()  # half a size is none: the field that is empty is shown, and nothing is gone
+        assert fields.evaluate_all("(all) => all.map((one) => [one.value, one === document.activeElement])") == [
+            ["8", False], ["5.5", False], ["", True],
+        ]  # fmt: skip
+        assert not errors
+
+
 def test_a_sheet_of_paper_gives_all_sizes(browser: Browser, address: str, runs: Path) -> None:
     """Somebody puts the four points about on its corners, and they come to lie where its edges meet."""
     with look.opened(browser, address, "en", 1440) as (page, errors):
