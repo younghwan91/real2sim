@@ -92,7 +92,7 @@ export default {
     stage: "The scene, live",
     opening: "Setting up the scene",
     no_3d: "This browser cannot draw the scene in 3D.",
-    film_view: "Back to the film's view",
+    film_view: "Back to the film’s view",
     start: "Back to the start",
     undo: "Undo",
     as_filmed: "As in the video",
