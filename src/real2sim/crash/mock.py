@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..contract import Course, Impact, Structure, geom
+from ..contract import Course, Impact, Structure, geom, mesh
 
 REBOUND = 2.5  # m/s
 PULSE = 0.08  # s, from the first touch to the last, for the car as it is
@@ -19,12 +19,8 @@ PRESSED = 0.3  # length of what is folded up, over its length before
 EASE = 0.06  # m, over which the folding fades out towards the cabin, and beside the obstacle
 WAVE, FOLD = 0.16, 0.03  # m, length and height of the waves
 HOLDS = ("front rails", "bumper beam", "engine mounts", "subframe")  # what holds the front up; experiments change it
-BREAKS = {
-    "windshield": 8,
-    "windshield_Top": 5,
-    "fenderright": 1,
-    "fenderleft": 1,
-}  # part -> elements that it loses in any case
+# Part -> elements that it loses in any case
+BREAKS = {"windshield": 8, "windshield_Top": 5, "fenderright": 1, "fenderleft": 1}
 
 
 def course(car: Structure, impact: Impact, t: np.ndarray, t_strain: np.ndarray) -> Course:
@@ -44,6 +40,8 @@ def course(car: Structure, impact: Impact, t: np.ndarray, t_strain: np.ndarray) 
         gone=crash.gone(t_strain, strain),
         signals=crash.signals(t[-1]),
         engine="mock@1",
+        car=car.digest(),
+        told=impact.plain(),
         settings={"pulse_s": round(crash.pulse, 4), "crush_m": round(float(crash.travel(crash.pulse)), 4)},
     )
 
@@ -58,7 +56,7 @@ class Crash:
         weight, made = np.array([part.mass_kg for part in car.parts]), impact.factors(car)
         its = car.rows(*(name for name in HOLDS if name in car.groups))
         its = its if len(its) else np.arange(len(car.parts))
-        self.pulse = PULSE / np.sqrt(np.average((made["thickness"] * made["yield"])[its], weights=weight[its]))
+        self.pulse = float(PULSE / np.sqrt(np.average((made["thickness"] * made["yield"])[its], weights=weight[its])))
         self.kg = weight.sum() + sum(load.kg for load in impact.load)
 
         size = impact.obstacle.size_m
@@ -76,16 +74,14 @@ class Crash:
             self.along[nodes], self.hit[nodes], self.bends[nodes] = x[nodes].mean(), self.hit[nodes].mean(), 0.0
         self.hood = car.nodes_of([row for row, its in enumerate(car.parts) if its.name in ("hood", "hoodinner")])
         self.bends[self.hood] = 0.0
-        self.normal = _normals(car)
+        self.normal = mesh.across(car.nodes, car.shells)
 
     def _stiff(self) -> list[np.ndarray]:
         """Rows of the nodes of every thing that keeps its shape: the engine, and each wheel."""
         engine = [self.car.nodes_of(self.car.groups.get("engine and gearbox", []))]
         pairs = [self.car.nodes_of(axle.parts) for axle in self.car.axles]
-        left = [self.car.nodes[nodes, 1] > 0 for nodes in pairs]
-        return [
-            n for n in engine + [n[s] for n, s in zip(pairs, left)] + [n[~s] for n, s in zip(pairs, left)] if len(n)
-        ]
+        wheels = [nodes[side] for nodes in pairs for left in [self.car.nodes[nodes, 1] > 0] for side in (left, ~left)]
+        return [nodes for nodes in engine + wheels if len(nodes)]
 
     def travel(self, t: float) -> float:
         """m, how far the cabin has gone since the first touch."""
@@ -125,10 +121,9 @@ class Crash:
     def _rolls(self, t: float) -> list[float]:
         """rad, how far each axle has turned: a wheel stops when the obstacle blocks it."""
         angles = []
-        for axle in self.car.axles:
-            radius = axle.place[2]
-            free = self.front - axle.place[0] - radius
-            angles.append((min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t) / radius)
+        for axle, per_m in zip(self.car.axles, self.impact.rolled(self.car, 1.0), strict=True):
+            free = self.front - axle.place[0] - axle.place[2]
+            angles.append(per_m * (min(self.speed * t, free) if free < self.crush(self.pulse) else self.speed * t))
         return angles
 
     def _fold_hood(self, x: np.ndarray, crush: float) -> None:
@@ -173,7 +168,7 @@ class Crash:
         look = np.array([its.look for its in self.car.parts])[self.car.shell_part]
         name = np.array([its.name for its in self.car.parts])[self.car.shell_part]
         brittle = (look == "lamp") | (name == "bumperplastic")
-        torn = (strain > 0.5) & brittle
+        torn = (strain > 0.35) & brittle
         when = np.where(torn.any(0), t_strain[np.argmax(torn, 0)], np.inf)
         centre = self.car.nodes[self.car.shells].mean(1)
         for part, count in BREAKS.items():
@@ -203,11 +198,3 @@ class Crash:
 def _step(x: np.ndarray) -> np.ndarray:
     """0 far below 0 and 1 far above it."""
     return 1 / (1 + np.exp(-np.clip(x, -50, 50)))
-
-
-def _normals(car: Structure) -> np.ndarray:
-    """(N, 3) across the sheets at every node."""
-    corners = car.nodes[car.shells].astype(np.float64)
-    across = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
-    total = np.stack([np.bincount(car.shells.ravel(), np.repeat(across[:, k], 4), len(car.nodes)) for k in range(3)], 1)
-    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)

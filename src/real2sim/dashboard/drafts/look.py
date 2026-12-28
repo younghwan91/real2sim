@@ -1,0 +1,284 @@
+"""The first look at a film, in a process of its own: whether it can be used, what moves in it, and a picture of everything.
+
+    python -m real2sim.dashboard.drafts.look FOLDER
+
+It reads FOLDER/about.json and what somebody has said about the part to use, and writes FOLDER/found.json anew after every step, so that the page shows each
+answer as soon as it is there. The checks are those of `intake` and `ingest`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import os
+import resource
+import shutil
+import sys
+import tomllib
+import uuid
+from fractions import Fraction
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import cv2
+import numpy as np
+
+from ...contract import Refused, media
+from ...ingest import checks
+from ...ingest.modules import STILL
+from ...intake.event import Event, find_event
+from ...intake.film import Film, open_film
+from ...intake.names import ids, word
+from ...register.fit import Picture
+from ...register.wall import foot_line
+from ...synth.cache import cached
+from ...synth.truth import Truth
+from .. import media as films
+from . import film, recipes, things
+from .takes import LEAST
+
+SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ingest.clip`
+CORES = 4  # so that the computer stays usable meanwhile
+LONG_S = 12.0  # of a longer film only the part is used in which something happens
+LONGEST_S = 180.0
+MOST_BYTES = 8 * 2**30  # of memory; a film of twelve seconds with 60 pictures each takes half of it
+BROKE = {"stage": "over", "refused": {"code": "look_broke", "detail": "", "of": "film"}}
+EXPOSURE_S, READOUT_S = 1 / 60, 0.02  # what a phone does indoors, a guess: nothing in the file says it
+PAGE_CRF = 20  # of the film that the page shows while somebody looks for a moment
+EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is the best guess
+BEFORE_HIT_S = 0.5  # so long the stick has to be seen turning before it hits something
+LOOKS = 12  # pictures in which `ingest.clip` looks whether the camera stands still
+WOOD = (8, 48), 0.18  # hue in degrees and least saturation of a table that is probably of wood
+
+Found = dict[str, Any]
+
+
+def look(folder: Path) -> None:
+    """Everything that a program can find out about the film in this folder."""
+    video = folder / read(folder / "about.json")["video"]
+    part = read(folder / "said.json", {}).get("part")
+    found: Found = {"stage": "drawing", "refused": None, "part": part, "pieces": [], "preview": False}
+    write(folder / "found.json", found)
+    if not video.exists():
+        truth = _example()
+        shutil.copyfile(truth.dir("clip") / "clip.mp4", video)
+        blocks = [asset for asset in truth.load("assets").items if asset.role == "dynamic"]
+        found["known"] = {"size_m": blocks[0].collision[0].size}  # nobody can measure what was drawn
+    found["stage"] = "opening"
+    try:
+        seen = _opened(video, folder, found, part)
+    except Refused as refusal:
+        found |= {"stage": "over", "refused": {"code": refusal.code, "detail": refusal.detail, "of": "film"}}
+        return write(folder / "found.json", found)
+    write(folder / "found.json", found | {"stage": "looking"})
+    event = None
+    try:
+        event = find_event(seen.small, seen.fps)
+    except Refused as refusal:
+        found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
+    if late := event and _begun_late(seen, event):
+        begin, event = late
+        seen = dataclasses.replace(seen, first=seen.first + begin, frames=seen.frames[begin:], small=seen.small[begin:])
+        found |= {"first": found["first"] + begin, "count": len(seen.frames), "late_s": round(begin / seen.fps, 1)}
+        found["changes"].append("late")
+    media.write_image(folder / "frame-0.jpg", np.ascontiguousarray(seen.frames[0]))
+    found |= _happens(event, seen) | {"ground": _ground(seen, event)}
+    found["pieces"] = _pieces(folder, seen, event)
+    write(folder / "found.json", found | {"stage": "over"})
+    films.encode(
+        seen.frames[: found["count"]], Fraction(seen.fps).limit_denominator(1001), folder / "film.mp4", PAGE_CRF
+    )
+    write(folder / "found.json", found | {"stage": "over", "preview": True})
+    if not read(folder / "about.json")["job"]:  # else a run may read them
+        for other in set(folder.glob("clip-*.mp4")) - {folder / found["clip"]}:
+            other.unlink()
+
+
+def _example() -> Truth:
+    """The drawn film that `example.toml` makes as well, from the first look on this computer on."""
+    params = tomllib.loads(recipes.EXAMPLE.read_text())["steps"]["truth"]["params"]
+    return cached(params["scene"], size=tuple(params["size"]), views=())
+
+
+def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> Film:
+    """The film as the pipeline sees it. Fills in what is known about it on the way."""
+    its = film.about(video)
+    found |= {"seconds": round(its.seconds, 2), "fps": round(its.fps, 2), "width": its.width, "height": its.height}
+    size = checks.working_size(its.width, its.height, SHORT_SIDE)
+    film.first_picture(video, size, folder / "first.jpg")
+    found["size"] = list(size)
+    found["shutter"] = {"exposure_s": round(min(EXPOSURE_S, 0.5 / its.fps), 4), "readout_s": READOUT_S}
+    write(folder / "found.json", found)
+    if its.seconds > LONGEST_S and not part:
+        raise Refused("too_long", f"it lasts {its.seconds:.0f} s, and {LONGEST_S:.0f} s are the most")
+    if its.seconds > LONG_S or part:
+        found["part"] = list(part or film.busiest(film.glance(video)))
+    write(folder / "found.json", found | {"stage": "reading"})
+    usable = film.usable(video, folder, found["part"] and tuple(found["part"]))
+    seen = open_film(usable.film)
+    _stands_still(seen)
+    found |= {
+        "changes": usable.changes,
+        "fps": round(seen.fps, 2),  # some of the pictures may be left out
+        "clip": usable.clip.name,
+        "first": usable.first + seen.first,  # of the clip's pictures; everything below counts from it
+        "count": len(seen.frames),
+        "size": list(seen.size),
+        "camera_moves_px": seen.facts["camera_moves_px"],
+    }
+    return seen
+
+
+def _stands_still(seen: Film) -> None:
+    """The question of `ingest.clip`, the first step of a run: better asked now than after all others are answered."""
+    picks = np.unique(np.linspace(1, len(seen.frames) - 1, LOOKS).astype(int))
+    moves = float(np.nanmax(checks.camera_motion(seen.frames, picks), initial=0))
+    if moves > STILL:
+        raise Refused("moving_camera", f"the background moves by {moves:.1f} px")
+
+
+def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
+    """Somebody has switched the turntable on after the camera. Then the finder takes the stick for a thing that something has pushed, and a chain
+    wants what pushes to move from the first picture on. So the film is used from when it turns: that picture, and what happens from there on."""
+    if any(thing.role == "driver" for thing in event.things) or len(event.things) < 2:
+        return None
+    starts, hit = sorted(thing.first for thing in event.things)[:2]
+    for wait in EVEN_S:  # not from every picture does the finder see it turn
+        begin = starts + round(wait * seen.fps)
+        if hit - begin < BEFORE_HIT_S * seen.fps:
+            continue
+        with contextlib.suppress(Refused):
+            again = find_event(seen.small[begin:], seen.fps)
+            if [thing.role for thing in again.things].count("driver") == 1 and len(again.things) == len(event.things):
+                return begin, again
+    return None
+
+
+def _happens(event: Event | None, seen: Film) -> Found:
+    """When what happens, in pictures of the used part. Without an event: the whole film, and somebody has to say it."""
+    if event is None:
+        return {"still": None, "rest": None, "event": None}
+    pushed = [thing for thing in event.things if thing.role != "driver"]
+    begin, rest = min(thing.first for thing in pushed), event.rest
+    if rest is None and event.count - event.end >= LEAST and all(thing.fate != "moves" for thing in pushed):
+        rest = event.end, event.count  # shorter than the finder would like it, and long enough to be measured
+    return {
+        "count": event.count,
+        "still": list(event.still),
+        "rest": rest and list(rest),
+        "event": [begin, event.end],
+        "lasts_s": round((event.end - begin) / seen.fps, 2),
+    }
+
+
+def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
+    """What moves, each with a mask, an outline and a picture; what is too small to be measured as well, marked as such."""
+    moving = [(name, thing.mask, thing.frame) for name, thing in zip(ids(event.things), event.things)] if event else []
+    small = [(f"speck_{n}", mask, 0) for n, (_, mask) in enumerate(event.left_out, 1)] if event else []
+    np.savez_compressed(folder / "pieces.npz", **{name: mask for name, mask, _ in moving + small})
+    for frame in {frame for *_, frame in moving} - {0}:
+        media.write_image(folder / f"frame-{frame}.jpg", np.ascontiguousarray(seen.frames[frame]))
+    rows = []
+    for (name, mask, frame), thing in zip(moving + small, [*(event.things if event else ()), *(None for _ in small)]):
+        made = things.cut(seen.frames[frame], things.refined(seen.frames[frame], mask))
+        write_picture(folder / f"{name}.png", made.picture)
+        colour = thing.color if thing else np.median(seen.small[0][mask], 0)
+        rows.append(
+            {
+                "id": name,
+                "frame": frame,
+                "begins": thing.first if thing else None,  # to move
+                "box": made.box,
+                "outline": made.outline,
+                "colour": word(colour),
+                "shape": things.shape(mask),
+                "role": thing.role if thing else "dynamic",
+                "small": thing is None,
+                "comes_later": bool(thing and thing.hidden),
+                "many_colours": bool(thing and len(thing.paints) > 1),
+                "cut_off": bool(thing and thing.cut and thing.role != "driver"),
+                "picture": f"{name}.png",
+            }
+        )
+    return rows
+
+
+def cut_out(folder: Path, entry: Found, pieces: list[Found]) -> Found:
+    """An entry of the list of things with an outline and a picture of its own: of pieces that somebody has joined, or of a box that somebody has
+    drawn. Pieces that are seen in different pictures are shown in that of the largest."""
+    rows = {piece["id"]: piece for piece in pieces if piece["id"] in entry.get("pieces", ())}
+    with np.load(folder / "pieces.npz") as kept:
+        masks = {name: kept[name] for name in rows}
+    frame = rows[max(masks, key=lambda name: masks[name].sum())]["frame"] if masks else 0
+    picture = media.read_image(folder / f"frame-{frame}.jpg")
+    if masks:
+        mask = things.refined(
+            picture, np.any([mask for name, mask in masks.items() if rows[name]["frame"] == frame], 0)
+        )
+    else:
+        mask = things.in_box(picture, entry["box"])
+    made, name = things.cut(picture, mask), f"{entry['id']}-{uuid.uuid4().hex[:8]}.png"
+    write_picture(folder / name, made.picture)
+    its = {"frame": frame, "outline": made.outline, "picture": name, "shape": things.shape(mask)}
+    return its | {"colour": word(np.median(picture[mask], 0)), "box": made.box} | entry
+
+
+def _ground(seen: Film, event: Event | None) -> Found:
+    """What the things stand on, guessed from its colour, and the line above them that may be the foot of a wall, as `register.solve`
+    will look for it."""
+    first = np.array(seen.frames[0])
+    taken = np.zeros(seen.small.shape[1:3], np.uint8)
+    for thing in event.things if event else ():
+        taken |= thing.mask.astype(np.uint8) if thing.frame == 0 else 0
+    taken = cv2.resize(taken, seen.size, interpolation=cv2.INTER_NEAREST) > 0
+    below = np.s_[round(0.6 * len(first)) :]
+    hue, saturation, _ = np.moveaxis(cv2.cvtColor(first[below], cv2.COLOR_RGB2HSV)[~taken[below]], -1, 0)
+    (low, high), least = WOOD
+    wooden = low <= 2 * np.median(hue) <= high and np.median(saturation) / 255 >= least
+    line = foot_line(Picture(first, seen.size), SimpleNamespace(size=seen.size), taken)
+    if line is not None and taken.any() and line[:, 1].mean() > np.flatnonzero(taken.any(1)).max():
+        line = None  # a grain of the table in front of the things
+    return {"material": "wood" if wooden else "laminate", "wall": None if line is None else line.round(1).tolist()}
+
+
+# --- its files --------------------------------------------------------------------------------------
+
+
+def read(file: Path, otherwise: Any = None) -> Any:
+    try:
+        return json.loads(file.read_text())
+    except FileNotFoundError:
+        if otherwise is None:
+            raise
+        return otherwise
+
+
+def write(file: Path, value: Any) -> None:
+    """Nobody ever reads half of it."""
+    part = file.with_name(f".{uuid.uuid4().hex}.part")
+    part.write_text(json.dumps(value, ensure_ascii=False) + "\n")
+    os.replace(part, file)
+
+
+def write_picture(file: Path, picture: np.ndarray) -> None:
+    """(H, W, 4) uint8 as PNG."""
+    done, coded = cv2.imencode(".png", cv2.cvtColor(picture, cv2.COLOR_RGBA2BGRA))
+    assert done
+    file.write_bytes(coded.tobytes())
+
+
+def main(folder: Path) -> None:
+    """What breaks it, such as a file that is not what it says, is an answer as well."""
+    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-CORES:])
+    resource.setrlimit(resource.RLIMIT_DATA, (MOST_BYTES, MOST_BYTES))
+    try:
+        look(folder)
+    except BaseException:
+        write(folder / "found.json", read(folder / "found.json", {"pieces": []}) | BROKE)
+        raise
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))
