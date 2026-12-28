@@ -56,7 +56,7 @@ def _is_ours(error: str) -> bool:
 
 @contextlib.contextmanager
 def opened(browser: Browser, address: str, language: str, width: int) -> Iterator[tuple[Page, list[str]]]:
-    """A page of that width, touched when it is a phone, and the list of what it reports as errors."""
+    """A page of that width, touched when it is a phone, and the list of what it reports as errors. `address`: with the key."""
     phone = width < PHONE
     how = {} if browser.browser_type.name == "firefox" else {"is_mobile": phone}  # which it cannot pretend to be
     context = browser.new_context(
@@ -66,6 +66,7 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
         has_touch=phone,
         **how,
     )
+    context.request.get(address)  # from now on this browser has the key
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
     page.on(

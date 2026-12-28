@@ -3,7 +3,7 @@ without them these tests are left out.
 
     uv run pytest -q tests/dashboard/browser                 # everything, parts of a minute
     uv run pytest -q tests/dashboard/browser -k compare      # one view
-    DASHBOARD=http://127.0.0.1:8800 uv run pytest ...        # what is running there, with its real scenes
+    DASHBOARD="http://127.0.0.1:8800/?key=..." uv run pytest ...    # what is running there, with its real scenes
     ENGINE=firefox uv run pytest ...                         # in the engine of Firefox, or with webkit in that of Safari
 
 The pictures of every view lie in .cache/browser afterwards.
@@ -19,6 +19,7 @@ import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 import made_up_run
 import pytest
@@ -44,9 +45,9 @@ elif ENGINE != "chromium":
 
 @pytest.fixture(scope="session")
 def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """Where a dashboard answers: a server of our own with one made-up scene that counts as filmed, or the one that `$DASHBOARD` names."""
+    """What a dashboard prints when it starts: that of a server of our own with one made-up scene that counts as filmed, or what `$DASHBOARD` holds."""
     if given := os.environ.get("DASHBOARD"):
-        yield given.rstrip("/")
+        yield given
         return
     import uvicorn
 
@@ -60,13 +61,13 @@ def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> It
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("R2S_RUNS", str(made_up_run.make(root, truth_domino, source="clip").parent))
         patch.setenv("R2S_CACHE", str(root / "cache"))
-        server = uvicorn.Server(uvicorn.Config(app.build(), host="127.0.0.1", port=0, log_level="warning"))
+        server = uvicorn.Server(uvicorn.Config(app.build("key"), host="127.0.0.1", port=0, log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
         while not server.started:
             thread.join(0.02)
             assert thread.is_alive(), "the server did not start"
-        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/?key=key"
         server.should_exit = True
         thread.join(5)
 
@@ -74,7 +75,9 @@ def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> It
 @pytest.fixture(scope="session")
 def scene(address: str) -> str:
     """The id of the scene to look at: a filmed one before a drawn one."""
-    with urllib.request.urlopen(f"{address}/api/scenes") as answer:
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    browser.open(address).close()
+    with browser.open(urljoin(address, "/api/scenes")) as answer:
         cards = [card for card in json.load(answer) if card["state"] == "ready"]
     return min(cards, key=lambda card: (not card.get("known", True), card.get("drawn", False)))["id"]
 

@@ -28,9 +28,8 @@ AGAIN_S = 10  # until the libraries are asked for again
 LOOK_S = 5  # until somebody looks for a new scene again
 
 
-def build() -> ASGIApp:
-    token = guard.new_token()
-    page = _page(token, "index.html")
+def build(key: str) -> ASGIApp:
+    """The dashboard for whoever has this key."""
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
@@ -42,11 +41,12 @@ def build() -> ASGIApp:
         await asyncio.to_thread(tries.close)
 
     routes = [
-        Route("/ui", _page(token, "ui.html")),
+        Route("/ui", _page("ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
-        Route("/{address:path}", page),  # which view it is the page itself knows, and also when there is none
+        # Which view it is the page itself knows, and also when there is none
+        Route("/{address:path}", _page("index.html")),
     ]
     app = Starlette(
         routes=routes,
@@ -54,12 +54,12 @@ def build() -> ASGIApp:
         exception_handlers={Trouble: refused, Exception: broken},
     )
     app.state.lost = None
-    return guard.guarded(app, token, refused)
+    return guard.guarded(app, key, turned_away)
 
 
-def _page(token: str, name: str) -> Callable[[Request], Response]:
+def _page(name: str) -> Callable[[Request], Response]:
     imports = json.dumps({"imports": libraries.imports()})
-    html = (WEB / name).read_text().replace("%token%", token).replace("%imports%", imports)
+    html = (WEB / name).read_text().replace("%imports%", imports)
     headers = {"cache-control": "no-store", "content-security-policy": guard.page_policy(imports)}
     return lambda _: HTMLResponse(html, headers=headers)
 
@@ -70,6 +70,16 @@ def answer(value: Any, status: int = 200) -> Response:
 
 def refused(_: Request, trouble: Trouble) -> Response:
     return answer({"code": trouble.code, "say": trouble.say}, trouble.status)
+
+
+def turned_away(request: Request, trouble: Trouble) -> Response:
+    """Somebody who opens an address gets a page to read, and only the page itself gets data."""
+    if request.scope["path"].startswith("/api/"):
+        return refused(request, trouble)
+    html = (WEB / "locked.html").read_text()
+    for language, said in trouble.say.items():
+        html = html.replace(f"%{language}%", said)
+    return HTMLResponse(html, trouble.status, {"cache-control": "no-store"})
 
 
 def broken(request: Request, error: Exception) -> Response:

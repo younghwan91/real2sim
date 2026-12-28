@@ -76,12 +76,12 @@ def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> 
         patch.setenv("R2S_CACHE", str(root / "cache"))
         patch.setattr(jobs, "account", lambda: False)
         patch.setattr(jobs, "start", lambda *_: pytest.fail("nothing may be started here"))
-        server = uvicorn.Server(uvicorn.Config(app.build(), host="127.0.0.1", port=0, log_level="warning"))
+        server = uvicorn.Server(uvicorn.Config(app.build("key"), host="127.0.0.1", port=0, log_level="warning"))
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
         while not server.started:
             thread.join(0.02)
-        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/?key=key"
         yield Dashboard(address, runs, going.name, refused.name, done.name)
         server.should_exit = True
         thread.join(5)

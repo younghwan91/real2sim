@@ -10,7 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from real2sim.core.store import digest
-from real2sim.dashboard import app, drafts, guard
+from real2sim.dashboard import app, drafts
 from real2sim.dashboard.drafts import look
 from real2sim.synth.truth import Truth
 
@@ -25,10 +25,10 @@ def runs(tmp_path: Path, truth_domino: Truth, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.fixture
-def page(runs: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(guard, "new_token", lambda: "token")
-    headers = {guard.TOKEN: "token"}
-    return TestClient(app.build(), base_url="http://127.0.0.1:8800", headers=headers, raise_server_exceptions=False)
+def page(runs: Path) -> TestClient:
+    client = TestClient(app.build("key"), base_url="http://127.0.0.1:8800", raise_server_exceptions=False)
+    client.headers["cookie"] = "real2sim-8800=key"  # whatever other name a test gives to this computer
+    return client
 
 
 _LOOKS: dict[tuple, Path] = {}
