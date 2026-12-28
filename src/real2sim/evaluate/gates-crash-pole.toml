@@ -1,0 +1,155 @@
+# How near a computed crash into a pole has to come to the real one: NHTSA test 7145, a car of the same kind against a rigid pole at 56.1 km/h, sealed.
+#
+# Written on 28 December 2026, before anybody had opened anything of this test but its set-up, and before any course of it was computed. `frozen.toml`
+# says when it was frozen.
+#
+# WE EXPECT TO DO BADLY, and say so first. The pole passes just outside of the front rail. So wheel, suspension and door
+# pillar carry the load, and in the deck hardly anything of them can break. A course that breaks these lines is a finding all the same: then the page may show
+# such poles as a sketch and as nothing more.
+#
+# THE YARDSTICK. There is no second car of this test, so nobody knows by how much two of them would differ. What there is instead is the guess of somebody who
+# knows how this car goes against a wall at the same speed, test 5677, and computes nothing. A line holds when the computed crash is at most half as wrong
+# as that guess. For what a wall does not do, turning the car, pushing it aside and pushing its door back, the guess is nothing. These limits are weaker than
+# those of gates-crash.toml: they ask whether computing was worth it, and not whether the crash is right. The report says for each line how far off the guess
+# is in its own unit, so that everybody sees what "half as wrong" means.
+#   There may be a better guess: what another car did against the same pole, test 7144. How wrong that one is stands beside every line as well. It decides
+# nothing, and whoever finds the computed crash worse than it should say so.
+#
+#   guess      what stands for "without computing" in this line
+#   expect     what we expect of our first course, said before it exists
+#
+# WHAT TEST 7144 TOLD, and 7145 did not. It is the test that the paper describes: by the records the same laboratory, the Medical College of Wisconsin, one week
+# earlier, with a Ford Taurus and the same list of 197 channels. It is not sealed. Its record, channels, report and film from above were opened on 28 December
+# 2026 from 17:47 on, only to learn how this laboratory measures, after the lines had been written and before they were frozen. Four of the six were changed by
+# it, and the time that all of them look at:
+#   - the two sensors that tell the turning sit on the cross-member below the rear seat, though the record says "sill". Taken as 0.97 m apart they turn that car
+#     by 0.8, 4.1 and 9.5 degrees after 0.1, 0.15 and 0.2 s. In the film from above two targets on its roof turn by 0.9, 4.0 and 10.8. Other pairs of targets,
+#     which lie at different heights, turn by up to 2.6 degrees less
+#   - across, this laboratory counts to the right, and we count to the left
+#   - the sensor at the bottom of the engine fails after 83 ms, so the engine is the one at its top alone
+#   - the record's "largest static crush", 435 mm, is neither what the report calls so, 319, nor what its tape measure says at any place. No line uses it. The
+#     lengths that are measured before and after stand in the record as in the report
+#   - 13 % of the pole's push come after 0.15 s and 1 % after 0.2 s, so the lines look at 0.2 s
+# and two things were found to be right: the pole's eight cells, which the record calls "across" after the side tests that such poles are made for, take up 1.06
+# of the momentum that the car loses along its way; and they feel the car 0.7 ms after the trigger.
+#
+# THE CLOCK. Zero of the channels is the laboratory's trigger. Nobody sees the touch in a film that anybody may open, so every number is also worked out
+# `clock_s` earlier and later, and a line on which the three do not agree is "open": not kept, and not broken either.
+#
+# THE RULE. Until the one score nobody opens a film, a thumbnail, a photograph, the report or the channels of 7145. The small openings, all by code:
+#   crash.exam.first                    picture 1 of the film from above, v07145C006.wmv, to see where the pole stands before the car
+#   real2sim.crash.exam.sealed told     the set-up from the record
+#   real2sim.crash.exam.sealed channels what was measured where, without a value
+#   real2sim.crash.exam.sealed door     how far the left door was pushed back, for the score alone
+# THE SET-UP is taken from the paper and from the report on 7144, by which the middle of the left front tyre is in line with the left side of the pole: along the
+# way of the car. The middle of the pole, which is 254 mm thick, so passes this car's front axle 615 mm to the left of the car's middle. The car is turned
+# by 7 degrees with its nose to its own right, and at its front end, 0.82 m ahead of the axle, the same line lies 715 mm to the left; it passes 2 cm outside
+# of the front end of the rail. In the film of 7144 from above the pole is within 3 cm of where this rule puts it, and 13 cm beside where it would be if the
+# rule held at the bumper. The car does not roll. It stands on a platform that is towed into the pole. If picture 1 shows another set-up, the pole's place
+# and the car's turn are read off that picture alone, with the car itself as the ruler. What was read, and when, is written down before the course is
+# computed, and the report of the score says it. No limit and no line changes by that.
+# The course is computed and stored before the channels are opened, with the settings of the course that was scored on test 5677, and is scored once.
+# It counts as predicted when at least five of the six lines hold.
+#
+# OPENED OF 7145 SO FAR, all on 28 December 2026: the set-up from the record by the filter of the lane that makes the page; make, model, year, test weight and
+# length by the lead, before 15:28; the whole set-up through `told`, before 16:31, and the list of channels through `channels`, at 16:35, by the lead; which
+# laboratory did the test, through `told`, at 18:08, by whoever wrote this.
+
+[clip]
+span_s = [0.0, 0.2]                     # after the touch
+clock_s = 0.001
+speed_class = 180                       # SAE J211, as in gates-crash.toml
+force_class = 60
+seats_apart_m = 0.97                    # between the two sensors that tell the turning, as in the car model; good to about 15 %, see above
+door_least_m = 0.05                     # the guess for the door counts as at least so wrong, or a lucky guess would ask for millimetres
+other_door_m = [0.020, 0.170]           # test 7144: its left door was pushed back so far at the upper and at the lower end of its front edge
+
+[clip.channels]                         # their numbers in the record, by the list of what was measured where; 7144 has the same list
+seat_left_x = 167
+seat_right_x = 168
+seat_left_y = 160
+seat_right_y = 161
+middle_y = 170                          # at the centre of gravity
+engine_top_x = 162
+pole = [190, 191, 192, 193, 194, 195, 196, 197]
+
+[[pole]]
+metric = "pole/ahead_share"
+op = "<="
+limit = 0.5
+how = "what the accelerometers ahead at both ends of the cross-member below the rear seat add up to from the touch on, class 180, their mean: computed minus real, rms over `span_s`, over the same for the guess"
+guess = "the two at the same place in test 5677"
+expect = "keeps"
+source = "half as wrong as without computing"
+
+[[pole]]
+metric = "pole/turn_share"
+op = "<="
+limit = 0.5
+how = "the angle by which the car has turned: right minus left of these two sensors, over their distance, integrated once more; computed minus real, rms, over the same for the guess"
+guess = "it does not turn"
+expect = "breaks"
+source = "as above"
+
+[[pole]]
+metric = "pole/aside_share"
+op = "<="
+limit = 0.5
+how = "what the accelerometer across at the centre of gravity adds up to, class 180, counted to the left: computed minus real, rms, over the same for the guess"
+guess = "nothing pushes it aside"
+expect = "breaks"
+source = "as above"
+
+[[pole]]
+metric = "pole/force_share"
+op = "<="
+limit = 0.5
+how = "force on the pole along the car's way, class 60, the sum of its eight cells: computed minus real, rms, over the same for the guess"
+guess = "the force on the wall in test 5677"
+expect = "breaks"
+source = "as above"
+
+[[pole]]
+metric = "pole/engine_share"
+op = "<="
+limit = 0.5
+how = "what the accelerometer ahead on the top of the engine adds up to, class 180, as long as it is good: computed minus real, rms, over the same for the guess"
+guess = "the top of the engine in test 5677"
+expect = "keeps"
+source = "as above"
+
+[[pole]]
+metric = "pole/door_share"
+op = "<="
+limit = 0.5
+how = "by how much the front edge of the left front door has come nearer to the car's rear, at its upper and at its lower end, numbers 5 and 7 of the lengths that the agency has measured before and after each test: computed minus real, rms of both, over how wrong the guess is, or over `door_least_m`"
+guess = "it stays where it is. Against the wall of test 5677 it moved by 6 and 5 mm"
+expect = "breaks"
+source = "as above"
+
+# === ADDED BEHIND WHAT IS FROZEN ================================================================================================================
+# No line above and no limit is changed by it.
+#
+# PICTURE 1 OF THE FILM FROM ABOVE was opened on 28 December 2026 at 18:18 by the lead, out of the first million bytes of v07145C006.wmv. Its caption says
+# "Frame-0050" and names no day. It was read off by whoever wrote this file, on that day at 18:46, before any course of this test was computed:
+#   the turn of the car    6.8 degrees, sigma 0.3. The record's 7 stands
+#   the place of the pole  its middle passes the front axle 580 mm to the left of the car's middle, sigma 15 mm, and the front end 680 mm. The set-up above says 615
+#                          and 715. So the pole does not pass 2 cm outside of the front end of the rail: it meets the outermost 1 to 2 cm of it, give or take 1.5
+# By the rule above the picture counts, and the engine is told 580 mm at the front axle and 7 degrees.
+#   How it was read. The camera is that of test 7144, to the pixel. In that test's film the car goes at a known speed until the touch, on a platform with a
+# straight edge, towards the same upright pole, which gives the camera's height, tilt and lens. With them the bonnet, the roof and the outermost line of the
+# left side of the car model were laid over picture 1, where they lie within 2 pixels of 4 mm. The pole's place was taken from its outlines and from the slot in the
+# floor in which it stands, which differ by 13 mm. Left out one after the other, none of the things that were measured moves the place by more than 15 mm, but for the
+# side of the car: without it, 580 becomes 550. The same reading puts the pole of test 7144 within 1 cm of where the set-up above has it, with the front track of
+# 1565 mm that is published for that car.
+#
+# TWO NEIGHBOURS, decided by the lead on 28 December 2026 before 18:48, before any of the three was computed. At 580 mm the pole just catches the edge of the rail, so the answer
+# may hang on the 15 mm. The course that counts is the one at 580. Two others, at 550 and at 610 and alike in everything else, are computed when there is room
+# for them, and their numbers stand beside every line without counting. Where one of them is farther than `apart_most` from the course that counts, the report
+# says of that line that it tells more about the place of the pole than about the model of the car.
+
+[opened]
+pole_left_mm = [580, 15]                # of the car's middle, at its front axle, and one sigma
+turned_deg = [7.0, 0.3]                 # the car against its way, its nose to its own right
+beside_mm = [550, 610]                  # the two neighbours
+apart_most = 0.25                       # half of a limit

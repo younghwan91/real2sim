@@ -47,6 +47,8 @@ empty_points = [ # read by eye off the mean of its first second, 1 px at best
 source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
 event = [15, 165]
 sheet = [0, 20, 40, 60, 80, 120, 200, 340]
+crops = { right = [4, 292, 1500, 568] }
+clear = { right = [0, 196, 1536, 776] }
 credit = "Real video: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 
 [steps.engine] # the published course, if it is one of this car, this wall and this speed; anything else is refused

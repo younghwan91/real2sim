@@ -18,3 +18,9 @@ sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b"
 when = "2026-12-28 15:35"
 bytes = 26777
 sha256 = "bb6ff335cc10889482bd7c75d868b36ea8091b3e66c509eeb74b35f563ecc19a"
+
+# The pole. It asks whether computing beats a guess, so its limits are weaker than those of the wall.
+[["gates-crash-pole.toml"]]
+when = "2026-12-28 18:16"
+bytes = 8865
+sha256 = "91ca7fdbdf494e29fb81c28c33be05714c363e158d453c4eb2020a3bda6c2066"
