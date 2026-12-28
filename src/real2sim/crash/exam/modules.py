@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...contract import (
+    Appearance,
     Archive,
     Camera,
     Clip,
@@ -76,8 +77,8 @@ COMPARED = {
 
 @module(
     "crash.exam.score",
-    inputs={**COMPARED, "channels": Archive, "second": Archive},
-    optional=("second", "before"),
+    inputs={**COMPARED, "channels": Archive, "second": Archive, "appearance": Appearance},
+    optional=("second", "before", "appearance"),
     outputs={"report": Report},
     params={
         "file": "gates-crash.toml",
@@ -93,9 +94,10 @@ def score(job: Job) -> None:
     """A computed course against the film, the laboratory's channels and its tape measure, line by line.
 
     `file` and its `sha256` name the limits, `gates` the sets of them. `channels` is the zip of the test, `second` that of another car in the same
-    test. `course` is "A" for the car as published and "B" for the one with fitted steel; of B the report says for every line what the fit could
-    know. `before` is the last report of this exam, whatever it said: every course that was ever scored stays in the list, each with its
-    settings and with `remark`. A course by a formula gets numbers and no verdict."""
+    test, `appearance` the hall without the car, for the outline of the whole car. `course` is "A" for the car as published and "B" for the one
+    with fitted steel; of B the report says for every line what the fit could know. `before` is the last report of this exam, whatever it said:
+    every course that was ever scored stays in the list, each with its settings and with `remark`. A course by a formula gets numbers and no
+    verdict."""
     from .rules import Rules
 
     _compare(job, "5677", Rules.read(job.params["file"]), job.params["gates"])
@@ -139,6 +141,7 @@ def unseal(job: Job) -> None:
 
 
 def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
+    import functools
     from dataclasses import replace
 
     from ...contract import media
@@ -172,9 +175,12 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     touch = impact.touch_s
     clocks = [work.at(given, touch.value + by * touch.sigma) for by in (0, -1, 1)]
     folds = any(line["metric"] == "film/bonnet_rms_mm" for line in lines)
-    edges = [outline.compare(given, its.seen, clip) if folds else outline.Edges() for its in clocks]
+    picture = functools.cache(lambda k: clip.read(k, k + 1)[0])  # the three clocks ask for the same ones
+    edges = [outline.compare(given, its.seen, picture) if folds else outline.Edges() for its in clocks]
     alike = work.always(given)
     numbers = [its.numbers | edge.numbers | alike for its, edge in zip(clocks, edges)]
+    empty = job.load("appearance") if "appearance" in job.inputs else None
+    numbers[0] |= outline.whole(given, clocks[0].seen, picture, empty)
     sigmas = work.sigmas(given, list(zip(clocks, numbers)))
     judged = verdict.judge(lines, *numbers, touch.sigma, rules.touch_sigma_s, sigmas)
     here, knew = clocks[0], verdict.words(fit(want["file"])) if want["course"] == "B" else {}

@@ -1,22 +1,24 @@
-"""The car's upper edge against the hall behind it, real and computed: how the bonnet folds, which no target shows."""
+"""The car's upper edge against the hall behind it, real and computed: how the bonnet folds, which no target shows, and how the whole car lies."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
-from ...contract import Camera, Clip, Course, Structure
+from ...contract import Appearance, Camera, Course, Structure
 from .film import carried
 from .places import Seen
 from .score import Given
 
-LIGHT, COLOUR = (
-    60,
-    14,
-)  # levels by which a picture has to differ from the hall: smoke and shadows change the light by less, and no colour
+Pictures = Callable[[int], np.ndarray]  # (H, W, 3) uint8, picture k of the clip
+
+# levels by which a picture has to differ from the hall: smoke and shadows change the light by less, and no colour
+LIGHT, COLOUR = 60, 14
 CLEAR = 0.1  # m: so far ahead of the windscreen's foot the edge begins, and so far before the wall it ends
+BOX = 0.1  # m to both sides of a target on the roof: the box that it stands on, which the computed car does not have
 
 
 @dataclass(frozen=True)
@@ -29,22 +31,60 @@ class Edges:
     numbers: dict[str, float | None] = field(default_factory=dict)
 
 
-def compare(given: Given, seen: Seen, clip: Clip) -> Edges:
+def compare(given: Given, seen: Seen, picture: Pictures) -> Edges:
     """How the bonnet folds. The hall behind it is what the first picture shows, before the car has come there."""
-    car, course, camera, moments = given.car, given.course, given.camera, given.rules.bonnet_s
-    rows = [int(np.argmin(np.abs(seen.t - t))) for t in moments if t <= min(seen.t[-1], course.t[-1])]
-    hall = clip.read(0, 1)[0]
-    foremost = seen.of("cabin")[seen.start[seen.of("cabin"), 0].argmax()]
-    real, made = np.full((2, len(rows), camera.size[0]), np.nan)
+    rows, hall = _rows(given, seen), picture(0)
+    real, made = np.full((2, len(rows), given.camera.size[0]), np.nan)
     off = []
     for n, k in enumerate(rows):
-        t, columns, on_car = float(seen.t[k]), _span(given, seen, k), np.floor(seen.real_px[k, foremost]).astype(int)
-        real[n, columns] = _edge(_differs(clip.read(k, k + 1)[0], hall, on_car))[columns]
-        made[n, columns] = _edge(silhouette(car, course, t, camera, on_car[1]))[columns]
-        off.append((made[n, columns] - real[n, columns]) * _metre(car, course, t, camera))
-    whole = len(rows) == len(moments)
-    rms = float(np.sqrt(np.mean(np.concatenate(off) ** 2))) * 1e3 if whole else None
-    return Edges(rows, real, made, {"film/bonnet_rms_mm": rms})
+        t, columns, on_car = float(seen.t[k]), _span(given, seen, k), _on_car(seen, k)
+        real[n, columns] = _edge(_differs(picture(k), hall, on_car))[columns]
+        made[n, columns] = _edge(silhouette(given.car, given.course, t, given.camera, on_car[1]))[columns]
+        off.append((made[n, columns] - real[n, columns]) * _metre(given, t, given.car.rows("hood")))
+    return Edges(
+        rows, real, made, {"film/bonnet_rms_mm": _rms(off) if len(rows) == len(given.rules.bonnet_s) else None}
+    )
+
+
+def whole(given: Given, seen: Seen, picture: Pictures, empty: Appearance | None) -> dict[str, float | None]:
+    """How the whole upper edge lies, from the rear end to the wall, before the `empty` hall: in the last picture before the touch, which is
+    the shape of the model and where it was put, and at the moments of the bonnet. Nobody knows without the hall."""
+    names = "film/outline_before_mm", "film/outline_rms_mm"
+    if empty is None or empty.plate is None:
+        return dict.fromkeys(names)
+    hall = np.round(empty.camera.to_display(empty.plate) * 255).astype(np.uint8)
+    outside = [row for row, part in enumerate(given.car.parts) if part.outside]
+
+    def off(k: int) -> np.ndarray:
+        t, on_car = float(seen.t[k]), _on_car(seen, k)
+        real = _edge(_differs(picture(k), hall, on_car))
+        made = _edge(silhouette(given.car, given.course, t, given.camera, on_car[1]))
+        real, made = np.minimum(real, on_car[1]), np.minimum(made, on_car[1])  # beside the car both end there
+        metre = _metre(given, t, outside)
+        columns = np.arange(len(real))
+        there = (np.minimum(real, made) < on_car[1]) & (columns < _span(given, seen, k).stop)
+        for x in seen.real_px[k, ~seen.on_side, 0]:
+            there &= ~(np.abs(columns - x) < BOX / metre)
+        return (made - real)[there] * metre
+
+    before, then = off(np.flatnonzero(seen.t < 0)[-1]), [off(k) for k in _rows(given, seen)]
+    return dict(zip(names, (_rms([before]), _rms(then) if len(then) == len(given.rules.bonnet_s) else None)))
+
+
+def _rows(given: Given, seen: Seen) -> list[int]:
+    last = min(seen.t[-1], given.course.t[-1])
+    return [int(np.argmin(np.abs(seen.t - t))) for t in given.rules.bonnet_s if t <= last]
+
+
+def _rms(off: list[np.ndarray]) -> float:
+    return float(np.sqrt(np.mean(np.concatenate(off) ** 2))) * 1e3
+
+
+def _on_car(seen: Seen, k: int) -> np.ndarray:
+    """(x, y) px of a place that is the car for certain: the foremost target of the cabin."""
+    its = seen.of("cabin")
+    its = its[np.isfinite(seen.real_px[k, its, 0])]
+    return np.floor(seen.real_px[k, its[seen.start[its, 0].argmax()]]).astype(int)
 
 
 def silhouette(car: Structure, course: Course, t: float, camera: Camera, down_to: int) -> np.ndarray:
@@ -62,9 +102,10 @@ def silhouette(car: Structure, course: Course, t: float, camera: Camera, down_to
     return canvas > 0
 
 
-def _metre(car: Structure, course: Course, t: float, camera: Camera) -> float:
-    hood = course.nodes(t, car.nodes_of(car.rows("hood"))).astype(float)
-    return float(np.median(camera.project(hood)[1]) / camera.K[1, 1])
+def _metre(given: Given, t: float, parts: list[int]) -> float:
+    """m that one pixel is wide at the middle of these parts."""
+    nodes = given.course.nodes(t, given.car.nodes_of(parts)).astype(float)
+    return float(np.median(given.camera.project(nodes)[1]) / given.camera.K[1, 1])
 
 
 def _differs(picture: np.ndarray, hall: np.ndarray, on_car: np.ndarray) -> np.ndarray:

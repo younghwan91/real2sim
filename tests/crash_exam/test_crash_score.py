@@ -11,12 +11,15 @@ import drawn_crash as drawn
 import numpy as np
 import pytest
 
-from real2sim.contract import Course, Refused, Report, call, media
-from real2sim.crash.exam import film
+from real2sim.contract import Archive, Course, Refused, Report, call, media
+from real2sim.crash.exam import film, verdict
+from real2sim.crash.exam import score as numbers
 from real2sim.crash.exam.modules import score
+from real2sim.crash.exam.rules import Rules
 from real2sim.evaluate import gates
 
 SHA = hashlib.sha256((gates.FOLDER / "gates-crash.toml").read_bytes()).hexdigest()
+RULES = Rules.read("gates-crash.toml")
 
 
 def scored(crash, went: Course, folder: Path, **params: object) -> Report:
@@ -26,15 +29,27 @@ def scored(crash, went: Course, folder: Path, **params: object) -> Report:
     return Report.load(job.outputs["report"])
 
 
+def at(crash, went: Course, late: float = 0.0) -> dict[str, float | None]:
+    """The numbers that ask when the touch was, for one that was found so much too `late`, s."""
+    channels = Archive.load(crash.inputs["channels"]).file
+    given = numbers.Given(crash.car, went, crash.impact, crash.camera, crash.tracks, channels, RULES)
+    return numbers.at(given, crash.impact.touch_s.value + late).numbers
+
+
 @pytest.fixture(scope="module")
 def itself(crash, tmp_path_factory: pytest.TempPathFactory) -> Report:
     return scored(crash, replace(crash.course, engine="courant@test"), tmp_path_factory.mktemp("itself"))
 
 
 @pytest.fixture(scope="module")
-def softer(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Report, Course]:
+def softer(crash, itself: Report, tmp_path_factory: pytest.TempPathFactory) -> tuple[Report, Course]:
+    """The second course that is scored, and one with fitted steel."""
+    folder = tmp_path_factory.mktemp("softer")
+    itself.save(folder / "before")
     course = drawn.course(crash.car, replace(crash.impact, change={"yield:front rails": 0.7}))
-    return scored(crash, replace(course, engine="courant@test"), tmp_path_factory.mktemp("softer")), course
+    course = replace(course, engine="courant@test", settings={"step_us": 0.5})
+    given = replace(crash, inputs=crash.inputs | {"before": folder / "before"})
+    return scored(given, course, folder, course="B", remark="fitted steel"), course
 
 
 def test_the_true_course_leaves_nothing_but_the_error_of_reading(itself: Report) -> None:
@@ -42,6 +57,7 @@ def test_the_true_course_leaves_nothing_but_the_error_of_reading(itself: Report)
     assert m["film/cabin_rms_share"] < 0.004 and m["film/crush_off_share"] < 0.004 and m["film/back_off_share"] < 0.004
     assert m["film/stop_off_ms"] < 0.5 and m["film/rise_off_share"] < 0.02 and m["film/fender_rms_mm"] < 4
     assert m["film/bonnet_rms_mm"] < 15 and abs(m["film/clock_off_ms"]) <= 0.1
+    assert m["film/outline_before_mm"] < 15 and m["film/outline_rms_mm"] < 15
     assert min(m[f"lab/{n}"] for n in ("speed_left", "speed_right", "engine_top", "force")) > 0.99
     assert m["lab/force_peak_off_share"] < 0.01 and m["lab/force_end_off_ms"] < 0.3
     kept = {gate["name"] for gate in itself.gates if gate["passed"]}
@@ -67,26 +83,26 @@ def test_a_softer_front_scores_by_how_much_it_is_softer(crash, softer: tuple[Rep
     broken = {gate["name"] for gate in report.gates if not gate["passed"]}
     assert {"film/cabin_rms_share", "film/crush_off_share", "film/stop_off_ms"} <= broken
     assert report.metrics["lab/speed_left"] < 0.9
+    assert (
+        report.metrics["film/outline_before_mm"] < 15 < report.metrics["film/outline_rms_mm"]
+    )  # the same car, another crash
 
 
-def test_a_clock_that_is_wrong_shows_as_a_clock(crash, tmp_path: Path) -> None:
+def test_a_clock_that_is_wrong_shows_as_a_clock(crash) -> None:
     """The course is right and the touch was found 3 ms too late. Nobody shifts it back, but the report says what would fit."""
-    late = replace(crash.impact, touch_s=replace(crash.impact.touch_s, value=crash.impact.touch_s.value + 0.003))
-    late.save(tmp_path / "impact")
-    inputs = crash.inputs | {"impact": tmp_path / "impact"}
-    report = scored(replace(crash, inputs=inputs), replace(crash.course, engine="courant@test"), tmp_path)
-    assert report.metrics["film/clock_off_ms"] == pytest.approx(-3, abs=0.4)
-    assert report.metrics["film/cabin_rms_share"] > 0.03
+    its = at(crash, crash.course, late=0.003)
+    assert its["film/clock_off_ms"] == pytest.approx(-3, abs=0.4)
+    assert its["film/cabin_rms_share"] > 0.03
 
 
-def test_a_touch_that_is_not_known_well_enough_decides_nothing_about_the_clock(crash, tmp_path: Path) -> None:
-    unsure = replace(crash.impact, touch_s=replace(crash.impact.touch_s, sigma=0.001))
-    unsure.save(tmp_path / "impact")
-    inputs = crash.inputs | {"impact": tmp_path / "impact"}
-    report = scored(replace(crash, inputs=inputs), replace(crash.course, engine="courant@test"), tmp_path)
-    values = {gate["name"]: gate["value"] for gate in report.gates}
-    assert values["film/crush_off_share"] is None and values["lab/speed_left"] is None
-    assert values["film/rise_off_share"] is not None and values["lab/force_peak_off_share"] is not None
+def test_a_touch_that_is_not_known_well_enough_decides_nothing_about_the_clock(itself: Report) -> None:
+    lines, m = [line for name in ("film", "lab") for line in gates.lines("gates-crash.toml", name)], itself.metrics
+    said = {
+        its.line["metric"]: its.word
+        for its in verdict.judge(lines, m, m, m, 1.01 * RULES.touch_sigma_s, RULES.touch_sigma_s, {})
+    }
+    assert said["film/crush_off_share"] == said["lab/speed_left"] == "not measured"
+    assert said["film/rise_off_share"] == said["lab/force_peak_off_share"] == "kept"
 
 
 def test_nobody_scores_without_a_touch_or_without_the_limits(crash, tmp_path: Path) -> None:
@@ -99,30 +115,24 @@ def test_nobody_scores_without_a_touch_or_without_the_limits(crash, tmp_path: Pa
 
 
 def test_a_course_by_a_formula_gets_numbers_and_no_verdict(crash, tmp_path: Path) -> None:
-    report = scored(crash, crash.course, tmp_path)
+    report = scored(crash, crash.course, tmp_path, gates=["run"])
     assert not report.gates and "no verdict" in report.notes[0] and report.metrics["film/crush_off_share"] < 0.004
 
 
-def test_a_short_course_is_not_measured_where_it_says_nothing(crash, tmp_path: Path) -> None:
+def test_a_short_course_is_not_measured_where_it_says_nothing(crash) -> None:
     rows = crash.course.t <= 0.13
     signals = {name: x[:, x[0] <= 0.13] for name, x in crash.course.signals.items()}
-    short = replace(
-        crash.course, t=crash.course.t[rows], move=crash.course.move[rows], signals=signals, engine="courant@test"
-    )
-    metrics = scored(crash, short, tmp_path).metrics
-    assert metrics["film/cabin_rms_share"] < 0.004 and metrics["lab/speed_left"] > 0.99
-    assert metrics["film/back_off_share"] is None
+    its = at(crash, replace(crash.course, t=crash.course.t[rows], move=crash.course.move[rows], signals=signals))
+    assert its["film/cabin_rms_share"] < 0.004 and its["lab/speed_left"] > 0.99
+    assert its["film/back_off_share"] is None
 
 
-def test_every_course_that_was_scored_stays_in_the_list(crash, itself: Report, softer, tmp_path: Path) -> None:
-    itself.save(tmp_path / "before")
-    inputs = crash.inputs | {"before": tmp_path / "before"}
-    course = replace(softer[1], engine="courant@test", settings={"step_us": 0.5})
-    report = scored(replace(crash, inputs=inputs), course, tmp_path, course="B", remark="fitted steel")
-    listed = [json.loads(note.removeprefix("scored: ")) for note in report.notes if note.startswith("scored: ")]
+def test_every_course_that_was_scored_stays_in_the_list(softer: tuple[Report, Course]) -> None:
+    notes = softer[0].notes
+    listed = [json.loads(note.removeprefix("scored: ")) for note in notes if note.startswith("scored: ")]
     assert [its["number"] for its in listed] == [1, 2] and [its["course"] for its in listed] == ["A", "B"]
     assert listed[1]["settings"] == {"step_us": 0.5} and listed[1]["remark"] == "fitted steel"
-    said = {note.split("  ")[1].split(":")[0]: note for note in report.notes if "  " in note and "limit" in note}
+    said = {note.split("  ")[1].split(":")[0]: note for note in notes if "  " in note and "limit" in note}
     assert said["film/cabin_rms_share"].startswith("fitted: ") and said["lab/speed_left"].startswith("follows: ")
     assert said["lab/engine_top"].startswith("checked: ")
 
