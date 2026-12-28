@@ -1035,6 +1035,12 @@ main {
   text-align: center;
 }
 
+/* before there is a page: one sentence in the middle of the window */
+.wait {
+  align-content: center;
+  min-height: 80dvh;
+}
+
 .nothing > p {
   display: flex;
   align-items: center;

@@ -28,6 +28,7 @@ NOT_OURS = (
     "Refused to apply a stylesheet",  # WebKit, about the one with which Playwright stands the page still for a picture
     "ResizeObserver loop completed",  # WebKit says so when what an observer changes comes into the next picture
     "error loading dynamically imported module",  # Firefox, when a page is left before it was there; Chromium would tell a real one
+    "Importing a module script failed",  # WebKit, the same
 )
 SWIPE_STEPS = 10
 WORST = 5  # the percentile of the ground's pixels that has to suffice: a hairline behind a word does not count

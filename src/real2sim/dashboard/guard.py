@@ -95,9 +95,13 @@ def _let_in(request: Request, key: str) -> Response | None:
         reply.set_cookie(cookie, key, httponly=True, samesite="lax")
         return reply
     if not request.scope["path"].startswith(OPEN) and not _same(request.cookies.get(cookie, ""), key):
-        en, ko = (
-            "Open the address that the dashboard printed when it was last started. It holds the key.",
-            "대시보드를 마지막으로 시작했을 때 나온 주소로 여세요. 그 주소에 열쇠가 들어 있습니다.",
+        en = (
+            "Open the address that the dashboard printed when it was started: it holds the key. "
+            "If it is gone, stop the dashboard and start it again."
+        )
+        ko = (
+            "대시보드를 시작했을 때 나온 주소로 여세요. 그 주소에 열쇠가 들어 있습니다. "
+            "주소를 잃어버렸다면 대시보드를 멈췄다가 다시 시작하세요."
         )
         raise Trouble(403, "locked", en, ko)
     return None

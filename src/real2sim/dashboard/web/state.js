@@ -70,12 +70,12 @@ const layers = [];
 const top = () => layers.at(-1)?.number ?? 0;
 let leaving = false;
 
-/** While `shown`, Back calls `close` and the view stays; closed in another way, the layer takes its step for Back along.
- * @param {boolean} shown @param {() => void} close */
+/** While `shown`, Back calls `close` and the view stays; closed in another way, the layer takes its step for Back along. Whoever sees a layer can
+ * already go back from it. @param {boolean} shown @param {() => void} close */
 export function useLayer(shown, close) {
   const latest = useRef(close);
   latest.current = close;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!shown) return;
     const layer = { number: top() + 1, close: () => latest.current() };
     layers.push(layer);

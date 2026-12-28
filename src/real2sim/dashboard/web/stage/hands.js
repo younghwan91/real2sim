@@ -57,6 +57,7 @@ function hands(acts) {
       if (mouse && slides) acts().slide?.(at(event).x);
     },
     onPointerMove: (event) => {
+      if (event.pointerType === "mouse" && !event.buttons) gone(event); // let go where nobody heard it, such as outside of the window
       if (!held.has(event.pointerId)) return;
       const now = at(event);
       if (press && Math.hypot(now.x - press.x, now.y - press.y) >= SURE_PX) {
