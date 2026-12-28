@@ -5,10 +5,11 @@
 # Take 1, centre camera, is the only video that anything is made from. The pipes belong to the background: nothing touches them any more once both
 # balls are out.
 #
-# On 28 December 2026, on a free runner: at the end the simulated balls lie 10 and 7 px beside the real ones, in a picture 1280 px wide in which a ball
-# is 52 px. Until they meet they are at most 5 px off, on their way apart at most 63 and 28. Fitted on this same take, so none of it is an exam:
-# bounce 0.78 +- 0.07, friction on the table 0.24 (+- 40 %), lever of the rolling resistance 0.6 mm (+- 50 %), and the table goes down by
-# 6 mm (+- 2) per metre away from the camera, which nobody has measured. What gives the film away: the white seams of the balls are missing.
+# On 29 December 2026, on a free runner: at the end the simulated balls lie 12 and 7 px beside the real ones, in a picture 1280 px wide in which a ball
+# is 52 px. Until they meet they are at most 5 px off, on their way apart at most 58 and 29. Fitted on this same take, so none of it is an exam:
+# bounce 0.82 +- 0.08, friction on the table 0.30 (+- 40 %), lever of the rolling resistance 0.7 mm (+- 50 %), and the table goes down by
+# 7 mm (+- 2) per metre away from the camera, which nobody has measured. What gives the film away: the white seams of the balls are missing, and
+# both real balls roll back by 25 mm before they stop, as a ball does whose weight is not in its middle.
 
 extends = "chains/things.toml"
 
