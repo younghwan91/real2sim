@@ -3,7 +3,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { added } from "../stage/model.js";
-import { say, t } from "../state.js";
+import { capital, say, t } from "../state.js";
 import { amount, Button, Icon, Menu, Nothing, Panel, Segmented, Tag, Things, Transport, Waiting } from "../ui/parts.js";
 import { Exact, turn } from "./move/exact.js";
 import { Numbers } from "./move/numbers.js";
@@ -148,9 +148,6 @@ export function Beside({ scene }) {
     <//>
   `;
 }
-
-/** @param {string} name */
-const capital = (name) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /** What somebody put in is called by its kind and a number: ball_2. @param {string} id */
 function called(id) {

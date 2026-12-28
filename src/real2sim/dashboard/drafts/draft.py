@@ -93,12 +93,14 @@ def named(about: Found) -> says.Say:
 
 def _at(folder: Path, name: str) -> str:
     """The address of a file. Another part of the film gives other pictures under the same names, and a browser asks for none of them twice."""
-    return f"api/drafts/{folder.name}/{name}?{(folder / name).stat().st_mtime_ns // 10**6}"
+    file = folder / name
+    return f"api/drafts/{folder.name}/{name}" + (f"?{file.stat().st_mtime_ns // 10**6}" if file.exists() else "")
 
 
 def _film(folder: Path, found: Found) -> Found:
     first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
     chosen = first is not None and found.get("seconds", 0) > LEAST_CHOICE_S
+    refused = found["refused"] and found["refused"]["of"] == "film"  # then it is made when somebody wants to see it
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),
@@ -107,7 +109,7 @@ def _film(folder: Path, found: Found) -> Found:
         "part": found.get("part"),
         "strip": f"api/drafts/{folder.name}/strip.jpg" if chosen else None,
         "first": first and _at(folder, first),
-        "film": _at(folder, "film.mp4") if found.get("preview") else None,
+        "film": _at(folder, "film.mp4") if found.get("preview") or (refused and first) else None,
     }
 
 
