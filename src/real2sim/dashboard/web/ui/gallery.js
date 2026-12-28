@@ -52,7 +52,7 @@ function Gallery() {
   const [opened, open] = useState(false);
   return html`
     <header class="top">
-      <strong>${both("Parts", "부품")}</strong>
+      <h1>${both("Parts", "부품")}</h1>
       <div class="acts">
         <${Button} kind="quiet" onPress=${() => (language.value = language.value === "ko" ? "en" : "ko")}>${both("한국어", "English")}<//>
         <${Button} kind="quiet" icon="moon" label=${both("Dark", "어둡게")} onPress=${() => (theme.value = theme.value === "dark" ? "light" : "dark")} />
@@ -110,8 +110,8 @@ function Gallery() {
       <section>
         <h2>${both("What opens", "열리는 것")}</h2>
         <div class="acts">
-          <${Button} onPress=${() => ask(true)}>${both("Dialog", "대화 상자")}<//>
-          <${Button} onPress=${() => open(!opened)}>${both("Panel, a sheet on a phone", "패널, 휴대폰에서는 시트")}<//>
+          <${Button} data-open="dialog" onPress=${() => ask(true)}>${both("Dialog", "대화 상자")}<//>
+          <${Button} data-open="panel" onPress=${() => open(!opened)}>${both("Panel, a sheet on a phone", "패널, 휴대폰에서는 시트")}<//>
         </div>
         ${opened && html`
           <${Panel} title=${both("Purple block", "보라색 블록")} onClose=${() => open(false)}>

@@ -3,7 +3,7 @@
 import { html, render } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { language, place, t, theme } from "./state.js";
-import { Button, Link, Nothing } from "./ui/parts.js";
+import { Button, Link } from "./ui/parts.js";
 
 /** Every view is loaded when it is first needed. Each module exports one component under the name of its view. */
 const VIEWS = {
@@ -11,7 +11,7 @@ const VIEWS = {
   scene: () => import("./views/scene.js").then((module) => module.Scene),
   make: () => import("./views/make.js").then((module) => module.Make),
   job: () => import("./views/make.js").then((module) => module.Job),
-  nowhere: async () => () => html`<${Nothing} title=${t("common.nowhere")}><${Link} to="/">${t("common.home")}<//><//>`,
+  nowhere: async () => () => html`<div class="nothing"><h1>${t("common.nowhere")}</h1><${Button} to="/">${t("common.home")}<//></div>`,
 };
 
 function App() {

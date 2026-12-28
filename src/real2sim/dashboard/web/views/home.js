@@ -31,9 +31,9 @@ export function Home() {
     <ul class="home-cards" ref=${list}>
       <li><${Drop} onVideo=${begin} /></li>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
+      ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
     </ul>
     ${more > 0 && html`<${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//>`}
-    ${trouble ? html`<${Lost} trouble=${trouble} />` : !cards && html`<${Waiting} what=${t("home.reading")} />`}
   `;
 }
 

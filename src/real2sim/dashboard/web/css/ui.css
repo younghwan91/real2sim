@@ -24,6 +24,10 @@ body {
   word-break: keep-all;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 h1,
 h2,
 h3,
@@ -301,29 +305,38 @@ main {
 .segmented {
   display: inline-flex;
   flex: none;
-  gap: var(--s-1);
-  padding: var(--s-1);
   border-radius: var(--r-2);
   background: var(--sunken);
 }
 
-.segmented > a,
-.segmented > label > span {
+/* what is pressed is as high as every control, what is seen is a little less */
+.segmented > * {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-2);
   min-width: var(--control);
-  min-height: calc(var(--control) - var(--s-1));
-  padding: 0 var(--s-4);
-  border-radius: var(--r-1);
+  min-height: var(--control);
+  padding: var(--s-1);
+  border-radius: var(--r-2);
   color: var(--ink-quiet);
   font-weight: var(--fw-strong);
   text-decoration: none;
   white-space: nowrap;
 }
 
-.segmented > a[aria-current],
+.segmented > * + * {
+  padding-left: 0;
+}
+
+.segmented span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-1);
+}
+
+.segmented > [aria-current] > span,
 .segmented > label > input:checked + span {
   background: var(--card);
   color: var(--ink);
@@ -368,8 +381,7 @@ main {
 }
 
 @media (hover: hover) {
-  .segmented > a:hover,
-  .segmented > label:hover > span {
+  .segmented > :hover {
     color: var(--ink);
   }
 
@@ -498,8 +510,9 @@ main {
 }
 
 .number > input {
+  min-width: 6ch;
+  min-height: var(--control);
   field-sizing: content;
-  min-height: calc(var(--control) - var(--s-2));
   padding: 0 var(--s-2);
   border: var(--hair) solid var(--field);
   border-radius: var(--r-1);
@@ -662,7 +675,6 @@ main {
     border-bottom: 0;
     border-radius: var(--r-2) var(--r-2) 0 0;
     background: var(--layer);
-    box-shadow: var(--lift);
     translate: 0 var(--pulled, 0);
     overscroll-behavior: contain;
     animation: rise var(--calm) var(--ease);
@@ -861,6 +873,18 @@ progress::-webkit-progress-value {
 progress::-moz-progress-bar {
   border-radius: var(--round);
   background: var(--accent);
+}
+
+.stage progress {
+  background: var(--stage-rim);
+}
+
+.stage progress::-webkit-progress-value {
+  background: var(--stage-accent);
+}
+
+.stage progress::-moz-progress-bar {
+  background: var(--stage-accent);
 }
 
 /* drop.js */
