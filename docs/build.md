@@ -138,8 +138,8 @@ track, and a look put together by a script. It was not drawn again.
   pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).
 - `track.place` has found a hanging weight in one real take and two drawn ones, never in a second real take.
 - `track.poses` follows all six blocks of the first real clip, yellow until it has left the picture in frame 110. The only judge of that is an eye on the pictures:
-  the clip has no truth. On the drawn domino, 384 pixels wide, tenths of a millimetre in the start decided whether one block was lost for nine frames of the fall. It
-  misreads the resting place of a block that the edge of the picture cuts when `register` says nothing about it. And a recipe has to say when everything rests: a clip
+  the clip has no truth. On the drawn domino, 384 pixels wide, the same source gives other results on other computers: 1.27° off in the median while the blocks move in one
+  run, 1.69° in another, 1.5° allowed (`test_every_block_is_found_in_every_frame`, marked as a failure that may come). It misreads the resting place of a block that the edge of the picture cuts when `register` says nothing about it. And a recipe has to say when everything rests: a clip
   with fewer than ten quiet frames at its end is else followed forwards only. Measuring exposure and readout ran to a bound on it, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
   stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
