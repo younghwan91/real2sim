@@ -764,6 +764,15 @@ main {
   }
 }
 
+/* Whatever opens over the page looks the same, wherever in the page it was opened. */
+.dialog,
+.menu,
+.toast,
+.panel.opened {
+  color: var(--ink);
+  font-size: var(--fs-text);
+}
+
 /* panel.js */
 
 .panel {
@@ -828,7 +837,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
   overscroll-behavior: contain;
 }
@@ -918,7 +926,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
 }
 
@@ -963,7 +970,6 @@ main {
   border: var(--hair) solid var(--line);
   border-radius: var(--r-2);
   background: var(--layer);
-  color: inherit;
   box-shadow: var(--lift);
 }
 
