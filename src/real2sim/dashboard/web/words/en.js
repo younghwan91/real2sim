@@ -78,7 +78,7 @@ export default {
     move: "Move",
     lab: "Try out",
     terms: "This result is bound by: {terms}",
-    not_yet: "A scene with things that bend can only be compared so far.",
+    not_yet: "A scene with soft things can only be compared so far.",
   },
   both: {
     picture: "The video and its simulation. Plus and minus zoom, the arrow keys move the view.",
@@ -120,8 +120,8 @@ export default {
   move: {
     stage: "The scene, live. Choose a thing from the list; the arrow keys move it, Page Up lifts it, Q and E turn it.",
     opening: "Setting up the scene",
-    no_3d: "This browser cannot draw the scene in 3D.",
-    bends: "Things that bend cannot be moved here yet. Compare and Try out work.",
+    no_3d: "This browser cannot draw the scene in 3D. Turn on hardware acceleration in its settings, or open the page in another browser.",
+    bends: "Soft things cannot be moved here yet. Compare and Try out work.",
     film_view: "Back to the camera’s view",
     lift: "Lift",
     turn: "Turn",

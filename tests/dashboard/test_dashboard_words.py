@@ -24,6 +24,7 @@ WRONG_KOREAN = {  # how it looks -> what to write
     r"\((으|이|은|는|을|를|와|과)\)|[을를이가은는]/[을를이가은는]": "{name:을}, which finds the right one",
     r"\}(을|를|은|는|이|가|와|과|로|으로)(?![가-힣])": "{name:을}, which finds the right one",
     r"유저|디바이스|동영상|(?<!HDR )비디오(?! 녹화)|시뮬(?!레이션)|클릭": "사용자, 기기, 영상, 시뮬레이션, 누르기",
+    r"물체|오브젝트|객체|휘는 물건": "물건, 부드러운 물건",
     r"(마찰계수|강성|반발계수).|.(마찰계수|강성|반발계수)": "미끄러움, 단단함, 튀는 정도; the proper name only stands alone, small beside them",
 }
 
