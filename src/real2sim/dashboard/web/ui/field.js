@@ -20,14 +20,15 @@ export function TextField({ label, value, placeholder, most, suggest = [], onCha
   `;
 }
 
-/** A number to type, with its unit. What cannot be read brings the old number back; what lies outside becomes the nearest that is allowed.
- * @param {{label: string, value: number, low: number, high: number, unit?: string, by?: number, onChange: (value: number) => void}} props */
+/** A number to type, with its unit. What cannot be read brings the old number back; what lies outside becomes the nearest that is allowed. A `value`
+ * of null is one that nobody has said yet: the field is empty, and that is not wrong.
+ * @param {{label: string, value: number | null, low: number, high: number, unit?: string, by?: number, onChange: (value: number) => void}} props */
 export function NumberField({ label, value, low, high, unit = "", by = 1, onChange }) {
   const [typed, setTyped] = useState(/** @type {string | null} */ (null));
   const field = useRef(/** @type {any} */ (null));
-  const shown = typed ?? plain(value);
-  const number = Number(shown.replace(",", ".").replace("\u2212", "-") || NaN);
-  const wrong = !(number >= low && number <= high);
+  const shown = typed ?? (value === null ? "" : plain(value));
+  const number = Number(shown.trim().replace(",", ".").replace("\u2212", "-") || NaN);
+  const wrong = shown.trim() !== "" && !(number >= low && number <= high);
 
   /** @param {number} next */
   const give = (next) => {
@@ -38,7 +39,7 @@ export function NumberField({ label, value, low, high, unit = "", by = 1, onChan
   /** @param {KeyboardEvent} event */
   const key = (event) => {
     const way = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-    if (way) give(Number((number + way * by * (event.shiftKey ? 10 : 1)).toPrecision(3)));
+    if (way) give(Number.isNaN(number) ? low : Number((number + way * by * (event.shiftKey ? 10 : 1)).toPrecision(3)));
     else if (event.key === "Enter") give(number);
     else if (event.key === "Escape" && typed !== null) setTyped(null);
     else return;
