@@ -1,32 +1,52 @@
-/* Every colour and size of the page, once. Nothing outside this file names a raw one. Lane dash-design goes on here. */
+/* Every colour, size, weight, radius and space of the page, once. Other files use the names; tests/dashboard/test_dashboard_look.py refuses
+   values of their own and measures the contrast. Of two colours the first is for the light theme, the second for the dark one. */
 
 :root {
-  /* colours: light, dark */
+  /* Grounds, from the lowest to the highest. A box never opens in a box on the same ground. */
+  --sunken: light-dark(#e8e8e4, #0f1012);
   --page: light-dark(#f4f4f2, #17181b);
-  --card: light-dark(#ffffff, #202125);
-  --layer: light-dark(#ffffff, #2a2c31);
-  --line: light-dark(#dcdcd8, #36383e);
-  --ink: light-dark(#17181b, #f1f1ef);
-  --ink-quiet: light-dark(#5c5e64, #a5a8af);
-  --accent: light-dark(#1f5fe0, #7aa7ff);
-  --accent-ink: light-dark(#ffffff, #0c1220);
-  --bad: light-dark(#b3261e, #ff8a80);
-  /* the stage is near-black in both */
-  --stage: #0c0d0f;
-  --stage-ink: #f1f1ef;
-  --stage-ink-quiet: #a5a8af;
+  --card: light-dark(#ffffff, #212327);
+  --layer: light-dark(#ffffff, #2b2e34); /* whatever opens over the page */
+  --hover: light-dark(#15171a0d, #ffffff14); /* laid over any of them */
+  --line: light-dark(#dcdcd8, #36393f); /* parts one thing from the next */
+  --rim: light-dark(#c9cac6, #4b4f58); /* around what one presses */
+  --field: light-dark(#7d828b, #868c96); /* around what one types into: 3 : 1 */
 
-  /* one typeface, three weights */
+  /* Ink. All of it reads at 4.5 : 1 or better on every ground above. */
+  --ink: light-dark(#15171a, #f1f1ef);
+  --ink-quiet: light-dark(#5a5e66, #a9aeb6);
+
+  /* The accent: what one can do now, and what is chosen. As a ground it carries --accent-ink. */
+  --accent: light-dark(#1f5ae0, #82a9ff);
+  --accent-ink: light-dark(#ffffff, #0b1226);
+  --accent-soft: light-dark(#e4ebff, #212d4b);
+
+  /* Something is wrong; something wants care. Nothing else has a colour. */
+  --bad: light-dark(#b3261e, #ff968a);
+  --bad-soft: light-dark(#fbe8e6, #3d2321);
+  --warn: light-dark(#7a5000, #f0b84a);
+  --warn-soft: light-dark(#faefd6, #382d15);
+
+  /* The stage and what lies on a film: the same in both themes. */
+  --stage: #0c0d0f;
+  --stage-ink: #ffffff;
+  --stage-ink-quiet: #c3c7ce;
+  --stage-accent: #82a9ff;
+  --veil: #0c0d0fbf; /* behind words on a film: they read at 4.5 : 1 whatever it shows */
+  --knob: #ffffff;
+  --shade: light-dark(#0c0d0f2b, #0000008c);
+  --dim: #0c0d0f80; /* over the page behind a dialog */
+
+  /* One typeface, the system's; four sizes; three weights. */
   --font: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --fs-small: 0.8125rem;
+  --fs-text: 0.9375rem;
+  --fs-large: 1.0625rem;
+  --fs-title: 1.625rem;
   --fw-text: 400;
   --fw-strong: 600;
   --fw-title: 700;
-  --fs-small: 0.8125rem;
-  --fs-text: 1rem;
-  --fs-large: 1.25rem;
-  --fs-title: 1.75rem;
 
-  /* spacing */
   --s-1: 0.25rem;
   --s-2: 0.5rem;
   --s-3: 0.75rem;
@@ -34,11 +54,51 @@
   --s-5: 1.5rem;
   --s-6: 2.5rem;
 
-  /* corners, controls, widths */
-  --r-1: 0.5rem;
-  --r-2: 1rem;
-  --control: 2.75rem;
-  --beside: 20rem;
-  --widest: 100rem;
-  --edge: max(var(--s-4), env(safe-area-inset-left), env(safe-area-inset-right));
+  /* Shape: two radii, --r-1 for what one presses and --r-2 for stages, cards and layers; --round is a circle. */
+  --r-1: 0.625rem;
+  --r-2: 0.875rem;
+  --round: 999px;
+  --hair: 1px;
+  --bold: 2px;
+  --control: 2.5rem; /* height of everything one presses */
+  --sign: 1.25rem; /* an icon */
+  --rail: 0.25rem;
+  --thumb: 1.125rem;
+
+  --beside: 20rem; /* a panel beside the stage */
+  --widest: 88rem; /* the page */
+  --read: 36rem; /* a sentence */
+  --edge: max(2.5rem, env(safe-area-inset-left), env(safe-area-inset-right));
+
+  /* Motion, only where something moves */
+  --quick: 120ms;
+  --calm: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --ring: var(--bold) solid var(--accent);
+  --lift: 0 0.5rem 2rem var(--shade);
+}
+
+/* A phone: the one width at which the page changes its order. Every other file uses the same condition. */
+@media (width < 720px) {
+  :root {
+    --edge: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+    --fs-title: 1.375rem;
+  }
+}
+
+/* A finger needs more room than a pointer, and a field below 16 px makes a phone zoom in. */
+@media (pointer: coarse) {
+  :root {
+    --fs-text: 1rem;
+    --control: 2.75rem;
+    --thumb: 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --calm: 0ms;
+  }
 }

@@ -4,6 +4,7 @@ import { effect, signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { get, Trouble } from "./api.js";
 import en from "./words/en.js";
+import { fill } from "./words/fill.js";
 import ko from "./words/ko.js";
 
 // --- where one is: the address says it, so reload, Back and a copied link lead to the same place ---
@@ -114,7 +115,7 @@ export function t(key, values = {}) {
   const [part, word] = key.split(".");
   const text = /** @type {Record<string, Record<string, string>>} */ (language.value === "ko" ? ko : en)[part]?.[word];
   if (text === undefined) throw new Error(`no word for ${key}`);
-  return text.replace(/\{(\w+)\}/g, (_, name) => String(values[name]));
+  return fill(text, values);
 }
 
 // --- what the server answered ---
