@@ -249,7 +249,7 @@ def varied(changes: Mapping[str, Any], name: str, value: float, case: Case) -> d
     ):
         return _with_things(changes, {which: {what: value}})
     if kind == "surfaces" and which in _kinds(case) and what == "mass_kg":
-        own = {i: mass_of(case, i) for i in _kinds(case)[which]}
+        own = _masses(changes, case, which)
         times = value / np.mean(list(own.values()))
         return _with_things(changes, {i: {"mass_kg": float(mass * times)} for i, mass in own.items()})
     if kind == "surfaces" and what == "gap" and (row := _row(case, which, changes)):
@@ -259,6 +259,30 @@ def varied(changes: Mapping[str, Any], name: str, value: float, case: Case) -> d
     if name in {knob["name"] for knob in knobs(case)}:
         return {**changes, "numbers": {**changes.get("numbers", {}), name: value}}
     raise impossible("no_such_number", f"This scene has no number {name}.", f"이 장면에는 {name} 값이 없습니다.")
+
+
+def value_of(changes: Mapping[str, Any], knob: Knob, case: Case) -> float:
+    """Where a knob stands in the scene with these changes."""
+    of, _, what = knob["name"].rpartition(":")
+    kind, _, which = of.strip("/").partition("/")
+    if knob["name"] == "/gravity":
+        return changes.get("gravity", knob["value"])
+    if kind == "things":
+        return changes.get("things", {}).get(which, {}).get(what, knob["value"])
+    if kind == "surfaces" and what == "mass_kg":
+        return float(np.mean(list(_masses(changes, case, which).values())))
+    if kind == "surfaces" and what == "gap":
+        row = _row(case, which, changes)
+        return _gap(row) if row else knob["value"]
+    return changes.get("numbers", {}).get(knob["name"], knob["value"])
+
+
+def _masses(changes: Mapping[str, Any], case: Case, surface: str) -> dict[str, float]:
+    """kg of all things of one kind that are still there."""
+    asked = changes.get("things", {})
+    there = [i for i in _kinds(case)[surface] if "gone" not in asked.get(i, {})]
+    larger = {i: asked.get(i, {}).get("scale", 1.0) ** 3 for i in there}
+    return {i: asked.get(i, {}).get("mass_kg", mass_of(case, i) * larger[i]) for i in there}
 
 
 def _with_things(changes: Mapping[str, Any], new: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
@@ -284,3 +308,65 @@ def spread(low: float, high: float, count: int, factors: bool) -> list[float]:
 
 def _digits(value: float, digits: int = 2) -> float:
     return float(f"{value:.{digits}g}")
+
+
+# --- a change in words -----------------------------------------------------------------------------
+
+
+def told(changes: Mapping[str, Any], case: Case) -> list[Say]:
+    """What is different, one line each."""
+    lines, by_name = [], {knob["name"]: knob for knob in knobs(case)}
+    for name, value in changes.get("numbers", {}).items():
+        knob = by_name.get(name) or {"say": {"en": name, "ko": name}, "of": None, "value": None, "unit": ""}
+        now, was = shown(value, knob["unit"]), None if knob["value"] is None else shown(knob["value"], knob["unit"])
+        of = knob["of"] and {language: f", {knob['of'][language]}" for language in ("en", "ko")}
+        said = {language: f"{knob['say'][language]}{of[language] if of else ''}" for language in ("en", "ko")}
+        lines.append({language: f"{text}: {f'{was} → ' if was else ''}{now}" for language, text in said.items()})
+    for i, its in changes.get("things", {}).items():
+        lines += _told_of(i, its, case)
+    for new in changes.get("added", ()):
+        kind = {"box": ("a box", "상자"), "ball": ("a ball", "공"), "cylinder": ("a cylinder", "원기둥")}[new["kind"]]
+        lines.append({"en": f"With {kind[0]} more", "ko": f"{with_particle(kind[1], '을', '를')} 하나 더함"})
+    if "gravity" in changes:
+        value = shown(changes["gravity"], "m/s²")
+        lines.append(
+            {
+                "en": f"Gravity: {shown(geom.GRAVITY, 'm/s²')} → {value}",
+                "ko": f"중력: {shown(geom.GRAVITY, 'm/s²')} → {value}",
+            }
+        )
+    if "seconds" in changes:
+        lines.append({"en": f"{changes['seconds']:g} s long", "ko": f"{changes['seconds']:g}초 동안"})
+    return lines
+
+
+def _told_of(i: str, its: Mapping[str, Any], case: Case) -> list[Say]:
+    en, ko = named(case.names, i).values()
+    if "gone" in its:
+        return [{"en": f"Without the {en}", "ko": f"{ko} 없이"}]
+    lines = []
+    pos, quat = places(settled(case)).get(i, (None, None))
+    if "pos" in its:
+        far = shown(float(np.linalg.norm(np.subtract(its["pos"], pos))), "m")
+        lines.append({"en": f"The {en} moved by {far}", "ko": f"{with_particle(ko, '을', '를')} {far} 옮김"})
+    if "quat" in its:
+        turned = f"{np.degrees(geom.quat_angle(np.array(its['quat']), quat)):.0f}°"
+        lines.append({"en": f"The {en} turned by {turned}", "ko": f"{with_particle(ko, '을', '를')} {turned} 돌림"})
+    if "scale" in its:
+        lines.append({"en": f"The {en} {its['scale']:g} times as large", "ko": f"{ko} 크기 {its['scale']:g}배"})
+    if "mass_kg" in its:
+        was, now = shown(mass_of(case, i), "kg"), shown(its["mass_kg"], "kg")
+        lines.append({"en": f"Weight of the {en}: {was} → {now}", "ko": f"{ko} 무게: {was} → {now}"})
+    if "speed" in its:
+        lines.append({"en": f"The {en} {its['speed']:g} times as fast", "ko": f"{ko} 빠르기 {its['speed']:g}배"})
+    return lines
+
+
+def shown(value: float, unit: str) -> str:
+    """A number as one reads it: three digits, and the unit that suits its size."""
+    smaller = {"kg": ("g", 1e3), "m": ("mm", 1e3)}.get(unit)
+    if smaller and abs(value) < 1:
+        unit, value = smaller[0], value * smaller[1]
+    if unit == "Pa" and abs(value) >= 1e3:
+        unit, value = "kPa", value / 1e3
+    return f"{_digits(value, 3):g}{f' {unit}' if unit else ''}"

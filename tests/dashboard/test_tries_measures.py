@@ -36,28 +36,28 @@ def shifted(run: Rollout, by: np.ndarray, only: str | None = None) -> Rollout:
 
 def test_the_true_scene_is_near_its_film(ruler: Ruler, run: Rollout, case: Case) -> None:
     far = ruler.from_film(run, case)
-    assert far["way"] < 1 and far["rest"] < 1  # mm: the film was drawn from this very motion
+    assert far["way"] < 1e-3 and far["rest"] < 1e-3  # m: the film was drawn from this very motion
 
 
 def test_so_far_aside_is_so_far_from_the_film(ruler: Ruler, run: Rollout, case: Case) -> None:
     far = ruler.from_film(shifted(run, 0.010 * RIGHT), case)
-    assert far["way"] == pytest.approx(10, abs=0.5) and far["rest"] == pytest.approx(10, abs=0.5)
+    assert far["way"] == pytest.approx(0.010, abs=5e-4) and far["rest"] == pytest.approx(0.010, abs=5e-4)
     before = ruler.from_film(run, case)["things"]
     alone = ruler.from_film(shifted(run, 0.012 * RIGHT, only="blue"), case)["things"]
-    assert alone.pop("blue") == pytest.approx(12, abs=1) and before.pop("blue") < 2
+    assert alone.pop("blue") == pytest.approx(0.012, abs=1e-3) and before.pop("blue") < 2e-3
     assert alone == before
 
 
 def test_what_flies_out_of_the_picture_counts(ruler: Ruler, run: Rollout, case: Case) -> None:
     """Whoever leaves out what is gone rewards a run that throws a block away."""
     far = ruler.from_film(shifted(run, 3.0 * RIGHT, only="purple"), case)
-    assert far["things"]["purple"] > 2000 and far["rest"] > 300
+    assert far["things"]["purple"] > 2 and far["rest"] > 0.3
 
 
 def test_too_late_is_far_even_when_all_ends_right(ruler: Ruler, run: Rollout, case: Case) -> None:
     far = ruler.from_film(dataclasses.replace(run, t=run.t + 0.1), case)
     assert far["way"] > 5 * ruler.from_film(run, case)["way"]
-    assert far["rest"] == pytest.approx(ruler.from_film(run, case)["rest"], abs=1)
+    assert far["rest"] == pytest.approx(ruler.from_film(run, case)["rest"], abs=1e-3)
 
 
 def test_against_the_scene_as_it_was(ruler: Ruler, run: Rollout, case: Case) -> None:
@@ -66,7 +66,7 @@ def test_against_the_scene_as_it_was(ruler: Ruler, run: Rollout, case: Case) -> 
     )  # away from the camera: the film hardly shows it, the engine knows it
     nothing = {"way": 0, "rest": 0, "things": dict.fromkeys(run.pos.keys() - {"stick"}, 0)}
     assert ruler.apart(run, case, run) == nothing
-    assert ruler.apart(other, case, run)["rest"] == pytest.approx(20, abs=0.1)
+    assert ruler.apart(other, case, run)["rest"] == pytest.approx(0.02, abs=1e-4)
 
 
 def test_what_happens_and_when(ruler: Ruler, run: Rollout, case: Case) -> None:
@@ -110,7 +110,7 @@ def test_a_run_that_is_shorter_than_the_film_is_measured_as_far_as_it_goes(
         pos={i: x[half] for i, x in run.pos.items()}, quat={i: x[half] for i, x in run.quat.items()},
     )  # fmt: skip
     far = ruler.from_film(cut, case)
-    assert far["way"] < 1 and far["rest"] is None
+    assert far["way"] < 1e-3 and far["rest"] is None
 
 
 def test_a_film_in_which_nothing_was_followed(truth_domino: Truth, run: Rollout, case: Case) -> None:
@@ -122,4 +122,4 @@ def test_a_film_in_which_nothing_was_followed(truth_domino: Truth, run: Rollout,
 def test_luck_is_what_a_hair_changes(ruler: Ruler, case: Case) -> None:
     engine = load_engine("mujoco", case.scene, case.params, threads=1)
     luck = ruler.luck(engine.run, runs=4)
-    assert 0 < luck["way"] < 5 and 0 < luck["rest"] < 10  # mm
+    assert 0 < luck["way"] < 0.005 and 0 < luck["rest"] < 0.010

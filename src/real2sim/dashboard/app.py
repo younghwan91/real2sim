@@ -37,6 +37,7 @@ def build() -> ASGIApp:
         yield
         for task in beside:
             task.cancel()
+        await asyncio.to_thread(tries.close)
 
     routes = [
         *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
@@ -123,15 +124,55 @@ def scene_file(request: Request) -> Response:
 
 
 async def start_try(request: Request) -> Response:
-    return answer(tries.start(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.start, runs(), await _body(request)), 201)
 
 
 async def start_sweep(request: Request) -> Response:
-    return answer(tries.sweep(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.sweep, runs(), await _body(request)), 201)
+
+
+def tries_of_scene(request: Request) -> Response:
+    return answer(tries.about(runs(), request.query_params.get("scene", "")))
 
 
 def read_try(request: Request) -> Response:
-    return answer(tries.read(request.path_params["id"]))
+    return answer(tries.find(runs(), request.path_params["id"]))
+
+
+def read_sweep(request: Request) -> Response:
+    return answer(tries.find_sweep(runs(), request.path_params["id"]))
+
+
+def stop_try(request: Request) -> Response:
+    return answer(tries.stop(runs(), request.path_params["id"]))
+
+
+def stop_sweep(request: Request) -> Response:
+    return answer(tries.stop_sweep(runs(), request.path_params["id"]))
+
+
+async def keep_try(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request)))
+
+
+async def keep_sweep(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request), sweeps=True))
+
+
+def try_file(request: Request) -> Response:
+    name = request.path_params["id"]
+    if request.path_params["name"] == "scene.zip":
+        return download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+def sweep_numbers(request: Request) -> Response:
+    name = request.path_params["id"]
+    return download(tries.as_table(runs(), name), "text/csv; charset=utf-8", f"range-{name[:6]}.csv")
+
+
+def download(body: str | bytes, media_type: str, name: str) -> Response:
+    return Response(body, media_type=media_type, headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
 async def begin_draft(request: Request) -> Response:
@@ -192,9 +233,17 @@ API = [
     Route("/scenes", scene_list),
     Route("/scenes/{id}", scene),
     Route("/scenes/{id}/{name:path}", scene_file),
+    Route("/tries", tries_of_scene),
     Route("/tries", start_try, methods=["POST"]),
     Route("/tries/sweep", start_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}", read_sweep),
+    Route("/tries/sweep/{id}", keep_sweep, methods=["PUT"]),
+    Route("/tries/sweep/{id}/stop", stop_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}/numbers.csv", sweep_numbers),
     Route("/tries/{id}", read_try),
+    Route("/tries/{id}", keep_try, methods=["PUT"]),
+    Route("/tries/{id}/stop", stop_try, methods=["POST"]),
+    Route("/tries/{id}/{name:path}", try_file),
     Route("/drafts", begin_draft, methods=["POST"]),
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
     Route("/drafts/{id}", read_draft),

@@ -1,4 +1,4 @@
-"""How far a run is from the film, and from the scene as it was: with the detectors and distances of `evaluate`, in mm and seconds.
+"""How far a run is from the film, and from the scene as it was: with the detectors and distances of `evaluate`, in metres and seconds.
 
 Two numbers say how far, each a mean over the things that both know:
 
@@ -24,11 +24,28 @@ from ...evaluate import physics as score
 from .changes import Case
 from .words import Say, named, with_particle
 
-MM = 1e3
 FLOOR = 1e-4, np.radians(0.1)  # m and rad: no start is known better than this, as `evaluate.physics` has it
 READINGS = 8  # of the film, for each run that measures the luck
 STOOD = 0.02  # s; what touches so soon after the start stood together from the start
-Far = dict[str, Any]  # {"way": mm, "rest": mm, "things": {id: mm at the end}}; None: this run cannot say
+MEASURES: dict[
+    str, dict[str, Say]
+] = {  # what they are called, when measured from the film and from the scene as it was
+    "way": {
+        "film": {"en": "How far from the video, all the way", "ko": "움직이는 내내 영상과 얼마나 다른가"},
+        "original": {
+            "en": "How far from the scene as it was, all the way",
+            "ko": "움직이는 내내 원래 장면과 얼마나 다른가",
+        },
+    },
+    "rest": {
+        "film": {"en": "How far from the video at the end", "ko": "멈춘 자리가 영상과 얼마나 다른가"},
+        "original": {
+            "en": "How far from the scene as it was at the end",
+            "ko": "멈춘 자리가 원래 장면과 얼마나 다른가",
+        },
+    },
+}
+Far = dict[str, Any]  # {"way": m, "rest": m, "things": {id: m at the end}}; None: this run cannot say
 IN_FILM_AND_RUN = {"en": "the same detector on the film and on the run", "ko": "영상과 시뮬레이션을 같은 방법으로 잼"}
 BY_THE_ENGINE = {"en": "the contacts of the physics engine", "ko": "물리 엔진이 계산한 접촉"}
 
@@ -46,9 +63,11 @@ class Ruler:
             return None
         return self._far(self._as_filmed(run, case), self.real, run.t[-1])
 
-    def apart(self, run: Rollout, case: Case, other: Rollout) -> Far:
+    def apart(self, run: Rollout, case: Case, other: Rollout | None) -> Far | None:
         """From a run of the scene as it was."""
-        one, two = self._both(run, case), self._both(other, self.was)
+        one, two = self._whole(run, case), self._whole(other, self.was)
+        if one is None or two is None:
+            return None
         one, two = _common(one, two)
         moving = [m for m in (one, two) if see.starts(m).min() < len(m.t)]
         first = min((int(see.starts(m).min()) for m in moving), default=0)
@@ -77,7 +96,7 @@ class Ruler:
     def luck(
         self, roll: Callable[[Sequence[dict[str, float]]], list[Rollout | None]], runs: int = 16, seed: int = 0
     ) -> dict[str, float] | None:
-        """mm by which `way` and `rest` differ between two runs that nobody can tell apart: every start is off by as much as its place
+        """m by which `way` and `rest` differ between two runs that nobody can tell apart: every start is off by as much as its place
         may be wrong, and so is every reading of the film. Twice the spread: a difference below it says nothing."""
         if self.real is None:
             return None
@@ -100,9 +119,9 @@ class Ruler:
 
     # --- what happens ------------------------------------------------------------------------------
 
-    def facts(self, run: Rollout, case: Case, other: Rollout) -> list[dict[str, Any]]:
+    def facts(self, run: Rollout, case: Case, other: Rollout | None) -> list[dict[str, Any]]:
         """What happens in the run, in the film (`real`) and in a run of the scene as it was (`original`), and when."""
-        sims = self._both(run, case), self._both(other, self.was)
+        sims = self._whole(run, case), self._whole(other, self.was)
         made = []
 
         def add(name: str, unit: str, say: Say, by: Say, value: Any, real: Any, original: Any) -> None:
@@ -110,7 +129,8 @@ class Ruler:
                 row = {"id": name, "say": say, "unit": unit, "value": value, "real": real, "original": original}
                 made.append(row | {"measured_by": by})
 
-        add("touches", "s", _touching(case), BY_THE_ENGINE, _touch(run, case), None, _touch(other, self.was))
+        before = None if other is None else _touch(other, self.was)
+        add("touches", "s", _touching(case), BY_THE_ENGINE, _touch(run, case), None, before)
         three = sims[0], self.real, sims[1]
         for name, what, say in HAPPENS:
             if name != "moves" or not self.was.scene.ropes:  # what a hand lets down moves from the start
@@ -120,7 +140,7 @@ class Ruler:
             en, ko = named(case.names, rope.body).values()
             say = {"en": f"The {en} ends this high above the table", "ko": f"{with_particle(ko, '이', '가')} 멈춘 높이"}
             heights = [None if m is None or rope.body not in m.ids else _height(m, rope.body) for m in three]
-            add("height", "mm", say, IN_FILM_AND_RUN, *heights)
+            add("height", "m", say, IN_FILM_AND_RUN, *heights)
         return made
 
     # --- motions -----------------------------------------------------------------------------------
@@ -140,8 +160,10 @@ class Ruler:
         """At the very moments at which the film was read."""
         return see.film(run, case.assets, self.camera, self.real.frame, self.real.t)
 
-    def _both(self, run: Rollout, case: Case) -> see.Motion:
-        """At every picture of the film, and at the same pace on to the end of the run."""
+    def _whole(self, run: Rollout | None, case: Case) -> see.Motion | None:
+        """At every picture of the film, and at the same pace on to the end of the run. None: there is no run, or nothing rigid moves."""
+        if run is None or not any(a.role == "dynamic" and not a.soft for a in case.assets.items):
+            return None
         t = self.camera.t
         step = float(np.median(np.diff(t)))
         t = np.concatenate([t[t <= run.t[-1] + step / 2], np.arange(t[-1] + step, run.t[-1] - step / 2, step)])
@@ -165,11 +187,11 @@ def _only(motion: see.Motion, ids: tuple[str, ...]) -> see.Motion:
 
 
 def _said(way: np.ndarray, rest: np.ndarray, ids: Sequence[str]) -> Far:
-    mean = lambda x: float(MM * np.nanmean(x)) if np.isfinite(x).any() else None
+    mean = lambda x: float(np.nanmean(x)) if np.isfinite(x).any() else None
     return {
         "way": mean(way),
         "rest": mean(rest),
-        "things": {i: float(MM * x) for i, x in zip(ids, rest) if np.isfinite(x)},
+        "things": {i: float(x) for i, x in zip(ids, rest) if np.isfinite(x)},
     }
 
 
@@ -210,7 +232,7 @@ def _falls(motion: see.Motion) -> np.ndarray:
 
 
 def _height(motion: see.Motion, i: str) -> float:
-    return float(MM * see.end(motion)[0][motion.ids.index(i), 2])
+    return float(see.end(motion)[0][motion.ids.index(i), 2])
 
 
 HAPPENS: list[tuple[str, Callable[[see.Motion], Any], Say]] = [
