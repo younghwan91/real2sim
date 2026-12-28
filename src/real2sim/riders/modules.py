@@ -21,7 +21,7 @@ STEP, EVERY, SAMPLE = 3e-6, 1e-3, 1e-4  # s: of the engine, between two pictures
         ],  # share of the time after which each pair of walls of the press closes: other ones, another folding of the same bag
         "ranks": 4,  # processes
     },
-    uses=("engines.courant",),
+    uses=("car", "engines.courant"),
     runtime=Runtime(where="modal", image="engines.courant", cpu=4, memory_gb=4, timeout_s=1800),
 )
 def build(job: Job) -> None:
@@ -56,7 +56,7 @@ def build(job: Job) -> None:
         "hours": 0.8,  # it refuses when it is not done by then
         "end_s": None,  # s after the touch; None: as long as the course of the car goes
     },
-    uses=("engines.courant",),
+    uses=("car", "engines.courant"),
     runtime=Runtime(where="modal", image="engines.courant", cpu=8, memory_gb=8, timeout_s=3600),
 )
 def run(job: Job) -> None:
@@ -112,6 +112,7 @@ def run(job: Job) -> None:
     inputs={"riders": Structure, "course": Course},
     outputs={"skin": Skin},
     runtime=Runtime(cpu=1.0, memory_gb=4.0),
+    uses=("car", "engines.courant"),
 )
 def skin(job: Job) -> None:
     from .seen import skin as made
