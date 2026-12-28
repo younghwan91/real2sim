@@ -1,0 +1,128 @@
+"""The hall without the car, from states whose truth is known."""
+
+import cv2
+import numpy as np
+
+from real2sim.contract import CameraProfile, geom
+from real2sim.crash.hall import cover, plate
+
+SIZE = (160, 240)
+CAMERA = CameraProfile()
+
+
+def hall(seed: int = 0) -> np.ndarray:
+    """Scene light of a floor with stains."""
+    chance = np.random.default_rng(seed)
+    return 0.35 + 0.1 * cv2.GaussianBlur(chance.normal(0, 6, (*SIZE, 3)).astype(np.float32), (0, 0), 3)
+
+
+def levels(light: np.ndarray, chance: np.random.Generator) -> np.ndarray:
+    return (
+        np.clip(255 * geom.linear_to_srgb(light) + chance.normal(0, 1.0, light.shape), 0, 255).round().astype(np.uint8)
+    )
+
+
+def test_a_state_is_what_most_free_pictures_show():
+    true, chance = hall(), np.random.default_rng(1)
+    gain = 1 + 0.03 * np.sin(np.arange(8))
+    film, free = [], []
+    for f in range(8):
+        light, open_ = true * gain[f], np.ones(SIZE, bool)
+        light = light.copy()
+        light[60:100, 20 * f : 20 * f + 50] = 0.02  # the car, known
+        open_[56:104, max(20 * f - 4, 0) : 20 * f + 54] = False
+        light[20:30, 30 * f : 30 * f + 25] = 0.9  # a splinter, unknown
+        film.append(levels(light, chance)), free.append(open_)
+    made = plate.state(np.array(film), range(8), free, gain, CAMERA, np.ones(SIZE))
+    seen = made.count > 0
+    assert seen.mean() > 0.9
+    off = np.abs(made.light - true)[seen]
+    assert np.quantile(off, 0.95) < 0.02
+
+
+def test_two_states_give_the_hall_without_the_shade():
+    true = hall()
+    x = np.linspace(0, 1, SIZE[1])[None, :].repeat(SIZE[0], 0)
+    early, late = 1 - 0.4 * (x < 0.7), 1 - 0.4 * (x > 0.3)
+    glass = np.zeros(SIZE, bool)
+    glass[120:] = True
+    lost = 0.06
+    states = []
+    for share, hidden in ((early, x < 0.15), (late, x > 0.85)):
+        light = np.where(glass[..., None], true - lost * (1 - share[..., None]), true * share[..., None])
+        states.append(plate.State(light.astype(np.float32), np.where(hidden, 0, 8), share.astype(np.float32)))
+    made, count = plate.together(states, glass)
+    assert (count > 0).all()
+    np.testing.assert_allclose(made, true, atol=0.012)
+
+
+def test_the_hidden_part_joins_the_seen_one():
+    """The other camera sees another white, another black, half the brightness on one side, and a table that is not there."""
+    true = hall()
+    seen = np.ones(SIZE, bool)
+    seen[40:130, 60:180] = False
+    floor = np.zeros(SIZE, bool)
+    floor[80:] = True
+    true[~floor] *= 0.02
+    slope = np.linspace(0.8, 1.2, SIZE[1])[None, :, None]
+    source = (true * slope / [0.9, 0.8, 1.1] + 0.012).astype(np.float32)
+    source[100:110, 100:120] = 1.0  # a lamp, cut at white
+    source[90:128, 184:190] = 0.02
+    made = plate.hidden(np.where(seen[..., None], true, 0).astype(np.float32), seen, source, floor, [0.9] * 3)
+    lamp = np.zeros(SIZE, bool)
+    lamp[98:112, 98:122] = True
+    np.testing.assert_allclose(made[seen], true[seen], atol=1e-6)
+    off = np.abs(made - true)[~seen & ~lamp]
+    assert np.median(off) < 0.02 and np.quantile(off, 0.95) < 0.1
+    assert (made[102:108, 102:118] >= 0.9).all()
+
+
+def test_flicker_is_read_beside_smoke():
+    true, chance = hall(), np.random.default_rng(1)
+    gain = 1 + 0.05 * np.sin(np.arange(30) / 2)
+    gain /= gain[:4].mean()
+    film = []
+    for f in range(30):
+        light = true * gain[f]
+        light[:60, :120] += 0.01 * f  # smoke over a quarter of the picture
+        film.append(levels(light, chance))
+    found = plate.flicker(np.array(film), np.ones(SIZE, bool), range(4), CAMERA)
+    np.testing.assert_allclose(found, gain, atol=0.006)
+
+
+def test_a_cut_channel_of_a_grey_floor_is_as_bright_as_the_others():
+    light = np.array([[[0.47, 0.7, 0.72], [0.3, 0.31, 0.3], [0.47, 0.92, 0.9], [0.47, 0.7, 0.72]]], np.float32)
+    grey = np.array([[True, True, True, False]])
+    made = plate.uncut(light, grey, [0.47, 0.92, 0.9])
+    np.testing.assert_allclose(made[0, 0], [0.72, 0.7, 0.72])
+    np.testing.assert_allclose(made[0, 1:], light[0, 1:])  # nothing full, all full, not grey
+
+
+def test_a_line_of_letters_gives_way_to_the_floor():
+    true = np.tile(np.linspace(0.2, 0.6, SIZE[0])[:, None, None], (1, SIZE[1], 3)).astype(np.float32)
+    printed = true.copy()
+    printed[142:150, 20:120:5] = 1.0
+    made = plate.without_print(printed, [[10, 138, 130, 154]])
+    np.testing.assert_allclose(made, true, atol=0.01)
+
+
+def test_the_tail_is_followed_and_what_it_leaves_is_free():
+    """A textured car of 120 px drives in, stops, and lamps slide over its paint."""
+    chance, height, width = np.random.default_rng(4), 200, 420
+    marks = cv2.resize(chance.integers(40, 220, (12, 24)).astype(np.uint8), (120, 60), interpolation=cv2.INTER_NEAREST)
+    place = np.concatenate([np.arange(0, 80, 4.0), np.full(6, 80.0)])
+    film = []
+    for f, x in enumerate(place):
+        picture = np.full((height, width), 90, np.uint8)
+        car = marks.copy()
+        car[10:14, (60 - 3 * f) % 100 : (60 - 3 * f) % 100 + 18] = 250
+        picture[80:140, 40 + int(x) : 160 + int(x)] = car
+        film.append(np.repeat(cv2.GaussianBlur(picture, (0, 0), 0.8)[..., None], 3, -1))
+    mask = np.zeros((height, width), bool)
+    mask[80:140, 40:160] = True
+    maps = cover.way(np.array(film), mask, 0, len(place) - 1)
+    np.testing.assert_allclose(maps[:, 0, 2], place, atol=0.5)
+    back = cover.way(np.array(film), np.roll(mask, 80, 1), len(place) - 1, 0)
+    np.testing.assert_allclose(back[-1][0, 2], -80, atol=0.5)
+    free = cover.Outline(mask, tail_end=100, metre=40).passed(maps[-3:])
+    assert free[100, :118].all() and not free[100, 125:235].any() and free[170].all() and not free[20].any()

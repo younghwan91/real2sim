@@ -1,0 +1,123 @@
+"""Where the film shows the car: up to the first touch from its model, later from the way its undamaged tail takes through the pictures.
+
+Nothing of this reaches an engine. It only says which pixels show the hall. The car drives to the right in the picture.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+import cv2
+import numpy as np
+
+from ...contract import Camera, Impact, Refused, Structure, geom
+from ...softshape import raster
+
+MARGIN = 5  # px that the car's outline is grown by: it is a pixel or two off, and its edge is blurred
+TAIL = 0.45  # share of the car's length, from its rear end, that no frontal crash bends
+STEP = 1.5  # px by which a followed point may miss the common motion
+CRUSH = 0.7  # m, how far the front end can be pushed back; there the car may be anywhere
+WHEEL = 0.2, 0.15  # m: up to this height there are only wheels, and they are pushed back by less than this
+
+
+def view(camera: Camera, vertices: np.ndarray, faces: np.ndarray) -> raster.Seen:
+    """What each pixel shows of a mesh. The lens may bend: what it bends is put into the places of the vertices."""
+    inside = geom.transform(geom.invert(camera.T()), vertices)
+    flat = geom.distort(inside[:, :2] / inside[:, 2:], camera.dist)
+    straight = replace(camera, dist=np.zeros(5), T_world_cam=np.eye(4))
+    return raster.look(np.column_stack([flat * inside[:, 2:], inside[:, 2]]), faces, straight)
+
+
+@dataclass(frozen=True)
+class Hull:
+    """The parts of a car that are seen from outside, as triangles."""
+
+    nodes: np.ndarray  # (N,) rows of `Structure.nodes`
+    faces: np.ndarray  # (F, 3) rows of `nodes`
+    part: np.ndarray  # (F,) rows of `Structure.parts`
+
+    @classmethod
+    def of(cls, structure: Structure, gone: Sequence[str] = ()) -> Hull:
+        """`gone`: names of parts that the model has and the filmed car does not show, such as a window that is lowered."""
+        rows = [i for i, part in enumerate(structure.parts) if part.outside and part.name not in gone]
+        corners, owner = structure.faces(rows)
+        faces = np.concatenate([corners[:, [0, 1, 2]], corners[:, [0, 2, 3]]])
+        part = np.concatenate([owner, owner])
+        whole = (faces != np.roll(faces, 1, axis=1)).all(1)
+        nodes, faces = np.unique(faces[whole], return_inverse=True)
+        return cls(nodes, faces.reshape(-1, 3), part[whole])
+
+
+@dataclass(frozen=True)
+class Outline:
+    car: np.ndarray  # (H, W) the pixels that show the car, grown by MARGIN and by what is fixed on its roof
+    tail_end: int  # px, the column where its undamaged rear part ends
+    metre: float  # px of a metre at its distance
+
+    @classmethod
+    def at(cls, camera: Camera, structure: Structure, impact: Impact, hull: Hull, t: float, above_m: float) -> Outline:
+        """At a clip time up to the first touch. `above_m`: so high over its outline something is fixed on it."""
+        shown = view(camera, impact.before(structure, float(impact.since(t)))[hull.nodes], hull.faces)
+        on = shown.face >= 0
+        if not on.any():
+            raise Refused("no_car", f"the camera does not see the car at {t:.3f} s")
+        metre = camera.K[0, 0] / float(np.median(shown.depth[on]))
+        car = cv2.dilate(on.astype(np.uint8), np.ones((round(above_m * metre) + 1, 1), np.uint8), anchor=(0, 0))
+        car = cv2.dilate(car, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * MARGIN + 1,) * 2)) > 0
+        own = structure.nodes[hull.nodes, 0]
+        behind = (own < own.min() + TAIL * np.ptp(own))[hull.faces].all(1)
+        columns = np.flatnonzero((on & behind[shown.face]).any(0))
+        return cls(car, int(columns.max()) if len(columns) else 0, metre)
+
+    def before(self, metres: float) -> np.ndarray:
+        """(H, W) the pixels that showed the car when it still had to go so far."""
+        back = np.float32([[1, 0, -metres * self.metre], [0, 1, 0]])
+        return (
+            cv2.warpAffine(self.car.astype(np.uint8), back, self.car.shape[::-1], borderMode=cv2.BORDER_REPLICATE) > 0
+        )
+
+    def tail(self) -> np.ndarray:
+        return self.car & (np.arange(self.car.shape[1]) <= self.tail_end)
+
+    def passed(self, maps: Sequence[np.ndarray]) -> np.ndarray:
+        """(H, W) what all pictures with these maps from the first touch, see `way`, show of the hall: behind the tail, under the car and
+        before it. Above it there is smoke by then."""
+        height, width = self.car.shape
+        front = self.car & ~self.tail()
+        low = np.arange(height)[:, None] > np.nonzero(self.car)[0].max() - WHEEL[0] * self.metre
+        reach = _to_the_left(front & ~low, CRUSH * self.metre) | _to_the_left(front & low, WHEEL[1] * self.metre)
+        free = np.ones_like(self.car)
+        for to in maps:
+            car = cv2.warpAffine((self.car | reach).astype(np.uint8), to, (width, height)) > 0
+            rows = np.nonzero(car)[0]
+            down = np.arange(height)[:, None]
+            behind = ~np.maximum.accumulate(car, axis=1) & (down >= rows.min())
+            free &= behind | (~car & (down > np.median(rows)))
+        return free
+
+
+def _to_the_left(mask: np.ndarray, pixels: float) -> np.ndarray:
+    return cv2.dilate(mask.astype(np.uint8), np.ones((1, round(pixels) + 1), np.uint8), anchor=(0, 0)) > 0
+
+
+def way(film: np.ndarray, mask: np.ndarray, first: int, last: int) -> np.ndarray:
+    """(|last - first| + 1, 2, 3) similarity maps from the picture `first` to every one up to `last`, which may come before it, of what lies in
+    `mask` then. Mirror images of lamps slide over the paint while the car goes; stickers do not, and most of the points agree with them."""
+    grey = lambda f: cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY)
+    begin = grey(first)
+    start = cv2.goodFeaturesToTrack(begin, 600, 0.01, 7, mask=cv2.erode(mask.astype(np.uint8), np.ones((19, 19))))
+    if start is None or len(start) < 12:
+        raise Refused("nothing_to_follow", f"the car's tail has no marks in picture {first}")
+    maps = [np.eye(2, 3), np.eye(2, 3)]
+    step = 1 if last >= first else -1
+    for f in range(first + step, last + step, step):
+        guess = cv2.transform(start, 2 * maps[-1] - maps[-2]).astype(np.float32)  # it goes on as in the last step
+        flags = {"flags": cv2.OPTFLOW_USE_INITIAL_FLOW, "winSize": (21, 21), "maxLevel": 2}
+        at, found, _ = cv2.calcOpticalFlowPyrLK(begin, grey(f), start, guess, **flags)
+        kept = found[:, 0] > 0
+        fit, agrees = cv2.estimateAffinePartial2D(start[kept], at[kept], ransacReprojThreshold=STEP)
+        if fit is None or agrees.sum() < 8:
+            raise Refused("lost_the_car", f"its tail cannot be followed from picture {f - step} to the next")
+        maps.append(fit)
+    return np.stack(maps[1:])
