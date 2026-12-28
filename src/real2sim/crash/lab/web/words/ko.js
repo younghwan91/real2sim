@@ -57,6 +57,7 @@ export default {
   change: "충돌 바꾸기",
   speed: "속도",
   speed_unit: "시속 {n}km",
+  only_one: "아직 이 충돌 하나만 계산했습니다. 다른 속도를 계산하면 막대가 움직입니다.",
   overlap: "앞면이 부딪치는 너비",
   obstacle: "부딪치는 것",
   wall: "벽",

@@ -5,6 +5,7 @@ import { Button, Icon, Segmented, Slider } from "./parts.js";
 import { about, bent, cut, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
 
 const NEAR = { speed_mps: 0.17, overlap: 0.012, thickness: 0.012 }; // a slider holds on to a computed crash and to a real one when it comes so near
+const AROUND = { low: 30 / 3.6, high: 80 / 3.6 }; // m/s, what the slider shows when there is only one speed
 const NOTHING_LEFT = 0.88; // m to the side: there is no car any more
 
 const kmh = (/** @type {number} */ mps) => mps * 3.6;
@@ -17,7 +18,9 @@ export function Changes() {
     const all = its.family(now).map(({ run }) => run.setting[name]);
     return { low: Math.min(...all), high: Math.max(...all) };
   };
-  const [speed, overlap, steel] = [reach("speed_mps"), reach("overlap"), reach("thickness")];
+  const [speeds, overlap, steel] = [reach("speed_mps"), reach("overlap"), reach("thickness")];
+  const alone = speeds.high - speeds.low < 0.1; // one computed speed says nothing of another
+  const speed = alone ? AROUND : speeds;
   /** @param {"speed_mps" | "overlap" | "thickness"} name @param {number} to */
   const slide = (name, to) => {
     const marks = [...its.family(now).map(({ run }) => run.setting), ...tests().filter((test) => (test.obstacle === "pole") === pole)].map((one) => one[name]);
@@ -35,7 +38,8 @@ export function Changes() {
     <section class="panel">
       <header><h2>${t("change")}</h2>${!like_film() && html`<${Button} kind="quiet" icon="undo" onPress=${() => set(home.value)}>${t("like_film")}<//>`}</header>
       <${Slider} label=${t("speed")} value=${kmh(now.speed_mps)} low=${kmh(speed.low)} high=${kmh(speed.high)} step=${0.1} says=${t("speed_unit", { n: Math.round(kmh(now.speed_mps)) })}
-        onInput=${(/** @type {number} */ to) => slide("speed_mps", to / 3.6)} under=${html`<${Known} along="speed_mps" ...${speed} />`} />
+        onInput=${(/** @type {number} */ to) => slide("speed_mps", to / 3.6)} under=${html`<${Known} along="speed_mps" ...${speed} />`} off=${alone} />
+      ${alone && html`<p class="note">${t("only_one")}</p>`}
       ${its.runs.some(({ setting }) => setting.obstacle === "pole") && html`
         <${Segmented} label=${t("obstacle")} options=${[{ value: "wall", say: t("wall") }, { value: "pole", say: t("pole") }]} value=${now.obstacle} onChange=${against} />`}
       ${overlap.high > overlap.low && html`

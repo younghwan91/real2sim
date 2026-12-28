@@ -57,6 +57,7 @@ export default {
   change: "Change the crash",
   speed: "Speed",
   speed_unit: "{n} km/h",
+  only_one: "So far one crash has been computed, this one. When there is a second speed, the slider moves.",
   overlap: "How much of the front hits",
   obstacle: "What it hits",
   wall: "wall",

@@ -29,7 +29,7 @@ SPEEDS, WIDTHS = (
     np.linspace(35, 80, 10) * KMH,
     np.linspace(NARROWEST, 1, 13),
 )  # of the page, asked how well they are known
-PLACES = np.linspace(0, 0.75, 6)  # of the pole, from the middle of the car to beside its left rail
+PLACES = np.linspace(0, 0.7, 6)  # of the pole, from the middle of the car to beside its left rail
 SLIDER, POLE = (
     6,
     3,
@@ -52,7 +52,7 @@ def plan(car: Structure, usd: float) -> Plan:
     real = [
         ("film", Setting(FILM, 1.0, "wall", 1.0, KG), "the crash of the film", {"test": "5677"}),
         ("slow-real", Setting(39.8 * KMH, 1.0, "wall", 1.0, 1212.0), "a second speed; sealed: decides whether the page may be believed", {"test": "6069"}),
-        ("pole-real", Setting(56.1 * KMH, 0.5, "pole", 1.0, 1268.0), "sealed: the same for an obstacle that is no wall; first find out where the pole stood", {"test": "7145"}),
+        ("pole-real", Setting(56.1 * KMH, before_the_tyre(car), "pole", 1.0, 1268.0), "sealed: the same for an obstacle that is no wall; the car goes 7 degrees to its left", {"test": "7145"}),
     ]  # fmt: skip
     checks = [
         ("0.1 km/h faster than the film: what differs is chance, and no model can be better", replace(real[0][1], speed_mps=FILM + 0.1 * KMH)),
@@ -99,7 +99,7 @@ def _candidates(missed: float, hit: float) -> list[tuple[str, Setting]]:
         FILM: "at the film's speed",
         SLOWEST: "slow: does speed change the folds?",
     }
-    poles = {0.0: "in the middle", 0.25: "beside the middle", 0.5: "before the left rail", 0.75: "beside the rail"}
+    poles = {0.0: "in the middle", 0.25: "beside the middle", 0.5: "before the left rail", 0.7: "beside the rail"}
     made = [(f"{where}; {how}", _hit(speed, width)) for speed, how in speeds.items() for width, where in widths.items()]
     made += [
         (f"a pole {where}; {how}", Setting(speed, place, "pole", 1.0, KG))
@@ -136,6 +136,14 @@ def beside_the_rail(car: Structure) -> tuple[float, float]:
     rails = car.nodes[car.nodes_of(car.rows("front rails"))]
     front = rails[(rails[:, 1] < 0) & (rails[:, 0] > rails[:, 0].max() - 0.2), 1]
     return tuple(round(float((y.max() - edge) / np.ptp(y)), 2) for edge in (front.max() + 0.02, front.min() - 0.02))
+
+
+def before_the_tyre(car: Structure) -> float:
+    """Where NHTSA puts a pole for a small overlap: its outer edge in line with the middle of the left front tyre (Saunders, Craig and Suway, ESV
+    2011, 11-0343, figure 13, for the test before 7145 in the same series)."""
+    y = car.nodes[car.nodes_of(car.axles[0].parts), 1]
+    left = y[y > 0]
+    return round(float(((left.min() + left.max()) / 2 - POLE_M[0] / 2) / car.nodes[:, 1].max()), 3)
 
 
 def impact(car: Structure, film: Impact, run: Planned) -> Impact:

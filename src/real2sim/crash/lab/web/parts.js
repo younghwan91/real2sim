@@ -39,17 +39,16 @@ export function Segmented({ label, options, value, onChange }) {
   `;
 }
 
-/** A number that one drags. `says` is what it is now, in words; `under` lies below the thumb: marks, for example.
- * @param {{label: string, exact?: string, value: number, low: number, high: number, step: number, says: string, onInput: (value: number) => void, under?: any}} props */
-export function Slider({ label, exact, value, low, high, step, says, onInput, under }) {
+/** A number that one drags. `says` is what it is now, in words; `under` lies below the thumb: marks, for example. `off` holds it where it is.
+ * @param {{label: string, value: number, low: number, high: number, step: number, says: string, onInput: (value: number) => void, under?: any, off?: boolean}} props */
+export function Slider({ label, value, low, high, step, says, onInput, under, off = false }) {
   const id = useId();
-  const share = (value - low) / (high - low);
   return html`
     <div class="slider">
-      <div class="slider-top"><label for=${id}>${label}${exact && html` <small>${exact}</small>`}</label><output for=${id}>${says}</output></div>
-      <div class="rail" style=${`--at: ${share}`}>
+      <div class="slider-top"><label for=${id}>${label}</label><output for=${id}>${says}</output></div>
+      <div class="rail">
         ${under}
-        <input id=${id} type="range" min=${low} max=${high} step=${step} value=${value} aria-valuetext=${says} onInput=${(/** @type {any} */ event) => onInput(Number(event.currentTarget.value))} />
+        <input id=${id} type="range" min=${low} max=${high} step=${step} value=${value} disabled=${off} aria-valuetext=${says} onInput=${(/** @type {any} */ event) => onInput(Number(event.currentTarget.value))} />
       </div>
     </div>
   `;
