@@ -45,6 +45,11 @@ def admitted(file: str = FILE) -> dict:
     return tomllib.loads((gates.FOLDER / file).read_text())["admitted"]
 
 
+def beside_b(file: str = FILE) -> str:
+    """What has to be said wherever a course with fitted steel is shown."""
+    return tomllib.loads((gates.FOLDER / file).read_text())["beside_b"]["says"]
+
+
 def every_line(file: str = FILE) -> list[dict]:
     """The lines of the first test, whichever of their sets are asked for."""
     return [line for name in ("film", "crash", "lab", "run") for line in gates.lines(file, name)]

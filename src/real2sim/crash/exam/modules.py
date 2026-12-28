@@ -150,7 +150,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     from ...evaluate import gates
     from . import outline, sheet, verdict
     from . import score as work
-    from .rules import every_line, fit
+    from .rules import beside_b, every_line, fit
 
     want, clip, course = job.params, job.load("clip"), job.load("course")
     lines = gates.read(want["file"], want["sha256"], sets)
@@ -203,6 +203,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     )
     notes = [
         f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *([f"fitted steel: {beside_b(want['file'])}"] if want["course"] == "B" else []),
         *verdict.told(judged, beside, knew),
         *verdict.listed(earlier, this | {"verdict": said}),
         "the makers of the car model compared it with this test themselves: it is an exam for the engine and for us, not for the model",
@@ -242,7 +243,7 @@ def steel(job: Job) -> None:
     from ...evaluate import gates
     from . import places, verdict
     from . import steel as work
-    from .rules import Rules, fit
+    from .rules import Rules, beside_b, fit
 
     file, rule = job.params["file"], fit(job.params["file"])
     gates.read(file, job.params["sha256"], ["film"])
@@ -270,7 +271,11 @@ def steel(job: Job) -> None:
     metrics |= {f"tried/{factor}": x for factor, x in zip(factors, found.tried)}
     said = f"course B: {change} = {found.factor}. One course at this factor, whatever it scores, and no second round"
     job.save(
-        "report", Report(metrics, notes=[said, f"read: {', '.join(rule['reads'])}, and nothing else that was measured"])
+        "report",
+        Report(
+            metrics,
+            notes=[said, beside_b(file), f"read: {', '.join(rule['reads'])}, and nothing else that was measured"],
+        ),
     )
     job.note(factor=found.factor)
 
