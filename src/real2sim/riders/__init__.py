@@ -2,8 +2,8 @@
 
 What this area decides:
 
-- **The dummy is our own**, `hybrid3.py`: a Hybrid III as the US Air Force took one apart and measured it, jointed stiff bodies under a skin. Every
-  finished model of a dummy has terms that somebody would have to accept for us.
+- **The dummy is our own**, `hybrid3.py`: a Hybrid III as the US Air Force took one apart and measured it, jointed stiff bodies under a skin, whose
+  neck, hips and ribs pass the calibration tests of 49 CFR 572. Every finished model of a dummy has terms that somebody would have to accept for us.
 - **Nothing of their motion comes from a film.** The bags fire by a published rule, `model.fires`; belts, gas, cloth and vents are published values
   for such cars, `numbers.py`. Read from pictures before the first touch, and from the laboratory's sheets, is how they sat.
 - **The bags are folded by the engine**, `press.py`: pressed into their boxes, and what comes out is what they unfold from.
@@ -12,5 +12,5 @@ What this area decides:
 
 SOURCE = {
     "title": "Two test dummies with belts and airbags",
-    "measured": "AAMRL-TR-88-005, US Air Force, 1988, approved for public release",
+    "measured": "AAMRL-TR-88-005 and AL-TR-1992-0049, US Air Force, approved for public release; tested as 49 CFR 572 asks",
 }
