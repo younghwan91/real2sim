@@ -301,7 +301,7 @@ def test_a_stop_that_is_refused_is_said(browser: Browser, dashboard: Dashboard) 
         page.get_by_text("this could not stop it").wait_for()
         page.get_by_text("Open the address").wait_for()
         page.get_by_role("button", name="Stop").wait_for()
-        assert len(errors) == 1 and "403" in errors[0]
+        assert all("403" in error for error in errors), "Chromium says itself that the server refused, Firefox does not"
 
 
 @pytest.mark.parametrize("name", ["IMG_2041.MOV", "blocks.mp4"])
