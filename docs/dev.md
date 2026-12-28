@@ -35,11 +35,11 @@ none yet.
   laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
-  the README word by word and asks `r2s check` for every recipe, before and after the clips are fetched.
+  the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.
 - **Files that tests need.** What a program made, such as the stored answers of a network, is not kept in git, not even a small one. It lies in the release
   [`data`](https://github.com/younghwan91/real2sim/releases/tag/data) and has a `data/clips/mock-*/source.json` with its address and sha256;
-  `scripts/dev/fetch_clip.py mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
+  `uv run r2s fetch mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
   release is never replaced: another one gets the next number, so that older commits still find theirs.
 
 ## A script in a container: offload.py
@@ -57,7 +57,8 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
   come from, and editing other code rebuilds nothing. When a build fails, the step's log names `modal image logs <id>`.
 - **Failure.** A step that raises, crashes or hangs comes back as failed, with its traceback and all it printed in
   `runs/<run>/logs/<step>.log`; so does an item of `job.map`. It is not tried again.
-- **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers.
+- **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers. `r2s run --local` runs such a step on
+  this computer, as long as it takes.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
   When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
   same command goes on from them.

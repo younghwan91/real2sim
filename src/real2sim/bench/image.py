@@ -1,7 +1,6 @@
 """The image `bench`: `base` with GAUGE's recordings, metadata and meshes at /data/clips, where `data.CLIPS` points there.
 
-They come from `data/clips/gauge-*` of this computer (`python -m real2sim.bench.fetch`). The one video among them stays here: it
-shows a person.
+They come from `data/clips/gauge-*` of this computer (`r2s fetch`). The one video among them stays here: it shows a person.
 """
 
 from pathlib import Path

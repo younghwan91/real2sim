@@ -5,6 +5,10 @@ import { Button } from "./button.js";
 
 const TWICE_MS = 700;
 
+/** How long something still takes. @param {number} seconds */
+export const timeLeft = (seconds) =>
+  seconds < 60 ? t("unit.about_s", { n: Math.max(1, Math.round(seconds)) }) : t("unit.about_min", { n: Math.round(seconds / 60) });
+
 /** @param {number} usd */
 export const dollars = (usd) => t("unit.usd", { n: usd < 0.01 ? "0.01" : usd.toFixed(2) });
 
@@ -14,7 +18,7 @@ export const dollars = (usd) => t("unit.usd", { n: usd < 0.01 ? "0.01" : usd.toF
 export function Spend({ say, usd, minutes, most, busy = false, off = false, onStart }) {
   const [asked, setAsked] = useState(0);
   const yes = useRef(/** @type {any} */ (null));
-  const time = minutes < 1 ? t("unit.about_s", { n: Math.max(1, Math.round(minutes * 60)) }) : t("unit.about_min", { n: Math.round(minutes) });
+  const time = timeLeft(minutes * 60);
   useEffect(() => {
     if (asked) yes.current?.querySelector("button").focus();
   }, [asked]);

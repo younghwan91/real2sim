@@ -1,5 +1,6 @@
 """The recipe that `r2s new` drafts, before and after somebody has looked at the pictures."""
 
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -8,22 +9,28 @@ import pytest
 
 from real2sim import cli
 from real2sim.core import PROJECT, discover
-from real2sim.core.recipe import load
-from real2sim.intake import missing, new, recipe
+from real2sim.core.recipe import load, read
+from real2sim.intake import drafted, missing, new, recipe
 
 BY_HAND = tomllib.loads((PROJECT / "recipes" / "domino.toml").read_text())
-FIRST_TAKE = recipe._without(BY_HAND["steps"], {"take2"})
 DOMINO = PROJECT / "recipes" / BY_HAND["inputs"]["clip"]
+SEEN = {"exposure_s": "0.015", "readout_s": "0.031", "rest": "[54, 60]", "wall": "true", "support": '"laminate"'}
+
+
+def project(folder: Path) -> Path:
+    """A folder for recipes with the chains in it."""
+    shutil.copytree(PROJECT / "recipes" / "chains", folder / "recipes" / "chains")
+    return folder / "recipes"
 
 
 @pytest.fixture(scope="module")
 def draft(truth_domino, tmp_path_factory):
     folder = tmp_path_factory.mktemp("draft")
-    return new(truth_domino.dir("clip") / "clip.mp4", "clip", folder / "recipes", folder / "runs")
+    return new(truth_domino.dir("clip") / "clip.mp4", "clip", project(folder), folder / "runs")
 
 
-def completed(path):
-    """What an agent writes into the draft of a domino clip after a look at the sheet."""
+def completed(path: Path) -> Path:
+    """What somebody writes into the draft of a domino clip after a look at the sheet."""
     text = path.read_text()
     for thing in tomllib.loads(text)["objects"]:
         stick = thing["role"] == "driver"
@@ -31,45 +38,39 @@ def completed(path):
         said = f'label = "{label}"\nsurface = "{"stick" if stick else "block"}"\n'
         said += "" if stick else 'kind = "box"\nsize_m = [0.015, 0.025, 0.075]\n'
         text = text.replace(f'id = "{thing["id"]}"\n', f'id = "{thing["id"]}"\n{said}')
-    text = text.replace("# needed: params", "params").replace('support = "..." } }', 'support = "laminate" } } #')
-    track = text.index("params = { ", text.index('use = "track.poses"')) + len("params = { ")
-    text = text[:track] + "exposure_s = 0.015, readout_s = 0.031, " + text[track:]
-    path.with_name("completed.toml").write_text(text)
-    return path.with_name("completed.toml")
-
-
-def frames_of(value):
-    return [value] if isinstance(value, int) else [frame for part in value for frame in frames_of(part)]
-
-
-def same_step(drafted, by_hand, apart=5):
-    """The same module, inputs and params; frame numbers may differ a little."""
-    assert (drafted["use"], drafted.get("inputs")) == (by_hand["use"], by_hand.get("inputs"))
-    mine, theirs = drafted.get("params", {}), by_hand.get("params", {})
-    assert set(theirs) - recipe.OWN == set(mine) - recipe.OWN - {"thing"}
-    for name, value in theirs.items():
-        if name in recipe.FRAMES:
-            assert np.abs(np.subtract(frames_of(mine[name]), frames_of(value))).max() <= apart, (name, mine[name])
-        elif name not in recipe.OWN:
-            assert mine[name] == value
+    done, known = path.with_name("completed.toml"), tomllib.loads(text)["facts"]
+    done.write_text(text + "".join(f"{name} = {value}\n" for name, value in SEEN.items() if name not in known))
+    return done
 
 
 def test_a_draft_names_what_it_lacks(draft):
-    gaps = "\n".join(missing(draft.recipe))
-    assert "driver: label" in gaps and "purple, blue, green, pink, red, yellow: label" in gaps
-    assert all(word in gaps for word in ("kind", "size_m", "support", "exposure_s"))
+    asks = read(PROJECT / "recipes" / "chains" / "rigid.toml")["asks"]
+    gaps = missing(draft.recipe)
+    assert gaps[0].startswith("driver: label") and gaps[1].startswith("purple, blue, green, pink, red, yellow: label")
+    assert "kind" in gaps[1] and "size_m" in gaps[2]
+    wanted = [name for name in SEEN if name != "rest" or not draft.facts["rest"]]  # it lies still for six frames only
+    assert gaps[3:] == [f"{name}: {asks[name]}" for name in wanted]
     assert missing(completed(draft.recipe)) == []
-    assert all(missing(path) == [] for path in (PROJECT / "recipes").glob("*.toml"))
 
 
-def test_a_completed_draft_is_a_recipe(draft):
+def test_a_completed_draft_is_the_chain_with_the_things_of_the_clip(draft):
     discover.discover()
-    assert set(load(completed(draft.recipe)).results) == {"compare", "report", "look", "audit"}
+    made = load(completed(draft.recipe))
+    assert list(made.sources) == ["clip"] and set(made.results) == {"compare"}
+    assert list(made.steps) == list(read(PROJECT / "recipes" / "chains" / "rigid.toml")["steps"])
+    assert made.steps["scene"].params["driver_frames"] == [0, draft.facts["still"][1] - 1]
 
 
-@pytest.mark.skipif(not DOMINO.exists(), reason="scripts/dev/fetch_clip.py physiq-block-domino")
+def test_a_part_of_a_video_in_which_nothing_comes_to_rest(draft):
+    facts = draft.facts | {"rest": None, "first_frame": 15, "frames": 30}
+    raw = tomllib.loads(recipe.recipe_text(draft.recipe, draft.recipe.parent, facts))
+    assert "rest" not in raw["facts"] and raw["facts"]["event"][1] <= 29
+    assert raw["steps"] == {"film": {"params": {"start_s": 0.5, "duration_s": 1.0}}}
+
+
+@pytest.mark.skipif(not DOMINO.exists(), reason="uv run r2s fetch physiq-block-domino")
 def test_the_real_domino_gets_the_recipe_that_was_written_by_hand(tmp_path):
-    draft = new(DOMINO, "domino", tmp_path / "recipes", tmp_path / "runs")
+    draft = new(DOMINO, "domino", project(tmp_path), tmp_path / "runs")
     raw = tomllib.loads(completed(draft.recipe).read_text())
     stick, *blocks = raw["objects"]
     assert (stick["role"], stick["surface"]) == ("driver", "stick")
@@ -87,19 +88,11 @@ def test_the_real_domino_gets_the_recipe_that_was_written_by_hand(tmp_path):
     }  # docs/build.md
     found = {thing["id"]: thing["moves_from"] for thing in draft.facts["things"][1:]}
     assert all(abs(found[name] - frame) <= 2 for name, frame in measured.items()), found
-    still, rest = draft.facts["still"], draft.facts["rest"]
-    assert still[0] == 0 and 80 <= still[1] <= 86 and 128 <= rest[0] <= 160 and rest[1] == 240
 
-    assert raw["inputs"].keys() == {"clip"}  # nothing of the domino's stage, nothing of its second take
-    for name, step in FIRST_TAKE.items():
-        same_step(raw["steps"][name], step)
-
-
-def test_every_param_of_the_domino_recipe_has_a_rule():
-    """A new param there must be sorted here: is it a frame of the clip, a thing of the clip, or does it hold for every clip?"""
-    for_all = {"materials", "gates", "take", "sha256"}
-    for name, step in FIRST_TAKE.items():
-        assert set(step.get("params", {})) <= recipe.FRAMES | recipe.OWN | for_all, name
+    for name in ("still", "driver", "event"):
+        assert np.abs(np.subtract(raw["facts"][name], BY_HAND["facts"][name])).max() <= 5, name
+    assert 128 <= raw["facts"]["rest"][0] <= 160 and raw["facts"]["rest"][1] == 240
+    assert raw["inputs"].keys() == {"clip"} and "steps" not in raw  # nothing of the domino but what the pictures show
 
 
 def test_a_video_is_named_so_that_the_recipe_can_travel(tmp_path):
@@ -108,17 +101,30 @@ def test_a_video_is_named_so_that_the_recipe_can_travel(tmp_path):
     assert recipe._path(Path("/media/a.mp4"), PROJECT / "recipes") == "/media/a.mp4"
 
 
+def test_the_draft_of_a_video_is_found_whatever_its_name(draft, truth_domino, tmp_path):
+    video, recipes = truth_domino.dir("clip") / "clip.mp4", draft.recipe.parent
+    assert drafted(video, recipes) == draft.recipe
+    other = tmp_path / "clip.mp4"
+    other.write_bytes(b"another video of that name")
+    assert drafted(other, recipes) is None
+    assert drafted(DOMINO, PROJECT / "recipes") is None  # domino.toml was written by hand
+
+
 def test_the_command(truth_domino, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "PROJECT", tmp_path)
     monkeypatch.setattr(cli, "runs", lambda: tmp_path / "runs")
-    video = str(truth_domino.dir("clip") / "clip.mp4")
+    recipes, video = project(tmp_path), str(truth_domino.dir("clip") / "clip.mp4")
     assert cli.main(["new", video, "--name", "도미노 1"]) == 0
     said = capsys.readouterr().out
-    assert "7 things" in said and "Missing:" in said
-    assert (tmp_path / "recipes" / "도미노-1.toml").exists()
+    assert "7 things" in said and "is not complete:" in said and "support: what the table or floor is made of" in said
+    assert (recipes / "도미노-1.toml").exists()
     assert {path.name for path in (tmp_path / "runs" / "new" / "도미노-1").iterdir()} == {"facts.json", "sheet.jpg"}
-    assert cli.main(["check", str(tmp_path / "recipes" / "도미노-1.toml")]) == 2
-    assert "is not complete" in capsys.readouterr().err
+    for what in ("도미노-1", video):  # its name, and the video itself
+        assert cli.main(["check", what]) == 2
+        assert "도미노-1.toml is not complete:" in capsys.readouterr().err
+    completed(recipes / "도미노-1.toml").replace(recipes / "도미노-1.toml")
+    assert cli.main(["check", video]) == 0
+    assert "light.fit" in capsys.readouterr().out
     assert cli.main(["new", video, "--name", "도미노 1"]) == 2  # what somebody has completed is never written over
     assert "is there already" in capsys.readouterr().err
 
@@ -126,7 +132,9 @@ def test_the_command(truth_domino, tmp_path, monkeypatch, capsys):
 def test_the_command_says_what_to_film_instead(truth_slide_bounce, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "PROJECT", tmp_path)
     monkeypatch.setattr(cli, "runs", lambda: tmp_path / "runs")
-    assert cli.main(["new", str(truth_slide_bounce.dir("clip") / "clip.mp4")]) == 1
-    said = capsys.readouterr().err
-    assert "already_moving" in said and "Film one second in which nothing moves" in said
-    assert not (tmp_path / "recipes").exists()
+    recipes, video = project(tmp_path), str(truth_slide_bounce.dir("clip") / "clip.mp4")
+    for command in ("new", "run"):
+        assert cli.main([command, video]) == 1
+        said = capsys.readouterr().err
+        assert "already_moving" in said and "Film one second in which nothing moves" in said
+    assert [path.name for path in recipes.iterdir()] == ["chains"]

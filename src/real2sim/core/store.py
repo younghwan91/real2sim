@@ -110,7 +110,7 @@ def artifact_type(path: Path) -> type[Artifact]:
         return Clip
     found = [kind for name, kind in TYPES.items() if (path / f"{name}.json").is_file()]
     if len(found) != 1:
-        why = "" if path.exists() else ": nothing is there (clips: scripts/dev/fetch_clip.py; runs/stage is not in git)"
+        why = "" if path.exists() else ": nothing is there (runs/stage is not in git)"
         raise ValueError(f"{path} is neither a video file nor an artifact directory{why}")
     return found[0]
 

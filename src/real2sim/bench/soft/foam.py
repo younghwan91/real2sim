@@ -1,4 +1,4 @@
-"""GAUGE's foam block in front of the engines (Wang et al., arXiv 2608.05948; data MIT, `bench.fetch gauge-foam-*`).
+"""GAUGE's foam block in front of the engines (Wang et al., arXiv 2608.05948; data MIT, `r2s fetch gauge-foam-*`).
 
 A block of foam, 50 x 50 x 200 mm, glued to two plates. One plate stays, the other is moved by hand and recorded (compression,
 stretching, shearing), or a cube is pushed into the middle of the lying block (bending). 28 or 14 markers on its surface are
@@ -60,14 +60,14 @@ def folder(task: str) -> Path:
 
 
 def recordings(task: str, material: str) -> list[Path]:
-    """Their files, in order. None before `scripts/dev/fetch_clip.py gauge-foam-<task>` has brought them: the folder itself is always there."""
+    """Their files, in order. None before `r2s fetch gauge-foam-<task>` has brought them: the folder itself is always there."""
     files = (folder(task) / f"data/deformable/foam_{task}/json/{material}").glob("*.json")
     return sorted(files, key=lambda f: int(f.stem))
 
 
 def takes(task: str, material: str) -> list[Take]:
     if not (files := recordings(task, material)):
-        raise FileNotFoundError(f"no recordings in {folder(task)}: run scripts/dev/fetch_clip.py {folder(task).name}")
+        raise FileNotFoundError(f"no recordings in {folder(task)}: uv run r2s fetch {folder(task).name}")
     return [_take(json.loads(f.read_text())) for f in files]
 
 
