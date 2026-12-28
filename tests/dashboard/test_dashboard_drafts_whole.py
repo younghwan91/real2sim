@@ -45,6 +45,8 @@ def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: T
 
     job = page.post("/api/jobs", json={"draft": its["id"]}).json()["id"]
     assert page.get(f"/api/drafts/{its['id']}").json()["job"] == job
+    about = page.get(f"/api/jobs/{job}").json()
+    assert about["title"]["en"] == "6 wooden blocks" and about["draft"] == its["id"]
     states = heard(page, job)
     assert states[-1]["state"] == "done", states[-1]["trouble"]
     assert states[-1]["usd"] == 0 and states[-1]["scene"] == job

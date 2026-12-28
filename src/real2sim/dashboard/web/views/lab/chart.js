@@ -14,6 +14,7 @@ const HEIGHT = 196;
 const ROOM = { left: 30, right: 12, top: 34, bottom: 20 };
 const LETTER_PX = 7; // of a tick, about
 const MM = 1e3;
+const AIR = 1.08; // above the highest point
 
 /** A distance as this view writes it: always mm, so that one can compare. @param {number} metres */
 export const apart = (metres) => withUnit(plain(metres * MM), "mm");
@@ -28,7 +29,7 @@ export function Chart({ its, which, runs, shown, onChoose }) {
   const known = runs.filter((run) => far(run) !== null);
   const ends = [runs[0].value, runs[runs.length - 1].value];
   const log = knob.factors && ends[0] > 0;
-  const grid = known.length ? ticks(Math.max(...known.map((run) => /** @type {number} */ (far(run)) * MM))) : [0]; // no scale before there is something on it
+  const grid = known.length ? ticks(AIR * Math.max(...known.map((run) => /** @type {number} */ (far(run)) * MM))) : [0]; // no scale before there is something on it
   const top = grid[grid.length - 1] || 1;
 
   const inner = width - ROOM.left - ROOM.right;

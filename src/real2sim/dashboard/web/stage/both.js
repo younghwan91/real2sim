@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { file, Trouble } from "../api.js";
 import { t } from "../state.js";
 import { Button, Icon, Lost, Nothing, Tag } from "../ui/parts.js";
-import { hands } from "./hands.js";
+import { useHands } from "./hands.js";
 import { CLOSEST, laid, moved, paint, STRONGER, WHOLE } from "./pair.js";
 import { filmPlayer } from "./player.js";
 
@@ -128,11 +128,12 @@ export function Both({ film, view, sides, onPlayer }) {
 
   const { zoom } = eye.value;
   const over = look.value === "over";
+  const held = useHands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 });
   const at = line.value * width;
   return html`
     ${film.both && html`<video ref=${video} hidden onError=${why}></video>`}
     <canvas ref=${canvas} class=${`compare-picture ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("both.picture")}
-      onKeyDown=${press} ...${hands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 })}></canvas>
+      onKeyDown=${press} ...${held}></canvas>
     ${sides && width > 0 && look.value !== "difference" && named(sides)}
     ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
     ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
@@ -175,11 +176,12 @@ function Line({ at, put, slide }) {
     event.preventDefault();
     put(to);
   };
+  const held = useHands({ slide });
   const percent = Math.round(at * 100);
   return html`
     <div class="compare-line" style=${`--line: ${at}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-orientation="horizontal"
       aria-valuemin="0" aria-valuemax="100" aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })}
-      onKeyDown=${press} ...${hands({ slide })}>
+      onKeyDown=${press} ...${held}>
       <span><${Icon} name="wipe" /></span>
     </div>
   `;

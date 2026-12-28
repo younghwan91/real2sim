@@ -32,6 +32,7 @@ from . import kept
 
 CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 640  # px of one side
 KEYS_PER_S = 2
+SEAM = 16  # rows between the two sides of `both.mp4`
 AROUND = 0.6, 0.8  # seconds that the preview shows before the event and after it
 MADE_BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()  # other code makes other films
 
@@ -42,8 +43,11 @@ _asked: dict[Path, threading.Lock] = defaultdict(threading.Lock)  # who asks for
 _encoder = threading.Lock()  # one film at a time, so that the computer stays usable
 
 
-def _above(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:
-    return np.concatenate([real, drawn])
+def _above(upper: np.ndarray, lower: np.ndarray) -> np.ndarray:
+    """Between the two, both edges go on for a few rows: a codec keeps colour coarsely, and whoever scales a picture looks at the rows
+    beside it, so the last row of one would take on colours of the other."""
+    seam = [np.repeat(edge, SEAM // 2, axis=0) for edge in (upper[-1:], lower[:1])]
+    return np.concatenate([upper, *seam, lower])
 
 
 def _beside(real: np.ndarray, drawn: np.ndarray) -> np.ndarray:

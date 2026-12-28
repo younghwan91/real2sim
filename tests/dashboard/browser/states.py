@@ -54,6 +54,68 @@ BUSY = [
     card("Trial", known=False),
 ]
 
+FRICTION = {
+    "name": "/pairs/block__support:friction", "kind": "friction", "say": {"en": "Slipperiness", "ko": "미끄러움"},
+    "of": {"en": "block on the table", "ko": "블록과 탁자 사이"}, "unit": "", "value": 0.18, "low": 0.06, "high": 0.54, "least": 0, "most": 5,
+    "ends": [{"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}],
+    "factors": True, "band": [0.15, 0.21], "provenance": "identified", "tells": True,
+}  # fmt: skip
+
+
+def _range(states: str, **changes: Any) -> dict[str, Any]:
+    """A range that is made up: `states` has one letter for each run, d for done, r running, w waiting, f failed, s stopped."""
+    names = {"d": "done", "r": "running", "w": "waiting", "f": "failed", "s": "stopped"}
+    why = {
+        "en": "The simulation became unstable and was given up.",
+        "ko": "시뮬레이션이 불안정해져 중간에 그만두었습니다.",
+    }
+    runs = [
+        {"id": f"{k:016x}", "value": round(0.06 * 1.37**k, 3), "state": names[state]}
+        | {"far": {"way": 0.004 * (k + 1), "rest": 0.007 * (k + 1)} if state == "d" else None}
+        | {"why": why if state == "f" else None}
+        for k, state in enumerate(states)
+    ]
+    own = {"id": "f" * 16, "value": 0.18, "state": "waiting", "far": None, "why": None}
+    its = {
+        "id": "e" * 16,
+        "scene": "",
+        "name": None,
+        "vary": FRICTION,
+        "changes": {},
+        "say": [],
+        "tries": runs,
+        "own": own,
+    }
+    return its | {"luck": None, "nearest": {"way": None, "rest": None}, "state": "running", "left_s": 7} | changes
+
+
+ELSEWHERE = {
+    "scene": "", "here": False, "engine": {"name": "SuperDex", "version": "1.0"}, "made": {"seconds": 1320, "usd": 0.31}, "at_once": 2,
+    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "stopped", "far": None, "why": None}, "luck": None, "drift": None,
+    "measured_from": "video", "knobs": [FRICTION], "kept": [],
+}  # fmt: skip
+
+
+def _try_it(page: Page) -> None:
+    page.locator(".lab-span + .slider + .spend .button.main").click()
+    page.locator(".lab-verdict").wait_for()
+    page.locator(".lab-verdict progress").wait_for(state="detached", timeout=60_000)
+    page.locator(".lab-strip:visible canvas").nth(2).wait_for()
+
+
+def _try_the_weight(page: Page) -> None:
+    """All blocks heavier or lighter alike: they fall as before."""
+    page.locator(".lab-kinds label").nth(1).click()
+    _try_it(page)
+
+
+def _as_a_table(page: Page) -> None:
+    _try_it(page)
+    page.locator(".acts [aria-haspopup=menu]").click()
+    page.locator(".menu:popover-open button").last.click()
+
+
+LAB, ANSWER = "/scene/{scene}/lab", "/scene/{scene}/lab?range=" + "e" * 16
 FILM_IS_THERE = ".stage:has(canvas):not(:has(.compare-wait))"
 
 
@@ -86,6 +148,13 @@ STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
     State("home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN}}),
+    State(
+        "home-libraries",
+        "/",
+        ".home-foot",
+        answers={"scenes": []},
+        act=lambda page: page.locator(".home-foot button").click(),
+    ),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
     State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
@@ -101,7 +170,24 @@ STATES = [
         ".move-stage.ready",
         act=lambda page: page.locator(".move-things button").nth(2).click(),
     ),
-    State("lab", "/scene/{scene}/lab", ".stage"),
+    State("lab", LAB, ".lab-span"),
+    State("lab-found", LAB, ".lab-span", act=_try_it),
+    State("lab-flat", LAB, ".lab-span", act=_try_the_weight),
+    State("lab-table", LAB, ".lab-span", act=_as_a_table),
+    State(
+        "lab-going",
+        ANSWER,
+        ".lab-verdict progress",
+        answers={"tries/sweep/*": _range("dddrrwww"), "tries/0*/*": SILENCE},
+    ),
+    State(
+        "lab-broken",
+        ANSWER,
+        ".lab-verdict",
+        answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
+    ),
+    State("lab-elsewhere", LAB, ".panel p", answers={"tries?scene=*": ELSEWHERE}),
+    State("lab-lost", LAB, "[role=alert]", answers={"tries?scene=*": SILENCE}),
     State("make", "/new", "h1"),
     State("nowhere", "/scene", ".nothing"),
     State("parts", "/ui", ".gallery"),

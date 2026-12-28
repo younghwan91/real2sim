@@ -180,7 +180,15 @@ def try_file(request: Request) -> Response:
     name = request.path_params["id"]
     if request.path_params["name"] == "scene.zip":
         return _download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    if request.path_params["name"] == "film.mp4":
+        film = guard.file(tries.film(runs(), name))
+        film.headers["content-disposition"] = f'attachment; filename="try-{name[:6]}.mp4"'
+        return film
     return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+async def try_film(request: Request) -> Response:
+    return answer(await tries.receive_film(runs(), request.path_params["id"], request), 201)
 
 
 def sweep_numbers(request: Request) -> Response:
@@ -198,13 +206,6 @@ async def begin_draft(request: Request) -> Response:
 
 def draft_file(request: Request) -> Response:
     return guard.file(drafts.file(request.path_params["id"], request.path_params["name"]))
-
-
-def job(job_id: str) -> dict[str, Any]:
-    """What a run is about; how it goes comes from its events."""
-    about = jobs.read(runs(), job_id)
-    its = {key: about[key] for key in ("draft", "at_most_usd", "started")}
-    return its | {"title": scenes.title(runs() / job_id, about["recipe"])}
 
 
 def job_events(request: Request) -> Response:
@@ -248,6 +249,7 @@ API = [
     ask("/tries/{id}", of_runs(tries.find)),
     tell("/tries/{id}", of_runs(tries.keep), "PUT"),
     ask("/tries/{id}/stop", of_runs(tries.stop), "POST"),
+    Route("/tries/{id}/film", try_film, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
     ask("/drafts", drafts.offers),
     Route("/drafts", begin_draft, methods=["POST"]),
@@ -257,7 +259,7 @@ API = [
     ask("/drafts/{id}", drafts.read),
     Route("/drafts/{id}/{name}", draft_file),
     tell("/jobs", of_runs(jobs.start), status=201),
-    ask("/jobs/{id}", job),
+    ask("/jobs/{id}", of_runs(scenes.on_its_way)),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
     ask("/jobs/{id}/stop", of_runs(jobs.stop, "person"), "POST"),

@@ -103,6 +103,12 @@ def test_every_token_is_there_and_is_used() -> None:
     assert not made - used, f"set and nowhere used: {sorted(made - used)}"
 
 
+def test_every_icon_is_used() -> None:
+    drawn = re.findall(r'^  (\w+): "', (WEB / "ui" / "icon.js").read_text(), flags=re.MULTILINE)
+    code = "\n".join(path.read_text() for path in SCRIPTS if path.name != "icon.js" and path.parent.name != "words")
+    assert not [name for name in drawn if not re.search(rf"""["']{name}["']""", code)]
+
+
 @pytest.mark.parametrize("theme", [0, 1], ids=["light", "dark"])
 def test_every_ink_reads_on_every_ground(theme: int) -> None:
     its = {name: pair[theme] for name, pair in _tokens().items()}

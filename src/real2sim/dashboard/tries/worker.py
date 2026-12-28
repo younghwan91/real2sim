@@ -17,45 +17,46 @@ from typing import Any
 
 from ...contract import Refused, Rollout, load_engine
 from .changes import Case, with_room
-from .lab import ENGINE, Lab, case_of, lab, paced, rollout_of, took, write
-from .words import Say
+from .lab import Lab, case_of, lab, paced, read, rollout_of, took, write
+from .words import BROKE, Say
 
 LUCK_S, LUCK_RUNS = 40.0, (4, 16)
-BROKE = {
-    "en": "The simulation became unstable and was given up.",
-    "ko": "시뮬레이션이 불안정해져 중간에 그만두었습니다.",
-}
 
 
 def compute(runs: str, scene: str, name: str, original: str) -> None:
     """One try, from what its engine is given to what is said about it."""
     begin, its = time.perf_counter(), lab(Path(runs), scene)
-    folder = its.folder / name
-    run, why = _roll(case := case_of(its, name))
-    said: dict[str, Any] = {"state": "failed", "why": why}
-    if run is not None:
-        run.save(folder / "rollout")
-        was = run if name == original else rollout_of(its, original)
-        said = {
-            "state": "done",
-            "why": None,
-            "facts": its.ruler.facts(run, case, was),
-            "against": _against(its, run, case, was),
-        }
-        if name == original:
-            said["drift"] = its.ruler.apart(run, case, Rollout.load(its.parts["rollout"]))
+    case, unchanged = case_of(its, name), not read(its.folder / name / "asked.json")["changes"]
+    run, why = _roll(its.engine_name, dataclasses.replace(case, room={}) if unchanged else case)
+    said = {"state": "failed", "why": why} if run is None else _said(its, name, original, case, run)
+    if run is not None and name == original:
+        said["drift"] = its.ruler.apart(run, case, Rollout.load(its.parts["rollout"]))
     seconds = time.perf_counter() - begin
     took(its, seconds)
-    write(folder / "done.json", said | {"seconds": round(seconds, 3)})
+    write(its.folder / name / "done.json", said | {"seconds": round(seconds, 3)})
 
 
-def _roll(case: Case) -> tuple[Rollout | None, Say | None]:
+def measure(runs: str, scene: str, name: str, original: str, rollout: str) -> None:
+    """A try that was computed elsewhere: only what is said about it."""
+    its = lab(Path(runs), scene)
+    write(its.folder / name / "done.json", _said(its, name, original, case_of(its, name), Rollout.load(rollout)))
+
+
+def _said(its: Lab, name: str, original: str, case: Case, run: Rollout) -> dict[str, Any]:
+    """The run is kept, and measured against the film and the scene as it was."""
+    run.save(its.folder / name / "rollout")
+    was = run if name == original else rollout_of(its, original)
+    against = {"real": its.ruler.from_film(run, case), "original": its.ruler.apart(run, case, was)}
+    return {"state": "done", "why": None, "facts": its.ruler.facts(run, case, was), "against": against}
+
+
+def _roll(engine: str, case: Case) -> tuple[Rollout | None, Say | None]:
     """The run, without what only stands around, or why there is none."""
     with warnings.catch_warnings(record=True) as heard, tempfile.TemporaryDirectory() as here:
         warnings.simplefilter("always")
         whole = with_room(case, Path(here))
         try:
-            [run] = load_engine(ENGINE, whole.scene, whole.params, threads=1).run([{}])
+            [run] = load_engine(engine, whole.scene, whole.params, threads=1).run([{}])
         except Refused as refusal:
             en, ko = "The physics engine does not take this", "물리 엔진이 받아들이지 않습니다"
             return None, {"en": f"{en}: {refusal.detail}", "ko": f"{ko}: {refusal.detail}"}
@@ -67,24 +68,21 @@ def _roll(case: Case) -> tuple[Rollout | None, Say | None]:
     return dataclasses.replace(run, pos=pos, quat=quat), None
 
 
-def _against(its: Lab, run: Rollout, case: Case, was: Rollout | None) -> dict[str, Any]:
-    return {
-        "real": its.ruler.from_film(run, case),
-        "original": None if was is None else its.ruler.apart(run, case, was),
-    }
-
-
-def luck(runs: str, scene: str, file: str) -> None:
-    """How much of a difference between two runs says nothing. The more a run costs, the fewer have to do."""
+def luck(runs: str, scene: str, original: str, file: str) -> None:
+    """How much of a difference between two runs says nothing. The more a run costs, the fewer have to do; when each has to be paid for, the
+    one that is there: then only the doubt of the film is known, and not what a slightly other start would do."""
     its = lab(Path(runs), scene)
+    if not its.here:
+        write(its.folder / file, its.ruler.luck(lambda _: [rollout_of(its, original)], its.case.params, 1))
+        return
     count = min(max(int(LUCK_S / (paced(its) or LUCK_S)), LUCK_RUNS[0]), LUCK_RUNS[1])
     with tempfile.TemporaryDirectory() as here:
         whole = with_room(its.case, Path(here))
-        engine = load_engine(ENGINE, whole.scene, whole.params, threads=1)
+        engine = load_engine(its.engine_name, whole.scene, whole.params, threads=1)
         write(its.folder / file, its.ruler.luck(engine.run, whole.params, count))
 
 
-DOES = {"compute": compute, "luck": luck}
+DOES = {"compute": compute, "measure": measure, "luck": luck}
 
 
 def main() -> None:
