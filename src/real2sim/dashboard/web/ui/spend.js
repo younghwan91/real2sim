@@ -27,9 +27,11 @@ export function Spend({ say, usd, minutes, most, busy = false, off = false, onSt
     setAsked(0);
     onStart();
   };
+  /** The second half of a double press falls beside the buttons and would take the focus away. @param {MouseEvent} event */
+  const beside = (event) => Date.now() - asked < TWICE_MS && event.preventDefault();
   if (asked)
     return html`
-      <div ref=${yes} class="spend asked" role="group" aria-label=${t("spend.question", { usd: dollars(usd) })}>
+      <div ref=${yes} class="spend asked" role="group" aria-label=${t("spend.question", { usd: dollars(usd) })} onMouseDown=${beside}>
         <p><strong>${t("spend.question", { usd: dollars(usd) })}</strong> ${most !== undefined && t("spend.most", { usd: dollars(most) })}</p>
         <div class="acts">
           <${Button} onPress=${() => setAsked(0)}>${t("common.cancel")}<//>

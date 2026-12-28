@@ -32,8 +32,8 @@ def _seen(page: Page, body: str, picture: Path) -> list[str]:
 
 
 @pytest.fixture
-def blank(chromium: Browser, address: str) -> Page:
-    with look.opened(chromium, address, "en", 390) as (page, _):
+def blank(browser: Browser, address: str) -> Page:
+    with look.opened(browser, address, "en", 390) as (page, _):
         yield page
 
 

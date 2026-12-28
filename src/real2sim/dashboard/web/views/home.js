@@ -91,8 +91,13 @@ function useLooking(cards) {
     const items = /** @type {HTMLElement[]} */ ([...list.current.querySelectorAll("[data-id]")]);
     /** @param {any} event */
     const look = (event) => (looked.value = event.currentTarget.dataset.id);
+    /** @param {any} event */
+    const reached = (event) => {
+      look(event);
+      if (event.target.matches(":focus-visible")) event.currentTarget.scrollIntoView({ block: "nearest" }); // Firefox shows only a part of it
+    };
     for (const item of items) {
-      item.addEventListener("focusin", look);
+      item.addEventListener("focusin", reached);
       if (matchMedia("(hover: hover)").matches) item.addEventListener("pointerenter", look);
     }
     const middle = new IntersectionObserver(

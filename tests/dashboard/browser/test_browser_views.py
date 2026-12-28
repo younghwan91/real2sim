@@ -34,10 +34,12 @@ SETTLED_MS = 350  # what comes with a short delay on purpose, such as the word t
 
 @pytest.mark.parametrize("language", LOOKS)
 @pytest.mark.parametrize("state", STATES, ids=lambda state: state.name)
-def test_view(state: State, language: str, chromium: Browser, address: str, scene: str, pictures: Path) -> None:
+def test_view(state: State, language: str, browser: Browser, address: str, scene: str, pictures: Path) -> None:
+    if browser.browser_type.name != "chromium" and state.path.partition("?")[0].endswith(("/move", "/lab")):
+        pytest.skip("without a screen this engine draws no 3D")
     wrong, taken = [], {}
     for opened_as, looks in LOOKS[language].items():
-        with look.opened(chromium, address, language, opened_as) as (page, errors):
+        with look.opened(browser, address, language, opened_as) as (page, errors):
             _bring(page, state, scene)
             for width, theme in looks:
                 _become(page, width, theme)
