@@ -139,6 +139,7 @@ def rehearse(job: Job) -> None:
         "film": "5677",  # the number of the real crash that the clip shows
         "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
         "credit": [],  # lines that name whose car and film it is
+        "other": "",  # address of a second page: made-up crashes to try out beside computed ones, or the other way round
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
 )
@@ -159,7 +160,7 @@ def export(job: Job) -> None:
         }
         for run in real
     ]
-    about = {"tests": tests, "credit": want["credit"]}
+    about = {"tests": tests, "credit": want["credit"], "other": want["other"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
             "test": want["film"]

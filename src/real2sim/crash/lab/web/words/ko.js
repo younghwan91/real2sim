@@ -58,6 +58,8 @@ export default {
   speed: "속도",
   speed_unit: "시속 {n}km",
   only_one: "아직 {speed} 충돌 하나만 계산했습니다. 다른 속도를 계산하면 막대가 움직입니다.",
+  to_made_up: "지어낸 충돌로 막대를 움직여 보기",
+  to_computed: "실제로 계산한 충돌로 돌아가기",
   overlap: "앞면이 부딪치는 너비",
   obstacle: "부딪치는 것",
   wall: "벽",

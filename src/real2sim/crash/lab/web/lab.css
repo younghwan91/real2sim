@@ -286,6 +286,13 @@ input[type="range"]::-moz-range-thumb {
   font-size: var(--fs-small);
 }
 
+a.note {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-small);
+  color: var(--accent);
+}
+
 .panel > header .button {
   gap: var(--s-1);
   min-height: var(--control-small);

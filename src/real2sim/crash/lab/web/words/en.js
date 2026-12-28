@@ -58,6 +58,8 @@ export default {
   speed: "Speed",
   speed_unit: "{n} km/h",
   only_one: "So far one crash has been computed, at {speed}. The slider moves as soon as there is a second one.",
+  to_made_up: "Try the sliders with made-up crashes",
+  to_computed: "Back to the computed crash",
   overlap: "How much of the front hits",
   obstacle: "What it hits",
   wall: "wall",
