@@ -79,7 +79,8 @@ CONDITIONS = {
         "look",
     ),
     "never_at_rest": Condition(
-        "For a moment before the event and for a moment after it everything that can be seen lies still.",
+        "For a moment before the event, or for one after it, everything that can be seen lies still. Every thing is seen lying still once, but for "
+        "a ball whose size is known.",
         "Film one second more before and after.",
         "look",
     ),
