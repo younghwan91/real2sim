@@ -441,3 +441,31 @@ metric = "crash/most_off_mm"
 op = "<="
 limit = 40.0
 source = "as above, against the largest crush in the record"
+
+# === ADDED BEHIND WHAT IS FROZEN ================================================================================================================
+# On 28 December 2026 at 18:21, before any film, picture, report or channel of the sealed test was opened. No line above and no limit is changed by it.
+#
+# THE SPEED AS A CHECK OF THE CAMERA, decided by the lead on that day before 18:21. The speed that is found in the copy of the sealed film has to lie within 1.7 % of
+# the 39.8 km/h of the record: a third of the strictest line of the film, 5 %, as the clock may use up a third of a line and no more. It is asked before the
+# engine computes, by `crash.exam.admit`, and again by the score. Otherwise the lengths that are read off the film are not good enough and there is no sealed test.
+# Nobody then looks for a camera that would pass.
+#
+# WHERE THE CAMERA IS LOOKED FOR. The report stays closed, and with it the table that says where the cameras stood. So the camera is looked for around the place from
+# which film 9 of test 5677 was taken, the same view of the same hall, with a sigma of 0.3 m, and with the sheet on the wall as it is in that film. The step
+# refuses when the wall does not fit. All this is written down before the film is opened.
+#
+# WHO SAT IN THE CAR. `told` also reads the kind, the size, the sex and the seat of the dummies, because the engine has to carry their weight: two Hybrid III of the
+# 5th percentile, female, in both front seats. The two of the deck are switched off with its makers' own switches, and a load brings the car to its 1212 kg. These
+# switches, the mass, the gap before the wall and the moment of the touch are the only settings that may differ from those of the course scored on test 5677.
+#
+# OPENED SINCE THE FILE WAS FROZEN, all on 28 December 2026 through `told`: the four fields about the dummies in the record 6069, at 17:58, and the name of the
+# laboratory, at 18:08. It is the one of test 5677, so "the largest crush in the record" should mean there what it means here.
+
+[admitted]
+kmh = 39.8
+off_share = 0.017
+
+[[told]]
+metrics = ["film/scale_sigma_share"]
+how = "how sure the camera is of the lengths that it reads, 1 sigma. It is part of the sigma of every number that is read off the film"
+source = "whoever reads the sigmas should see it by itself"
