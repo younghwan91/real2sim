@@ -70,6 +70,7 @@ export default {
   pole: "기둥",
   thickness: "앞쪽 뼈대 강판 두께",
   thickness_same: "원래대로",
+  thickness_rough: "대략만 맞습니다. 이 차처럼 성긴 모델에서는 강판이 20% 두꺼우면 접히는 모양에 따라 28~60% 더 버팁니다. 촘촘한 모델에서는 37%입니다.",
   like_film: "영상과 똑같이",
   place: "기둥이 선 자리",
   place_middle: "한가운데",

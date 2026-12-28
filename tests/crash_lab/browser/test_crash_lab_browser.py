@@ -220,6 +220,14 @@ def test_a_computed_number_is_as_wide_as_two_readings_of_the_car_differ(opened, 
     assert page.locator(".lab-sure").inner_text().endswith("what another reading of the car's model changes")
 
 
+def test_the_steel_slider_says_that_its_answer_is_rough(opened, digested, served):
+    made_up = {"film": digested(15.0), "steel": digested(15.0, 1.0, 1.25)}
+    computed = {name: replace(its, engine="an engine@tests") for name, its in made_up.items()}
+    said = [opened(at=served(runs)).locator(".panel").first.inner_text() for runs in (computed, made_up)]
+    assert all("Steel of the front rails" in text for text in said)
+    assert ["28 to 60% more" in text for text in said] == [True, False]
+
+
 def test_a_car_that_nothing_stops_says_how_fast_it_still_goes(opened, digested, served):
     page = opened(at=served({"film": digested(15.0, 0.4, slips=0.15)}), asked="?overlap=40")
     last = page.locator(".lab-numbers dl > div").last.inner_text().split()

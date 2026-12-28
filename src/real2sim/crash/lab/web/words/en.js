@@ -70,6 +70,7 @@ export default {
   pole: "pole",
   thickness: "Steel of the front rails",
   thickness_same: "as built",
+  thickness_rough: "Only roughly right: in a model as coarse as this car's, steel 20% thicker resists folding 28 to 60% more, depending on the fold. A fine model says 37%.",
   like_film: "As in the film",
   place: "Where the pole stands",
   place_middle: "in the middle",

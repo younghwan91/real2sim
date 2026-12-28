@@ -57,7 +57,8 @@ export function Changes() {
           onInput=${(/** @type {number} */ to) => slide("overlap", to / 100)} under=${html`<${Known} along="overlap" ...${overlap} />`} />`}
       ${steel.high > steel.low && html`
         <${Slider} label=${t("thickness")} value=${now.thickness * 100} low=${steel.low * 100} high=${steel.high * 100} step=${1} says=${now.thickness === 1 ? t("thickness_same") : `${Math.round(now.thickness * 100)}%`}
-          onInput=${(/** @type {number} */ to) => slide("thickness", to / 100)} under=${html`<${Known} along="thickness" ...${steel} />`} />`}
+          onInput=${(/** @type {number} */ to) => slide("thickness", to / 100)} under=${html`<${Known} along="thickness" ...${steel} />`} />
+        ${!about.value.made_up && html`<p class="note">${t("thickness_rough")}</p>`}`}
       ${about.value.other && html`<a class="note" href=${about.value.other}>${t(about.value.made_up ? "to_computed" : "to_made_up")}</a>`}
     </section>
     <${Tests} />
