@@ -70,6 +70,7 @@ export default {
   pole: "pole",
   thickness: "Steel of the front rails",
   thickness_same: "as built",
+  thickness_rough: "Only roughly right: in a model as coarse as this car's, steel 20% thicker resists folding 28 to 60% more, depending on the fold. A fine model says 37%.",
   like_film: "As in the film",
   place: "Where the pole stands",
   place_middle: "in the middle",
@@ -84,6 +85,7 @@ export default {
   too_stiff: "The computed car is still too stiff: it gives way {n}% less than the real one.",
   too_soft: "The computed car is still too soft: it gives way {n}% more than the real one.",
   gives_alike: "The computed car gives way as far as the real one, within {n}%.",
+  springs_back: "After that its front springs back {ours} cm, the real one's {real} cm.",
 
   inside: "Look inside",
   peel: "Take apart",
