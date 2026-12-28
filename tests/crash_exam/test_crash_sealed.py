@@ -1,0 +1,125 @@
+"""The sealed test: what may be opened before, and the one score."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Camera, Clip, Course, Refused, Report, call, media
+from real2sim.crash.exam import sealed
+from real2sim.crash.exam.modules import cut, first, score, unseal
+from real2sim.evaluate import gates
+
+SHA = hashlib.sha256((gates.FOLDER / "gates-crash.toml").read_bytes()).hexdigest()
+RECORD = {
+    "TEST": {
+        "TSTNO": 1,
+        "TSTDAT": "2007-06-05",
+        "TSTCFND": "VEHICLE INTO BARRIER",
+        "CLSSPD": 39.8,
+        "TSTCOM": "crushed by 777 mm",
+    },
+    "VEHICLE": [{"MAKED": "TOYOTA", "VEHTWT": 1212.0, "CRHDST": 777.0, "DPD1": 777.0, "AX1": 777.0}],
+    "BARRIER": [{"BARRIGD": "RIGID", "BARSHPD": "LOAD CELL BARRIER"}],
+    "OCCUPANT": [{"HIC": 777.0}],
+    "INSTRUMENTATION": [
+        {"CURNO": 1, "SENTYPD": "ACCELEROMETER", "SENLOCD": "ENGINE", "AXISD": "X", "PREMAX": 777.0, "INSCOM": "777"}
+    ],
+}
+
+
+def test_the_record_tells_the_set_up_and_no_result(tmp_path: Path) -> None:
+    (tmp_path / "record.json").write_text(json.dumps({"results": [RECORD]}))
+    said = sealed.told(tmp_path / "record.json")
+    assert (
+        said["VEHICLE"]["VEHTWT"] == 1212.0 and said["BARRIER"]["BARRIGD"] == "RIGID" and said["TEST"]["CLSSPD"] == 39.8
+    )
+    assert "777" not in json.dumps(said)
+    (channel,) = sealed.channels(tmp_path / "record.json")
+    assert channel.startswith("1 | ACCELEROMETER | ENGINE") and "777" not in channel
+    assert sealed.largest_crush(tmp_path / "record.json") == 0.777
+
+
+@pytest.fixture(scope="module")
+def film(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """40 pictures, each of one grey of its own."""
+    folder = tmp_path_factory.mktemp("sealed")
+    pictures = np.stack([np.full((64, 96, 3), 20 + 5 * k, np.uint8) for k in range(40)])
+    media.write_video(folder / "film.mp4", pictures, 1000, crf=0)
+    Clip(video=folder / "film.mp4", size=(96, 64), t=np.arange(40) * 1e-3, holdout=True).save(folder / "clip")
+    return folder / "clip"
+
+
+def test_the_first_picture_is_shown_and_no_other(film: Path, tmp_path: Path) -> None:
+    job = call(first, {"clip": film}, tmp_path)
+    folder = job.outputs["report"]
+    assert abs(media.read_image(folder / "picture-1.png").mean() - 20) < 2
+    assert [p.name for p in folder.glob("*.png")] == ["picture-1.png"] and not list(folder.glob("*.mp4"))
+    assert sealed.DAY in Report.load(folder).notes[0]
+
+
+def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Path) -> None:
+    said = {"day": "5 June 2007", "trigger_picture": 21}
+    copy = Clip.load(call(cut, {"clip": film}, tmp_path / "copy", said).outputs["clip"])
+    assert len(copy) == media.probe(copy.video)["n_frames"] == 19 and not copy.holdout
+    assert abs(copy.read(18, 19).mean() - (20 + 5 * 18)) < 2
+    with pytest.raises(Refused, match="other_film"):
+        call(cut, {"clip": film}, tmp_path / "day", said | {"day": "16 May 2006"})
+    with pytest.raises(Refused, match="no_run_up"):
+        call(cut, {"clip": film}, tmp_path / "long", said | {"trigger_picture": 41})
+
+
+@pytest.fixture(scope="module")
+def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict[str, Path], dict]:
+    """A course that was scored on the first test, and what its score on the second one gets: here both are the same drawn film."""
+    folder, course = tmp_path_factory.mktemp("ready"), replace(crash.course, engine="courant@test")
+    course.save(folder / "course")
+    replace(crash.camera, t=crash.camera.t[:19]).save(folder / "camera")
+    inputs = crash.inputs | {"course": folder / "course"}
+    report = call(score, inputs, folder / "score", {"sha256": SHA, "gates": ["run"]}).outputs["report"]
+    inputs = {name: path for name, path in inputs.items() if name not in ("channels", "appearance")} | {
+        "camera": folder / "camera",
+        "before": report,
+    }
+    return course, inputs, {"sha256": SHA, "course": "A", "trigger_picture": 21, "most_m": 0.5}
+
+
+def test_the_sealed_test_is_scored_once_by_its_six_lines(ready, tmp_path: Path) -> None:
+    _, inputs, params = ready
+    folder = call(unseal, inputs, tmp_path / "one", params).outputs["report"]
+    report = Report.load(folder)
+    assert [gate["name"] for gate in report.gates] == [
+        line["metric"] for line in gates.lines("gates-crash.toml", "sealed")
+    ]
+    assert all(gate["passed"] for gate in report.gates if gate["name"].startswith("film/"))
+    with pytest.raises(Refused, match="scored_already"):
+        call(unseal, inputs | {"before": folder}, tmp_path / "two", params)
+
+
+def test_an_unsure_touch_decides_nothing_here_either(crash, ready, tmp_path: Path) -> None:
+    _, inputs, params = ready
+    replace(crash.impact, touch_s=replace(crash.impact.touch_s, sigma=0.001)).save(tmp_path / "impact")
+    report = Report.load(
+        call(unseal, inputs | {"impact": tmp_path / "impact"}, tmp_path / "out", params).outputs["report"]
+    )
+    values = {gate["name"]: gate["value"] for gate in report.gates}
+    assert values["film/crush_off_share"] is None and values["film/rise_off_share"] is not None
+
+
+def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None:
+    course, inputs, params = ready
+    with pytest.raises(Refused, match="other_settings"):
+        call(unseal, inputs, tmp_path / "b", params | {"course": "B"})
+    replace(course, settings=course.settings | {"step_us": 0.25}).save(tmp_path / "course")
+    with pytest.raises(Refused, match="other_settings"):
+        call(unseal, inputs | {"course": tmp_path / "course"}, tmp_path / "c", params)
+    with pytest.raises(Refused, match="saw_too_much"):
+        call(unseal, inputs | {"camera": crash.inputs["camera"]}, tmp_path / "d", params)
+    with pytest.raises(Refused, match="no_crush"):
+        call(unseal, inputs, tmp_path / "e", params | {"most_m": 0.0})
+    assert isinstance(Camera.load(inputs["camera"]), Camera)
