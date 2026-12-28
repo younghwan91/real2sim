@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 from scipy import sparse
+from scipy.spatial import cKDTree
 
 from ...contract import Refused, Structure
 from . import pieces
@@ -17,7 +18,8 @@ REACH = 0.06  # m around the foot of a piece
 WHEEL = 0.31  # m, a little more than the radius of the tyre
 HOLES, HOLES_AT, HOLE = 16, 0.147, 0.0135  # of a steel wheel: how many, and m, their circle and their radius
 NUTS, NUTS_AT = 4, 0.050  # and those that hold it
-Made = list[tuple[np.ndarray, list[tuple[str, pieces.Shape]]]]  # foot, and shapes with their materials
+# The foot, one place or several (P, 3) for what touches the car all over, and shapes with their materials
+Made = list[tuple[np.ndarray, list[tuple[str, pieces.Shape]]]]
 
 
 def turn_out(draft: Draft, car: Structure, wheel: dict[str, Any], number: int) -> None:
@@ -57,15 +59,20 @@ def turn_out(draft: Draft, car: Structure, wheel: dict[str, Any], number: int) -
 
 
 def fix(draft: Draft, piece: dict[str, Any]) -> None:
-    """One of the pieces that the model leaves out: `kind` is one of `MAKE`, the other keys are what it takes. The piece goes as one with
-    the nodes around its foot, a cable with those along it."""
+    """One of the pieces that the model leaves out: `kind` is one of `MAKE`, the other keys are what it takes. It goes as one with the nodes
+    around its foot; a cable, a cover and a liner are cut in lengths, each of which goes with those along it."""
     make = MAKE.get(piece["kind"])
     if make is None:
         raise Refused("unknown_piece", f"{piece['kind']} is none of {', '.join(MAKE)}")
+    wheels = np.unique(draft.faces[draft.of_group("tyre", "rim", "brake", "suspension")])
+    body = np.setdiff1d(draft.held, draft.hang[wheels].indices)
+    tree = cKDTree(draft.nodes[body])
     for foot, shapes in make(draft, **{k: v for k, v in piece.items() if k != "kind"}):
-        away = np.linalg.norm(draft.nodes[draft.held] - foot, axis=1)
-        near = draft.held[away <= max(REACH, np.partition(away, 24)[24])]
-        _join(draft, shapes, near)
+        if np.ndim(foot) == 1:
+            near = np.union1d(tree.query(foot, k=25)[1], tree.query_ball_point(foot, REACH)).astype(int)
+        else:
+            near = np.unique(tree.query(foot, k=8)[1])
+        _join(draft, shapes, body[near])
 
 
 def _join(draft: Draft, shapes: list[tuple[str, pieces.Shape]], foot: np.ndarray) -> None:
@@ -140,18 +147,14 @@ def _cable(draft: Draft, places, side="", width=0.005, group="cable") -> Made:
 
 def _liner(draft: Draft, axle, radius, across, start, end) -> Made:
     """What closes a wheel house around its wheel, see `pieces.arch`: eight pieces, each of which goes with the edge of the arch beside it."""
-    made = []
-    for a, b in pairwise(np.linspace(start, end, 9)):
-        middle = np.radians((a + b) / 2)
-        foot = np.array([axle[0] + radius * np.cos(middle), across[1], axle[1] + radius * np.sin(middle)])
-        made.append((foot, [("liner", pieces.arch(axle, radius, across, a, b, steps=6))]))
-    return made
+    made = [pieces.arch(axle, radius, across, a, b, steps=6) for a, b in pairwise(np.linspace(start, end, 9))]
+    return [(shape.vertices, [("liner", shape)]) for shape in made]
 
 
 def _cover(draft: Draft, lines, group="black_plastic") -> Made:
     """A sheet between two lines of places, as below the windscreen: eight pieces, each of which goes with what is beside the second line."""
     grid = pieces.loft(lines)
-    return [(grid[-1, a : a + 6].mean(0), [(group, pieces.net(grid[:, a : a + 6]))]) for a in range(0, 40, 5)]
+    return [(grid[-1, a : a + 6], [(group, pieces.net(grid[:, a : a + 6]))]) for a in range(0, 40, 5)]
 
 
 MAKE = {"mirror": _mirror, "handle": _handle, "plate": _plate, "cable": _cable, "liner": _liner, "cover": _cover}
