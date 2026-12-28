@@ -89,5 +89,5 @@ def packed(its: Lab, name: str, said: Sequence[Mapping[str, str]]) -> bytes:
 
 
 def terms(its: Lab) -> list[str]:
-    """The licences that bind whatever is made from this scene."""
-    return [OWN_TERMS, *its.terms]
+    """Whose film it is, and the licences that bind whatever is made from this scene."""
+    return [OWN_TERMS, *([f"The video: {its.credit}"] if its.credit else []), *its.terms]

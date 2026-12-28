@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from real2sim.dashboard import Trouble
-from real2sim.dashboard.tries.changes import Case, places, plain, settled
-from real2sim.dashboard.tries.knobs import knobs, spread, varied
+from real2sim.dashboard.tries.asked import plain
+from real2sim.dashboard.tries.changes import Case, places, settled
+from real2sim.dashboard.tries.knobs import knobs, spread, told, varied
 from real2sim.dashboard.tries.measures import nearest
 from real2sim.synth.truth import Truth
 
@@ -61,7 +62,7 @@ def test_a_weight_over_a_pillow(hanging: Case) -> None:
 def test_every_knob_says_what_it_is(case: Case, hanging: Case) -> None:
     for knob in [*knobs(case), *knobs(hanging)]:
         assert knob["least"] <= knob["low"] < knob["value"] < knob["high"] <= knob["most"] or knob["kind"] == "bounce"
-        for text in (knob["say"], knob["of"], *knob["ends"]):
+        for text in (knob["say"], knob["exact"], knob["of"], *knob["ends"]):
             assert text is None or set(text) == {"en", "ko"} and all(text.values())
     on_table = by_name(case)[ON_TABLE]
     assert on_table["of"] == {"en": "block on the table", "ko": "블록과 탁자 사이"}
@@ -170,3 +171,40 @@ def test_runs_that_broke_do_not_count() -> None:
     assert said["values"] == [0.2] and said["edge"] == "low"  # nobody knows what lies below it
     assert nearest([(0.1, None), (0.2, 2.0)], luck=0.5) is None  # one run says nothing about others
     assert nearest([], luck=None) is None
+
+
+# --- in words --------------------------------------------------------------------------------------
+
+
+def test_a_change_in_words(case: Case) -> None:
+    where = places(settled(case))["blue"][0]
+    raw = {
+        "numbers": {ON_TABLE: 0.5},
+        "things": {
+            "blue": {"pos": (where + [0.0, 0.2, 0.0]).tolist(), "mass_kg": 0.05},
+            "red": {"gone": True},
+            "stick": {"speed": 2.0},
+        },
+        "added": [{"id": "ball_1", "kind": "ball", "size_m": [0.02], "pos": [0, 0.8, 0.1]}],
+        "gravity": 1.62,
+    }
+    lines = told(plain(raw, case), case)
+    assert [line["en"] for line in lines] == [
+        "Slipperiness, block on the table: 0.251 → 0.5",
+        "The blue moved by 200 mm",
+        "Weight of the blue: 21.1 g → 50 g",
+        "Without the red",
+        "The stick 2 times as fast",
+        "With a ball more",
+        "Gravity: 9.81 m/s² → 1.62 m/s²",
+    ]
+    assert "파란색을 200 mm 옮김" in [line["ko"] for line in lines] and "공을 하나 더함" in [
+        line["ko"] for line in lines
+    ]
+
+
+def test_a_run_from_the_middle_says_since_when(case: Case) -> None:
+    here = {"pos": [0.0, 0.8, 0.1], "quat": [1, 0, 0, 0]}
+    middle = {"at": 1.0, "things": {i: here for i in COLOURS}, "gravity": 5.0}
+    lines = [line["en"] for line in told(plain(middle, case), case)]
+    assert lines == ["From 1 s of the film on", "Gravity: 9.81 m/s² → 5 m/s²"]  # where all of them are then is no news
