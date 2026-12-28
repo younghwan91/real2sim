@@ -13,7 +13,8 @@ from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
-from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, Tracks, module
+from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Pull, Refused, Runtime, Tracks, module
+from .hanging import Film
 from .place import found
 from .shot import Shutter
 from .solve import solve
@@ -144,3 +145,37 @@ def tied(job: Job) -> None:
         raise Refused("nothing_tied", f"no followed place lies on the body of a soft thing: {told}")
     job.save("tracks", out)
     job.note(**{f"{i}_{name}": count for i, counts in told.items() for name, count in counts.items()})
+
+
+@module(
+    "track.band",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
+    outputs={"pull": Pull},
+    params={
+        "touch": None,  # the frame of the first contact: until then the band carries the whole weight
+        # What a clip in which the band is never slack cannot tell, each with its sigma:
+        "width_m": None,  # its width without a load
+        "length_m": None,  # its length without a load, from the bar to the hand
+        "stiffer": [
+            1.1,
+            0.07,
+        ],  # pull that it loses when it is let go within seconds over what it would lose at rest: an
+        # estimate for latex
+    },
+    runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
+    uses=("register", "scene"),
+)
+def band(job: Job) -> None:
+    """What a rubber band carries, from its width, with the `poses` of `track.hanging`. See `track.band`."""
+    from .band import read
+
+    clip, poses, p = job.load("clip"), job.load("poses"), job.params
+    if p["touch"] is None:
+        raise Refused("touch_unknown", "say in which frame something first touches what hangs on the band")
+    if p["width_m"] is None or p["length_m"] is None:
+        raise Refused("band_unknown", "say how wide and how long the band is without a load, each with its sigma")
+    shutter = shutter_of(clip, poses.exposure_s, poses.readout_s)
+    film = Film(clip, job.load("masks"), job.load("camera"), shutter.readout_s, len(clip) - 1)
+    pull, notes = read(film, poses, job.load("assets"), p["touch"], p["width_m"], p["length_m"], p["stiffer"])
+    job.save("pull", pull)
+    job.note(**notes)
