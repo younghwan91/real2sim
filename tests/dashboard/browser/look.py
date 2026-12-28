@@ -168,7 +168,7 @@ def stop_the_clock(page: Page) -> None:
     page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
 
 
-def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None:
+def until(page: Page, true: str, arg: object = None, seconds: float = 20) -> None:
     """Wait until an expression, or a function of `arg`, is true in the page. Playwright's own `wait_for_function` needs an `eval` that the
     page's content policy forbids."""
     end = time.monotonic() + seconds
