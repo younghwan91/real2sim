@@ -79,7 +79,7 @@ def _join(draft: Draft, shapes: list[tuple[str, pieces.Shape]], foot: np.ndarray
 def _mirror(draft: Draft, middle, size, arm) -> Made:
     """A door mirror: painted in front, black below and at the back, where its glass sits; `arm` is where it is fixed to the door."""
     middle, size, arm = (np.asarray(x, float) for x in (middle, size, arm))
-    shell = pieces.swollen(middle, size, square=4.5)
+    shell = pieces.housing(middle, size)
     glass, front = _halves(shell, lambda x: x[:, 0] - middle[0] + 0.36 * size[0])
     low, high = _halves(front, lambda x: x[:, 2] - middle[2] + 0.36 * size[2])
     glass.vertices[:, 0] = glass.vertices[:, 0].min() + 0.004

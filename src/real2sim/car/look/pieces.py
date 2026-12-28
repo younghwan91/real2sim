@@ -31,6 +31,21 @@ def swollen(middle, size, square: float = 4.0, steps: int = 24) -> Shape:
     return Shape(np.asarray(middle, float) + round_ * np.asarray(size, float) / 2, ball.faces)
 
 
+def housing(middle, size, square: float = 4.5, behind: float = 0.3, droop: float = 0.35, steps: int = 24) -> Shape:
+    """The shell of a door mirror: a rounded box across the car whose rear is nearly flat, for the glass, and whose front is a dome. `middle`:
+    of the box at its widest, and of its length; `behind`: the share of its length that lies behind the widest place. `droop`: by how much
+    of the height its front end hangs lower."""
+    ball = mesh.sphere(1.0, 4 * steps * steps)
+    x = np.abs(ball.vertices)
+    across = (x[:, 1] ** square + x[:, 2] ** square) ** (1 / square)
+    dome, flat = np.hypot(across, x[:, 0]), (across**square + x[:, 0] ** square) ** (1 / square)
+    front = ball.vertices[:, 0] > 0
+    shell = ball.vertices / np.where(front, dome, flat)[:, None]
+    shell[:, 2] -= 2 * droop * np.maximum(shell[:, 0], 0) ** 2
+    shell[:, 0] = np.where(front, 1 - behind, behind) * shell[:, 0] + behind - 0.5
+    return Shape(np.asarray(middle, float) + shell * np.asarray(size, float) * [1, 0.5, 0.5], ball.faces)
+
+
 def tube(path: np.ndarray, width, sides: int = 10, up=(0.0, 0.0, 1.0)) -> Shape:
     """A closed tube along `path` (P, 3). `width`: its diameter, or (P, 2) across and along `up`."""
     path = np.asarray(path, float)
