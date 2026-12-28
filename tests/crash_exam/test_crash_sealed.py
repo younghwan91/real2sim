@@ -27,7 +27,10 @@ RECORD = {
     },
     "VEHICLE": [{"MAKED": "TOYOTA", "VEHTWT": 1212.0, "CRHDST": 777.0, "DPD1": 777.0, "AX1": 777.0}],
     "BARRIER": [{"BARRIGD": "RIGID", "BARSHPD": "LOAD CELL BARRIER"}],
-    "OCCUPANT": [{"HIC": 777.0}],
+    "OCCUPANT": [
+        {"OCCLOC": f"0{seat}", "OCCTYPD": "HYBRID III DUMMY", "DUMSIZD": size, "HIC": 777.0, "OCCCOM": "777"}
+        for seat, size in ((1, "50 PERCENTILE"), (2, "5 PERCENTILE"))
+    ],
     "INSTRUMENTATION": [
         {"CURNO": 1, "SENTYPD": "ACCELEROMETER", "SENLOCD": "ENGINE", "AXISD": "X", "PREMAX": 777.0, "INSCOM": "777"}
     ],
@@ -40,6 +43,7 @@ def test_the_record_tells_the_set_up_and_no_result(tmp_path: Path) -> None:
     assert (
         said["VEHICLE"]["VEHTWT"] == 1212.0 and said["BARRIER"]["BARRIGD"] == "RIGID" and said["TEST"]["CLSSPD"] == 39.8
     )
+    assert said["OCCUPANT 2"]["DUMSIZD"] == "5 PERCENTILE" and said["OCCUPANT 1"]["OCCLOC"] == "01"
     assert "777" not in json.dumps(said)
     (channel,) = sealed.channels(tmp_path / "record.json")
     assert channel.startswith("1 | ACCELEROMETER | ENGINE") and "777" not in channel
