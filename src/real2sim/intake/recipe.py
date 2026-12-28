@@ -50,9 +50,9 @@ def missing(recipe: Path) -> list[str]:
         needed = {"label": "what it is and what it is made of"}
         if thing.get("role") in ("dynamic", "static"):
             needed["kind"] = "box, sphere or cylinder"
-        if needed := ", ".join(f"{key} ({what})" for key, what in needed.items() if key not in thing):
-            wanting.setdefault(needed, []).append(str(thing.get("id")))
-    gaps = [f"{', '.join(ids)}: {needed}" for needed, ids in wanting.items()]
+        if lacks := ", ".join(f"{key} ({what})" for key, what in needed.items() if key not in thing):
+            wanting.setdefault(lacks, []).append(str(thing.get("id")))
+    gaps = [f"{', '.join(ids)}: {lacks}" for lacks, ids in wanting.items()]
     if not any("size_m" in thing for thing in raw["objects"]):
         gaps.append("size_m of at least one thing, in metres: nothing in a video tells how large it is")
     return gaps + [f"{name}: {words}" for name, words in raw["asks"].items() if name not in raw["facts"]]
@@ -60,8 +60,10 @@ def missing(recipe: Path) -> list[str]:
 
 def drafted(video: Path, recipes: Path) -> Path | None:
     """The draft that was made of this video, whatever its name."""
-    drafts = (recipe for recipe in sorted(recipes.glob("*.toml")) if is_draft(recipe))
-    return next((d for d in drafts if Path(read(d)["inputs"]["clip"]["path"]).resolve() == video.resolve()), None)
+    for recipe in sorted(recipes.glob("*.toml")):
+        if is_draft(recipe) and Path(read(recipe)["inputs"]["clip"]["path"]).resolve() == video.resolve():
+            return recipe
+    return None
 
 
 def _path(video: Path, folder: Path) -> str:
