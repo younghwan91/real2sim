@@ -19,7 +19,7 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, libraries, media, scenes, tries
+from . import Trouble, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -121,6 +121,22 @@ def scene_file(request: Request) -> Response:
     if name in media.FILES:
         return guard.file(scenes.film(runs(), scene_id, name))
     return guard.file(export.file(scenes.parts(runs(), scene_id), name))
+
+
+async def begin_quiz(request: Request) -> Response:
+    return answer(await asyncio.to_thread(quiz.begin, runs(), await _body(request)), 201)
+
+
+def quiz_picture(request: Request) -> Response:
+    path = quiz.picture(request.path_params["id"], request.path_params["number"])
+    kind = "image/jpeg" if path.suffix == ".jpg" else "video/mp4"
+    return Response(
+        path.read_bytes(), media_type=kind, headers={"cache-control": "no-store"}
+    )  # not a word more about it
+
+
+async def answer_quiz(request: Request) -> Response:
+    return answer(quiz.answered(request.path_params["id"], request.path_params["number"], await _body(request)))
 
 
 async def start_try(request: Request) -> Response:
@@ -233,6 +249,9 @@ API = [
     Route("/scenes", scene_list),
     Route("/scenes/{id}", scene),
     Route("/scenes/{id}/{name:path}", scene_file),
+    Route("/quiz", begin_quiz, methods=["POST"]),
+    Route("/quiz/{id}/{number:int}", quiz_picture),
+    Route("/quiz/{id}/{number:int}", answer_quiz, methods=["POST"]),
     Route("/tries", tries_of_scene),
     Route("/tries", start_try, methods=["POST"]),
     Route("/tries/sweep", start_sweep, methods=["POST"]),

@@ -79,6 +79,16 @@ def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> P
     return _kept(clip, frames, f"{shown[0]}-{shown[-1]}-{name}", make)
 
 
+def piece(clip: Clip, frames: Frames, first: int, last: int, real_above: bool) -> Path:
+    """These drawn pictures and the film's own at the same moments, above each other: as a film, or a single one as a still."""
+    order = _above if real_above else lambda real, drawn: _above(drawn, real)
+    name = f"{first}-{last}-{'real' if real_above else 'simulated'}-above"
+    if first == last:
+        return _kept(clip, frames, f"{name}.jpg", lambda path: _still(clip, frames, first, order, path))
+    make = functools.partial(_film, clip, frames, np.arange(first, last + 1), order, crf=CRF)
+    return _kept(clip, frames, f"{name}.mp4", make)
+
+
 def _small(size: tuple[int, int]) -> tuple[int, int]:
     """Of the two sides beside each other."""
     width = min(PREVIEW_WIDTH, size[0])
@@ -103,7 +113,7 @@ def _still(
 ) -> None:
     [(_, real, drawn)] = video.pairs(clip, frames, np.array([number]))
     picture = Image.fromarray(pair(real, drawn))
-    (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=92, subsampling=0)
+    (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=96, subsampling=0)
 
 
 def _kept(clip: Clip, frames: Frames, name: str, make: Callable[[Path], None]) -> Path:
