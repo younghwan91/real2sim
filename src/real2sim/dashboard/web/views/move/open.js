@@ -5,7 +5,7 @@ import { get } from "../../api.js";
 import { bring } from "../../stage/bring.js";
 import { Grab } from "../../stage/grab.js";
 import { Live } from "../../stage/live.js";
-import { withEngine } from "../../stage/model.js";
+import { NOTHING, withEngine } from "../../stage/model.js";
 import { Orbit } from "../../stage/orbit.js";
 import { Pace } from "../../stage/pace.js";
 import { Scene3D } from "../../stage/scene3d.js";
@@ -45,6 +45,8 @@ export async function begin(stage, grips, address, film, over) {
   if (over.aborted) return close();
   over.addEventListener("abort", close);
   await live.ready;
+  const before = sessionStorage.getItem(`move ${address}`);
+  if (before) await live.ask("resume", JSON.parse(before)).catch(() => live.ask("begin", NOTHING)); // it was kept by an older page
 
   away.value = lies.value = false;
   both.value = null;
@@ -71,6 +73,20 @@ export async function begin(stage, grips, address, film, over) {
   ends.push(effect(() => picture.follow(live.changes.value)));
   ends.push(effect(() => picture.point(grab.chosen.value, grab.pointed.value)));
   ends.push(grab.chosen.subscribe(beside)); // before one sees them: the next picture may take a while
+  // A thing that is no longer there is no longer chosen, and what somebody has changed outlives a reload of the page
+  const kept = `move ${address}`;
+  const keep = async () => {
+    const moment = await live.ask("keep");
+    if (moment) sessionStorage.setItem(kept, JSON.stringify(moment));
+    else sessionStorage.removeItem(kept);
+  };
+  ends.push(
+    effect(() => {
+      const { value: id } = grab.chosen;
+      if (live.changes.value && id && !grab.body(id)) grab.choose(null);
+      if (live.undoable.value + live.rested.value >= 0 && !grab.held.value) queueMicrotask(() => keep().catch(console.warn)); // after what is asked of the engine now
+    }),
+  );
   open.value = { live, picture, orbit, grab };
 
   const frame = (/** @type {number} */ at) => {
@@ -78,8 +94,10 @@ export async function begin(stage, grips, address, film, over) {
     const course = both.peek()?.[which.peek()];
     if (course) course.tick(at);
     else live.tick(at);
-    pace.turn(at, picture.stale);
-    draw();
+    if (!picture.busy()) {
+      pace.turn(at, picture.stale);
+      draw();
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

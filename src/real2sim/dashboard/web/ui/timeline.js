@@ -12,7 +12,7 @@ export const exactly = (t, fps) => t.toFixed(fps > 100 ? 3 : 2);
 
 /** One line of time with the moments that matter named below it; a press on a name goes there. `at` is a signal in seconds, so that the
  * line moves without drawing the page anew. Arrow keys go picture by picture. `onHold` says when the thumb is taken and let go; `note` stands
- * where the names would be when there are none.
+ * in the place of the names, which keep their room, so that nothing below goes up or down.
  * @param {{at: import("@preact/signals").ReadonlySignal<number>, seconds: number, fps: number, moments?: import("../api.js").Moment[],
  *   note?: string, onSeek: (t: number) => void, onHold?: (held: boolean) => void}} props */
 export function Timeline({ at, seconds, fps, moments = [], note, onSeek, onHold }) {
@@ -22,8 +22,10 @@ export function Timeline({ at, seconds, fps, moments = [], note, onSeek, onHold 
   return html`
     <div class="timeline">
       <${Rail} label=${t("ui.time")} steps=${steps} at=${step} says=${says} onMove=${(/** @type {number} */ to) => onSeek(to / fps)} onHold=${onHold} />
-      ${moments.length > 0 && html`<${Names} moments=${moments} step=${step} seconds=${seconds} fps=${fps} onSeek=${onSeek} />`}
-      ${!moments.length && note && html`<p class="timeline-note">${note}</p>`}
+      <div class=${note ? "timeline-below noted" : "timeline-below"}>
+        ${moments.length > 0 && html`<${Names} moments=${moments} step=${step} seconds=${seconds} fps=${fps} onSeek=${onSeek} />`}
+        ${note && html`<p>${note}</p>`}
+      </div>
     </div>
   `;
 }

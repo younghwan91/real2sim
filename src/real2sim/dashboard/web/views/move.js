@@ -72,8 +72,8 @@ export function Under({ scene }) {
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
   return html`
-    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments} note=${t("move.changed")}>
-      <${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />
+    <${Transport} player=${live} moments=${scene.moments} note=${live.touched.value ? t("move.changed") : ""}
+      undo=${html`<${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />`}>
       ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
       <div class="move-add"><${Menu} icon="plus" items=${things}>${t("move.add")}<//></div>
     <//>
@@ -128,6 +128,11 @@ export function Beside({ scene }) {
   const own = scene.things.map(({ id, label }) => ({ id, name: capital(say(label)), kind: `${surface[id]} ${say(label).split(" ").at(-1)}` }));
   const all = [...own, ...live.changes.value.added.map(({ id }) => ({ id, name: called(id), kind: id.split("_")[0] }))];
   const here = all.filter(({ id }) => !live.changes.value.things[id]?.gone);
+  /** @param {string} id */
+  const choose = (id) => {
+    grab.choose(id);
+    if (matchMedia("(width < 900px)").matches) scrollTo({ top: 0, behavior: "smooth" }); // on a phone the list is far below the stage
+  };
   const chosen = here.find(({ id }) => id === grab.chosen.value);
   // On a phone the numbers lie over what is below the stage, so only a press brings them, not a pull
   if (chosen && !both.value && (grab.asked.value || !matchMedia("(width < 900px)").matches)) {
@@ -136,7 +141,7 @@ export function Beside({ scene }) {
   if (both.value) return html`<${Panel} title=${t("move.twice")}><${Exact} scene=${scene} /><//>`;
   return html`
     <${Panel} title=${t("move.things")}>
-      <${Things} things=${here} onChoose=${(/** @type {string} */ id) => grab.choose(id)} />
+      <${Things} things=${here} onChoose=${choose} />
       <p class="move-note">${t("move.same")}</p>
       ${drift.value !== null && drift.value > TELLS_M && html`<p class="move-note">${t("lab.drift", { far: amount(drift.value, "m") })}</p>`}
       <${Exact} scene=${scene} />
