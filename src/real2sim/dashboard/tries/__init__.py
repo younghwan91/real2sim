@@ -1,10 +1,10 @@
-"""The same scene with changes: one, or many along a range. Lane dash-lab goes on here."""
+"""The same scene with changes, computed by the scene's own engine: one try, or many along a range."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from . import not_there_yet
+from .. import not_there_yet
 
 
 def start(body: dict[str, Any]) -> dict[str, Any]:
