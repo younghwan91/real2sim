@@ -39,6 +39,9 @@ FACT = re.compile(rf"\$({NAME})")  # in a param, also inside of a list or a tabl
 DRAFTED = "# Drafted by `r2s new`"  # begins a recipe that `intake` has written and somebody has to complete
 SHIELDED = {"params", "appearance", "camera", "assets"}  # never made from held-out data (docs/contract.md, rule 3)
 EXEMPT = {"plate.regain"}  # three colour gains, see rule 3
+CUTS = {
+    "crash.exam.cut"
+}  # copies of held-out films that end before what the exam asks; they alone are held out no longer, rule 3
 
 Outputs = dict[str, type[Artifact]]
 Ref = tuple[str, str]  # (step or source, its output); a source's output is named after its type
@@ -156,7 +159,8 @@ def _steps(raw: dict[str, Any], gives: dict[str, Outputs | None], problems: list
 
 def _held_out(steps: dict[str, Step], graph: dict[str, set[str]], sources: set[str]) -> list[tuple[str, str]]:
     """The steps that make what must not come from held-out data, and read it, directly or through others."""
-    reached, found = _reached(graph, sources), []
+    closed = {name: needs for name, needs in graph.items() if not opens(steps[name].module)}
+    reached, found = _reached(closed, sources), []
     for name in reached & set(steps):
         if made := shielded(steps[name].module):
             seen = " and ".join(sorted(graph[name] & reached))
@@ -183,6 +187,11 @@ def is_draft(path: Path) -> bool:
 def shielded(mod: Module) -> str:
     """What this module makes that must not come from held-out data, or "" when it may read such data."""
     return "" if mod.name in EXEMPT else ", ".join(sorted({kind.TYPE for kind in mod.outputs.values()} & SHIELDED))
+
+
+def opens(mod: Module) -> bool:
+    """Whether what a module makes of a held-out clip is held out no longer."""
+    return mod.name in CUTS
 
 
 # --- the file --------------------------------------------------------------------------------------

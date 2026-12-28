@@ -231,6 +231,15 @@ def surface(cells: np.ndarray) -> np.ndarray:
     return faces[np.sort(first[count == 1])]
 
 
+def across(nodes: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """(N, 3) unit vectors across a sheet of quadrilaterals (F, 4) at its nodes (N, 3), the mean of the faces around each by their area; 0
+    where there is none. A triangle repeats its last corner."""
+    a, b, c, d = np.moveaxis(np.asarray(nodes, float)[faces], 1, 0)
+    big = np.cross(c - a, d - b)
+    total = np.stack([np.bincount(faces.ravel(), np.repeat(x, 4), len(nodes)) for x in big.T], 1)
+    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-300)
+
+
 def turned(flat: np.ndarray, faces: np.ndarray) -> np.ndarray:
     """(G,) twice the area of every triangle of a cloth where it was cut, `flat` (M, 2): above 0 on the upper panel, and below
     0 on the lower one, which looks down and is laid out as seen from above."""
