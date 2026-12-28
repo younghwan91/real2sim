@@ -65,6 +65,8 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers. `r2s run --local` runs such a step on
   this computer, as long as it takes.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+  `R2S_SPEND_AT_MOST=0.5 uv run r2s run ...` cannot cost more than 0.50 USD: no step gets more time than what is left can pay for if everything it rents
+  runs until its limit. A step that would get less than 30 s is not started. The first build of an image and storage are not counted.
   When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
   same command goes on from them.
 - **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.

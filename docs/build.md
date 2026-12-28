@@ -31,6 +31,18 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 
 `.github/workflows/first.yml` tries this on every push to a release branch. The other recipes read results from the stage, which is not in the repository.
 
+**The pillow needs a graphics card for its three networks alone**, `masks`, `eye` and `points`; folds and pictures are only faster with one. With `--local` the other steps
+run on your computer, given Blender and SuperDex. `folds` is the exception, its solver lives in an image. Built for a processor, that image took 35 minutes on the four
+cores of a free runner for a drawn pillow of the film's size and length; another runner was half as fast. `folds.toml` has this one step and two inputs, `roll.rollout`
+and `shape.assets` among the artifacts of the run before. The next run of `pillow` finds the result in the store.
+
+```bash
+docker build --build-arg BACKEND=cpu -t zozo src/real2sim/engines/zozo
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R2S_CACHE=/cache -v "$HOME/.cache/real2sim:/cache" \
+    -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src:/opt/ppf zozo \
+    python -c "import sys; from real2sim.cli import main; sys.exit(main())" run folds.toml --local
+```
+
 ## Areas and modules
 
 One area of the code, one job. Areas meet only in the contract types and in the few public functions named below. † marks what is not in the
@@ -145,9 +157,9 @@ track, and a look put together by a script. It was not drawn again.
   `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps of `pillow-score.toml` that ask SuperDex
   again, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 10 of a graphics card for the folds
   and 4 of five for the pictures; the scores take more than an hour.
-- `engines.zozo.folds` has not run on a graphics card as a step. Its kernels for one are compiled in its image; without one it has pressed a small sewn pillow from end to end
-  (`.github/workflows/zozo.yml`). It cuts the bodies of the last film as the scripts before it did, and makes that film's cloth out of the solver's stored answer to 0.3 mm. The
-  filling that `softshape.build` makes today has 26,000 nodes where the film's had 14,000, and the solver has not pressed it yet.
+- `engines.zozo.folds` has not run on a graphics card as a step; its kernels for one are compiled in its image. Without one it has pressed a drawn pillow as large and as
+  fine as the film's from end to end, 24,701 nodes of cloth and 29,055 of filling, 109 mm deep, in one start. It cuts the bodies of the last film as the scripts before it
+  did, and makes that film's cloth out of the solver's stored answer to 0.3 mm.
 - `fall.predict` made the sealed runs below with an earlier adapter of SuperDex. With the one that is here it has run on a small drawn pillow only: with even steps its loop
   gives the adapter's own run back, to 0.01 mm (`tests/engines_superdex/test_superdex_fall.py`).
 - `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
@@ -359,9 +371,10 @@ sends real frames through the same picture path and gets them back unchanged.
   where it ends and assumes a length, `shapes.dress` ends it below the tape, and nothing ever touches it. Now: a driver is compared where it touches, with
   every body that it touches, at their first touch, and the drawn one may be neither inside of it nor away from it by more than 2 % of that body's length. In
   that run it is 0.02 mm from purple. What falls is compared all over, as before.
-- *Driver*, one constant motion. Before: the refit on frames 4–80 weighed each pose by what its one picture tells, which knows yaw and pitch of a thin stick
-  only together, and lay 9.4 and 9.8° off in two runs. Now it is a line through the poses, and how well it is known is read off their scatter: the same runs lie 0.11
-  and 0.20° off, 0.5 allowed. When three sigmas of the refit are more than the limit, the check is left out and the report says why.
+- *Driver*, one constant motion. Before: the refit on frames 4–80 weighed each pose by what its one picture tells of all six numbers, which knows yaw and pitch of a
+  thin stick only together, and lay 9.4 and 9.8° off in two runs. Now it is a line through the poses, each as well known as its picture tells the turn about the
+  driver's own fixed axis: the same runs lie 0.18 and 0.12° off, 0.5 allowed. When three sigmas of the refit are more than the limit, the check is left out and the
+  report says why. So it is on the drawn domino, whose stick arrives after nine frames: they tell the motion to 2° at the end of the clip.
 
 ### For a weight on a pillow
 

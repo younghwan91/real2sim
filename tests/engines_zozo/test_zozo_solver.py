@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 import zozo_small as small
 
-from real2sim.contract import Assets, Rollout, call
+from real2sim.cli import main
+from real2sim.contract import Assets, Rollout
 from real2sim.engines.zozo import Numbers, bodies, press, surface
-from real2sim.engines.zozo.modules import folds
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("frontend") is None, reason="runs where the solver is, see .github/workflows/zozo.yml"
@@ -84,12 +84,22 @@ def test_the_cover_is_as_stiff_as_was_meant(degrees: float, load: float) -> None
     assert load / stretch == pytest.approx(meant, rel=0.05 if degrees == 45 else 0.01)
 
 
-def test_a_weight_presses_a_small_pillow(scene: tuple[Assets, Rollout], tmp_path: Path) -> None:
+def test_a_weight_presses_a_small_pillow(
+    scene: tuple[Assets, Rollout], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a step of a recipe, `r2s run --local` inside of the image: so it runs on a computer without a graphics card."""
     assets, run = scene
-    given = {"assets": assets.save(tmp_path / "assets"), "rollout": run.save(tmp_path / "rollout")}
-    job = call(folds, given, tmp_path / "out")
-    made = Rollout.load(job.outputs["rollout"])
-    print(job.notes)
+    assets.save(tmp_path / "assets"), run.save(tmp_path / "rollout")
+    recipe = tmp_path / "folds.toml"
+    recipe.write_text(
+        '[inputs]\nrollout = "rollout"\nassets = "assets"\n\n[steps.folds]\nuse = "engines.zozo.folds"\n'
+        '\n[results]\nfolds = "folds"\n'
+    )
+    monkeypatch.setenv("R2S_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("R2S_STORE", str(tmp_path / "store"))
+    assert main(["run", str(recipe), "--local"]) == 0
+    [folder] = (tmp_path / "runs").glob("folds-*")
+    made = Rollout.load(folder / "artifacts" / "folds.rollout")
     before, after = (made.surface(assets, "cushion", t) for t in (0.0, small.END))
     foot = run.at("stone", small.END)[0]
     under = np.linalg.norm(after[:, :2] - foot[:2], axis=1) < 0.02
