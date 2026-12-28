@@ -85,11 +85,12 @@ def film(folder, wall_seen=1.0):
     raster_depth = 1 / (
         1.15 / depth[2::5, 2::5] - 0.08
     )  # a network's lengths: inverse depth off by a factor and an offset
-    first = np.any([m[0] for m in shown.values()], 0)[2::5, 2::5]
-    raster_depth[~first & (depth[2::5, 2::5] > depth[2::5, 2::5][first].max())] *= wall_seen
     h, w = raster_depth.shape
     x, y = np.meshgrid((np.arange(w) + 0.5) * SIZE[0] / w - 640, (np.arange(h) + 0.5) * SIZE[1] / h - 360)
-    xyz = np.stack([x / 1070, y / 1070, np.ones_like(x)], -1) * raster_depth[..., None]
+    way = np.stack([x / 1070, y / 1070, np.ones_like(x)], -1)
+    ahead = geom.transform(eye.T(), way * depth[2::5, 2::5, None])[..., 1]
+    raster_depth[ahead > WALL - 0.01] *= wall_seen
+    xyz = way * raster_depth[..., None]
     np.savez(folder / "points.npz", xyz=xyz.astype(np.float32), confidence=np.ones((h, w), np.float32))
     Camera(
         SIZE, eye.K, eye.T(), t, metric=True, scale_anchor="known_size", scale_sigma=0.02, points=folder / "points.npz"
