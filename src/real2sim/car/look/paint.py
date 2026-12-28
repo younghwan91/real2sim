@@ -20,12 +20,16 @@ import numpy as np
 from ...contract import Appearance, Camera, Impact, Light, Material, Refused, geom
 from ...contract.look import blur, lens
 from . import film
+from .skin import BELOW
 from .worn import Worn
 
 if TYPE_CHECKING:
     from ...render import Paint
 
 TEXEL = 0.0015  # m, of a sticker's picture
+SPRAY = 0.002  # m, of the picture of the car from below
+DIM = 0.35  # share of the usual light below which a place in a cavity does not tell its colour
+SMALL = 0.004  # m^2 that a material must show there to get a picture
 WHEELS = 1024  # texels along the picture of the four wheels
 PAPER = 0.85  # what white paper sends back
 FULL = 0.80  # share of the most that a channel can hold from which on it may have been more
@@ -89,13 +93,19 @@ class Studio:
         return floor_paint(self.worn, self.impact, self.camera, self.look, samples=self.samples)
 
     def trial(self, name: str, t: float) -> np.ndarray:
-        """The car with everything that one sees from outside in one trial material; what lies behind glass stays as it is."""
+        """The car with everything that the camera sees from outside in one trial material; what lies behind glass stays as it is."""
+        kept = ("support", "obstacle") if self.below else INSIDE
         its = {
-            key: m if m.clear or key.removeprefix("car/") in INSIDE else TRIALS[name]
+            key: m if m.clear or key.removeprefix("car/") in kept else TRIALS[name]
             for key, m in self.look.materials.items()
         }
         light = self.draw(replace(self.look, materials=its), t, self.floor)
         return light / TRIALS[name].base_color[0] if name == "chalk" else light
+
+    @property
+    def below(self) -> bool:
+        """Whether the camera looks up through a floor of glass."""
+        return self.camera.T()[2, 3] < 0
 
     def square(self, t: float) -> np.ndarray:
         """(H, W) the cosine of the angle at which the camera sees each place: how bright chalk is under a sun behind the camera."""
@@ -129,8 +139,8 @@ INSIDE = ("seat", "dash", "trim_light", "headliner", "paint_inner", "steel", "en
           "lamp_body", "lamp_rear", "brake", "support", "obstacle")  # fmt: skip
 
 
-def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
-    """Better materials for the look of the studio, their pictures in `folder`, and what is to be noted. `when`: the pictures that are
+def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
+    """What a camera beside the car tells: materials, their pictures in `folder`, and what is to be noted. `when`: the pictures that are
     compared with trial drawings."""
     groups, look = studio.worn.skin.groups, studio.look
     drawn = [{name: studio.trial(name, float(studio.times[n])) for name in TRIALS} | {"name": studio.names(float(studio.times[n])),
@@ -145,9 +155,7 @@ def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[s
         }
 
     held = _held(look)
-    its = of(
-        "paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE) & _even(d["chalk"]) & _even(d["metal"])
-    )
+    its = of("paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE))
     if len(its["film"]) < FEW:
         raise Refused("no_paint", "the film shows too little of the paint without a lamp in it")
     color, share, off = mixed(its["film"], its["chalk"], its["coat"], its["metal"])
@@ -171,6 +179,72 @@ def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[s
             f"car/{g}": replace(look.materials[f"car/{g}"], base_color_texture="wheels.png") for g in ("rim", "tyre")
         }
     return found, notes
+
+
+def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str, Material], dict[str, object]]:
+    """What a camera below the car tells: a picture for every material that one sees from there. All sheets are read as one map, as the camera
+    sees them, and the map is divided among the materials; where one hides another, the hidden one goes on as it is beside that place."""
+    skin, camera, p, look = studio.worn.skin, studio.camera, studio.look.camera, studio.look
+    height, width = (round(m / SPRAY) for m in (BELOW[3] - BELOW[2], BELOW[1] - BELOW[0]))
+    groups = [
+        g
+        for g in skin.groups
+        if not g.startswith("sticker_") and g not in ("rim", "tyre") and not look.materials[f"car/{g}"].clear
+    ]
+    shown = film.chart(skin, groups, (height, width), toward=(0.0, 0.0, -1.0))
+    on = shown.triangle >= 0
+    corners = skin.faces[shown.triangle[on]]
+    faces = (_normals(studio.places[0][corners]) * (camera.T()[:3, 3] - studio.places[0][corners[:, 0]])).sum(1) > 0
+    before = None if look.front is None else look.front[..., 3:].astype(np.float32)
+    light, count = np.zeros((height, width, 3), np.float32), np.zeros((height, width), np.float32)
+    for places, picture in zip(studio.places, studio.pictures, strict=True):
+        at, depth = camera.project(shown.places(places[skin.faces].astype(np.float64)))
+        free = faces & (depth > 0.1) & (at > 3).all(1) & (at < np.array(camera.size) - 3).all(1)
+        if before is not None:
+            free &= film.read(before, at)[:, 0] < 0.02
+        light[on] += np.where(free[:, None], film.read(picture, at), 0)
+        count[on] += free
+    known = count > 0
+    white = np.zeros_like(light)
+    white[on] = np.median(
+        [film.seen(shown, skin, studio.places[n], camera, studio.trial("chalk", float(studio.times[n]))) for n in when],
+        0,
+    )
+    lit = white.mean(-1) > DIM * np.median(white[known].mean(-1))
+    whole = _filled(light / np.maximum(count, 1)[..., None], known)
+    texel, pixel = SPRAY, float(np.median(depth) / camera.K[0, 0])
+    kernels = film.blur_of(studio.impact.speed.value * p.shutter_s / texel, p.psf_px * pixel / texel, pixel / texel)
+    share = _paper(
+        film.sharpened(whole, *kernels, most=1.15 * whole.max((0, 1))),
+        np.maximum(_filled(white, known), 0.05),
+        _held(look),
+    )
+    owner = np.full((height, width), -1)
+    owner[on] = skin.group[shown.triangle[on]]
+    found = {}
+    for group in groups:
+        its = known & lit & (owner == skin.groups.index(group))
+        if its.sum() * SPRAY**2 > SMALL:
+            _save(folder / f"below_{group}.png", np.clip(_filled(share, its), 0.001, PAPER))
+            found[f"car/{group}"] = replace(look.materials[f"car/{group}"], base_color_texture=f"below_{group}.png",
+                                            base_color=share[its].mean(0).tolist())  # fmt: skip
+    return found, {
+        "seen_from_below_m2": round(float(known.sum() * SPRAY**2), 2),
+        "painted": sorted(k.removeprefix("car/") for k in found),
+    }
+
+
+def _filled(picture: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """A picture (H, W, 3) that is known at some places: elsewhere the mean of what is known around, the nearer the more."""
+    if known.all() or min(known.shape) < 2:
+        return picture
+    weight = known.astype(np.float32)[..., None]
+    half = ((known.shape[1] + 1) // 2, (known.shape[0] + 1) // 2)
+    sums, weights = (cv2.resize(x, half, interpolation=cv2.INTER_AREA) for x in (picture * weight, weight))
+    coarse = _filled(sums / np.maximum(weights[..., None], 1e-6), weights > 1e-6) if weights.any() else sums
+    return np.where(
+        known[..., None], picture, cv2.resize(coarse, known.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    ).astype(np.float32)
 
 
 def mixed(shown: np.ndarray, chalk: np.ndarray, coat: np.ndarray, metal: np.ndarray) -> tuple[np.ndarray, float, float]:
@@ -270,12 +344,6 @@ def _held(look: Appearance) -> Callable[[np.ndarray], np.ndarray]:
     """What a light takes of the most that each channel of the camera can hold."""
     limit = np.asarray(look.camera.limit or [1.0, 1.0, 1.0], np.float32)
     return lambda light: look.camera.recorded(light.astype(np.float32)) / limit
-
-
-def _even(light: np.ndarray) -> np.ndarray:
-    """(H, W) bool: without the blobs that single stray rays leave in a drawing with few samples."""
-    grey = light.mean(-1)
-    return grey < 4 * np.median(grey[grey > 0.05])
 
 
 def _dull(shown: np.ndarray, coat: np.ndarray) -> np.ndarray:

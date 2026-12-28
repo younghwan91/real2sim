@@ -60,7 +60,7 @@ def paint(job: Job) -> None:
     import numpy as np
 
     from .materials import stock
-    from .paint import Studio, materials
+    from .paint import Studio, beside, underneath
     from .worn import Worn
 
     clip, camera, impact, car, skin, look = (job.load(name) for name in job.module.inputs)
@@ -78,6 +78,7 @@ def paint(job: Job) -> None:
     worn = Worn.rolling(skin, car, impact, impact.since(camera.t[before]))
     studio = Studio(worn, impact, camera, look, before, clip.read(0, before[-1] + 1)[before], job.params["samples"])
     picks = np.unique(np.linspace(0, len(before) - 1, job.params["compared"]).round().astype(int))
-    found, notes = materials(studio, textures, picks.tolist())
+    told = underneath if studio.below else beside
+    found, notes = told(studio, textures, picks.tolist())
     job.save("appearance", replace(look, materials=look.materials | found))
     job.note(pictures=len(before), **notes)

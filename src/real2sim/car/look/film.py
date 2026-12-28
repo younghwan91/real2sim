@@ -73,7 +73,7 @@ def chart(
 def seen(shown: Chart, skin: Skin, vertices: np.ndarray, camera: Camera, picture: np.ndarray) -> np.ndarray:
     """(P, C) what the picture (H, W, C) shows at the texels of a chart when the car is at `vertices`."""
     at, _ = camera.project(shown.places(vertices[skin.faces].astype(np.float64)))
-    return _read(picture, at)
+    return read(picture, at)
 
 
 def stickers(skin: Skin, group: str) -> list[np.ndarray]:
@@ -116,7 +116,7 @@ def laid_flat(
     out = []
     for places, picture in zip(vertices, pictures, strict=True):
         at, _ = camera.project(places[rows].astype(np.float64))
-        out.append(_read(picture, grid @ np.linalg.lstsq(own, at, rcond=None)[0]).reshape(*x.shape, -1))
+        out.append(read(picture, grid @ np.linalg.lstsq(own, at, rcond=None)[0]).reshape(*x.shape, -1))
     return np.stack(out)
 
 
@@ -166,7 +166,7 @@ def _powers(uv: np.ndarray, degree: tuple[int, int]) -> np.ndarray:
     return np.stack([uv[:, 0] ** i * uv[:, 1] ** j for i in range(degree[0] + 1) for j in range(degree[1] + 1)], 1)
 
 
-def _read(picture: np.ndarray, at: np.ndarray) -> np.ndarray:
+def read(picture: np.ndarray, at: np.ndarray) -> np.ndarray:
     """(P, C) of a picture (H, W, C) at pixels (P, 2)."""
     x, y = (np.ascontiguousarray(at[:, k] - 0.5, np.float32).reshape(1, -1) for k in (0, 1))
     wide = 30000  # OpenCV takes no longer rows
