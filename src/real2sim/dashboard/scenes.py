@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -49,10 +49,11 @@ def listed(runs: Path) -> list[Record]:
     return list(_cards(runs, jobs.running(runs)))
 
 
-def described(runs: Path, scene_id: str) -> Record:
-    """Everything the page says about a scene."""
+def described(runs: Path, scene_id: str, today: Record | None = None) -> Record:
+    """Everything the page says about a scene. `today`: what `tries.own` has of it, whose numbers count then."""
     folder = _open(runs, scene_id)
-    return _ready(folder) | _said(folder, *_stamps(folder))
+    said = _ready(folder) | _said(folder, *_stamps(folder))
+    return said | {"facts": about.of_today(said["facts"], today)} if today else said
 
 
 def parts(runs: Path, scene_id: str) -> dict[str, Path]:
@@ -77,13 +78,13 @@ def on_its_way(runs: Path, job: str) -> Record:
     }
 
 
-def prepare(runs: Path, made: set[str], over: threading.Event) -> None:
-    """Make the films of the scenes that people know and what is drawn of them, so that nobody waits for one; first what the list shows. `made`
-    are the scenes for which that is done, or did not work; `over` says that the server ends."""
+def prepare(runs: Path, made: set[str], over: threading.Event, compute: Callable[[Path, str], object]) -> None:
+    """Make the films of the scenes that people know, `compute` them as the engine of today does, and make what is drawn of them, so that nobody
+    waits for it; first what the list shows. `made` are the scenes for which that is done, or did not work; `over`: the server ends."""
     new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
     films = ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4")
     works = [(name, functools.partial(film, name=name)) for name in films]
-    works += [("3D", lambda runs, scene_id: export.prepare(parts(runs, scene_id)))]
+    works += [("numbers", compute), ("3D", lambda runs, scene_id: export.prepare(parts(runs, scene_id)))]
     for what, make in works:
         for scene_id in new:
             if over.is_set():

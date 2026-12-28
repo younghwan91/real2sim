@@ -141,6 +141,14 @@ def _facts(
     ]
 
 
+def of_today(facts: list[Record], today: Mapping[str, Any]) -> list[Record]:
+    """The same facts, of the scene as the engine of today computes it. Try out compares every try with that run, and two views that are asked the
+    same question give one answer."""
+    now = {fact["id"]: fact["value"] for fact in today["facts"]}
+    now |= {name: (today["far"] or {}).get(name) for name in ("way", "rest")}
+    return [fact if now.get(fact["id"]) is None else fact | {"value": now[fact["id"]]} for fact in facts]
+
+
 def _fact(name: str, say: names.Say, value: float | None, unit: str, by: names.Say) -> Record:
     return {"id": name, "say": say, "value": value, "real": None, "unit": unit, "measured_by": by}
 

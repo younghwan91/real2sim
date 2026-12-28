@@ -89,7 +89,7 @@ def test_the_films_of_known_scenes_are_there_before_somebody_asks(
         picture.write_bytes(b"")
     known = made_up_run.make(runs.parent, truth_domino, "offline-20261228T010000.000Z")
     made: set[str] = set()
-    scenes.prepare(runs, made, threading.Event())
+    scenes.prepare(runs, made, threading.Event(), lambda *_: None)
     assert made == {known.name, broken.name}, "one that breaks is not tried again and again, and holds up no other"
     monkeypatch.setattr("real2sim.dashboard.media.encode", lambda *_: pytest.fail("the film was there"))
     assert scenes.film(runs, known.name, "both.mp4").stat().st_size > 0
@@ -102,12 +102,12 @@ def test_whoever_ends_it_waits_for_no_more_than_one_film(
         made_up_run.make(runs.parent, truth_domino, f"{name}-20261228T010000.000Z")
     over, films = threading.Event(), []
 
-    def film(*asked: object) -> None:
+    def film(*asked: object, **_: object) -> None:
         films.append(asked)
         over.set()
 
     monkeypatch.setattr(scenes, "film", film)
-    scenes.prepare(runs, set(), over)
+    scenes.prepare(runs, set(), over, lambda *_: None)
     assert len(films) == 1
 
 

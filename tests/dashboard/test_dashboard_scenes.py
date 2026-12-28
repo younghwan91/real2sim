@@ -15,7 +15,7 @@ from made_up_run import SCENE
 from starlette.testclient import TestClient
 
 from real2sim.contract import Frames
-from real2sim.dashboard import drafts, jobs, scenes
+from real2sim.dashboard import Trouble, drafts, jobs, scenes, tries
 from real2sim.synth.truth import Truth
 
 BLOCKS = ["purple", "blue", "green", "pink", "red", "yellow"]
@@ -238,6 +238,26 @@ def test_what_somebody_stopped_or_forgot_did_not_fail(
 # --- what a scene says -----------------------------------------------------------------------------
 
 
+def test_compare_says_the_same_numbers_as_try_out(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One said 2.44 mm and the other 2.64 of the same scene: the engine had changed after its film was drawn."""
+    before = page.get(f"/api/scenes/{SCENE}").json()
+    shown = {fact["id"]: fact for fact in before["facts"]}
+    today = {"facts": [shown["fall"] | {"value": 5}], "far": {"way": 0.00264, "rest": None}}
+    monkeypatch.setattr(tries, "own", lambda *_: today)
+    after = page.get(f"/api/scenes/{SCENE}").json()
+    now = {fact["id"]: fact["value"] for fact in after["facts"]}
+    assert (now["fall"], now["way"], now["rest"]) == (5, 0.00264, shown["rest"]["value"])
+    assert after["moments"] == before["moments"], "the line of time is that of the film one sees"
+
+    def cannot(*_: object) -> None:
+        raise Trouble(409, "not_repeatable", "", "")
+
+    monkeypatch.setattr(tries, "own", cannot)
+    assert page.get(f"/api/scenes/{SCENE}").json() == before
+
+
 def test_the_things_have_names_and_weights(page: TestClient) -> None:
     things = {thing["id"]: thing for thing in page.get(f"/api/scenes/{SCENE}").json()["things"]}
     assert list(things) == [*BLOCKS, "stick"]
@@ -331,7 +351,7 @@ def test_a_distance_stands_beside_something_one_can_see(
     [ball] = {
         json.dumps(fact["yardstick"])
         for fact in page.get(f"/api/scenes/{other}").json()["facts"]
-        if fact["unit"] == "m"
+        if fact["id"] in ("way", "rest", "overlap")
     }
     assert json.loads(ball)["say"]["en"] in ("the rubber ball's width", "the wooden box's thickness")
 
