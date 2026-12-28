@@ -1593,6 +1593,7 @@ class Material:
     clear: list[float] = _later(default_factory=list)
     glow: list[float] = _later(default_factory=list)  # RGB, linear, light of its own, as `Light.radiance`. []: none
     worn: str = _later(default="")  # the name of the material that shows where this one is broken off a bent sheet
+    inner: str = _later(default="")  # and of the one on the back of the sheet, where its triangles are seen clockwise
 
 
 @dataclass
