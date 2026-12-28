@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 import { upload } from "../../api.js";
 import { say, t } from "../../state.js";
 import { toast } from "../../ui/parts.js";
-import { Motion, Painter } from "./painter.js";
+import { motionOf, Painter } from "./painter.js";
 import { alone, other, range, shown } from "./runs.js";
 import { called, calledVideo, player, worldOf } from "./stage.js";
 import { named } from "./values.js";
@@ -54,7 +54,7 @@ async function draw(scene, id, over) {
   const [width, height] = [SIDE, 2 * Math.round((SIDE * film.size[1]) / film.size[0] / 2)];
   const left = other.peek();
   const painter = await Painter.open(worldOf(scene.id, id), [width, height], over);
-  const [run, beside] = await Promise.all([id, left].map((one) => one && Motion.of(`api/tries/${one}/motion.bin`, over)));
+  const [run, beside] = await Promise.all([id, left].map((one) => one && motionOf(`api/tries/${one}/motion.bin`, over)));
   const video = Object.assign(document.createElement("video"), { muted: true, preload: "auto", src: film.both }); // the real side is its upper half
   const canvas = Object.assign(document.createElement("canvas"), { width: 2 * width, height: height + FOOT.height });
   const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d", { alpha: false }));
@@ -69,7 +69,7 @@ async function draw(scene, id, over) {
         await seek(video, (k + 0.5) / film.plays, over);
         g.drawImage(video, 0, 0, ...film.size, 0, 0, width, height);
       }
-      g.drawImage(painter.draw(/** @type {Motion} */ (run), at), width, 0);
+      g.drawImage(painter.draw(/** @type {import("./motion.js").Motion} */ (run), at), width, 0);
       pictures.push(await new Promise((done) => canvas.toBlob((made) => done(/** @type {Blob} */ (made)), "image/jpeg", QUALITY)));
       over.throwIfAborted();
       const done = (k + 1) / film.frames;

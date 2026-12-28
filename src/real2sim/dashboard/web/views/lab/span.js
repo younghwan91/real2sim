@@ -1,4 +1,5 @@
-// The two ends of a range on one line, and on it the place where the scene's own number lies.
+// The two ends of a range on one line, and on it the place where the scene's own number lies. Typed in, the ends can be upside down for a
+// moment, when somebody changes both; whoever uses the range has to say so.
 
 import { html } from "htm/preact";
 import { say, t } from "../../state.js";
@@ -35,16 +36,16 @@ export function Span({ knob, low, high, onChange }) {
     { which: 1, word: t("lab.to"), value: high },
   ]);
   const fields = [
-    { label: t("lab.from"), value: low, low: knob.least, high, give: (/** @type {number} */ value) => onChange(value, high) },
-    { label: t("lab.to"), value: high, low, high: knob.most, give: (/** @type {number} */ value) => onChange(low, value) },
+    { label: t("lab.from"), value: low, give: (/** @type {number} */ value) => onChange(value, high) },
+    { label: t("lab.to"), value: high, give: (/** @type {number} */ value) => onChange(low, value) },
   ];
   return html`
     <div class="lab-span" role="group" aria-label=${t("lab.range")}>
       <div class="lab-span-top">
         <span>${t("lab.range")} <small>${exact(knob.kind)}</small></span>
         <span class="lab-span-fields">
-          ${fields.map(({ label, value, low, high, give }) => html`
-            <${NumberField} key=${label} label=${label} value=${value / its.factor} low=${low / its.factor} high=${high / its.factor} unit=${its.unit}
+          ${fields.map(({ label, value, give }) => html`
+            <${NumberField} key=${label} label=${label} value=${value / its.factor} low=${knob.least / its.factor} high=${knob.most / its.factor} unit=${its.unit}
               by=${(value || most / 10) / its.factor / 20} onChange=${(/** @type {number} */ shown) => give(shown * its.factor)} />
           `)}
         </span>

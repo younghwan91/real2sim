@@ -11,12 +11,14 @@ import { t } from "../../state.js";
 
 const STEP_PX = 4;
 const FAST = 5;
+const BEGINS_PX = 8; // of the film: who pulls less far has pressed
 
 /** `lit` things stand out, `chosen` ones carry the accent, those `aside` are only outlined. While there is a `drawing` the pointer draws it anew, and the
  * arrow keys move it: alone the whole, with Shift its second corner or end.
+ * `mayBegin`: a mouse that is pulled across the picture begins a box; a finger that does so scrolls.
  * @param {{src: string, size: Point, says: string, marks?: Mark[], chosen?: string[], onPress?: (id: string) => void, wall?: Point[] | null,
- *   drawing?: Drawing | null, onDraw?: (drawing: Drawing) => void, onDone?: () => void}} props */
-export function Picture({ src, size, says, marks = [], chosen = [], onPress, wall, drawing, onDraw, onDone }) {
+ *   drawing?: Drawing | null, mayBegin?: boolean, onDraw?: (drawing: Drawing) => void, onDone?: () => void}} props */
+export function Picture({ src, size, says, marks = [], chosen = [], onPress, wall, drawing, mayBegin = false, onDraw, onDone }) {
   const board = useRef(/** @type {any} */ (null));
   const from = useRef(/** @type {Point | null} */ (null));
   const [width, height] = size;
@@ -27,19 +29,29 @@ export function Picture({ src, size, says, marks = [], chosen = [], onPress, wal
     const { left, top, width: wide, height: high } = board.current.getBoundingClientRect();
     return [inside(((clientX - left) / wide) * width, width), inside(((clientY - top) / high) * height, height)];
   };
-  /** @param {Point} to */
-  const draw = (to) => drawing && from.current && onDraw?.({ ...drawing, ...(drawing.kind === "box" ? corners(from.current, to) : { from: from.current, to }) });
-  const pen = drawing && {
+  /** @param {any} event */
+  const draw = (event) => {
+    if (!event.buttons) from.current = null; // let go outside of the window
+    if (!from.current) return;
+    const to = at(event);
+    if (drawing) return onDraw?.({ ...drawing, ...(drawing.kind === "box" ? corners(from.current, to) : { from: from.current, to }) });
+    if (Math.hypot(to[0] - from.current[0], to[1] - from.current[1]) < BEGINS_PX) return;
+    board.current.setPointerCapture(event.pointerId); // not before: a press on a thing would never reach it
+    onDraw?.({ kind: "box", ...corners(from.current, to) });
+  };
+  const pen = (drawing || mayBegin) && {
     onPointerDown: (/** @type {any} */ event) => {
+      if (!drawing && event.pointerType !== "mouse") return;
       event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if (drawing) board.current.setPointerCapture(event.pointerId);
       from.current = at(event);
       board.current.focus();
     },
-    onPointerMove: (/** @type {any} */ event) => draw(at(event)),
+    onPointerMove: draw,
     onPointerUp: () => (from.current = null),
     onPointerCancel: () => (from.current = null),
     onKeyDown: (/** @type {KeyboardEvent} */ event) => {
+      if (!drawing) return;
       if (event.key === "Enter") return onDone?.();
       const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
       if (!way) return;
