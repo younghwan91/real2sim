@@ -150,6 +150,27 @@ def test_a_finger_on_the_lower_picture(phone: Page, scene: str) -> None:
     step(phone, 2)
 
 
+def test_a_finger_that_comes_as_soon_as_one_can_answer(phone: Page, scene: str) -> None:
+    """The stage knows its size by then."""
+    phone.goto(f"/scene/{scene}/compare?t=0.5")
+    phone.locator(FILM_IS_THERE).wait_for()
+    phone.evaluate(
+        """(ready) => {
+        const look = new MutationObserver(() => {
+          const canvas = document.querySelector("dialog canvas");
+          if (!canvas || !document.querySelector(ready)) return;
+          look.disconnect();
+          const box = canvas.getBoundingClientRect(), at = {clientX: box.x + box.width / 2, clientY: box.y + 0.75 * box.height};
+          canvas.setPointerCapture = canvas.parentElement.setPointerCapture = () => {};  // which only a real finger has
+          for (const name of ["pointerdown", "pointerup"]) canvas.dispatchEvent(new PointerEvent(name, {...at, bubbles: true, pointerType: "touch"}));
+        });
+        look.observe(document.body, {subtree: true, childList: true, attributes: true}); }""",
+        READY,
+    )
+    phone.get_by_role("button", name="Take a guess").click()
+    step(phone, 2)
+
+
 def test_back_ends_the_round_and_stays_in_the_scene(page: Page, scene: str) -> None:
     begun(page, scene)
     page.go_back()

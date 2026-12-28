@@ -171,8 +171,8 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
             "kind": "soft" if soft else "rigid",
             "state": "ready",
             "made": record["started"],
-            "preview": f"/api/scenes/{folder.name}/preview.mp4",
-            "still": f"/api/scenes/{folder.name}/preview.jpg",
+            "preview": f"api/scenes/{folder.name}/preview.mp4",
+            "still": f"api/scenes/{folder.name}/preview.jpg",
             "can": ["compare", "lab"]
             if soft
             else ["compare", "move", "lab"],  # the browser moves nothing that bends yet

@@ -23,7 +23,7 @@ def test_an_answer_is_there_however_late_that_about_its_scene_comes(page: Page, 
     page.locator(".lab-span").wait_for()
     _try_it(page)
     about = "**/api/tries?scene=*"
-    ask = "async (scene) => (await (await fetch(`/api/tries?scene=${scene}`)).json()).original.id"
+    ask = "async (scene) => (await (await fetch(`api/tries?scene=${scene}`)).json()).original.id"
     original = page.evaluate(ask, scene)
     for address, answer, says in (
         (page.url, "**/api/tries/sweep/*", ".lab-verdict b"),

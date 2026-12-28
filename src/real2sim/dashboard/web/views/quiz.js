@@ -11,7 +11,7 @@ import { t } from "../state.js";
 import { Button, Dialog, Lost, said, Waiting } from "../ui/parts.js";
 
 /** @typedef {"first" | "second"} Half of the picture: the upper or the lower one, which the stage may show beside each other */
-/** @typedef {{kind: "still" | "piece", fps: number, frames: number}} Pair */
+/** @typedef {{kind: "still" | "piece", fps: number, plays: number, frames: number}} Pair */
 /** @typedef {{said: Half, real: Half, t: number}} Answer */
 
 const HALVES = /** @type {const} */ (["first", "second"]);
@@ -151,7 +151,7 @@ const score = (answers) => t("quiz.score", { n: answers.filter(right).length });
 /** @param {Answer} truth @returns {[import("../stage/both.js").Side, import("../stage/both.js").Side]} */
 const names = (truth) => (truth.real === "first" ? ["real", "simulated"] : ["simulated", "real"]);
 /** @param {Pair} pair @param {string} address @param {[number, number]} size @returns {import("../stage/both.js").Pictures} */
-const shown = ({ kind, fps, frames }, address, size) => ({ [kind === "still" ? "first" : "both"]: address, fps, frames, size });
+const shown = ({ kind, ...film }, address, size) => ({ [kind === "still" ? "first" : "both"]: address, ...film, size });
 
 /** The two answers in words. @param {{below: boolean, ready: boolean, onChoose: (side: 0 | 1) => void}} props `below`: the pictures lie below each other */
 const Choice = ({ below, ready, onChoose }) => html`

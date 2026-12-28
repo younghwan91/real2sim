@@ -56,19 +56,20 @@ def ended(folder: Path) -> Iterator[TextIO]:
     """Nobody looks, and nobody begins to as long as this lasts."""
     with open(folder / LOCK, "a+") as lock:
         while not _took(lock):
-            process, _ = _said(lock)
-            if process is not None:
+            look, _ = _said(lock)
+            if look is not None:
                 with contextlib.suppress(ProcessLookupError):
-                    os.kill(process, signal.SIGKILL)
+                    os.killpg(look, signal.SIGKILL)  # and the ffmpeg that it may have started
             time.sleep(0.02)
         yield lock
 
 
 def start(folder: Path, lock: int) -> int:
-    """The process takes the open file with the lock along. Its number."""
+    """The process takes the open file with the lock along, and leads a session of its own: Ctrl-C on the server is not meant for it. Its number."""
     command = [sys.executable, "-m", "real2sim.dashboard.drafts.look", str(folder)]
     with open(folder / "look.log", "ab") as log:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[lock])
+        its = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log, "pass_fds": [lock], "start_new_session": True}
+        process = subprocess.Popen(command, **its)
     threading.Thread(target=process.wait, daemon=True).start()  # so that it does not stay behind as a zombie
     return process.pid
 
