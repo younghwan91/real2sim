@@ -119,9 +119,12 @@ def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None
     course, inputs, params = ready
     with pytest.raises(Refused, match="other_settings"):
         call(unseal, inputs, tmp_path / "b", params | {"course": "B"})
-    replace(course, settings=course.settings | {"step_us": 0.25}).save(tmp_path / "course")
-    with pytest.raises(Refused, match="other_settings"):
-        call(unseal, inputs | {"course": tmp_path / "course"}, tmp_path / "c", params)
+    softer = replace(crash.impact, change={"yield:steel": 0.9}).plain()
+    others = {"finer": {"settings": course.settings | {"step_us": 0.25}}, "softer": {"told": softer}}
+    for name, other in others.items():
+        replace(course, **other).save(tmp_path / name)
+        with pytest.raises(Refused, match="other_settings"):
+            call(unseal, inputs | {"course": tmp_path / name}, tmp_path / "c", params)
     with pytest.raises(Refused, match="saw_too_much"):
         call(unseal, inputs | {"camera": crash.inputs["camera"]}, tmp_path / "d", params)
     with pytest.raises(Refused, match="no_crush"):
