@@ -164,7 +164,9 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
         "course": want["course"],
         "remark": want["remark"],
         "engine": course.engine,
+        "origin": course.origin,
         "settings": course.settings,
+        "told": verdict.told_to(course),
     }
     if test == "6059":
         verdict.once(earlier, this)
@@ -234,7 +236,7 @@ def steel(job: Job) -> None:
     from dataclasses import replace
 
     from ...evaluate import gates
-    from . import places
+    from . import places, verdict
     from . import steel as work
     from .rules import Rules, fit
 
@@ -251,11 +253,16 @@ def steel(job: Job) -> None:
     alike = lambda course: (course.engine, {name: x for name, x in course.settings.items() if name != "change"})
     if any(alike(its) != alike(courses[0]) for its in courses):
         raise Refused("other_settings", "the three courses differ in more than their steel")
+    change, factors = rule["number"]["change"], rule["number"]["courses"]
+    for course, factor in zip(courses, factors):
+        had = verdict.told_to(course).get("change")
+        if had != {change: factor} and (had != {} or factor != 1.0):
+            raise Refused("other_steel", f"the engine was told {had}, and not {change} = {factor}")
     seen = [places.follow(car, course, impact, camera, tracks, impact.touch_s.value) for course in courses]
-    found = work.find(seen, rule["number"]["courses"], Rules.read(file), rule["grows_least"], rule["smooth_most"])
+    found = work.find(seen, factors, Rules.read(file), rule["grows_least"], rule["smooth_most"])
     metrics = {"factor": found.factor} | {f"foretold/film/{name}": x for name, x in found.foretold.items()}
-    metrics |= {f"tried/{factor}": x for factor, x in zip(rule["number"]["courses"], found.tried)}
-    said = f"course B: {rule['number']['change']} = {found.factor}. One course at this factor, whatever it scores, and no second round"
+    metrics |= {f"tried/{factor}": x for factor, x in zip(factors, found.tried)}
+    said = f"course B: {change} = {found.factor}. One course at this factor, whatever it scores, and no second round"
     job.save(
         "report", Report(metrics, notes=[said, f"read: {', '.join(rule['reads'])}, and nothing else that was measured"])
     )
