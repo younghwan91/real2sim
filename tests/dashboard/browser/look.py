@@ -36,6 +36,7 @@ new PerformanceObserver((list) => { for (const e of list.getEntries()) counted.l
 """
 MOST_SCREENS = 4  # of a long page are read
 MOST_STOPS = 80
+NEAR_PX = 6
 SOMETHING_LIES_OVER = """[...document.querySelectorAll("body *")].some((one) => one.matches("dialog:modal, :popover-open") ||
   (getComputedStyle(one).position === "fixed" && one.checkVisibility()))"""
 WITHOUT_WORDS = """() => {
@@ -94,14 +95,14 @@ def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None
         page.wait_for_timeout(40)
 
 
-def problems(page: Page, language: str, picture: Path) -> list[str]:
+def problems(page: Page, language: str, picture: Path, contrast: bool = True) -> list[str]:
     """Everything that is wrong with the page as it stands now, and its picture in the file `picture`: all of it, or the window when
-    something lies over the page."""
+    something lies over the page. Without `contrast` it takes half the time."""
     phone = page.viewport_size["width"] < PHONE
     found = page.evaluate(f"({PROBE}).problems({json.dumps({'language': language, 'phone': phone})})")
     covered = page.evaluate(SOMETHING_LIES_OVER)
     page.screenshot(path=picture, full_page=not covered, animations="disabled")
-    return found + _unnamed(page) + _unreadable(page, screens=1 if covered else MOST_SCREENS)
+    return found + _unnamed(page) + (_unreadable(page, screens=1 if covered else MOST_SCREENS) if contrast else [])
 
 
 def stops(page: Page) -> list[dict[str, Any]]:
@@ -111,8 +112,28 @@ def stops(page: Page) -> list[dict[str, Any]]:
         page.keyboard.press("Tab")
         if not (stop := page.evaluate(f"({PROBE}).focus()")) or (found and stop == found[0]):
             break
+        stop["ring"] = stop["ring"] or _looks_other_without_focus(page, stop["box"])
         found.append(stop)
     return found
+
+
+def _looks_other_without_focus(page: Page, box: dict[str, float]) -> bool:
+    """For a ring that no style of an element tells of, such as one on the thumb of the browser's own slider."""
+    window = page.viewport_size
+    left, top = max(0, box["x"] - NEAR_PX), max(0, box["y"] - NEAR_PX)
+    clip = {
+        "x": left,
+        "y": top,
+        "width": min(window["width"], box["x"] + box["width"] + NEAR_PX) - left,
+        "height": min(window["height"], box["y"] + box["height"] + NEAR_PX) - top,
+    }
+    if min(clip["width"], clip["height"]) <= 0:
+        return False
+    focused = page.screenshot(clip=clip, animations="disabled")
+    page.evaluate("() => { window.left = document.activeElement; left.blur(); }")
+    without = page.screenshot(clip=clip, animations="disabled")
+    page.evaluate("() => left.focus()")
+    return focused != without
 
 
 def _unnamed(page: Page) -> list[str]:

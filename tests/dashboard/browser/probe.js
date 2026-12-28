@@ -90,7 +90,7 @@
     const near = [one, one.firstElementChild, one.nextElementSibling, one.parentElement, one.closest("label"), one.parentElement?.querySelector(".rail-thumb")];
     const ring = near.some((its) => its && getComputedStyle(its).outlineStyle !== "none" && Number.parseFloat(getComputedStyle(its).outlineWidth) >= 2);
     const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1;
-    return { of: called(one), ring, inside: inside || box.height > innerHeight };
+    return { of: called(one), ring, inside: inside || box.height > innerHeight, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
   }
 
   return { problems, texts, focus };

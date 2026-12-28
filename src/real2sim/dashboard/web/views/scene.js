@@ -26,7 +26,7 @@ export function Scene({ id, tab }) {
   useEffect(() => {
     TABS.find((one) => one.tab === tab)?.load().then((module) => setView({ tab, module }));
   }, [tab]);
-  if (!scene) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("scene.reading")} />`;
+  if (!scene) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("common.loading")} />`;
   const [width, height] = scene.film.size;
   const { Stage, Under, Beside } = view?.tab === tab ? view.module : EMPTY;
   return html`

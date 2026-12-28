@@ -55,7 +55,7 @@ function Gallery() {
   return html`
     <header class="top">
       <h1>${both("Parts", "부품")}</h1>
-      <div class="acts">
+      <div class="top-choices">
         <${Button} kind="quiet" lang=${both("ko", "en")} onPress=${() => (language.value = /** @type {any} */ (both("ko", "en")))}>${both("한국어", "English")}<//>
         <${Button} kind="quiet" icon="moon" label=${both("Dark", "어둡게")} onPress=${() => (theme.value = theme.value === "dark" ? "light" : "dark")} />
       </div>
@@ -89,14 +89,14 @@ function Gallery() {
           { value: "friction", say: both("How slippery", "미끄러움") }, { value: "mass", say: both("Weight", "무게") }, { value: "gap", say: both("Gap", "간격") }, { value: "speed", say: both("Speed of the stick", "막대 빠르기") },
         ]} />
         <${Chips} many label=${both("Show", "보여 줄 것")} value=${parts} onChange=${setParts} options=${[
-          { value: "real", say: both("The film", "영상") }, { value: "before", say: both("Before", "바꾸기 전") },
+          { value: "real", say: both("The video", "영상") }, { value: "before", say: both("Before", "바꾸기 전") },
         ]} />
       </section>
       <section class="gallery-narrow">
         <h2>${both("Numbers and words", "숫자와 말")}</h2>
         <${Slider} label=${both("Weight", "무게")} value=${mass} was=${0.02} low=${0.002} high=${0.2} log unit="kg" onInput=${setMass} />
         <${Slider} label=${both("How slippery", "미끄러움")} exact=${both("friction \u03bc", "마찰계수 \u03bc")} word=${friction < 0.2 ? both("slippery", "잘 미끄러짐") : both("medium", "보통")}
-          value=${friction} was=${0.18} low=${0.02} high=${1} step=${0.01} source=${both("Fitted to the film, \u00b1 0.02", "영상에 맞춘 값, \u00b1 0.02")} onInput=${setFriction} />
+          value=${friction} was=${0.18} low=${0.02} high=${1} step=${0.01} source=${both("Fitted to the video, \u00b1 0.02", "영상에 맞춘 값, \u00b1 0.02")} onInput=${setFriction} />
         <p>${amount(0.0425, "m")}, ${amount(1.25, "s")}, ${amount(3.2, "px")}</p>
         <${TextField} label=${both("What is this?", "무엇인가요?")} value=${name} placeholder=${both("such as: rubber ball", "예: 고무공")} most=${40} onChange=${setName}
           suggest=${[both("wooden block", "나무 블록"), both("rubber ball", "고무공")]} />
@@ -135,7 +135,7 @@ function Gallery() {
         <h2>${both("Sentences that stand out", "눈에 띄어야 하는 말")}</h2>
         <${Note}>${both("The pictures are from Physics-IQ, CC BY 4.0.", "영상 출처는 Physics-IQ, CC BY 4.0입니다.")}<//>
         <${Note} kind="warn">${both("The camera moves a little. The first second is still.", "카메라가 조금 흔들립니다. 처음 1초는 괜찮습니다.")}<//>
-        <${Note} kind="bad">${both("The film is longer than 30 s.", "영상이 30초보다 깁니다.")}<//>
+        <${Note} kind="bad">${both("The video is longer than 30 s.", "영상이 30초보다 깁니다.")}<//>
       </section>
       <section>
         <h2>${both("Nothing, waiting, lost", "없음, 기다림, 끊김")}</h2>

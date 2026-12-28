@@ -105,12 +105,12 @@
   opacity: 0.4;
 }
 
-.home-making > p,
-.home-failed > p {
+.home-making > p {
   position: absolute;
   inset: auto var(--s-4) var(--s-4);
   display: grid;
   gap: var(--s-1);
+  max-width: none;
 }
 
 .home-film span:not(.stage-tag) {
