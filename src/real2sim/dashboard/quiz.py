@@ -96,6 +96,10 @@ def deal(count: int, event: tuple[int, int] | None, length: int, draw: random.Ra
     stills = _moments(left, inside, outside, STILLS, STILLS // 2, draw)
     spans = [(n - half, n + half - 1) for n in pieces] + [(n, n) for n in stills]
     draw.shuffle(spans)
+    still = draw.choice([k for k, (first, last) in enumerate(spans) if first == last])
+    spans.insert(
+        0, spans.pop(still)
+    )  # is there at once; a piece has to be made first, and who presses meanwhile presses in vain
     return [Pair(first, last, draw.choice(("first", "second"))) for first, last in spans]
 
 

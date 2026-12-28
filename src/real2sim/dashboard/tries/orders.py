@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import kept
+from ..notes import read, write
 from . import away
 from . import desk as line
 from .changes import changed
-from .lab import Lab, forget, name_of, paced, read, shelve, write
+from .lab import Lab, forget, name_of, paced, shelve
 from .words import BROKE, BROKE_OFF, Say
 
 IN_ROOM = {
@@ -106,7 +107,7 @@ def pace(its: Lab) -> float | None:
 
 def state(its: Lab, name: str) -> str:
     """done, failed, waiting, running, or stopped: nobody is at it."""
-    if done := read(its.folder / name / "done.json"):
+    if done := read(its.folder / name / "done.json", None):
         return done["state"]
     if now := _open().state(name):
         return now
@@ -121,7 +122,7 @@ def state(its: Lab, name: str) -> str:
 
 def why(its: Lab, name: str) -> Say | None:
     """Why a try failed."""
-    if done := read(its.folder / name / "done.json"):
+    if done := read(its.folder / name / "done.json", None):
         return done["why"]
     if state(its, name) != "failed":
         return None

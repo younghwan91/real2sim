@@ -34,6 +34,8 @@ export const withEngine = (world, engine) => ({
 
 /** Whether a thing moves, by itself or as a driver does. @param {Body} thing */
 export const moves = ({ role }) => role !== "static";
+/** What is made of boxes alone slides and falls over. @param {Body} thing */
+export const rolls = ({ shapes }) => shapes.some(({ kind }) => kind !== "box");
 
 /** Everything that is there after the changes, those that move first. @param {any} world as `withEngine` makes it @param {Changes} changes
  * @returns {Body[]} */
@@ -86,8 +88,9 @@ function made({ id, kind, size_m, pos, quat }, { surface, density }) {
 
 /** Something new, of a size that suits the things of the scene, a little above a free place. @param {New} what @param {any} world
  * @param {Changes} changes @param {{x: number, y: number, wide: number}[]} taken where things are now, and how wide they are
- * @param {{x: number, y: number}[]} places the best one first @returns {Added} */
-export function added(what, world, changes, taken, places) {
+ * @param {{x: number, y: number}[]} places the best one first @param {(at: {x: number, y: number}, wide: number, high: number) => boolean} [clear]
+ * whether one would see all of something so wide to each side and so high there @returns {Added} */
+export function added(what, world, changes, taken, places, clear = () => true) {
   const own = world.things.filter((/** @type {Body} */ { role }) => role === "dynamic");
   const thick = own.map(thickness).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b)[own.length >> 1];
   const { kind, size } = NEW[what];
@@ -95,7 +98,8 @@ export function added(what, world, changes, taken, places) {
   const wide = kind === "box" ? Math.hypot(size_m[0], size_m[1]) / 2 : size_m[0];
   const high = kind === "ball" ? size_m[0] : size_m[size_m.length - 1] / 2;
   const room = (/** @type {{x: number, y: number}} */ at) => Math.min(...taken.map((other) => Math.hypot(at.x - other.x, at.y - other.y) - wide - other.wide / 2));
-  const { x, y } = places.find((at) => room(at) > 0) ?? places.reduce((best, at) => (room(at) > room(best) ? at : best));
+  const free = places.filter((at) => room(at) > 0);
+  const { x, y } = free.find((at) => clear(at, wide, 2 * high)) ?? free[0] ?? places.reduce((best, at) => (room(at) > room(best) ? at : best));
   const number = 1 + Math.max(0, ...changes.added.filter(({ id }) => id.startsWith(`${what}_`)).map(({ id }) => Number(id.split("_")[1])));
   return { id: `${what}_${number}`, kind, size_m, pos: [x, y, high + thick], quat: [1, 0, 0, 0], like: own[0].id };
 }

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from real2sim.dashboard import Trouble
-from real2sim.dashboard.drafts import answers, takes
+from real2sim.dashboard.drafts import given, questions, takes
 from real2sim.dashboard.drafts.answers import Answers
 
 NAMES = ("purple", "blue", "green", "pink", "red", "yellow")
@@ -47,6 +47,12 @@ FOUND = {
 }
 
 
+@pytest.fixture(autouse=True)
+def rows_of_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the chain for them alone; what the one for any things changes stands in test_dashboard_drafts_several.py."""
+    monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID,))
+
+
 @pytest.fixture
 def found() -> dict[str, Any]:
     return copy.deepcopy(FOUND)
@@ -56,7 +62,7 @@ def said(found: dict[str, Any], *answers_: dict[str, Any]) -> Answers:
     """After these answers, one after the other."""
     table: dict[str, Any] = {}
     for one in answers_:
-        table = answers.taken(found, table, one)
+        table = given.taken(found, table, one)
     return Answers(found, table)
 
 
@@ -71,35 +77,35 @@ ALL = (RIGHT, BLOCK, SIZE, STICK, GROUND)
 def test_the_guess_is_the_answer_until_somebody_says_something_else(found: dict[str, Any]) -> None:
     its = said(found)
     assert [thing["id"] for thing in its.things] == ["driver", *NAMES]  # what is too small waits aside
-    assert [q["id"] for q in its.questions()] == ["things", "what.purple", "size.purple", "starter", "ground"]
-    what = its.questions()[1]
+    asked = {question["id"]: question for question in questions.asked(its) if not question.get("quiet")}
+    assert list(asked) == ["things", "what.purple", "size.purple", "starter", "ground"]
+    what = asked["what.purple"]
     assert what["things"] == list(NAMES) and what["answer"]["name"] == "wooden block" and not what["answered"]
-    assert its.open() == "things"
+    assert questions.first_open(questions.asked(its)) == "things"
 
 
 def test_one_question_after_the_other_is_settled(found: dict[str, Any]) -> None:
-    opened = [said(found, *ALL[:n]).open() for n in range(len(ALL) + 1)]
+    opened = [questions.first_open(questions.asked(said(found, *ALL[:n]))) for n in range(len(ALL) + 1)]
     assert opened == ["things", "what.purple", "size.purple", "starter", "ground", None]
 
 
 def test_each_answer_can_be_said_in_one_line(found: dict[str, Any]) -> None:
-    lines = {
-        q["id"]: q["said"] for q in said(found | {"rest": None}, *ALL, {"when": {"still": 81, "rest": 156}}).questions()
-    }
+    its = said(found | {"rest": None}, *ALL, {"when": {"still": 81, "rest": 156}})
+    lines = {question["id"]: question["said"] for question in questions.asked(its) if not question.get("quiet")}
     assert lines == {
         "things": {"en": "7 things", "ko": "물건 7개"},
         "what.purple": {"en": "Wooden block, painted wood", "ko": "나무 블록, 칠한 나무"},
         "size.purple": {"en": "7.5 × 2.5 × 1.5 cm", "ko": "7.5 × 2.5 × 1.5 cm"},
         "starter": {"en": "Stick on a turntable, bare wood", "ko": "회전판 위의 막대, 칠하지 않은 나무"},
         "ground": {"en": "On smooth coated board, with a wall behind", "ko": "매끈하게 코팅된 판 위, 뒤에 벽 있음"},
-        "when": {"en": "2.7 s and 5.2 s", "ko": "2.7초, 5.2초"},
+        "when": {"en": "It happens from 2.7 to 5.2 s", "ko": "2.7초에서 5.2초 사이"},
     }
 
 
 def test_an_answer_can_be_changed_and_taken_back(found: dict[str, Any]) -> None:
     its = said(found, *ALL, {"ground": {"material": "glass", "wall": False}})
-    assert its.ground == {"material": "glass", "wall": False}
-    assert said(found, *ALL, {"ground": None}).open() == "ground"
+    assert its.ground == {"material": "glass", "wall": False, "falls": False}
+    assert questions.first_open(questions.asked(said(found, *ALL, {"ground": None}))) == "ground"
 
 
 def test_a_shadow_is_taken_away_and_can_be_brought_back(found: dict[str, Any]) -> None:
@@ -107,7 +113,7 @@ def test_a_shadow_is_taken_away_and_can_be_brought_back(found: dict[str, Any]) -
     its = said(found, {"things": {"list": without}}, RIGHT)
     assert "purple" not in [thing["id"] for thing in its.things]
     assert [piece["id"] for piece in its.aside] == ["purple", "speck_1"]
-    assert its.open() == "what.blue"
+    assert questions.first_open(questions.asked(its)) == "what.blue"
     back = said(found, {"things": {"list": without}}, {"things": {"list": [{"id": "purple"}, *without]}})
     assert [piece["id"] for piece in back.aside] == ["speck_1"]
 
@@ -115,7 +121,7 @@ def test_a_shadow_is_taken_away_and_can_be_brought_back(found: dict[str, Any]) -
 def test_an_answer_stays_with_its_things_when_another_one_goes(found: dict[str, Any]) -> None:
     without = [{"id": name} for name in ("driver", *NAMES[1:])]
     its = said(found, *ALL, {"things": {"list": without, "right": True}})
-    assert its.open() is None and its.group("blue") == list(NAMES[1:])
+    assert questions.first_open(questions.asked(its)) is None and its.group("blue") == list(NAMES[1:])
 
 
 def test_two_pieces_become_one_thing(found: dict[str, Any]) -> None:
@@ -135,28 +141,35 @@ def test_somebody_draws_a_box_and_says_what_it_does(found: dict[str, Any]) -> No
 def test_what_pushes_has_to_move_from_the_first_picture_on(found: dict[str, Any]) -> None:
     found["pieces"][0] |= {"role": "dynamic", "begins": 19}
     its = said(found, {"things": {"list": [{"id": "driver", "role": "driver"}, *({"id": name} for name in NAMES)]}})
-    assert [obstacle["code"] for obstacle in takes.choose(its.scene())[1]] == ["turning_at_first"]
-    assert takes.choose(said(found).scene())[1][0]["code"] == "starter"  # nobody has said yet that it pushes
+    assert [obstacle["code"] for obstacle in takes.choose(its.scene)[1]] == ["turning_at_first"]
+    assert takes.choose(said(found).scene)[1][0]["code"] == "starter"  # nobody has said yet that it pushes
 
 
 def test_what_is_not_alike_gets_questions_of_its_own(found: dict[str, Any]) -> None:
     its = said(found, *ALL, {"like": {"red": "red", "yellow": "red"}})
     assert its.group("purple") == list(NAMES[:4]) and its.group("yellow") == ["red", "yellow"]
-    assert its.open() is None  # they keep what was said about all of them
+    assert questions.first_open(questions.asked(its)) is None  # they keep what was said about all of them
     other = {"what": {"of": "red", "name": "book", "material": "paper", "shape": "box"}}
     assert said(found, *ALL, {"like": {"red": "red", "yellow": "red"}}, other).what("purple")["name"] == "wooden block"
 
 
 def test_a_common_thing_brings_its_size_and_material_along(found: dict[str, Any]) -> None:
     its = said(found, RIGHT, {"what": {"of": "purple", "name": "Jenga block"}})
-    assert its.what("blue") == {"name": "Jenga block", "material": "wood", "shape": "box"}
+    assert its.what("blue") == {"name": "Jenga block", "material": "wood", "shape": "box", "hollow": False}
     assert its.size("blue") == {"size_m": [0.015, 0.025, 0.075], "sigma": 0.02, "by": "known"}
-    assert its.open() == "starter"
+    assert questions.first_open(questions.asked(its)) == "starter"
+
+
+def test_a_size_goes_with_the_shape_that_it_was_said_of(found: dict[str, Any]) -> None:
+    ball = {"what": {"of": "purple", "name": "rubber ball", "material": "rubber", "shape": "sphere"}}
+    its = said(found, *ALL, ball)
+    assert its.size("purple") is None and questions.first_open(questions.asked(its)) == "size.purple"
+    assert said(found, *ALL, ball, BLOCK).size("purple")["size_m"] == [0.015, 0.025, 0.075]  # and is there again
 
 
 def test_what_is_made_of_itself_is_said_once(found: dict[str, Any]) -> None:
     its = said(found, RIGHT, {"what": {"of": "purple", "name": "tennis ball"}})
-    lines = {question["id"]: question["said"] for question in its.questions()}
+    lines = {question["id"]: question["said"] for question in questions.asked(its)}
     assert lines["what.purple"] == {"en": "Tennis ball", "ko": "테니스공"}
 
 
@@ -173,28 +186,29 @@ def test_a_name_of_ones_own_needs_material_and_shape(found: dict[str, Any]) -> N
 
 def test_a_line_of_known_length_gives_a_first_size(found: dict[str, Any]) -> None:
     """A block of 282 px, and a bank card of 8.56 cm is 322 px long."""
-    line = {"line": {"from": [100, 600], "to": [422, 600], "length_m": 0.0856}}
+    line = {"ruler": {"px": [[100, 600], [422, 600]], "length_m": 0.0856}}
     its = said(found, RIGHT, BLOCK, line)
     guess = its.size("purple")
     assert guess["by"] == "line" and guess["sigma"] == 0.15 and max(guess["size_m"]) == pytest.approx(0.075, abs=0.002)
-    assert its.open() == "size.purple"  # somebody has to look at it
-    assert its.questions()[2]["sizes"][0]["name"]["en"] == "Jenga block"  # it fits best
+    assert questions.first_open(questions.asked(its)) == "size.purple"  # somebody has to look at it
+    [size] = [question for question in questions.asked(its) if question["id"] == "size.purple"]
+    assert size["sizes"][0]["name"]["en"] == "Jenga block"  # it fits best
 
 
 def test_the_example_knows_its_own_answers(found: dict[str, Any]) -> None:
     drawn = found | {"known": {"size_m": [0.015, 0.025, 0.075]}}
     its = said(drawn)
-    assert its.open() is None and its.title()["en"] == "6 wooden blocks"
-    assert its.questions()[2]["answer"]["size_m"] == [0.015, 0.025, 0.075] and not takes.choose(its.scene())[1]
+    assert questions.first_open(questions.asked(its)) is None and its.title()["en"] == "6 wooden blocks"
+    assert its.size("purple")["size_m"] == [0.015, 0.025, 0.075] and not takes.choose(its.scene)[1]
     other = said(drawn, {"size": {"of": "purple", "size_m": [0.02, 0.03, 0.08]}})  # and anybody can change them
-    assert other.size("blue")["size_m"] == [0.02, 0.03, 0.08] and other.open() is None
+    assert other.size("blue")["size_m"] == [0.02, 0.03, 0.08] and questions.first_open(questions.asked(other)) is None
 
 
 def test_when_is_asked_only_if_the_film_does_not_say_it(found: dict[str, Any]) -> None:
     its = said(found | {"rest": None}, *ALL)
-    assert its.open() == "when" and its.when == {"still": 82, "rest": None}
+    assert questions.first_open(questions.asked(its)) == "when" and its.when == {"still": 82, "rest": None, "start": 0}
     its = said(found | {"rest": None}, *ALL, {"when": {"still": 80, "rest": 200}})
-    assert its.open() is None and its.when == {"still": 80, "rest": 200}
+    assert questions.first_open(questions.asked(its)) is None and its.when == {"still": 80, "rest": 200, "start": 0}
 
 
 def test_without_an_event_somebody_marks_everything(found: dict[str, Any]) -> None:
@@ -205,9 +219,9 @@ def test_without_an_event_somebody_marks_everything(found: dict[str, Any]) -> No
         "rest": None,
         "event": None,
     }
-    assert said(refused).questions() == []  # first it has to be said that this film is right after all
+    assert questions.asked(said(refused)) == []  # first it has to be said that this film is right after all
     its = said(refused, {"go_on": True})
-    assert [q["id"] for q in its.questions()] == ["things", "ground", "when"]
+    assert [q["id"] for q in questions.asked(its) if not q.get("quiet")] == ["things", "ground", "when"]
 
 
 @pytest.mark.parametrize(
@@ -229,7 +243,12 @@ def test_without_an_event_somebody_marks_everything(found: dict[str, Any]) -> No
         {"starter": {"kind": "wind", "material": "wood"}},
         {"ground": {"material": "wood"}},
         {"when": {"still": 200, "rest": 100}},
-        {"line": {"from": [1, 1], "to": [2, 2], "length_m": 0.1}},
+        {"when": {"still": None, "rest": None}},
+        {"what": {"of": "purple", "name": "ball", "mass_kg": 0}},
+        {"ruler": {"px": [[1, 1], [2, 2]], "length_m": 0.1}},
+        {"ruler": {"px": [[10, 10], [200, 10]]}},
+        {"ruler": {"px": [[10, 10], [200, 10]], "of": "A4 paper"}},
+        {"ruler": {"px": [[10, 10], [200, 200], [200, 10], [10, 200]], "of": "A4 paper"}},
         {"part": [5, 2]},
         {"color": "blue"},
         {"like": {"purple": "nobody"}},

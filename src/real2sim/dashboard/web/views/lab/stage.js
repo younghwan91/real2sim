@@ -6,7 +6,7 @@ import { html } from "htm/preact";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
-import { onLine } from "../../stage/moments.js";
+import { onFilm } from "../../stage/moments.js";
 import { beginOf, laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer, noPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
@@ -209,7 +209,7 @@ function Sides({ scene: { drawn, film } }) {
 
 /** Below the stage: time, and how both sides lie. @param {{scene: Scene}} props */
 export function Time({ scene }) {
-  const moments = useMemo(() => onLine(scene), [scene]);
+  const moments = useMemo(() => onFilm(scene), [scene]);
   const none = useMemo(() => noPlayer(scene.film), [scene]); // stands there from the start, or all below it would move
   return html`
     <${Transport} player=${player.value ?? none} moments=${moments}>

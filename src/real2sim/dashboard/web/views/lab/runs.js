@@ -14,17 +14,20 @@ import { named, written } from "./values.js";
  *   least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null,
  *   under: {id: string, say: Say, one: Say | null}[], met: boolean}} Knob `under`: the kinds of things that one would look for it under, and which
  *   number of theirs it is; `met` false: it is about two that never touch in this scene */
-/** @typedef {{id: string, value: number, state: "waiting" | "running" | "done" | "failed" | "stopped", far: Far | null, why: Say | null}} Run */
+/** `tells`: what happens otherwise than in the scene as it was, null as long as nobody knows; `off`: m that it is from that one on the way.
+ * @typedef {{id: string, value: number, state: "waiting" | "running" | "done" | "failed" | "stopped", far: Far | null, why: Say | null,
+ *   tells: Say[] | null, off: number | null}} Run */
 /** @typedef {{kind: "nearest" | "alike" | "flat" | "differs", values: number[], in_a_row: boolean, far: number, edge: "low" | "high" | null,
  *   most: {of: Say, far: number} | null}} Nearest `in_a_row`: every value between the first and the last of them is as near, too. `most`: the
  *   thing that is farthest off in that run, when one stands out. `differs`: nobody followed the film, and with this value the scene as it was
  *   changes most */
-/** @typedef {{id: string, name: string | null, vary: Knob, say: Say[], tries: Run[], own: Run, luck: Far | null,
+/** `strikes`: the try in which most happens otherwise, null when nobody would see a difference in any.
+ * @typedef {{id: string, name: string | null, vary: Knob, say: Say[], tries: Run[], own: Run, luck: Far | null, strikes: string | null,
  *   luck_to_come: boolean, nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
 /** @typedef {{id: string, kind: "try" | "sweep", name: string, say: Say[]}} Kept */
 /** @typedef {{id: string, say: Say}} Told */
 /** @typedef {{id: string, say: Say, unit: string, value: number | null, real: number | null, original: number | null, measured_by: Say}} Fact */
-/** @typedef {{id: string, name: string | null, say: Say[], state: Run["state"], why: Say | null, facts: Fact[], own_world: boolean,
+/** @typedef {{id: string, name: string | null, say: Say[], state: Run["state"], why: Say | null, facts: Fact[], own_world: boolean, tells: Say[] | null,
  *   against: {real: Far | null, original: Far | null} | null}} Try */
 /** @typedef {{usd: number, at_most_usd: number, minutes: number}} Price of one try on a rented computer */
 /** @typedef {{scene: string, engine: {name: string, version: string}, price: Price | null, at_once: number, pace: number | null, original: Run,
@@ -46,10 +49,11 @@ export const runs = computed(() => {
   const { tries, own } = range.value;
   return [...tries.filter(({ id }) => id !== own.id), own].sort((a, b) => a.value - b.value);
 });
-/** The run on the stage: the one that was chosen, else the one of the answer when all are there, else the scene as it was. */
+/** The run on the stage: the one that was chosen, else the one in which most happens otherwise when all are there, else the scene as it was. */
 export const shown = computed(() => {
   const asked = query.value.get("run");
-  return asked ?? (range.value ? nearestRun(range.value)?.id : null) ?? about.value?.original.id ?? null;
+  const its = range.value?.state === "running" ? null : range.value;
+  return asked ?? its?.strikes ?? (its && nearestRun(its)?.id) ?? about.value?.original.id ?? null;
 });
 /** What stands beside it: another run, or null for the film. */
 export const other = computed(() => query.value.get("with"));
@@ -64,7 +68,7 @@ export const lay = (id) => keep({ with: id });
 
 /** Nobody can say which of them is nearest when all are as near: then it is the scene as it was. @param {Range} its */
 function nearestRun(its) {
-  const best = its.state === "running" ? null : its.nearest[measure.value];
+  const best = its.nearest[measure.value];
   if (best?.kind === "flat") return its.own;
   const near = [...its.tries, its.own].filter(({ value, far }) => far && best?.values.includes(value));
   return near.sort((a, b) => /** @type {any} */ (a.far)[measure.value] - /** @type {any} */ (b.far)[measure.value])[0];

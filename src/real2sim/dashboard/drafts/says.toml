@@ -26,6 +26,24 @@ ko = "물건 따라가기"
 now_en = "Every thing is followed through the video, picture by picture."
 now_ko = "화면을 한 장씩 넘기며 물건의 움직임을 따라가고 있습니다."
 
+[steps."things.shapes"]
+en = "Measure camera and things"
+ko = "카메라와 물건 재기"
+now_en = "One size that you gave tells where the camera stood and how large everything else is."
+now_ko = "알려 주신 크기 하나로 카메라의 자리와 다른 물건의 크기를 계산하고 있습니다."
+
+[steps."things.track"]
+en = "Follow the things"
+ko = "물건 따라가기"
+now_en = "Every thing is followed through the video, picture by picture."
+now_ko = "화면을 한 장씩 넘기며 물건의 움직임을 따라가고 있습니다."
+
+[steps."things.start"]
+en = "See how everything sets out"
+ko = "처음 움직임 재기"
+now_en = "How fast each thing sets out is measured, up to its first touch and no further."
+now_ko = "물건마다 처음 닿기 전까지 얼마나 빨리 움직이는지 재고 있습니다."
+
 [steps."scene.build"]
 en = "Set up the scene"
 ko = "장면 세우기"
@@ -279,7 +297,7 @@ good_ko = "잘라 붙인 곳이 없습니다"
 [checks.event]
 en = "What happens"
 ko = "일어나는 일"
-good_en = "{count} things begin to move after {begin} s"
+good_en = "It begins after {begin} s, things that move: {count}"
 good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
 
 # what had to be changed in the film, said beside the check that it belongs to
@@ -293,6 +311,11 @@ ko = "{whole}초 가운데 {from}초부터 {to}초까지 씁니다"
 check = "event"
 en = "The video is used from {late} s on: before that, what pushes stood still"
 ko = "미는 물건이 움직이기 시작한 뒤, {late}초부터 씁니다"
+
+[changes.hand]
+check = "event"
+en = "A hand is seen: the simulation begins when it has let go"
+ko = "손이 보입니다. 시뮬레이션은 손을 뗀 순간부터 시작합니다"
 
 [changes.fps]
 check = "length"
@@ -695,11 +718,118 @@ ko = "시작하지 못했습니다."
 next_en = "What the program said stands below."
 next_ko = "프로그램이 남긴 말은 아래에 있습니다."
 
+# of the chain for any things, whose steps say some of the same words about something else
+
+[refused.things_no_start]
+en = "The camera looks at the things too much from the side."
+ko = "카메라가 물건을 너무 옆에서 보고 있습니다."
+next_en = "Film from a little higher up, so that the upper side of a box can be seen."
+next_ko = "상자의 윗면이 보이도록 조금 더 위에서 찍어 주세요."
+ask = "video"
+
+[refused.things_too_few_frames]
+en = "Something is seen for too short a time before it touches another thing."
+ko = "다른 물건에 닿기 전에 보이는 시간이 너무 짧은 물건이 있습니다."
+next_en = "Let it come from further away, or film with 60 pictures a second."
+next_ko = "더 멀리서 오게 하거나, 초당 60장으로 찍어 주세요."
+ask = "video"
+
+[refused.things_driver_not_steady]
+en = "What pushes does not go evenly, or it is slowed down by what it pushes."
+ko = "미는 물건이 고르게 움직이지 않거나, 밀면서 느려집니다."
+next_en = "Push with something stiff that keeps its speed, such as a stick on a motor."
+next_ko = "모터에 단 막대처럼, 단단하고 빠르기가 일정한 것으로 밀어 주세요."
+ask = "video"
+
+[refused.things_hand]
+en = "A hand sets it all going, and there is no calm end without it, so the things cannot be told from the hand."
+ko = "손으로 움직이기 시작했는데, 손 없이 모두 멈춰 있는 끝부분이 없어서 물건과 손을 구별할 수 없습니다."
+next_en = "Let go before anything is hit, take the hand out of the picture, and film until all lies still."
+next_ko = "부딪히기 전에 손을 떼어 화면 밖으로 빼고, 모두 멈출 때까지 찍어 주세요."
+ask = "video"
+
+[refused.on_a_slope]
+en = "Something begins on a slope, and that cannot be made yet."
+ko = "비탈에서 시작하는 물건이 있는데, 아직 안 됩니다."
+next_en = "Let things slide or roll on a level table, or let them fall."
+next_ko = "평평한 곳에서 미끄러지거나 구르게 하고, 아니면 떨어뜨려 주세요."
+ask = "video"
+
+[refused.over_the_edge]
+en = "Something falls off the edge of the table, and that cannot be made yet."
+ko = "탁자 가장자리에서 떨어지는 물건이 있는데, 아직 안 됩니다."
+next_en = "Let things come to rest on the table, or let it all happen on the floor."
+next_ko = "탁자 위에서 멈추게 하거나, 모두 바닥에서 일어나게 찍어 주세요."
+ask = "video"
+
+[refused.no_kind]
+en = "One of the things is no ball, box, can or cup."
+ko = "공, 상자, 캔, 컵 가운데 어느 것도 아닌 물건이 있습니다."
+next_en = "Say which of these it is, if it nearly is one."
+next_ko = "그중 하나와 거의 같으면 무엇인지 골라 주세요."
+ask = "what"
+
+[refused.outline_off]
+en = "One of the things does not have the shape that you gave."
+ko = "알려 주신 모양과 다른 물건이 있습니다."
+next_en = "Choose another shape. Handles, dents and loose parts cannot be made yet."
+next_ko = "다른 모양을 골라 주세요. 손잡이가 있거나 찌그러진 물건은 아직 안 됩니다."
+ask = "what"
+
+[refused.no_scale]
+en = "Nobody knows how large anything here is."
+ko = "여기 있는 물건의 크기를 하나도 모릅니다."
+next_en = "Give the size of one thing that lies on the table."
+next_ko = "바닥에 놓인 물건 하나의 크기를 알려 주세요."
+ask = "size"
+
+[refused.nothing_there]
+en = "The things could not be found again in the video."
+ko = "영상에서 물건을 다시 찾지 못했습니다."
+next_en = "Look at the outlines: each one has to lie close around a thing."
+next_ko = "테두리를 확인해 주세요. 물건마다 바짝 둘러져 있어야 합니다."
+ask = "things"
+
+[refused.never_at_rest]
+en = "One of the things is never seen lying still."
+ko = "한 번도 멈춘 모습이 보이지 않는 물건이 있습니다."
+next_en = "Let everything lie still for a second, before it begins or when it is over."
+next_ko = "시작하기 전이나 끝난 뒤에 1초 동안 모두 가만히 있는 모습을 찍어 주세요."
+ask = "video"
+
+[refused.comes_in_later]
+en = "One of the things is not in the picture yet when the simulation begins."
+ko = "시뮬레이션이 시작될 때 아직 화면에 없는 물건이 있습니다."
+next_en = "Choose a later moment at which all are there and nothing has touched yet."
+next_ko = "모두 화면에 있고 아직 아무것도 닿지 않은, 더 나중 순간을 골라 주세요."
+ask = "when"
+
+# ---- what somebody should know before filming, of which nothing can be seen in the video ----
+
+[rules.shapes]
+en = "Balls, boxes, cans and cups, of any size, as many as you like."
+ko = "공, 상자, 캔, 컵이면 됩니다. 크기와 개수는 상관없습니다."
+
+[rules.stiff]
+en = "Nothing bends or breaks, and nothing is a mirror or clear glass."
+ko = "휘거나 부서지는 것, 거울이나 투명한 유리는 안 됩니다."
+
+[rules.one_known]
+en = "You know the size of one of them, or a sheet of A4 paper lies beside them."
+ko = "그중 하나의 크기를 알거나, 옆에 A4 용지가 놓여 있습니다."
+
+[rules.untouched]
+en = "Your hand may roll, throw or drop something. From when it lets go nobody touches anything."
+ko = "손으로 굴리거나 던지거나 떨어뜨려도 됩니다. 손을 뗀 뒤로는 아무도 만지지 않습니다."
 # ---- what works today, in one sentence ----
 
 [works.row]
 en = "Blocks of one size, tipped over by a stick that turns, all at rest at the end."
 ko = "크기가 같은 블록을 도는 막대가 쓰러뜨리고, 끝에는 모두 멈춰 있는 영상이면 됩니다."
+[works.things]
+en = "Balls, boxes, cans and cups on a table that roll, slide or fall into each other."
+ko = "탁자 위에서 공, 상자, 캔, 컵이 구르거나 미끄러지거나 떨어져 서로 부딪히는 영상이면 됩니다."
+
 
 # ---- what a chain can take ----
 
@@ -708,8 +838,8 @@ rule_en = "Something that moves on its own sets the things going."
 rule_ko = "스스로 움직이는 것이 물건을 밉니다."
 en = "Nothing is marked that sets it all going."
 ko = "처음에 미는 물건이 표시되어 있지 않습니다."
-next_en = "Tap what pushes first and choose \"It sets the others going\". If it is not among the things, add it."
-next_ko = "처음에 미는 물건을 누르고 '다른 것을 밉니다'를 고르세요. 목록에 없으면 추가하세요."
+next_en = "Tap what pushes first and choose \"A motor moves it\". If it is not among the things, add it."
+next_ko = "처음에 미는 물건을 누르고 '모터가 움직입니다'를 고르세요. 목록에 없으면 추가하세요."
 ask = "things"
 
 [takes.one_starter]
@@ -729,6 +859,7 @@ ko = "지금은 회전판 위에서 도는 막대가 미는 장면만 됩니다.
 next_en = "Tape a stick to something that turns evenly, and film again."
 next_ko = "고르게 도는 판에 막대를 테이프로 붙이고 다시 찍어 주세요."
 ask = "starter"
+final = true
 
 [takes.turning_at_first]
 rule_en = "The stick is turning already when the video begins."
@@ -751,11 +882,14 @@ ask = "things"
 [takes.boxes]
 rule_en = "The things are boxes: blocks, dominoes, books."
 rule_ko = "물건이 모두 상자 모양입니다. 블록, 도미노 패, 책 같은 것입니다."
-en = "Balls and cans cannot be made yet, only boxes."
-ko = "공이나 캔은 아직 안 되고, 상자 모양만 됩니다."
+en = "So far only boxes can be made, no balls, cans or cups."
+ko = "지금은 상자 모양만 됩니다. 공이나 캔, 컵은 아직 안 됩니다."
 next_en = "Film blocks, dominoes or books."
 next_ko = "블록이나 도미노 패, 책으로 찍어 주세요."
 ask = "what"
+seems_en = "This looks like a {shape}, and so far only boxes can be made."
+seems_ko = "{shape}처럼 보이는데, 지금은 상자 모양만 됩니다."
+final = true
 
 [takes.one_size]
 rule_en = "All of them have the same size."
@@ -765,6 +899,39 @@ ko = "물건의 크기가 서로 다릅니다. 지금은 모두 같아야 합니
 next_en = "Give them one size, or film things that are alike."
 next_ko = "크기를 하나로 맞추거나, 똑같은 물건으로 다시 찍어 주세요."
 ask = "size"
+final = true
+
+[takes.no_kind]
+rule_en = "Whatever moves or is touched is a ball, a box, a can or a cup."
+rule_ko = "움직이거나 닿는 물건은 공, 상자, 캔, 컵 가운데 하나입니다."
+en = "This shape cannot be made yet: only balls, boxes, cans and cups."
+ko = "이 모양은 아직 안 됩니다. 공, 상자, 캔, 컵만 됩니다."
+next_en = "If it nearly is one of them, choose that one. Else film without it."
+next_ko = "그중 하나와 거의 같으면 그것을 고르고, 아니면 그 물건 없이 찍어 주세요."
+ask = "what"
+alone_en = "If it nearly is one of them, choose that one."
+alone_ko = "그중 하나와 거의 같으면 그것을 고르세요."
+final = true
+
+[takes.too_small]
+rule_en = "Every thing is large enough in the picture."
+rule_ko = "모든 물건이 화면에서 충분히 크게 보입니다."
+en = "This is too small in the picture to be measured."
+ko = "화면에서 너무 작아 잴 수 없습니다."
+next_en = "Take it away if nothing touches it. Else film again from closer."
+next_ko = "아무것도 닿지 않는 물건이면 빼고, 아니면 더 가까이에서 다시 찍어 주세요."
+ask = "things"
+alone_en = "Film again from closer."
+alone_ko = "더 가까이에서 다시 찍어 주세요."
+
+[takes.there_at_start]
+rule_en = "There is a moment at which all things are in the picture and nothing has touched yet."
+rule_ko = "모든 물건이 화면에 있고 아직 아무것도 닿지 않은 순간이 있습니다."
+en = "At the moment from which on nobody touches anything, not all things are in the picture yet."
+ko = "아무도 손대지 않기 시작한 때에 아직 화면에 없는 물건이 있습니다."
+next_en = "Choose a later moment, before the first touch."
+next_ko = "처음 닿기 전의 더 나중 순간을 골라 주세요."
+ask = "when"
 
 [takes.there_at_first]
 rule_en = "All of them are in the first picture."
@@ -774,6 +941,9 @@ ko = "나중에야 화면에 들어오는 물건이 있습니다."
 next_en = "Film so that everything is seen from the start, or take that thing away."
 next_ko = "처음부터 모두 보이게 찍거나, 그 물건을 빼 주세요."
 ask = "things"
+alone_en = "Film so that everything is seen from the start."
+alone_ko = "처음부터 모두 보이게 찍어 주세요."
+final = true
 
 [takes.still_before]
 rule_en = "In the first second nothing but the stick moves."
@@ -792,3 +962,63 @@ ko = "마지막 화면까지 움직이는 물건이 있습니다."
 next_en = "Say from when on all lies still, or film until it does."
 next_ko = "모두 멈춘 때를 알려 주시거나, 다 멈출 때까지 찍어 주세요."
 ask = "when"
+
+[takes.never_at_rest]
+rule_en = "For a second, before it begins or when it is over, everything lies still."
+rule_ko = "시작하기 전이나 끝난 뒤, 1초 동안은 모두 멈춰 있습니다."
+en = "Something is never seen lying still, and only then can it be measured."
+ko = "가만히 있는 모습이 한 번도 보이지 않는 물건이 있습니다. 멈춰 있어야 잴 수 있습니다."
+next_en = "If there is a moment at which all lies still, say when. Else film until everything has come to rest."
+next_ko = "모두 멈춘 순간이 있으면 알려 주시고, 없으면 다 멈출 때까지 찍어 주세요."
+ask = "when"
+
+[takes.sets_out]
+rule_en = "Something moves when nobody touches anything any more."
+rule_ko = "아무도 손대지 않게 된 순간에 무언가 움직이고 있습니다."
+en = "At the moment from which on nobody touches anything all lies still, so nothing would ever happen."
+ko = "아무도 손대지 않기 시작한 때에 모두 멈춰 있습니다. 그러면 아무 일도 일어나지 않습니다."
+next_en = "Choose the moment at which the first thing has been let go. If something pushes it, add that to the things."
+next_ko = "첫 물건을 놓은 순간을 골라 주세요. 다른 것이 밀고 있으면 그것도 물건에 추가해 주세요."
+ask = "when"
+
+[takes.over_the_edge]
+rule_en = "Nothing falls off the table."
+rule_ko = "탁자 밖으로 떨어지는 물건이 없습니다."
+en = "In the simulation the table has no end yet, so nothing can fall off it."
+ko = "시뮬레이션의 탁자에는 아직 끝이 없어서, 떨어지는 장면은 만들 수 없습니다."
+next_en = "Let things come to rest on the table, or let it all happen on the floor."
+next_ko = "탁자 위에서 멈추게 하거나, 모두 바닥에서 일어나게 찍어 주세요."
+ask = "ground"
+final = true
+
+[takes.seen_through]
+rule_en = "No thing is a mirror or clear glass."
+rule_ko = "거울이나 투명한 유리로 된 물건이 없습니다."
+en = "Clear glass cannot be made yet."
+ko = "투명한 유리는 아직 안 됩니다."
+next_en = "If one cannot see through it, choose ceramic. Else film without it."
+next_ko = "속이 비쳐 보이지 않으면 재질을 도자기로 고르고, 아니면 그 물건 없이 찍어 주세요."
+ask = "what"
+alone_en = "If one cannot see through it, choose ceramic."
+alone_ko = "속이 비쳐 보이지 않으면 재질을 도자기로 고르세요."
+final = true
+
+# one of those that need not hold
+
+[takes.measured]
+rule_en = "You know the size of one of the things."
+rule_ko = "물건 하나의 크기를 알고 있습니다."
+en = "The size is a guess. If the real thing is larger, it falls too fast in the simulation, and if it is smaller, too slowly."
+ko = "크기를 어림했습니다. 실제가 더 크면 시뮬레이션에서 너무 빨리 넘어지고, 더 작으면 너무 천천히 넘어집니다."
+next_en = "Measure one of them with a ruler, if you can."
+next_ko = "잴 수 있으면 하나를 자로 재어 주세요."
+ask = "size"
+
+[takes.lens]
+rule_en = "A sheet of A4 paper lies on the table and is seen as a whole."
+rule_ko = "탁자에 A4 용지가 한 장 놓여 있고, 전체가 보입니다."
+en = "The video does not tell its lens, so depth comes out less exact, and with it how things roll and bounce."
+ko = "영상에 렌즈 정보가 없어서 깊이가 덜 정확합니다. 구르고 튀는 모습도 조금 달라질 수 있습니다."
+next_en = "If a sheet of A4 paper lies on the table, point at it. If not, lay one there the next time."
+next_ko = "탁자에 A4 용지가 있으면 알려 주세요. 없으면 다음에는 한 장 놓고 찍어 보세요."
+ask = "ruler"
