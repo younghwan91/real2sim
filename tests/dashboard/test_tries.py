@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import subprocess
 import time
 import zipfile
@@ -104,6 +105,13 @@ def test_a_range_of_values_and_the_nearest_of_them(lab: TestClient) -> None:
     own = swept["own"]
     assert own["value"] == pytest.approx(0.251, abs=1e-3)  # the truth of this drawn scene
     assert swept["nearest"]["way"]["values"] == [own["value"]] and swept["nearest"]["way"]["kind"] == "nearest"
+    for measure, each in (("way", "ways"), ("rest", "things")):
+        near = swept["nearest"][measure]
+        best = min([*swept["tries"], own], key=lambda one: one["far"][measure])["id"]
+        off = lab.get(f"/api/tries/{best}").json()["against"]["real"][each]
+        most = max(off.values())
+        assert near["most"] is None or near["most"]["far"] == most and set(near["most"]["of"]) == {"en", "ko"}
+        assert (near["most"] is None) == (most < max(1.5 * near["far"], 1e-3))
     assert lab.post("/api/tries/sweep", json=ask).json()["id"] == made.json()["id"]
 
     rows = list(csv.reader(io.StringIO(lab.get(f"/api/{path}/numbers.csv").text)))
@@ -163,6 +171,25 @@ def test_a_name_keeps_it_and_finds_it_again(lab: TestClient) -> None:
     lab.put(f"/api/tries/{name}", json={"name": None})
     assert lab.get(f"/api/tries?scene={SCENE}").json()["kept"] == []
     assert lab.put(f"/api/tries/{name}", json={"name": "x" * 500}).status_code == 422
+
+
+def test_what_nobody_keeps_is_forgotten_after_a_month(lab: TestClient) -> None:
+    alone, named = (start(lab, {"gravity": value}) for value in (2.0, 3.0))
+    vary = {"name": ON_TABLE, "low": 0.1, "high": 0.4, "count": 2}
+    ranges = [lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary | {"count": n}}).json() for n in (2, 3)]
+    lab.put(f"/api/tries/{named}", json={"name": "Mine"})
+    lab.put(f"/api/tries/sweep/{ranges[0]['id']}", json={"name": "My range"})
+    for name in (alone, named, *ranges[1]["tries"]):
+        finished(lab, name)
+    tries.close()
+    shelf, old = kept("tries", SCENE), time.time() - 31 * 86400
+    for path in shelf.iterdir():
+        os.utime(path, (old, old))
+    recent = start(lab, {"gravity": 4.0})  # a new desk opens, and clears the shelf before
+    left = {path.stem for path in shelf.iterdir()}
+    assert {named, recent, ranges[0]["id"], *ranges[0]["tries"]} <= left
+    assert not left & ({alone, ranges[1]["id"], *ranges[1]["tries"]} - set(ranges[0]["tries"]))
+    assert [one["name"] for one in lab.get(f"/api/tries?scene={SCENE}").json()["kept"]] == ["My range", "Mine"]
 
 
 def test_a_try_can_be_taken_along_as_a_scene_for_mujoco(lab: TestClient, tmp_path: Path) -> None:
