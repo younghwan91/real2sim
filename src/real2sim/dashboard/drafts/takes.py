@@ -121,6 +121,7 @@ CONDITIONS: dict[str, Condition] = {
 class Chain:
     recipe: str  # below recipes/
     works: str  # a name under [works]: in one sentence what one can film for it
+    shapes: frozenset[str]  # of what moves or is touched
     conditions: tuple[str, ...]
     shown: tuple[
         str, ...
@@ -141,6 +142,7 @@ class Chain:
 RIGID = Chain(
     "chains/rigid.toml",
     works="row",
+    shapes=frozenset({"box"}),
     conditions=(
         "starter", "one_starter", "turning_stick", "turning_at_first", "pushed", "boxes", "one_size", "there_at_first", "still_before",
         "still_after",
@@ -150,6 +152,7 @@ RIGID = Chain(
 THINGS = Chain(
     "chains/things.toml",
     works="things",
+    shapes=frozenset({"box", "sphere", "cylinder", "cup"}),
     conditions=(
         "pushed", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "sets_out", "never_at_rest",
     ),
@@ -178,6 +181,25 @@ def choose(scene: Scene) -> tuple[Chain, list[dict[str, Any]]]:
     return next((way for most in (set(), WHEN) for way, those in zip(ways, codes) if those <= most), ways[-1])
 
 
+def hopeless(scene: Scene) -> dict[str, Any] | None:
+    """Why this cannot be made, whatever somebody answers, and what works instead: something is in the way of all chains that only another video helps
+    against, and the video is about it. None when it may work."""
+    chain, obstacles = choose(scene)
+    why = next((one for one in obstacles if one["final"] and _is_about(scene, one["things"])), None)
+    if not why:
+        return None
+    shape = next((thing.shape for thing in scene.things if thing.id in why["things"]), None)
+    return why | {"say": says.seems(why, shape), "next": says.instead(chain.works)}
+
+
+def _is_about(scene: Scene, things: list[str]) -> bool:
+    """Whether the video is about these things, or about none in particular: they are all that moves, or what sets the others going."""
+    moving = scene.role("dynamic")
+    first = min((thing.begins for thing in moving if thing.begins is not None), default=None)
+    starts = scene.role("driver") or [thing for thing in moving if thing.begins == first]
+    return {thing.id for thing in moving} <= set(things) or not things or any(thing.id in things for thing in starts)
+
+
 def better(chain: Chain, scene: Scene) -> list[dict[str, Any]]:
     """What would make it more exact, though it can be made as it is."""
     return _broken(chain.better, scene)
@@ -195,4 +217,8 @@ def rules() -> list[says.Say]:
 
 def _broken(conditions: tuple[str, ...], scene: Scene) -> list[dict[str, Any]]:
     broken = {code: CONDITIONS[code](scene) for code in conditions}
-    return [says.obstacle(code) | {"things": things} for code, things in broken.items() if things is not None]
+    return [
+        says.obstacle(code, alone=_is_about(scene, things)) | {"things": things}
+        for code, things in broken.items()
+        if things is not None
+    ]

@@ -43,14 +43,31 @@ function Few({ label, options, value, onChange }) {
 
 /** What is asked, how to answer it, and what stands in the way with the answer so far. @param {{its: Draft, question?: Question, ask: string, children?: any}} props */
 function Head({ its, question, ask, children }) {
-  const [kind] = question?.id.split(".") ?? [];
-  const ways = its.obstacles.filter((one) => one.ask === kind && (!question?.things || !one.things.length || one.things.some((id) => question.things?.includes(id))));
   return html`
     <h2>${ask}</h2>
     ${children && html`<p>${children}</p>`}
-    ${ways.map((one) => html`<${Note} key=${one.code} kind="warn"><p><strong>${say(one.say)}</strong></p><p>${say(one.next)}</p><//>`)}
+    <${Ways} ways=${question ? waysOf(its, question) : []} />
   `;
 }
+
+/** What stands in the way of a scene and can be changed here. @param {Draft} its @param {Question} question */
+function waysOf(its, question) {
+  const [kind] = question.id.split(".");
+  return its.obstacles.filter((one) => one.ask === kind && (!question.things || !one.things.length || one.things.some((id) => question.things?.includes(id))));
+}
+
+/** It comes when an answer was given, so it is read out as well. @param {{ways: import("./draft.js").Obstacle[]}} props */
+export const Ways = ({ ways }) => html`
+  <div class="make-ways" aria-live="polite">
+    ${ways.map((one) => html`
+      <${Note} key=${one.code} kind="warn">
+        <p><strong>${say(one.say)}</strong></p>
+        <p>${say(one.next)}</p>
+        ${one.final && html`<${Button} kind="quiet" icon="film" to="/new">${t("make.another_video")}<//>`}
+      <//>
+    `)}
+  </div>
+`;
 
 /** Many things are easier to go through by their kinds. @param {Thing[]} things */
 const alikeTogether = (things) => (things.length > MANY ? [...Map.groupBy(things, (thing) => thing.like).values()].flat() : things);
@@ -154,7 +171,7 @@ function Things({ its, question, tell, onward, mode, setMode }) {
       </div>
     `}
     ${its.things.length > 0 && !chosen.length && html`
-      <div class="acts"><${Next} say=${t("make.yes_these", { n: its.things.length })} onNext=${async () => { const now = await tell({ things: { right: true } }); if (now) onward(now); }} /></div>
+      <div class="acts"><${Next} off=${waysOf(its, question).length > 0} say=${t("make.yes_these", { n: its.things.length })} onNext=${async () => { const now = await tell({ things: { right: true } }); if (now) onward(now); }} /></div>
     `}
   `;
 }
@@ -240,9 +257,11 @@ function What({ its, question, tell, onward }) {
     ${own && html`
       <${TextField} label=${t("make.its_name")} value=${answer.name} most=${40} suggest=${offers?.names.map((/** @type {any} */ name) => say(name.name))}
         onChange=${typed} />
-      <h3>${t("make.shape")}</h3>
-      <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })}
-        options=${(offers?.shapes ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+      ${!known && html`
+        <h3>${t("make.shape")}</h3>
+        <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })}
+          options=${(offers?.shapes ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+      `}
     `}
     ${!itself && html`
       <h3>${t("make.made_of")}</h3>

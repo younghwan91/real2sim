@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, TypeVar
 
 from .. import names
@@ -23,6 +24,7 @@ RULED = 0.02  # the same of a length in the picture at whose ends somebody has p
 ON_EDGES = 0.004  # and of the sides of a sheet of paper whose edges were found
 THIN = 0.05  # of its shortest side: the wall of a hollow thing, a tenth of its half width, when nobody knows it
 LIKELIEST = 3  # so many names for things of the shape that something seems to have come before one of every other shape
+ONLY_SEEN = {"sphere": "sphere", "cup": "cup"}  # shapes that a look tells; what seems to be a box may be anything
 PUSHER = "box"  # the shape of what comes from outside, until somebody says another: a stick, a blade
 GUESSED = "line", "same"  # where a size comes from that a run can measure better
 T = TypeVar("T")
@@ -263,9 +265,10 @@ class Answers:
     def names(self, name: str) -> list[common.Name]:
         """What it may be called, the likeliest first. Where many shapes can be made one of each comes early, because a look tells few of them apart."""
         thing = next(thing for thing in self.things if thing["id"] == name)
-        shape = things.look(thing["box"], thing["outline"], thing["shape"]).kind
+        shape, most = things.look(thing["box"], thing["outline"], thing["shape"]).kind, takes.chains()[-1]
         fitting = common.fitting(shape, *self.seen(name), self.scale)
-        if not takes.chains()[-1].several:
+        fitting.sort(key=lambda its: its["shape"] not in most.shapes)  # what cannot be made can only be typed
+        if not most.several:
             return fitting
         first = {its["shape"]: its for its in reversed(fitting)}  # of each shape the one that fits best
         early = [its for its in fitting if its["shape"] == shape][:LIKELIEST]
@@ -286,6 +289,13 @@ class Answers:
 
     def is_named(self, name: str) -> bool:
         return self.example or name not in self.like or self._kept("what", name) is not None
+
+    @functools.cached_property
+    def seeming(self) -> Scene:
+        """The scene as it looks before anybody has said anything. A look tells a ball and a cup, and of the rest nothing."""
+        looks = {its["id"]: things.look(its["box"], its["outline"], its["shape"]).kind for its in self.things}
+        seen = [replace(its, shape=its.shape or ONLY_SEEN.get(looks[its.id])) for its in self.scene.things]
+        return replace(self.scene, things=seen)
 
     @functools.cached_property
     def scene(self) -> Scene:

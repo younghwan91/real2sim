@@ -84,8 +84,10 @@ def _what(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
     text = given["name"].strip()
     _need(0 < len(text) <= 60 and text.isprintable(), "its name")
     known = common.named(text)
-    its = as_answer(known) if known else {"name": text}
-    its |= {key: given[key] for key in ("material", "shape") if key in given or not known}
+    its = (
+        as_answer(known) if known else {"name": text, "shape": given["shape"]}
+    )  # a ball is round, whatever else somebody says of it
+    its |= {"material": given["material"]} if "material" in given or not known else {}
     if type(given.get("hollow")) is bool:
         its["hollow"] = given["hollow"]
     if given.get("mass_kg") is not None:

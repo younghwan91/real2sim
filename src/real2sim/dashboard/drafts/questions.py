@@ -6,6 +6,7 @@ Which of them are asked hangs on the chain that takes the scene, see `takes`; so
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import Any
 
 from . import common
@@ -48,9 +49,20 @@ def asked(its: Answers) -> list[Question]:
     return made
 
 
-def first_open(questions: list[Question]) -> str | None:
-    """The first one that nobody has settled."""
-    return next((question["id"] for question in questions if not question["answered"]), None)
+def first_open(questions: list[Question], obstacles: Sequence[dict[str, Any]] = ()) -> str | None:
+    """The first one that nobody has settled, or whose answer stands in the way: nobody shall answer all the others first. "video" when the video
+    itself does."""
+    if any(one["ask"] == "video" for one in obstacles):
+        return "video"
+    blocked = (one["id"] for one in questions if not one["answered"] or any(_is_asked(one, way) for way in obstacles))
+    return next(blocked, None)
+
+
+def _is_asked(question: Question, obstacle: dict[str, Any]) -> bool:
+    """Whether this question can take the obstacle away."""
+    about = question.get("things")
+    same = not about or not obstacle["things"] or bool(set(about) & set(obstacle["things"]))
+    return question["id"].partition(".")[0] == obstacle["ask"] and same
 
 
 def _question(name: str, answered: Any, said: dict[str, str], **its: Any) -> Question:

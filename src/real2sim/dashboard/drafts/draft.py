@@ -51,9 +51,12 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     answers = Answers(found, said)
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found, answers) | {"may_go_on": True}}
+    if not set(said) - {"part"} and (why := takes.hopeless(answers.seeming)):
+        meant = [_thing(folder, answers, thing) for thing in answers.things if thing["id"] in why["things"]]
+        return its | {"state": "refused", "refused": why | {"detail": "", "may_go_on": True}, "things": meant}
     chain, obstacles = takes.choose(answers.scene)
     asked = questions.asked(answers)
-    still_open = questions.first_open(asked)
+    still_open = questions.first_open(asked, obstacles)
     ready = still_open is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],

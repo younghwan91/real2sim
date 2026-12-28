@@ -4,6 +4,7 @@ import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { say, t } from "../../state.js";
 import { Button, Icon, Slider } from "../../ui/parts.js";
+import { Ways } from "./questions.js";
 
 /** @typedef {import("./draft.js").Draft} Draft */
 
@@ -25,6 +26,7 @@ export function FilmChecks({ its, tell, onDone }) {
           </li>
         `)}
       </ul>
+      <${Ways} ways=${its.obstacles.filter((one) => one.ask === "video")} />
       ${its.film.strip && !looking && html`<${Part} film=${its.film} tell=${tell} />`}
       ${onDone && html`<div class="acts"><${Button} kind="main" onPress=${onDone}>${t("make.next")}<//><${Button} kind="quiet" to="/new">${t("make.another_video")}<//></div>`}
     </section>

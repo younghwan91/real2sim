@@ -147,12 +147,19 @@ def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 "picture": its["film"]["first"]
             }
             refused = its["refused"]
+            stuck = next((one for one in its["obstacles"] if one["final"]), None)
             if its["job"]:
                 if _made(runs() / its["job"]) is not False:
                     continue
                 card["ended"] = progress.told(runs() / its["job"], alive=False)["state"]
-            if refused and not refused["may_go_on"] and refused["code"] not in draft.ASKS_FOR_A_PART:
-                useless.append(card | {"why": refused["say"]})
+            if (
+                refused
+                and (refused.get("final") or not refused["may_go_on"])
+                and refused["code"] not in draft.ASKS_FOR_A_PART
+            ):
+                stuck = refused
+            if stuck:
+                useless.append(card | {"why": stuck["say"]})
             else:
                 begun.append(card | ({"state": "open"} if refused else {}))
     return tuple(sorted(cards, key=lambda card: card["made"], reverse=True) for cards in (begun, useless))

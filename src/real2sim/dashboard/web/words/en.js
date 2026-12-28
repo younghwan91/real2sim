@@ -307,6 +307,7 @@ export default {
     first_picture: "The first picture of the video",
     another_video: "Choose another video",
     film_is_right: "Mark the things myself",
+    not_right: "That is not right",
     exactly: "What the program said",
     strip: "The whole video in small pictures",
     from: "From",

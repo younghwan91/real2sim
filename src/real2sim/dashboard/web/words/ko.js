@@ -307,6 +307,7 @@ export default {
     first_picture: "영상의 첫 화면",
     another_video: "다른 영상 고르기",
     film_is_right: "물건을 직접 표시하기",
+    not_right: "그게 아닙니다",
     exactly: "프로그램이 남긴 말",
     strip: "영상 전체를 작은 그림으로",
     from: "시작",
