@@ -23,20 +23,20 @@ print = "paint on the weight that tells how far it is turned: { frame, box = [x0
 table = "two pixels on each edge of the table's top that is seen: { front = [[x, y], [x, y]], left = ..., right = ... }"
 support = "what the table is made of, such as wood: its friction is guessed from the word"
 followed = "the soft things on which places are followed"
-squares = "into how many squares the picture of each is divided, for a place or more in every one: with squares of 10 px the scores have enough"
+squares = "how many squares the picture of each is divided into, for a place or more in every one; the scores need squares of some 10 px"
 fluffed = "the soft things that were shaken up before the take, so that their top is loose"
 t0 = "seconds into the clip at which the simulation begins, while everything is as in the first picture"
 fit_until = "the last frame that the fit may see"
 leave_out = "boxes in which something without a mask is, or its shadow; they count as never seen"
 drawn = "[first, last] that are drawn, none before `t0`; []: all"
-crop = "[x, y, width, height] of what the film for people shows; []: all of it"
-event = "[first, last] of what that film shows slowly"
+crop = "[x, y, width, height] of what the films show; []: all of the picture"
+event = "[first, last] of what the film for people shows slowly"
 sheet = "frames that sheet.png shows, real above simulated"
 credit = "whose video it is, for the footer of the film"
-# the band, read off its width by hand until a step does it
+rope_width = 'metres, of a flat band that resists turning; "bar": a loop around the bar that it holds; 0: it lets things turn'
+# What the band carries, read off its width by hand until a step does it.
 rope_m = "metres from the weight up to the hand while the band carries the weight"
 rope_stretch = "its length then over its length without a load"
-rope_width = 'metres, of a flat band that resists turning; "bar": a loop around the bar that it holds; 0: it lets things turn'
 measured = "what this take tells about single numbers: { name = [value, sigma] }"
 scale = "what the band reads as force on the soft thing: rows of [first, last, newtons, sigma]"
 lag = "newtons that the band keeps to itself when it gets shorter"

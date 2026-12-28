@@ -65,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
             default=[],
             metavar="STEP.PARAM=VALUE",
             dest="sets",
-            help="change a setting, e.g. frames.samples=16",
+            help="change a setting, such as frames.samples=16, or a fact of the clip: facts.touch=90",
         )
         one.add_argument("--until", metavar="STEP", help="only this step and what it needs")
     run.add_argument("--from-scratch", action="store_true", help="use and keep no earlier result")
