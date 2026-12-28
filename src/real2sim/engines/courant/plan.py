@@ -42,7 +42,8 @@ def write(
         body = settling.held(car, structure)
         stands = settling.pose(structure, impact.stance, settling.centre(structure, body))
         x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
-        more = settling.cards(body, stands, speed, times)
+        brakes = {name: settling.braked(car, structure, name) for name in settling.BRAKES}
+        more = settling.cards(body, brakes, stands, speed, times)
     at = to_world(impact, x / 1e3, origin / 1e3, speed * touch / 1e3)
     stands_there, its_kg = obstacle.cards(impact, at, x / 1e3, car)
     text = deck.main_file(car, speed, factors["thickness"], factors["yield"], stands_there, more)

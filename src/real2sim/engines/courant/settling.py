@@ -6,6 +6,9 @@ lowered and tilted, softly, from the stance of the deck to the filmed one. Meanw
 load. Then the body is let go and can bend, a little before the touch. What was computed until then, stresses, gas and the forces of the springs,
 simply goes on.
 
+A wheel bounces for a tenth of a second on its tyre, for the deck's dampers are weak. So until the body is let go, what carries the wheels is braked
+up and down as well.
+
 Whether it would have found this stance by itself is a question to the springs: what the rigid piece has to be held with at the end is what they
 are wrong by, `held_with`. `deck.springs` sets them right.
 """
@@ -24,6 +27,8 @@ from .files import Histories
 
 HOLD, CURVES = OWN + 60_000, OWN + 61_000
 WHEEL_SIDE = ("front suspension", "rear axle", "wheels")  # groups of `Structure`: what moves against the body
+# 1/s, of what does not turn there. With them a wheel of 45 kg on a tyre of 218 N/mm comes to rest without swinging over
+BRAKES = {"front suspension": 200.0, "rear axle": 700.0}
 G = 9806.0  # mm/s^2, the deck's
 
 
@@ -31,9 +36,9 @@ G = 9806.0  # mm/s^2, the deck's
 class Times:
     """s from the engine's start."""
 
-    lower: float = 0.05  # until then the body goes to its stance
-    release: float = 0.08
-    touch: float = 0.085
+    lower: float = 0.04  # until then the body goes to its stance
+    release: float = 0.06
+    touch: float = 0.065
 
 
 TIMES = Times()
@@ -67,24 +72,37 @@ def pose(structure: Structure, stance: Stance, pivot: np.ndarray) -> Pose:
 
 def held(car: Car, structure: Structure) -> np.ndarray:
     """The numbers of the nodes that make up the rigid piece: of the body's parts, of the rigid bodies that hold on to it by their main nodes, and
-    of what hangs on nothing else, such as the masses of the dummies. Nodes that the deck ties to a surface follow that."""
+    of what hangs on nothing else, such as the masses of the dummies."""
     rows = {row for name in WHEEL_SIDE for row in structure.groups.get(name, ())}
     if not rows:
         raise Refused(
             "no_suspension",
             f"a car whose groups are {', '.join(structure.groups)}: nothing says what carries its wheels",
         )
-    free = {structure.parts[row].id for row in rows}
-    body = car.nodes_of({part.id for part in structure.parts} - free)
+    body = leading(car, car.nodes_of({part.id for row, part in enumerate(structure.parts) if row not in rows}))
+    masses = [int(line[8:16]) for card in car.model if card.keyword == "*ELEMENT_MASS" for line in card.lines]
+    in_bodies = np.concatenate([rigid.nodes for rigid in car.rigid_bodies])
+    loose = np.setdiff1d(masses, np.concatenate([car.nodes_of(set(car.parts)), in_bodies]))
+    return np.union1d(body, loose).astype(np.int64)
+
+
+def leading(car: Car, nodes: np.ndarray) -> np.ndarray:
+    """The numbers of the nodes that all of these follow: themselves, the main node of a rigid body in the place of its own, and none that the deck
+    ties to a surface."""
     [tied] = [card for card in car.model if card.keyword == "*CONTACT_TIED_SHELL_EDGE_TO_SURFACE"]
     followers = car.nodes_of(set(car.part_sets[int(tied.lines[0][:10])]))
-    in_bodies = np.unique(np.concatenate([rigid.nodes for rigid in car.rigid_bodies]))
-    of_body = set(body.tolist())
-    mains = [rigid.main for rigid in car.rigid_bodies if not of_body.isdisjoint(rigid.nodes.tolist())]
-    masses = [int(line[8:16]) for card in car.model if card.keyword == "*ELEMENT_MASS" for line in card.lines]
-    loose = np.setdiff1d(masses, np.concatenate([car.nodes_of(set(car.parts)), in_bodies]))
-    own = np.setdiff1d(body, np.concatenate([followers, in_bodies]))
-    return np.unique(np.concatenate([own, mains, loose])).astype(np.int64)
+    wanted = set(nodes.tolist())
+    mains = [rigid.main for rigid in car.rigid_bodies if not wanted.isdisjoint(rigid.nodes.tolist())]
+    in_bodies = np.concatenate([rigid.nodes for rigid in car.rigid_bodies])
+    return np.union1d(np.setdiff1d(nodes, np.concatenate([followers, in_bodies])), mains).astype(np.int64)
+
+
+def braked(car: Car, structure: Structure, group: str) -> np.ndarray:
+    """The same of what does not turn in a group."""
+    turning = {row for axle in structure.axles for row in axle.parts}
+    still = car.nodes_of({structure.parts[row].id for row in structure.groups[group] if row not in turning})
+    rolling = car.nodes_of({structure.parts[row].id for row in turning})
+    return np.setdiff1d(leading(car, still), leading(car, rolling))
 
 
 def centre(structure: Structure, nodes: np.ndarray) -> np.ndarray:
@@ -101,8 +119,8 @@ def centre(structure: Structure, nodes: np.ndarray) -> np.ndarray:
     return 1e3 * np.average(at[inside], axis=0, weights=weight[inside])
 
 
-def cards(nodes: np.ndarray, stands: Pose, speed: float, times: Times) -> str:
-    """The rigid piece, what holds and drives it, and its release."""
+def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, speed: float, times: Times) -> str:
+    """The rigid piece, what holds and drives it, and its release; and the brakes, whose nodes are given by the names of `BRAKES`."""
     names = {direction: CURVES + k for k, direction in enumerate(("X", "Y", "Z", "XX", "YY", "ZZ"), 1)}
     way = {
         "X": [(0, speed), (1, speed)],
@@ -119,6 +137,9 @@ def cards(nodes: np.ndarray, stands: Pose, speed: float, times: Times) -> str:
     for direction, number in names.items():
         text += native.curve(number, f"speed {direction}", way.get(direction, [(0, 0), (1, 0)]))
         text += native.driven(number, f"held {direction}", HOLD + 1, direction, number, times.release)
+    for number, (name, its) in enumerate(brakes.items(), HOLD + 2):
+        text += native.node_group(number, name, its)
+        text += native.brake(number, name, number, BRAKES[name], times.release)
     return text + native.history("RBODY", HOLD, "held", "DEF", [HOLD])
 
 
