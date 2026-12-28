@@ -88,13 +88,15 @@ def _middle(run: Rollout, case: Case, camera: Camera, size: tuple[int, int]) -> 
 
 
 def _moments(happens: Mapping[str, Record], begun: float) -> list[Record]:
-    """When something happens in the simulation that one would point at, in the time of the film. What moves before `begun` moves from the start."""
+    """When something happens that one would point at, in the time of the film: in the video, whose time the page says beside it, and in the
+    simulation where nobody can see it in a video. What moves before `begun` moves from the start."""
     times = {name: fact for name, fact in happens.items() if fact["unit"] == "s" and fact["value"] is not None}
     if "touches" in times or times.get("moves", {"value": begun})["value"] < begun:
         times.pop("moves", None)  # that is what the touch does, or everything moves from the start
     if "last_falls" in times and times["first_falls"]["value"] == times["last_falls"]["value"]:
         del times["last_falls"]
-    made = [{"id": name, "t": round(fact["value"], 5), "say": fact["say"]} for name, fact in times.items()]
+    when = {name: fact["value"] if fact["real"] is None else fact["real"] for name, fact in times.items()}
+    made = [{"id": name, "t": round(when[name], 5), "say": fact["say"]} for name, fact in times.items()]
     return sorted(made, key=lambda moment: moment["t"])
 
 

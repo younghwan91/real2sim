@@ -21,6 +21,9 @@ GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up sce
 UNDO = "[aria-label=Undo]"
 CAN_UNDO = f"() => !document.querySelector('{UNDO}').ariaDisabled"
 REST_MS = 400  # a finger that stays this long holds on
+PICTURES = (
+    "(count) => new Promise((done) => { const next = () => (count-- ? requestAnimationFrame(next) : done()); next(); })"
+)
 
 
 @pytest.fixture
@@ -156,6 +159,28 @@ def _rest_then_down(page: Page, x: float, y: float) -> None:
         page.wait_for_timeout(1000 / 60)
     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     session.detach()
+
+
+def test_what_one_adds_is_in_sight_and_can_be_taken_by_its_middle(page: Page, live: Callable[[Page], Locator]) -> None:
+    """It stood behind the row, and whoever took it by the middle of its frame had a green block in the hand."""
+    live(page)
+    for kind in ("Box", "Can"):
+        page.get_by_role("button", name="Add a thing").click()
+        page.get_by_role("menuitem", name=kind).click()
+        page.get_by_role("heading", name=kind).wait_for()
+        for _ in range(
+            30
+        ):  # it falls a little, and its handles come after it with the next picture: here that may take a second
+            above, beside = (
+                page.get_by_role("button", name=name, exact=True).bounding_box() for name in ("Lift", "Turn")
+            )
+            page.get_by_role("button", name="Close").click()
+            page.mouse.click(above["x"] + above["width"] / 2, beside["y"] + beside["height"] / 2)
+            page.wait_for_timeout(200)
+            if (taken := page.locator(".panel h2").inner_text()) != "Things in the scene":
+                break
+            page.get_by_role("button", name=kind, exact=True).click()
+        assert taken == kind
 
 
 def test_what_has_fallen_over_stands_up_again(page: Page, live: Callable[[Page], Locator]) -> None:
