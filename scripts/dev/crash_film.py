@@ -58,7 +58,8 @@ SHEET = [10, 30, 40, 50, 60, 80, 100, 130, 160, 200, 260, 340]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 ABOUT = [
     "One run of OpenCourant from the first touch on; nothing in its motion comes from the film.",
-    "The car as its makers published it, loaded as in the test and standing on its springs; nothing fitted.",
+    "The car as its makers published it, at their stance and at the test's speed; one of three readings of the model, chosen without the film; "
+    + "nothing fitted.",
 ]
 SECOND_RUN = "Dummies, belts and airbags were computed in a second run inside the moving cabin."
 IN_ITS_SKIN, WITH_THEM = (
@@ -92,12 +93,11 @@ def given(out: Path, made: list[Path]) -> None:
             for name in ("structure", "impact", "course")
         }
         shutil.copytree(first["structure"], out / "structure")
-        told, course = Impact.load(first["impact"]), Course.load(first["course"])
-        course = course if course.told else replace(course, told=told.plain())
+        course = Course.load(first["course"])
+        course = course if course.told else replace(course, told=Impact.load(first["impact"]).plain())
         if measured.since(0.0) - EXPOSURE < course.t[0]:  # an engine may begin at the touch
-            course = course.with_run_up(
-                Structure.load(out / "structure"), told, np.arange(-0.03, course.t[0], 1 / RATE)
-            )
+            before = np.arange(-0.03, course.t[0], 1 / RATE)
+            course = course.with_run_up(Structure.load(out / "structure"), course.impact, before)
         if riders := next((place for place in made if (place / "ride").exists()), None):
             ride = Course.load(riders / "ride")
             ride.into(measured, within=course).save(out / "ride")
