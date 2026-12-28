@@ -76,7 +76,11 @@ def _parser() -> argparse.ArgumentParser:
     fresh.add_argument("--name", help="of the recipe; without it the name of the file")
     fetch = command("fetch", _fetch, "bring a clip here; `run` does that by itself for what its recipe names")
     fetch.add_argument("clips", nargs="*", metavar="CLIP", help="a folder in data/clips; without one, list them")
-    fetch.add_argument("--held-out", action="store_true", help="take 2 as well, which is there for the scores alone")
+    fetch.add_argument(
+        "--held-out",
+        action="store_true",
+        help="take 2 and what is sealed as well, which are there for the scores alone",
+    )
     board = command(
         "dashboard", _dashboard, "compare scenes, move things in them and make new ones, in a browser on this computer"
     )
@@ -194,8 +198,11 @@ def _fetch(args: argparse.Namespace) -> int:
     for clip in args.clips:
         files = clips.files(clip)
         wanted = [file for file in files if args.held_out or not file.held_out]
+        if not wanted:
+            failed.append(f"{clip} is sealed: it is there for the score alone (--held-out)")
+            continue
         problems = clips.fetch(wanted)
-        left = f", {len(files) - len(wanted)} of take 2 left out (--held-out)" if len(wanted) < len(files) else ""
+        left = f", {len(files) - len(wanted)} held out (--held-out)" if len(wanted) < len(files) else ""
         print(f"{clip}: {len(wanted) - len(problems)} of {len(wanted)} files here{left}")
         failed += problems
     print("\n".join(failed), end="\n" if failed else "", file=sys.stderr)

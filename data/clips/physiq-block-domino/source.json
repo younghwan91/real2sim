@@ -18,6 +18,18 @@
         "attribution": "Copyright 2024 DeepMind Technologies Limited",
         "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
       }
+    },
+    {
+      "id": "real2sim",
+      "name": "real2sim, the masks of take 1 as its own step `segment.track` drew them",
+      "page": "https://github.com/younghwan91/real2sim/releases/tag/data",
+      "url_prefix": "https://github.com/younghwan91/real2sim/releases/download/data/",
+      "revision_note": "a file there is never replaced: other masks get another number",
+      "licence": {
+        "name": "CC BY 4.0 (made of the clip; SAM 2.1, which drew them, is Apache-2.0 and binds no results)",
+        "statement_url": "https://github.com/facebookresearch/sam2/blob/main/LICENSE",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited"
+      }
     }
   ],
   "files": [
@@ -170,10 +182,26 @@
       "fetched_utc": "2026-12-27T13:22:31Z",
       "http_status": 200,
       "remote_check": "gcs md5Hash: match"
+    },
+    {
+      "path": "masks-1/arrays.npz",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/block-domino-masks-1.npz",
+      "size": 970561,
+      "sha256": "4cd4aefd320cb963f4211b0f9b2234bee363219ee31fe5cec44fc93829161bf5",
+      "fetched_utc": "2026-12-28T02:49:47Z"
+    },
+    {
+      "path": "masks-1/masks.json",
+      "source": "real2sim",
+      "url": "https://github.com/younghwan91/real2sim/releases/download/data/block-domino-masks-1.json",
+      "size": 1160,
+      "sha256": "c900fd5ba805d12f07d6d9ba1efaee445f7f2551eb9138527c416e9f37f2df37",
+      "fetched_utc": "2026-12-28T02:49:47Z"
     }
   ],
-  "file_count": 15,
-  "total_bytes": 81904680,
+  "file_count": 17,
+  "total_bytes": 82876401,
   "derived_files": [
     {
       "path": "source.json",

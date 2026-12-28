@@ -75,7 +75,13 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     assert slides.provenance == "identified" and slides.engine == "mujoco"
     assert abs(np.log(slides.value / true.get("/pairs/box__support:friction"))) < 2 * slides.sigma < 0.3
     assert abs(back.value - true.get("/pairs/ball__support:restitution")) < 2 * back.sigma < 0.3
-    for name in ("/pairs/ball__box:friction", "/objects/box:density", "/objects/ball:density"):  # nothing shows them
+    unseen = (
+        "/pairs/ball__box:friction",
+        "/pairs/ball__support:rolling",
+        "/objects/box:density",
+        "/objects/ball:density",
+    )
+    for name in unseen:
         assert params.values[name].identifiable is False, name
         assert params.values[name].provenance == "estimated", name
     guess, told = params.values["/pairs/ball__box:friction"], params.fit["told"]
@@ -84,7 +90,8 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     )
     assert (guess.value, guess.sigma) == (0.8, 0.35) and "stays its prior" in guess.source
     assert params.fit["loss"]["fitted"] < params.fit["loss"]["guess"]
-    assert set(shared.values) == {n for n in params.values if n.endswith(("friction", "restitution", "density"))}
+    ends = ("friction", "restitution", "rolling", "density")
+    assert set(shared.values) == {n for n in params.values if n.endswith(ends)}
     assert 450 < job.notes["rollouts"] <= 480
 
 
@@ -92,7 +99,7 @@ def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, mo
     monkeypatch.setattr(fit_module, "JUDGES", 2)
     monkeypatch.setattr(fit_module, "SCATTERED", 8)
     said = {"strategy": "agent", "models": {"dead": {"without": ["restitution"]}, "bouncing": {}}, "rollouts": 240}
-    rows = [{"operation": "sample", "reach": "large"}, {"operation": "sample", "reach": "large", "model": "bouncing"}]
+    rows = [{"operation": "sample", "reach": "large"}, {"operation": "lm", "model": "bouncing"}]
     first, _, _ = fitted(truth_slide_bounce, tmp_path, **said, decisions=rows[:1])
     assert first.fit["status"] == "undecided" and first.fit["model"] == {"dead": {"without": ["restitution"]}}
     assert not any(name.endswith("restitution") for name in first.values)
@@ -102,6 +109,9 @@ def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, mo
     assert params.fit["status"] == "fitted" and params.fit["model"] == {"bouncing": {}}
     assert log[0] == first.fit["search"]["log"][0] and log[1]["gain"] > 0 and log[2]["model"] == "bouncing"
     assert params.values["/pairs/ball__support:restitution"].value > 0.3
+    dead = {"strategy": "agent", "models": {"dead": {"without": ["restitution"]}}, "rollouts": 120}
+    params, _, _ = fitted(truth_slide_bounce, tmp_path, **dead, decisions=[{"operation": "stop"}])
+    assert params.fit["status"] == "fitted" and not any(name.endswith("restitution") for name in params.values)
     with pytest.raises(Refused, match="bad_model: without 'stiffness'"):
         fitted(truth_slide_bounce, tmp_path, strategy="agent", models={"soft": {"without": ["stiffness"]}})
     with pytest.raises(Refused, match="bad_strategy"):

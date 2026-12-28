@@ -239,6 +239,18 @@ class Renderer:
             out[band][mine[band]] = numbers[code @ [1, 256, 65536] - 1][mine[band]]
         return out
 
+    def depth(self, camera: Camera, placed: Placed) -> np.ndarray:
+        """(H, W) m along the camera's axis to what the centre of each pixel shows, at the first time of `placed`."""
+        self._mode(segment=True)
+        self._put(placed, 0)
+        width, height = camera.size
+        seen = np.empty((height, width), np.float32)
+        self.context.readDepthMap = mujoco.mjtDepthMap.mjDEPTH_ZEROFAR.value  # 1 at NEAR
+        self._look(camera, (0, 0, width, height))
+        mujoco.mjr_readPixels(None, seen, mujoco.MjrRect(0, 0, width, height), self.context)
+        mujoco.mjr_restoreBuffer(self.context)
+        return NEAR * FAR / (seen[::-1].astype(float) * (FAR - NEAR) + NEAR)
+
     def _mode(self, segment: bool) -> None:
         for flag, value in (("SEGMENT", segment), ("IDCOLOR", segment), ("SHADOW", not segment)):
             self.scene.flags[getattr(mujoco.mjtRndFlag, f"mjRND_{flag}")] = value
@@ -261,6 +273,14 @@ class Renderer:
 
     def _draw(self, camera: Camera, window: Window, shift: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
         """(H, W, 4) of the window. `shift` moves the sampled point away from the pixel centre, in pixels."""
+        width, height = self._look(camera, window, shift)
+        pixels = np.empty((height, width, 4), np.float32)
+        GL.glReadPixels(0, 0, width, height, GL.GL_RGBA, GL.GL_FLOAT, pixels)
+        mujoco.mjr_restoreBuffer(self.context)
+        return pixels[::-1]  # OpenGL counts rows from the bottom
+
+    def _look(self, camera: Camera, window: Window, shift: tuple[float, float] = (0.0, 0.0)) -> tuple[int, int]:
+        """Draw the window into the buffer, from its corner on. Its width and height."""
         x0, y0, x1, y1 = window
         fx, fy, cx, cy = camera.K[0, 0], camera.K[1, 1], camera.K[0, 2] - shift[0], camera.K[1, 2] - shift[1]
         left, right = (x0 - cx) / fx * NEAR, (x1 - cx) / fx * NEAR
@@ -272,10 +292,7 @@ class Renderer:
             eye.frustum_near, eye.frustum_far = NEAR, FAR
         width, height = int(x1 - x0), int(y1 - y0)
         mujoco.mjr_render(mujoco.MjrRect(0, 0, width, height), self.scene, self.context)
-        pixels = np.empty((height, width, 4), np.float32)
-        GL.glReadPixels(0, 0, width, height, GL.GL_RGBA, GL.GL_FLOAT, pixels)
-        mujoco.mjr_restoreBuffer(self.context)
-        return pixels[::-1]  # OpenGL counts rows from the bottom
+        return width, height
 
 
 def smooth(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:

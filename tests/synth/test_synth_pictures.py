@@ -55,6 +55,18 @@ def test_masks_of_ball_can_and_convex_pieces(name, request):
                 assert iou > 0.99 or (iou > 0.96 and shift < 0.3), (view, frame, thing, iou, shift)
 
 
+def test_a_low_sun_throws_shadows_that_the_camera_sees(synth):
+    """Beside the row, where `seed` alone leaves the table lit: its shadows hide behind the blocks and between them."""
+    shaded = {}
+    for sun in (None, (298, 18)):
+        truth = synth("domino", size=(384, 216), frames=2, views=(), sun=sun)
+        look, row = truth.load("appearance"), truth.load("masks").mask("yellow")[0]
+        empty, seen = look.camera.to_display(look.plate).mean(-1), truth.load("frames").read(0, 1)[0].mean(-1) / 255
+        beside = np.arange(row.shape[1]) < np.flatnonzero(row.any(0))[0] - 2
+        shaded[sun] = int((seen < 0.95 * empty)[:, beside].sum())
+    assert shaded[None] < 50 and shaded[298, 18] > 500, shaded
+
+
 def test_masks_follow_the_distortion_of_the_lens(synth):
     truth = synth("domino", size=(384, 216), frames=2, views=(), dist=(-0.3, 0.1, 0.001, -0.001, 0.0))
     camera, corner = truth.load("camera"), truth.load("poses").pos["yellow"][0]
