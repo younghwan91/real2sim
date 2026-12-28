@@ -25,8 +25,10 @@ export function Drop({ onVideo }) {
     <label class=${over ? "drop over" : "drop"}>
       <input type="file" accept="video/*" class="unseen" onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
       <${Icon} name="film" />
-      <strong>${t(over ? "drop.let_go" : isPhone.matches ? "drop.choose" : "drop.here")}</strong>
-      <span role="status">${refused ? t("drop.no_video", { name: refused }) : t("drop.what")}</span>
+      <p>
+        <strong>${t(over ? "drop.let_go" : isPhone.matches ? "drop.choose" : "drop.here")}</strong>
+        <span role="status">${refused ? t("drop.no_video", { name: refused }) : t("drop.what")}</span>
+      </p>
     </label>
   `;
 }

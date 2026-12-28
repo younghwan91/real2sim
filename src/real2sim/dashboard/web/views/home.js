@@ -10,6 +10,7 @@ import { Button, Drop, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js
 /** @typedef {import("../api.js").Card} Card */
 
 const HAS_A_PICTURE = 2;
+const WATCH_S = 3;
 const looked = signal(/** @type {string | null} */ (null));
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -20,20 +21,19 @@ const begin = (video) => {
 };
 
 export function Home() {
-  const { value, trouble } = useAnswer("scenes");
-  const cards = /** @type {Card[] | null} */ (value);
+  const { value: cards, trouble } = useAnswer("scenes", (/** @type {Card[]} */ all) => (all.some((card) => card.state === "running") ? WATCH_S : null));
   const [all, showAll] = useState(false);
   const known = (cards ?? []).filter((card) => all || card.known !== false).sort(byInterest);
   const more = (cards?.length ?? 0) - known.length;
   const list = useLooking(known);
   return html`
     <h1>${t("home.title")}</h1>
+    <div class="home-drop"><${Drop} onVideo=${begin} /></div>
     <ul class="home-cards" ref=${list}>
-      <li><${Drop} onVideo=${begin} /></li>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
     </ul>
-    ${more > 0 && html`<${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//>`}
+    ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
   `;
 }
 
@@ -97,6 +97,7 @@ function Halves({ card, line }) {
   const plays = looked.value === card.id;
 
   const draw = () => {
+    if (!film.current) return;
     const begun = film.current.readyState >= HAS_A_PICTURE;
     const from = begun ? film.current : still.current;
     const [both, height] = begun ? [from.videoWidth, from.videoHeight] : [from.naturalWidth, from.naturalHeight];

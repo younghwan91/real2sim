@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import re
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,13 +15,15 @@ import numpy as np
 from PIL import Image
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Locator, Page
 
 PROBE = Path(__file__).with_name("probe.js").read_text()
 HEIGHTS = {1440: 900, 1024: 768, 390: 844, 360: 740}
-PHONE = 720  # narrower than this is a phone, as in css/tokens.css
+PHONE = 600  # what is narrower is a phone, and touched
 LOCALES = {"en": "en-US", "ko": "ko-KR"}
 READS, READS_LARGE = 4.5, 3.0  # contrast
+NOT_OURS = "ERR_NETWORK_CHANGED"  # a network of this computer came or went, and Chromium dropped what it was loading; the page loads it again
+SWIPE_STEPS = 10
 WORST = 5  # the percentile of the ground's pixels that has to suffice: a hairline behind a word does not count
 NAMED = {  # what a screen reader has to be able to call by a name
     "button", "link", "slider", "textbox", "checkbox", "radio", "combobox", "listbox", "menu", "menuitem", "menuitemradio", "tab", "switch",
@@ -54,12 +57,40 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
     )
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
-    page.on("console", lambda message: message.type == "error" and errors.append(f"console: {message.text}"))
+    page.on(
+        "console",
+        lambda said: said.type == "error" and NOT_OURS not in said.text and errors.append(f"console: {said.text}"),
+    )
     page.on("pageerror", lambda error: errors.append(f"script: {error}"))
     try:
         yield page, errors
     finally:
         context.close()
+
+
+def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
+    """A finger lands on the middle of something, slides that far and leaves. What the browser then does is its own business: scroll, or tell
+    the page."""
+    at.tap(trial=True)  # it is there and stands still
+    box = at.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    session = page.context.new_cdp_session(page)
+    session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for share in np.linspace(0, 1, SWIPE_STEPS + 1)[1:]:
+        point = {"x": x + float(share) * across, "y": y + float(share) * down}
+        session.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [point]})
+        page.wait_for_timeout(1000 / 60)
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    session.detach()
+
+
+def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None:
+    """Wait until an expression, or a function of `arg`, is true in the page. Playwright's own `wait_for_function` needs an `eval` that the
+    page's content policy forbids."""
+    end = time.monotonic() + seconds
+    while not page.evaluate(true, arg):
+        assert time.monotonic() < end, f"not within {seconds} s: {true}"
+        page.wait_for_timeout(40)
 
 
 def problems(page: Page, language: str, picture: Path) -> list[str]:
