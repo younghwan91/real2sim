@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from ..contract import Assets, Camera, Clip, Masks, Poses, Refused, geom
+from ..register.start import lying, outline
 from . import film
 from .chain import Belief, Motion, Pose, certain
 from .driver import turned
@@ -30,7 +31,6 @@ from .series import (
     Track,
     compete,
     fit,
-    flat,
     follow,
     inside,
     join,
@@ -46,6 +46,7 @@ STILL = (
     ((2.0, -1, 8), (0.0, 3, 8)),
 )  # steps from the start as it is, and by the masks first
 MOST = 16  # still frames that are averaged
+LEAST = 3e-4  # share of the picture that a mask covers when its outline tells how a body lies
 WIDER = 1.6  # so much larger than their lines say are the errors of moving bodies, on two clips with known truth
 
 
@@ -116,14 +117,29 @@ def still(crew: Crew, start: Start, frames: tuple[int, int], shutter: Shutter) -
     return compete(crew, {middle: [replace(start, steps=steps) for steps in STILL]}, shutter, 1, over=pick)[middle]
 
 
-def laid(crew: Crew, end: dict[str, Pose], frames: tuple[int, int], shutter: Shutter) -> Found:
-    """`still` from where a track ends, which may be quite wrong: first every body is also tried flat on the table."""
-    forms, pick = crew.scene.forms, np.unique(np.linspace(*frames, 4).round().astype(int))
-    starts = [end] + [end | {i: pose} for i in end for pose in flat(forms[i], end[i])]
-    jobs = [(int(pick[-1]), replace(_start(poses, 2.0), steps=STILL[1]), shutter, 1, pick) for poses in starts]
-    tried = crew.map(fit, jobs)
-    best = {i: min(tried, key=lambda one: one.value.get(i, np.inf)).look[i].pose for i in end}
-    return still(crew, _start(best), frames, shutter)
+def outlined(scene: Scene, i: str, f: int) -> list[Pose]:
+    """The poses that the outline of a body's mask allows in frame `f`; none when too little of it is seen."""
+    width, height = scene.camera.size
+    shown = {j: np.unpackbits(bits[f], axis=-1, count=width).astype(bool) for j, bits in scene.bits.items()}
+    if shown[i].sum() < LEAST * width * height:
+        return []
+    seen = outline(shown[i], np.any([mask for j, mask in shown.items() if j != i], 0))
+    K, form = scene.camera.K, scene.forms[i]
+    return [(pos, quat) for pos, quat, _ in lying(seen, form.size, K[0, 0], K[:2, 2], scene.camera.T(0), keep=8)]
+
+
+def laid(crew: Crew, told: dict[str, Pose], frames: tuple[int, int], shutter: Shutter) -> Found | None:
+    """Where the bodies rest in `frames`, None when none is seen. The outline of one that nobody `told` about can be read in several
+    ways, and the picture says which is right."""
+    scene, pick = crew.scene, np.unique(np.linspace(*frames, 4).round().astype(int))
+    tries = [(i, pose) for i in scene.forms if i not in told for pose in outlined(scene, i, int(pick[-1]))]
+    starts = [replace(_start(told | {i: pose}, 2.0), steps=STILL[1]) for i, pose in tries]
+    found: dict[str, list[Found]] = {}
+    for (i, _), one in zip(tries, crew.map(fit, [(int(pick[-1]), start, shutter, 1, pick) for start in starts])):
+        found.setdefault(i, []).append(one)
+    best = {i: min(some, key=lambda one: one.value.get(i, np.inf)).look[i].pose for i, some in found.items()}
+    lies = told | {i: pose for i, pose in best.items() if inside(scene, i, pose)}
+    return still(crew, _start(lies), frames, shutter) if lies else None
 
 
 def solve(clip: Clip, masks: Masks, camera: Camera, assets: Assets, start: Poses, shutter: Shutter, *,
@@ -201,9 +217,9 @@ def _solve(crew: Crew, start: Poses, first, last, shutter: Shutter):
         print(f"{time.perf_counter() - clock:6.1f} s  {what}{cost}", flush=True)
 
     stand = still(crew, _start(_pick(start, ids, first[0])), first, shutter)
-    end = _pick(start, ids, last[1]) if last else {}
-    lie = still(crew, _start(end), last, shutter) if end else None
+    told = _pick(start, ids, last[1]) if last else {}
     last = last or quiet_end(crew, list(stand.look), first)
+    lie = laid(crew, told, last, shutter) if last else None
     say(f"standing {_short(stand)}" + (f", resting {_short(lie)}" if lie else ""))
 
     coarse = coarsest(scene, {i: one.pose for i, one in stand.look.items()})
@@ -219,16 +235,8 @@ def _solve(crew: Crew, start: Poses, first, last, shutter: Shutter):
         return range(min(rest.first.values()), min(max(rest.last.values()), last[0] - 1 if last else count - 1) + 1)
 
     rest = _rest(crew, stand, lie, first, last)
-    if last and not lie:  # nobody said where the bodies end up, so the way there tells
-        there = way(1, rest)
-        end = {i: one.pose for i, one in there[0].at(last[0] - 1).items()}
-        lie = laid(crew, end, last, shutter)
-        say(f"resting {_short(lie)}")
-        rest = _rest(crew, stand, lie, first, last)
-        both = there, way(-1, rest)
-    else:
-        with ThreadPoolExecutor(2) as pool:
-            both = tuple(pool.map(lambda step: way(step, rest), (1, -1) if lie else (1,)))
+    with ThreadPoolExecutor(2) as pool:
+        both = tuple(pool.map(lambda step: way(step, rest), (1, -1) if lie else (1,)))
     say(f"moving from {rest.first} to {rest.last}")
     cost = dict(zip((1, -1), (one[1] for one in both)))
     track = join(scene, both[0][0], both[1][0], cost, moving(rest)) if lie else both[0][0]
@@ -292,7 +300,7 @@ def _poses(
     info = {i: np.zeros((count, 6, 6)) for i in ids}
     state = {i: np.full(count, 3) for i in ids}
     for i in ids:
-        last = None  # the frame in which it was last seen
+        last, gone = None, scene.gone(i)  # the frame in which it was last seen
         for f in range(count):
             if np.isfinite(pos[i][f, 0]) and i in found[f] and found[f][i][1] > 0.05:
                 info[i][f], state[i][f] = _spread(camera, pos[i][f], found[f][i][0]), 0
@@ -300,7 +308,7 @@ def _poses(
                     quat[i][f] *= -1
                 last = f
                 continue
-            left = last is not None and not inside(scene, i, (pos[i][last], quat[i][last]), 0.6)
+            left = f >= gone or (last is not None and not inside(scene, i, (pos[i][last], quat[i][last]), 0.6))
             state[i][f] = 2 if left else 1 if np.isfinite(pos[i][f, 0]) else 3
             pos[i][f], quat[i][f] = np.nan, np.nan
     return Poses(np.arange(count), clip.t, pos, quat, info, state, metric=camera.metric, exposure_s=shutter.exposure_s,

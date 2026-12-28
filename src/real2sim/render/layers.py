@@ -76,6 +76,7 @@ def layers(
     size: tuple[int, int] | None = None,
     per_light: bool = False,
     paint: Paint | None = None,
+    things_only: bool = False,
 ) -> Layers | list[Layers]:
     """The picture taken at clip time `t`, on the camera's grid or in `size` pixels. Runs in the image `render`.
 
@@ -87,6 +88,9 @@ def layers(
 
     `paint`: the surfaces have this look instead of the one in their materials, and `lit` and `open` hold their colour, so
     that `open + gloss0` is the picture of the empty scene, see `paint.without_plate`. `camera` may then be any camera.
+
+    `things_only`: `color` and `alpha` are all that is wanted. The light on the surfaces, most of the work, is not drawn, and
+    the other four are zero.
     """
     scene = _scene(assets, camera if size is None else _resized(camera, size), look, motion, tuple(hide), paint)
     room = studio()
@@ -95,11 +99,11 @@ def layers(
     crop = _crop(scene, poses, bends)
     seed = 0 if look.camera.noise_frozen else int(np.argmin(np.abs(camera.t - t)))
     if not per_light:
-        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed, bends)
+        return room.picture(scene, scene.lamps, 1.0, poses, crop, samples, seed, bends, things_only)
     one = [[{**x, "radiance": [float(i == n)] * 3} for i, x in enumerate(scene.lamps)] for n in range(len(scene.lamps))]
     dark = [{**x, "radiance": [0.0] * 3} for x in scene.lamps]
     lit_by = [*((lamps, 0.0) for lamps in one), (dark, 1.0)]
-    return [room.picture(scene, lamps, glow, poses, crop, samples, seed, bends) for lamps, glow in lit_by]
+    return [room.picture(scene, lamps, glow, poses, crop, samples, seed, bends, things_only) for lamps, glow in lit_by]
 
 
 # --- the scene ---------------------------------------------------------------------------------------
@@ -450,18 +454,22 @@ class Studio:
 
     def picture(
         self, scene: Scene, lamps: list, glow: float, poses: Poses, crop: Crop | None, samples: int, seed: int,
-        bends: Bends | None = None,
+        bends: Bends | None = None, things_only: bool = False,
     ) -> Layers:  # fmt: skip
         self.shine(lamps, glow)
-        bare = self.bare_light(scene, samples)
-        height, width = bare.surface.shape
+        width, height = scene.camera.size
         color, alpha = np.zeros((height, width, 3), np.float32), np.zeros((height, width), np.float32)
-        light = bare.scattered.copy(), bare.mirrored.copy()
         if crop:
             here = np.s_[crop[1] : crop[3], crop[0] : crop[2]]
-            arrays = self._draw(["things", "with"], crop, samples, seed, poses, bends=bends)
+            wanted = ["things"] if things_only else ["things", "with"]
+            arrays = self._draw(wanted, crop, samples, seed, poses, bends=bends)
             drawn = arrays["things/Combined"]
             color[here], alpha[here] = drawn[..., :3], np.clip(drawn[..., 3], 0, 1)
+        if things_only:
+            return Layers(color, alpha, *np.zeros((4, height, width, 3), np.float32))
+        bare = self.bare_light(scene, samples)
+        light = bare.scattered.copy(), bare.mirrored.copy()
+        if crop:
             seen = np.clip(arrays["with/Combined"][..., 3] / np.maximum(bare.surface[here], 1e-3), 0, 1)
             # Beyond the end of a table there is nothing whose light could change, only what the denoiser made of nothing.
             weight = _feather(crop, scene.camera.size) * np.clip(2 * bare.surface[here] - 1, 0, 1)[..., None]
