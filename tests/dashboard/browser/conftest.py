@@ -17,7 +17,7 @@ import threading
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import made_up_run
 import pytest
@@ -25,7 +25,7 @@ import pytest
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, BrowserType, Page, Playwright
 
 if importlib.util.find_spec("playwright") is None:
     collect_ignore_glob = ["test_*.py"]
@@ -69,16 +69,33 @@ def scene(address: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def chromium() -> Iterator[Browser]:
-    from playwright.sync_api import Error, sync_playwright
+def playwright() -> Iterator[Playwright]:
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        except Error as error:
-            pytest.skip(str(error).partition("\n")[0])
-        yield browser
-        browser.close()
+        yield playwright
+
+
+@pytest.fixture(scope="session")
+def chromium(playwright: Playwright) -> Iterator[Browser]:
+    yield from _launched(playwright.chromium, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+
+
+@pytest.fixture(scope="session")
+def firefox(playwright: Playwright) -> Iterator[Browser]:
+    """For what other browsers do in their own way: `uv run playwright install firefox`."""
+    yield from _launched(playwright.firefox)
+
+
+def _launched(kind: BrowserType, **how: Any) -> Iterator[Browser]:
+    from playwright.sync_api import Error
+
+    try:
+        browser = kind.launch(**how)
+    except Error as error:
+        pytest.skip(str(error).partition("\n")[0])
+    yield browser
+    browser.close()
 
 
 @pytest.fixture

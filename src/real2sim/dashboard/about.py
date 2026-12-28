@@ -17,16 +17,18 @@ from ..core import clips
 from . import media, names
 from .tries.changes import Case
 from .tries.knobs import knobs
-from .tries.measures import IN_FILM_AND_RUN, Ruler
+from .tries.measures import BY_THE_ENGINE, IN_FILM_AND_RUN, Ruler
 
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
 MOST = 5  # facts
-BY_THE_ENGINE = {"en": "the physics engine", "ko": "물리 엔진"}
-BY_THE_RENDERER = {"en": "counted when the pictures were drawn", "ko": "화면을 그릴 때 셈"}
+BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
 WAY = {"en": "Average distance from the real ones while they move", "ko": "움직이는 동안 실제와의 평균 거리"}
 REST = {"en": "Average distance from the real ones at the end", "ko": "멈춘 자리에서 실제와의 평균 거리"}
-OVERLAP = {"en": "The deepest that two things go into each other", "ko": "두 물건이 가장 깊이 겹친 정도"}
+OVERLAP = {
+    "en": "How deep things sink into each other at most (0 is perfect)",
+    "ko": "물건끼리 파고든 깊이, 가장 클 때 (0이면 완벽)",
+}
 PLATE = {
     "en": "Part of the picture that is the video itself, the empty room",
     "ko": "화면에서 영상의 빈 방을 그대로 쓴 부분",

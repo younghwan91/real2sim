@@ -46,7 +46,7 @@ jobs:
       - run: uv sync --all-extras --group browser
       - run: uv run python -c "from real2sim.dashboard import libraries; libraries.fetch()"
       - run: node --test "tests/dashboard/stage/*.test.js"
-      - run: uv run --group browser playwright install --with-deps chromium-headless-shell
+      - run: uv run --group browser playwright install --with-deps chromium-headless-shell firefox
       - run: uv run --group browser pytest -q -p no:xdist --durations=10 tests/dashboard/browser
       - uses: actions/upload-artifact@v4
         if: failure()
