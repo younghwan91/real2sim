@@ -840,6 +840,84 @@ main {
   color: var(--stage-ink-quiet);
 }
 
+progress {
+  width: 100%;
+  height: var(--rail);
+  border: 0;
+  border-radius: var(--round);
+  appearance: none;
+  background: var(--rim);
+}
+
+progress::-webkit-progress-bar {
+  background: none;
+}
+
+progress::-webkit-progress-value {
+  border-radius: var(--round);
+  background: var(--accent);
+}
+
+progress::-moz-progress-bar {
+  border-radius: var(--round);
+  background: var(--accent);
+}
+
+/* drop.js */
+
+.drop {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--s-1);
+  aspect-ratio: 16 / 9;
+  padding: var(--s-4);
+  border: var(--bold) dashed var(--rim);
+  border-radius: var(--r-2);
+  text-align: center;
+}
+
+.drop > .icon {
+  width: var(--s-6);
+  height: var(--s-6);
+  margin-bottom: var(--s-2);
+  color: var(--ink-quiet);
+  stroke-width: 1;
+}
+
+.drop > strong {
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+}
+
+.drop > span {
+  color: var(--ink-quiet);
+}
+
+.drop.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drop:has(:focus-visible) {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+@media (hover: hover) {
+  .drop:hover {
+    border-color: var(--field);
+    background: var(--hover);
+  }
+}
+
+@media (width < 720px) {
+  .drop {
+    aspect-ratio: auto;
+    padding-block: var(--s-5);
+  }
+}
+
 /* spend.js */
 
 .spend {
