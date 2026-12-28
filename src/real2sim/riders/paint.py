@@ -1,5 +1,10 @@
-"""What the riders are made of to the eye. A colour is what a screen shows in white light, read off the photographs that the laboratory took of these
-two dummies before the test and of their airbags after it."""
+"""What the riders are made of to the eye. A colour is what a screen shows in white light.
+
+What covers enough of the film before the first touch was measured there: the riders were drawn under the lamps of the hall, and what the film shows
+otherwise, over the light that fell on it, is the paint's. Three pictures from different places of the hall agree to a tenth. The rest was read off the
+photographs that the laboratory took, with a flash, of these two dummies before the test and of their airbags after it. The film has everything much
+paler; the marks FILM and KIN say which colours are its own, and which were changed like a paint of the same kind.
+"""
 
 from __future__ import annotations
 
@@ -26,23 +31,25 @@ class Paint:
 
 
 PAINTS = {
-    "vinyl": Paint("vinyl", (0.62, 0.31, 0.23), 0.45),
-    "limbs_driver": Paint("vinyl", (0.60, 0.35, 0.27), 0.45),
-    "limbs_passenger": Paint("vinyl", (0.72, 0.44, 0.28), 0.45),
-    "chalk_blue": Paint("vinyl", (0.27, 0.45, 0.80), 0.90),
-    "chalk_yellow": Paint("vinyl", (0.83, 0.60, 0.14), 0.90),
+    "vinyl": Paint("vinyl", (0.40, 0.24, 0.18), 0.45),  # FILM
+    "limbs_driver": Paint("vinyl", (0.50, 0.43, 0.40), 0.45),  # FILM
+    "limbs_passenger": Paint("vinyl", (0.47, 0.35, 0.22), 0.45),  # KIN: the vinyl
+    "chalk_blue": Paint("vinyl", (0.40, 0.43, 0.40), 0.90),  # FILM
+    "chalk_yellow": Paint("vinyl", (0.72, 0.62, 0.51), 0.90),  # KIN: the blue, but it lies in the shadow of the roof
     "sticker_yellow": Paint("vinyl", (0.93, 0.80, 0.08), 0.35),
     "sticker_black": Paint("vinyl", (0.05, 0.05, 0.05), 0.35),
     "neck_rubber": Paint("rubber", (0.05, 0.05, 0.055), 0.60),
     "neck_plates": Paint("bare", (0.72, 0.73, 0.74), 0.30, 1.0),
     "neck_block": Paint("bare", (0.55, 0.55, 0.56), 0.35, 1.0),
-    "shirt_yellow": Paint("cloth", (0.80, 0.55, 0.13), 0.95),
-    "shirt_blue": Paint("cloth", (0.10, 0.27, 0.62), 0.95),
+    "shirt_yellow": Paint(
+        "cloth", (0.91, 0.78, 0.70), 0.95
+    ),  # FILM: its hue. It is brighter there than white cloth would be in the drawn light
+    "shirt_blue": Paint("cloth", (0.09, 0.22, 0.24), 0.95),  # FILM
     "shorts": Paint("cloth", (0.90, 0.80, 0.79), 0.95),
     "shoe": Paint("rubber", (0.06, 0.06, 0.06), 0.60),
     "belt": Paint("belt", (0.45, 0.45, 0.43), 0.55),
     "load_cell": Paint("bare", (0.52, 0.50, 0.47), 0.35, 1.0),
-    "paper_tape": Paint("cloth", (0.84, 0.82, 0.72), 0.80, through=0.2),
+    "paper_tape": Paint("cloth", (0.65, 0.58, 0.58), 0.80, through=0.2),  # FILM
     "bag_white": Paint("bag", (0.86, 0.86, 0.84), 0.80, through=0.3),
     "bag_pink": Paint("bag", (0.87, 0.76, 0.74), 0.80, through=0.3),
     "bag_stitch": Paint("bag", (0.25, 0.45, 0.30), 0.80),
