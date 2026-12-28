@@ -39,7 +39,7 @@ def heard(page: TestClient, job: str) -> list[dict[str, Any]]:
 @pytest.mark.usefixtures("at_once", "small")
 def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: Truth) -> None:
     its = page.post("/api/drafts/example").json()
-    assert its["title"]["en"] == "6 wooden blocks" and its["example"] and its["open"] is None
+    assert its["title"]["en"] == "Example: 6 wooden blocks" and its["example"] and its["open"] is None
     assert [thing["role"] for thing in its["things"]] == ["driver", *["dynamic"] * 6] and not its["obstacles"]
     assert 5 <= its["when"]["still"] < its["when"]["rest"] <= 54  # recipes/synthetic.toml: 9 and 54
     assert its["state"] == "ready" and its["price"]["usd"] == its["price"]["at_most_usd"] == its["price"]["kept"] == 0
@@ -47,7 +47,7 @@ def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: T
     job = page.post("/api/jobs", json={"draft": its["id"]}).json()["id"]
     assert page.get(f"/api/drafts/{its['id']}").json()["job"] == job
     about = page.get(f"/api/jobs/{job}").json()
-    assert about["title"]["en"] == "6 wooden blocks" and about["draft"] == its["id"]
+    assert about["title"]["en"] == "Example: 6 wooden blocks" and about["draft"] == its["id"]
     states = heard(page, job)
     assert states[-1]["state"] == "done", states[-1]["trouble"]
     assert states[-1]["usd"] == 0 and states[-1]["scene"] == job
@@ -62,5 +62,5 @@ def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: T
     assert 0 < changed["kept"] < again["kept"]  # the friction that one begins with hangs on it
 
     scene = page.get(f"/api/scenes/{job}").json()
-    assert scene["title"] == {"en": "6 wooden blocks", "ko": "나무 블록 6개"} and scene["drawn"]
+    assert scene["title"] == {"en": "Example: 6 wooden blocks", "ko": "예제: 나무 블록 6개"} and scene["drawn"]
     assert len(scene["things"]) == 7 and page.get("/api/drafts").json()["drafts"] == []

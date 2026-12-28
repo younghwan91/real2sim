@@ -6,7 +6,7 @@ import { say, t } from "../../state.js";
 import { Button, Lost, Note, Panel, Waiting } from "../../ui/parts.js";
 import { apart } from "./chart.js";
 import { Facts } from "./facts.js";
-import { Keep, Take } from "./found.js";
+import { Keep, Take, told } from "./found.js";
 import { about, alone, leave, trouble } from "./runs.js";
 
 export function Alone() {
@@ -21,6 +21,7 @@ export function Alone() {
       <ul class="lab-changes">${changed.length ? changed.map((line) => html`<li key=${line}>${line}</li>`) : html`<li>${t("lab.nothing_changed")}</li>`}</ul>
       ${its.why && html`<${Note} kind="warn">${say(its.why)}<//>`}
       ${(its.state === "waiting" || its.state === "running") && html`<p class="lab-quiet" role="status"><span class="spin"></span>${t("lab.running")}</p>`}
+      ${its.tells && changed.length > 0 && html`<p class="lab-verdict"><b>${told(its.tells)}</b></p>`}
       ${far && far.way !== null && html`<p class="lab-quiet">${t(word, { far: apart(far.way) })}</p>`}
       ${its.state === "done" && html`<${Facts} id=${its.id} />`}
       <div class="acts">

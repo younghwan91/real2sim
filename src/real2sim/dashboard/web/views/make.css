@@ -253,6 +253,11 @@
   outline: none;
 }
 
+/* there is mostly nothing in it, and then it takes no place */
+.make-ways {
+  display: contents;
+}
+
 .make-open > .segmented {
   justify-self: start;
 }

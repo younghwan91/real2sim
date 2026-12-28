@@ -94,9 +94,10 @@ def compare(job: Job) -> None:
     params={
         "crops": {},  # camera -> x, y, width and height of what is shown of it, on both sides: without what is written into the film
         "clear": {},  # camera -> the same for all that may be shown, where one picture has a page for itself; none: the crop
-        "event": [],  # [first, last] pictures that are shown slowly; empty: all that were drawn
+        "event": [],  # [first, last] pictures that are shown slowly, those after them five times faster; empty: all that were drawn
         "sheet": [],  # pictures that `<camera>.png` shows, real above simulated
         "credit": "",  # whose film and whose car it is
+        "opened": "the steel below the outer panels",  # what one sees in the pictures of `steel`
         "about": [],  # sentences for the last page, beside those that came with the pictures
     },
     runtime=Runtime(cpu=4),
@@ -136,9 +137,11 @@ def views(job: Job) -> None:
         steel = video.Cut(steel, shown.grown(first, clear, (shown.LEGEND - shown.EDGE) / shown.HIGH))
     about = list(dict.fromkeys(line for one in seen.values() for line in one.frames.about)) + want["about"]
     title = shown.MADE_UP if course.made_up or MADE_UP in about else shown.COMPUTED
-    if letters := unknown("".join(about)):
+    if letters := unknown("".join([*about, want["opened"]])):
         raise Refused("bad_words", f"the font that comes with OpenCV has no {' '.join(letters)}")
-    film = shown.Film(list(seen.values()), alone, steel, impact.touch_s.value, filmed, title, credit, SCALE, about)
+    film = shown.Film(
+        list(seen.values()), alone, steel, impact.touch_s.value, filmed, title, want["opened"], credit, SCALE, about
+    )
     path = job.scratch / "show.mp4"
     media.write_video(path, film.pages(), shown.RATE, 17)
     metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}

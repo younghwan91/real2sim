@@ -2,6 +2,7 @@
 
 import { html } from "htm/preact";
 import { useRef } from "preact/hooks";
+import { onClock } from "../../stage/moments.js";
 import { say, t, useAnswer } from "../../state.js";
 import { amount, Icon } from "../../ui/parts.js";
 import { exactly } from "../../ui/timeline.js";
@@ -56,8 +57,11 @@ function Table({ id, beside, facts, others }) {
 }
 
 /** @param {number | null} value @param {string} unit */
-const written = (value, unit) =>
-  value === null ? "\u2013" : unit === "s" ? t("unit.s", { n: exactly(value, filmed.value?.film.fps ?? 0) }) : amount(value, unit);
+function written(value, unit) {
+  const film = filmed.value?.film;
+  if (value === null || !film) return "\u2013";
+  return unit === "s" ? t("unit.s", { n: exactly(onClock(value, unit, film), film.fps) }) : amount(value, unit);
+}
 
 /** What else may be the reason for a small difference, where every run has to be paid for. */
 function Doubts() {

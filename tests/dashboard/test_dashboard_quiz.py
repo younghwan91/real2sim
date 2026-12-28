@@ -71,6 +71,15 @@ def test_ten_pairs_of_different_moments_half_of_them_from_the_event(count: int, 
             assert sum(event[0] <= middle <= event[1] for middle in middles) == quiz.PAIRS // 2
 
 
+def test_a_round_begins_with_a_still_and_goes_on_in_no_order() -> None:
+    """A still is there at once. Somebody on a slow computer had pressed twice before the first piece was made, and thought it was ignored."""
+    draw = random.Random(1)
+    rounds = [[pair.first == pair.last for pair in quiz.deal(240, (87, 123), 36, draw)] for _ in range(200)]
+    assert all(still for still, *_ in rounds)
+    later = np.mean([rest for _, *rest in rounds], axis=0)
+    assert np.allclose(later, (quiz.STILLS - 1) / (quiz.PAIRS - 1), atol=0.15)
+
+
 def test_the_side_is_drawn_anew_for_every_pair() -> None:
     draw = random.Random(1)
     above = [[pair.real == "first" for pair in quiz.deal(240, (87, 123), 36, draw)] for _ in range(400)]

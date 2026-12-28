@@ -2,6 +2,12 @@
 # for each thing in each picture. With `by_area` a smaller picture takes so much less. `items` are the seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28
 # December 2026 with 60 to 240 pictures and off their bills; what only an estimate stands for says so. A step that runs here costs nothing.
 
+# The first run in an account also installs the programs of its steps there, once: at most about so much more. An estimate, nobody has measured it by
+# itself yet; when somebody has, the number goes in here.
+[first]
+usd = 0.5
+minutes = 15
+
 ["ingest.clip"]
 start = 1
 picture = 0.01
