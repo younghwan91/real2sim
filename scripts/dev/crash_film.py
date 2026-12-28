@@ -69,12 +69,16 @@ def given(out: Path, made: Path | None) -> None:
 
 
 def in_the_film(course: Course, told: Impact, measured: Impact) -> Course:
-    """The course in the world of the film: it meets the wall where the wall stands. Along its face a wall is alike everywhere, so there the car
-    goes where the filmed one went, and not to the wall's middle."""
-    moved, wall = course.into(told, measured), np.asarray(measured.obstacle.T_world)
-    car = wall @ geom.invert(np.asarray(told.obstacle.T_world)) @ told.T_world_car
-    beside = (measured.T_world_car - car)[:3, 3] @ wall[:3, 1]
-    return replace(moved, x0=(moved.x0 + beside * wall[:3, 1]).astype(np.float32))
+    """The course where the filmed car drives: it stands on the floor, looks the same way, and at t = 0 its foremost point is at the face of the
+    wall, which may lean a little."""
+    there, wall = measured.T_world_car, np.asarray(measured.obstacle.T_world)
+    turn = geom.quat_to_mat(geom.rotvec_to_quat([0.0, 0.0, np.arctan2(there[1, 0], there[0, 0])]))
+    place = geom.pose_to_mat([there[0, 3], there[1, 3], 0.0], geom.mat_to_quat(turn)) @ geom.invert(told.T_world_car)
+    at_touch = geom.transform(place, course.nodes(0.0))
+    into, ahead = ((at_touch - wall[:3, 3]) @ wall[:3, 0]).max(), turn[:, 0]
+    place[:3, 3] -= into / (ahead @ wall[:3, 0]) * ahead
+    move = np.stack([np.rint(row @ turn.T).astype(np.int16) for row in course.move])
+    return replace(course, x0=geom.transform(place, course.x0).astype(np.float32), move=move)
 
 
 def dress(inputs: Path, look: Path) -> None:

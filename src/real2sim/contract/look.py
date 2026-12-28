@@ -50,8 +50,8 @@ def behind(layers: Layers, look: Appearance) -> np.ndarray:
     Where the rendered mirror light is more than the whole plate, both are scaled down to what the plate has.
     The plate went through the real lens: it gets neither blur nor vignette.
     """
-    p = look.camera
-    before, after = (blur(g * lens(p, layers.alpha.shape), p.psf_px) for g in (layers.gloss0, layers.gloss1))
+    p, shine = look.camera, 1.0 if look.shine is None else look.shine[..., None]
+    before, after = (blur(g * lens(p, layers.alpha.shape), p.psf_px) * shine for g in (layers.gloss0, layers.gloss1))
     mirrored = np.minimum(before, look.plate)
     share = np.divide(mirrored, before, out=np.ones_like(before), where=before > 0)
     return (look.plate - mirrored) * blur(layers.shadow, p.psf_px) + after * share

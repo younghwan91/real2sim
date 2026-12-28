@@ -214,3 +214,13 @@ def test_what_stands_before_the_car_is_over_it():
     drawn = geom.srgb_to_linear(look.finish(look.Layers(4 * plate, seen, nothing, nothing, nothing, nothing), made, 0))
     np.testing.assert_allclose(drawn[1, 1], 0.5, rtol=1e-3)
     np.testing.assert_allclose(drawn[0, 0], 0.8, rtol=1e-3)
+
+
+def test_a_floor_mirrors_only_where_it_shines():
+    """Glass plates beside concrete: what the car takes away and adds in the mirror is seen on the plates alone."""
+    plate, shine = np.full((4, 8, 3), 0.5, np.float32), np.zeros((4, 8), np.float32)
+    shine[:, :4] = 1.0
+    made = Appearance(plate=plate, plate_count=np.ones((4, 8), int), shine=shine)
+    nothing, one = np.zeros((4, 8, 3), np.float32), np.ones((4, 8, 3), np.float32)
+    now = look.Layers(nothing, np.zeros((4, 8), np.float32), one, one, 0.2 * one, 0.05 * one)
+    np.testing.assert_allclose(look.behind(now, made)[0, [0, 7], 0], [0.35, 0.5], rtol=1e-5)

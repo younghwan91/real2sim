@@ -115,6 +115,19 @@ def wanted(job: Job, camera: Camera) -> list[int]:
     return numbers
 
 
+def computed(job: Job, camera: Camera) -> list[int]:
+    """`wanted`, of a crash: after the last row of its course nothing moves any more, and no picture shows that."""
+    course, impact, asked = job.load("course"), job.load("impact"), job.params["frames"] or job.params["pick"]
+    numbers, end = wanted(job, camera), float(course.t[-1])
+    there = [n for n in numbers if impact.since(float(camera.t[n])) <= end + 1e-6]
+    if not there or (asked and len(there) < len(numbers)):
+        raise Refused(
+            "course_too_short", f"it ends {end:.3f} s after the first touch, and picture {numbers[-1]} is later"
+        )
+    job.note(pictures_after_the_end=len(numbers) - len(there))
+    return there
+
+
 def keep(job: Job, camera: Camera, numbers: list[int], mode: str, done: list[dict[str, Any]]) -> None:
     """Saves the pictures of all calls as one `frames`."""
     images = job.scratch / "images"
@@ -196,7 +209,7 @@ def png(picture: np.ndarray) -> bytes:
     inputs={"skin": Skin, "course": Course, "impact": Impact, "camera": Camera, "appearance": Appearance},
     outputs={"frames": Frames},
     params={
-        "frames": None,  # as of `render.frames`
+        "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
         "samples": 128,  # rays per pixel
         "quick": False,  # with a denoiser in a hurry, for a computer without a graphics card
@@ -208,7 +221,7 @@ def png(picture: np.ndarray) -> bytes:
 def crash_frames(job: Job) -> None:
     """The crash as the camera of the film would have seen it."""
     camera = job.load("camera")
-    numbers = wanted(job, camera)
+    numbers = computed(job, camera)
     keep(
         job,
         camera,
@@ -237,7 +250,7 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     inputs={"structure": Structure, "course": Course, "impact": Impact, "camera": Camera},
     outputs={"frames": Frames},
     params={
-        "frames": None,  # as of `render.frames`
+        "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
         "dress": "car",  # strain: every sheet has the colour of its plastic strain, and the outer panels are ghosts
         "exposure_s": 0.0,  # how long the shutter is open
@@ -249,7 +262,7 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
 def plain_frames(job: Job) -> None:
     """The film of a crash within minutes, for whoever wants to see what an engine computed. No pixel of it is real."""
     camera = job.load("camera")
-    numbers = wanted(job, camera)
+    numbers = computed(job, camera)
     keep(
         job, camera, numbers, "full", job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
     )
