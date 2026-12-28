@@ -1,0 +1,128 @@
+"""The module in its image, on a square tube that folds in front of a heavy block: the force has a formula from outside of any engine, and what
+moves has to keep its energy and its momentum. The limits were written before the engine had computed the tube once."""
+
+import shutil
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+from courant_toys import MASS, SHEET, STRENGTH, WIDTH, tube
+
+from real2sim.car.modules import read
+from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
+from real2sim.engines.courant.modules import run
+
+pytestmark = pytest.mark.skipif(
+    not shutil.which("starter_sp"), reason="runs in the image engines.courant, see .github/workflows/courant.yml"
+)
+SPEED, END = 10.0, 0.012  # m/s, s: a tenth of a metre
+MEAN = (
+    13.06 * STRENGTH * SHEET ** (5 / 3) * WIDTH ** (1 / 3)
+)  # N, Abramowicz and Wierzbicki 1989, folds that do not stretch
+RANKS = {"ranks": 4}
+
+
+@pytest.fixture(scope="module")
+def inputs(tmp_path_factory) -> dict[str, Path]:
+    folder, here = tmp_path_factory.mktemp("tube"), np.eye(4)
+    here[0, 3] = 0.5
+    Archive(file=tube(folder)).save(folder / "deck")
+    call(read, {"deck": folder / "deck"}, folder / "car")
+    speed = Quantity(SPEED, "m/s", 0.0, 0.0, 40.0, "truth", "made up")
+    wall = Obstacle("wall", here.tolist(), [0.5, 2.0, 1.0], 0.2)
+    Impact(speed=speed, T_world_car=here, obstacle=wall, end_s=END).save(folder / "impact")
+    return {"deck": folder / "deck", "structure": folder / "car" / "structure", "impact": folder / "impact"}
+
+
+def told(inputs: dict[str, Path], folder: Path, **other) -> dict[str, Path]:
+    """The same with another impact."""
+    replace(Impact.load(inputs["impact"]), **other).save(folder / "impact")
+    return inputs | {"impact": folder / "impact"}
+
+
+@pytest.fixture(scope="module")
+def whole(inputs, tmp_path_factory) -> Job:
+    return call(run, inputs, tmp_path_factory.mktemp("whole"), RANKS)
+
+
+def way(job: Job, t: float, part: str = "mass") -> float:
+    """m that a part, the block or the tube, has gone since the touch."""
+    course, car = Course.load(job.outputs["course"]), Structure.load(job.inputs["structure"])
+    its = car.nodes_of(car.rows(part))
+    return float((course.nodes(t, its) - course.nodes(0.0, its))[:, 0].mean())
+
+
+def force(job: Job) -> float:
+    """N, the mean over the way: what the block has lost of its energy."""
+    speed = (way(job, END) - way(job, END - 1e-3)) / 1e-3
+    return 1e3 * MASS / 2 * (SPEED**2 - speed**2) / way(job, END - 5e-4)
+
+
+def test_it_ends_where_it_should_and_keeps_its_energy(whole):
+    assert whole.notes["finished"] and abs(whole.notes["reached_s"] - END) < 1e-4
+    assert whole.notes["energy_off"] < 0.02, whole.notes
+
+
+def test_the_tube_folds_as_hard_as_the_formula_says(whole):
+    print(f"mean force {force(whole) / 1e3:.1f} kN, by the formula {MEAN / 1e3:.1f}")
+    np.testing.assert_allclose(force(whole), MEAN, rtol=0.2)
+
+
+def taken_up_and_lost(job: Job) -> tuple[float, float]:
+    """N s along the way: by the obstacle, and by all that moves, until both have the mean speed of the last millisecond."""
+    signals, its = Course.load(job.outputs["course"]).signals, Impact.load(job.inputs["impact"]).obstacle
+    t = signals["wall_force_x"][0]
+    push = np.asarray(its.T_world)[0, :3] @ np.stack([signals[f"wall_force_{axis}"][1] for axis in "xyz"])
+    until, lost = t <= END - 5e-4, 0.0
+    for part in Structure.load(job.inputs["structure"]).parts:
+        lost += part.mass_kg * (SPEED - (way(job, END, part.name) - way(job, END - 1e-3, part.name)) / 1e-3)
+    return float(np.trapezoid(push[until], t[until])), lost
+
+
+def test_the_wall_takes_up_what_the_car_loses(whole):
+    np.testing.assert_allclose(*taken_up_and_lost(whole), rtol=0.02)
+
+
+def depth(its: Obstacle, x: np.ndarray) -> np.ndarray:
+    """m that places are inside of a pole or a block, below 0 outside."""
+    x = geom.transform(geom.invert(np.array(its.T_world)), x)
+    if its.kind == "pole":
+        return its.size_m[0] / 2 - np.linalg.norm(x[:, :2] - [its.size_m[0] / 2, 0], axis=1)
+    return np.minimum(np.minimum(x[:, 0], its.size_m[0] - x[:, 0]), its.size_m[1] / 2 - np.abs(x[:, 1]))
+
+
+@pytest.mark.parametrize(
+    ("kind", "beside", "askew", "size"),
+    [("pole", 0.0, 0.0, [0.1, 0.6]), ("block", 0.1, 0.0, [0.4, 0.2, 0.6]), ("wall", 0.0, 0.5, [0.4, 2.0, 1.0])],
+)
+def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, kind, beside, askew, size):
+    """A pole in the middle of the tube, a block that only half of the tube meets, and a wall across its way at an angle."""
+    here = np.eye(4)
+    here[:2, :2] = [[np.cos(askew), -np.sin(askew)], [np.sin(askew), np.cos(askew)]]
+    here[:3, 3] = [0.5, beside, 0.0]
+    its = Obstacle(kind, here.tolist(), size, 0.2)
+    job = call(run, told(inputs, tmp_path, obstacle=its), tmp_path, RANKS)
+    course = Course.load(job.outputs["course"])
+    deepest = max(depth(its, course.nodes(t)).max() for t in course.t)
+    print(
+        f"{kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
+    )
+    assert deepest < 1e-3 and job.notes["energy_off"] < 0.02
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+
+
+def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
+    softer = call(run, told(inputs, tmp_path, change={"yield:steel": 0.8}), tmp_path, RANKS)
+    np.testing.assert_allclose(force(softer) / force(whole), 0.8, atol=0.05)
+
+
+def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
+    first = call(run, inputs, tmp_path / "first", RANKS | {"hours": 0.002})
+    assert not first.notes["finished"] and 0 < first.notes["reached_s"] < END - 1e-3, first.notes
+    second = call(run, inputs | {"state": first.outputs["state"]}, tmp_path / "second", RANKS)
+    course, all_at_once = (Course.load(job.outputs["course"]) for job in (second, whole))
+    np.testing.assert_allclose(course.t, all_at_once.t, atol=2e-6)
+    np.testing.assert_allclose(way(second, END), way(whole, END), rtol=0.01)
+    np.testing.assert_allclose(force(second), force(whole), rtol=0.03)
+    assert len(second.notes["spent"]) == 2 and " and " in course.origin

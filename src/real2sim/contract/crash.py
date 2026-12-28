@@ -8,6 +8,7 @@ z = 0; it drives along its +x.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -29,7 +30,9 @@ from .artifacts import (
     _file,
     _finite,
     _increasing,
+    _later,
     _motion,
+    _plain,
     _shape,
 )
 
@@ -95,6 +98,10 @@ class Structure(Artifact):
     axles: list[Axle] = field(default_factory=list)
     sensors: dict[str, int] = field(default_factory=dict)  # "engine_top" -> row of `nodes`
     source: dict = field(default_factory=dict)  # title, version, address, sha256, credit: whom to name
+
+    def digest(self) -> str:
+        """sha256 of nodes and shells: a course fits this structure and no other. Looks, groups and names may change."""
+        return hashlib.sha256(b"".join(x.tobytes() for x in (self.node_ids, self.nodes, self.shells))).hexdigest()
 
     def rows(self, *names: str) -> np.ndarray:
         """Rows of the parts that are in one of these groups or bear one of these names."""
@@ -250,6 +257,10 @@ class Impact(Artifact):
             )
         return t - self.touch_s.value
 
+    def plain(self) -> dict:
+        """All of it as plain data, for `Course.told`."""
+        return _plain(self)
+
     def ahead(self) -> np.ndarray:
         """(3,) the direction in which it drives, world, level."""
         way = np.asarray(self.T_world_car)[:3, 0] * [1.0, 1.0, 0.0]
@@ -327,6 +338,16 @@ class Course(Artifact):
     engine: str = ""  # name@version; "mock@..." for a course that no engine computed
     settings: dict = field(default_factory=dict)  # everything that changes the result
     terms: str = ""  # under which it may be used
+    car: str = _later(default="")  # `Structure.digest` of the thing that crumples
+    told: dict = _later(default_factory=dict)  # what its engine was told, `Impact.plain`
+    # In words, for whoever sees the film: which engine computed it, when, and whether in this run or long before it
+    origin: str = _later(default="")
+
+    @property
+    def impact(self) -> Impact:
+        """What its engine was told."""
+        its = {name: Impact._restore(name, value) for name, value in self.told.items()}
+        return Impact(**its | {"T_world_car": np.array(its["T_world_car"])})
 
     @property
     def made_up(self) -> bool:

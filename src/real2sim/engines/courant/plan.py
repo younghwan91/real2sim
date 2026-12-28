@@ -1,0 +1,73 @@
+"""One run of the engine: its files, and what is needed to read what comes out of it."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from ...contract import Impact, Structure, geom
+from . import deck, obstacle, settling
+
+GAP = 10.0  # mm between the obstacle and a car that starts as in its deck
+
+
+@dataclass(frozen=True)
+class Plan:
+    touch: float  # s after the engine's start
+    first_picture: float
+    to_world: np.ndarray  # (4, 4) the engine's frame, in m, -> world
+    shells: np.ndarray  # the deck's numbers of the structure's shells
+    sensors: dict[int, str]  # the engine's number of an accelerometer -> its name in the structure
+    step: float  # s, the makers'
+    still_kg: float  # of the obstacle
+    settings: dict  # what changes the result beside what the engine was told
+    settled: settling.Times | None
+
+
+def write(
+    folder: Path, archive: Path, structure: Structure, impact: Impact, springs: dict[int, float],
+    times: settling.Times = settling.TIMES,
+) -> Plan:  # fmt: skip
+    """The files of the run into `folder`. `springs`: see `deck.springs`; `times`: of the settling, if the car has to."""
+    car, speed = deck.read(archive), 1e3 * impact.speed.value
+    deck.load(car, impact.load)
+    deck.springs(car, springs)
+    factors = {
+        what: dict(zip((p.id for p in structure.parts), f.tolist())) for what, f in impact.factors(structure).items()
+    }
+    x, origin, touch, first, more = 1e3 * structure.nodes.astype(np.float64), np.zeros(3), GAP / speed, GAP / speed, ""
+    if impact.stance:
+        body = settling.held(car, structure)
+        stands = settling.pose(structure, impact.stance, settling.centre(structure, body))
+        x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
+        more = settling.cards(body, stands, speed, times)
+    at = to_world(impact, x / 1e3, origin / 1e3, speed * touch / 1e3)
+    stands_there, its_kg = obstacle.cards(impact, at, x / 1e3, car)
+    text = deck.main_file(car, speed, factors["thickness"], factors["yield"], stands_there, more)
+    (folder / f"{deck.RUN}_0000.rad").write_text(text)
+    (folder / deck.MAKERS).write_text(deck.makers_file(car, speed))
+    names = {int(structure.node_ids[row]): name for name, row in structure.sensors.items()}
+    return Plan(
+        touch,
+        first,
+        at,
+        car.shells[:, 0],
+        {deck.SENSORS + number: names[nodes[0]] for number, nodes in car.accelerometers.items()},
+        car.step,
+        its_kg,
+        {"gap_mm": round(speed * touch, 3), "touch_after_start_ms": round(1e3 * touch, 4), "settled": bool(impact.stance),
+         "springs_n": {str(number): force for number, force in springs.items()}},
+        times if impact.stance else None,
+    )  # fmt: skip
+
+
+def to_world(impact: Impact, x: np.ndarray, origin: np.ndarray, way: float) -> np.ndarray:
+    """(4, 4) of the engine's frame, which lies on the floor with x along the way of the car, m. There the foremost of the nodes `x` meets the
+    obstacle after `way`. Across its way the car, whose own frame begins at `origin`, is where it was filmed."""
+    ahead, T = impact.ahead(), np.eye(4)
+    T[:3, :3] = np.stack([ahead, np.cross([0.0, 0.0, 1.0], ahead), [0.0, 0.0, 1.0]], 1)
+    T[:2, 3] = (np.asarray(impact.T_world_car)[:3, 3] - T[:3, :3] @ origin)[:2]
+    T[:3, 3] += (obstacle.ahead_of(impact.obstacle, geom.transform(T, x), ahead).min() - way) * ahead
+    return T
