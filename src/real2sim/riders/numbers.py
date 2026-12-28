@@ -73,7 +73,7 @@ class Numbers:
     # Of the seat. How hard it is follows from the weight that it carries, see `balance`, when he lies so deep in it. Nobody publishes that depth
     cushion: float = 0.060
     sunk: float = 0.010
-    arms_n_m: float = 2.0e3  # of its back where an arm meets it
+    frame_n_m: float = 2.0e3  # and what lies behind the foam, where somebody is thrown back into it, or an arm meets it
     padding: float = 0.040  # of the dashboard where the knees reach it
     padding_n_m: float = 4.0e3
 

@@ -14,9 +14,7 @@ from .crew import Member
 from .model import Handles, Model, Rider, body_solid, fires, pressed_away
 from .numbers import Numbers
 
-ARMS_CLEAR = (
-    0.030  # m before the seat back: what of an arm begins nearer, or beside the cushion, would be caught in its foam
-)
+FRAME = 0.030  # m before the cover of a seat: there its foam is pressed on to its frame. What of an arm begins nearer would be caught
 SITS = ("pelvis", "thigh", "chest", "abdomen", "head")  # what of a rider lies in the foam of his seat
 APART = 0.025  # m between two of his corners that feel it
 LOOSE = 0.015  # m that a corner of the cabin may be off the big run's own node before more pieces carry it
@@ -132,13 +130,15 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
         n.cushion,
     )
     model.rests[rider.name] = rest
-    for part, facet in zip(seat, (rest.cushion, rest.back)):
-        model.lies_on(f"{rider.name} on the {part}", np.concatenate(list(sat.values())), part, n.cushion, RUBS, facet)
+    everything = np.concatenate(list(sat.values()))
+    for part, thick in zip(seat, (n.cushion, rest.back)):
+        model.lies_on(f"{rider.name} on the {part}", everything, part, thick, RUBS, rest.foam)
+    model.against(f"{rider.name} on the frame", everything, seat, FRAME, RUBS, n.frame_n_m)
     model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m)
     model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3)
     arms = of("arm", "forearm", "hand")
-    clear = arms[_before(model.places(arms), np.concatenate([model.shapes[part][0] for part in seat])) > ARMS_CLEAR]
-    model.against(f"{rider.name} arms on the seat", clear, seat, ARMS_CLEAR, RUBS, n.arms_n_m)
+    clear = arms[_before(model.places(arms), np.concatenate([model.shapes[part][0] for part in seat])) > FRAME]
+    model.against(f"{rider.name} arms on the seat", clear, seat, FRAME, RUBS, n.frame_n_m)
     model.on_itself(rider)
     model.beside(f"{rider.name} arms", rider, ("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 2e4)
     model.beside(f"{rider.name} head", rider, ("head",), ["wheel", "dashboard", "windscreen"], 0.015, 3e4)

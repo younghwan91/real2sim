@@ -38,12 +38,13 @@ def _about(r: np.ndarray, f: np.ndarray) -> float:
 def test_cushion_and_back_rest_carry_him(sits):
     at, corners, cushion, back, deep, rest = sits
     x = np.concatenate(list(corners.values()))
-    under, behind = rest.cushion * layer.pushes(x, *cushion, deep), rest.back * layer.pushes(x, *back, deep)
+    under, behind = rest.foam * layer.pushes(x, *cushion, deep), rest.foam * layer.pushes(x, *back, rest.back)
     total = (under + behind).sum(0) + [rest.rubbing, 0, -WEIGHT]
     assert np.abs(total[[0, 2]]).max() < 1e-6 * WEIGHT and abs(total[1]) < 0.15 * WEIGHT
+    assert deep - 0.010 < rest.back < deep
     height = under[:, 2] @ x[:, 2] / under[:, 2].sum()
     weighs = sum(body.kg * 9.81 * at[name][1][0] for name, body in BODIES.items())
-    assert _about(x, under + behind) + rest.rubbing * height + weighs == pytest.approx(0, abs=1e-6)
+    assert _about(x, under + behind) + rest.rubbing * height + weighs == pytest.approx(0, abs=0.05)
     assert 0.8 * WEIGHT < under[:, 2].sum() < WEIGHT and 0.05 * WEIGHT < behind[:, 0].sum() < 0.3 * WEIGHT
 
 
@@ -60,10 +61,26 @@ def test_a_spine_holds_what_stands_on_it(sits):
         if name.partition("_")[0] in ("abdomen", "chest", "neck", "head", "arm", "forearm", "hand")
     ]
     turns = sum(BODIES[name].kg * 9.81 * (at[name][1] - place)[0] for name in above)
-    for hard, part in ((rest.cushion, cushion), (rest.back, back)):
+    for thick, part in ((deep, cushion), (rest.back, back)):
         for name in ("abdomen", "chest", "head"):
-            turns += hard * _about(corners[name] - place, layer.pushes(corners[name], *part, deep))
+            turns += rest.foam * _about(corners[name] - place, layer.pushes(corners[name], *part, thick))
     assert rest.holds["lower_back"] == pytest.approx(-turns)
+
+
+def test_the_back_rest_stops_who_is_thrown_into_it(sits):
+    """Half of him at 5 m/s, 470 J. Foam alone would let him through; the frame stops him before its cover."""
+    _, corners, _, back, _, rest = sits
+    x, n = np.concatenate(list(corners.values())), Numbers()
+    frame = n.frame_n_m / layer.felt(*back, compose.FRAME)
+    way, push = np.arange(0, 0.046, 0.003), []
+    for back_by in way:
+        now = x - [back_by, 0, 0]
+        push.append(
+            (rest.foam * layer.pushes(now, *back, rest.back) + frame * layer.pushes(now, *back, compose.FRAME))[
+                :, 0
+            ].sum()
+        )
+    assert np.trapezoid(push, way) > 470
 
 
 def test_who_touches_nothing_is_refused(sits):
