@@ -109,9 +109,10 @@ function hint(scene) {
 export function Beside({ scene }) {
   const { grab, live } = open.value ?? {};
   if (!grab || !live) return null;
-  const { things } = grab.picture.world;
-  const kind = (/** @type {string} */ id) => things.find((/** @type {any} */ thing) => thing.id === id)?.surface ?? id;
-  const all = [...scene.things.map(({ id, label }) => ({ id, name: capital(say(label)), kind: kind(id) })), ...live.changes.value.added.map(({ id }) => ({ id, name: called(id), kind: id.split("_")[0] }))];
+  // Of one kind is what touches alike and is called alike: a plank is no block, though it is made of the same wood
+  const surface = Object.fromEntries(grab.picture.world.things.map((/** @type {import("../stage/model.js").Body} */ thing) => [thing.id, thing.surface]));
+  const own = scene.things.map(({ id, label }) => ({ id, name: capital(say(label)), kind: `${surface[id]} ${say(label).split(" ").at(-1)}` }));
+  const all = [...own, ...live.changes.value.added.map(({ id }) => ({ id, name: called(id), kind: id.split("_")[0] }))];
   const here = all.filter(({ id }) => !live.changes.value.things[id]?.gone);
   const chosen = here.find(({ id }) => id === grab.chosen.value);
   // On a phone the numbers lie over what is below the stage, so only a press brings them, not a pull

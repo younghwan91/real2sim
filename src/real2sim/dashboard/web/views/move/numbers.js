@@ -67,13 +67,13 @@ const names = (name) => name.replace(/^\/pairs\//, "").replace(/:.*$/, "").split
 function Pair({ number, change }) {
   const { live } = /** @type {Open} */ (open.value);
   const value = live.changes.value.numbers[number.name] ?? number.value;
-  const log = number.kind === "friction";
+  const log = number.factors;
   const share = log ? Math.log(value / number.low) / Math.log(number.high / number.low) : (value - number.low) / (number.high - number.low);
   const word = share < 1 / 3 ? say(number.ends[0]) : share > 2 / 3 ? say(number.ends[1]) : t("move.between");
   /** @param {number} to */
   const set = (to) => (/** @type {Changes} */ before) => ({ ...before, numbers: { ...before.numbers, [number.name]: to } });
   return html`
-    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
+    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} unit=${number.unit} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
       source=${from(number)}
       onInput=${(/** @type {number} */ to) => change(set(to), false)} onChange=${(/** @type {number} */ to) => change(set(to), true)} />
   `;
