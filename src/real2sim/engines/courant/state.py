@@ -25,9 +25,9 @@ class State:
         return len(self.spent)
 
 
-def keep(folder: Path, state: State, archive: Path, finished: bool) -> None:
-    """Restart files, histories and rows of the last run into a zip; of a finished one, or one that broke off, only what it was."""
-    restart = [] if finished else [*folder.glob(f"{RUN}_{state.runs:04d}_*.rst")]
+def keep(folder: Path, state: State, archive: Path, over: bool) -> None:
+    """Restart files, histories and rows of the last run into a zip; of one that is over only what it was."""
+    restart = [] if over else [*folder.glob(f"{RUN}_{state.runs:04d}_*.rst")]
     last = [*restart, *folder.glob(f"{RUN}T*"), folder / ROWS] if restart else []
     told = asdict(state) | {"deck": _digest(folder), "over": not restart}
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as packed:
