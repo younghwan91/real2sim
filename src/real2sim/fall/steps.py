@@ -79,16 +79,10 @@ def at_rest(
     scene: Scene, values: Mapping[str, float], settings: Any, settle: int | None = None
 ) -> tuple[dict[str, tuple[np.ndarray, ...]], float]:
     """The shapes with which the pillows stand still as they are seen, found by the adapter. It does not depend on the steps of a run.
-    `settle`: how many steps of 0.1 s it waits at the end for a loose filling to come to rest, if not as many as it does by itself."""
-    from ..engines.superdex import world
+    `settle`: at most so many steps of 0.1 s to come to rest at the end, if not as many as it takes by itself."""
+    from ..engines.superdex.world import World
 
-    usual = world.REST, world.PATIENCE
-    try:
-        if settle is not None:
-            world.REST, world.PATIENCE = settle, 0
-        return world.World.start(scene, values, settings)
-    finally:  # whoever comes next in this process waits as usual
-        world.REST, world.PATIENCE = usual
+    return World.start(scene, values, settings, *([] if settle is None else [settle]))
 
 
 def lifts(scene: Scene, found: Mapping[str, Any]) -> dict[str, float]:
@@ -120,7 +114,7 @@ def run(
     (T, N, 3) at `soft_hz`; and how it went. It ends when everything rests or has left the pillows, or with the schedule, and always with it when
     `whole`. All places are told from the shapes that are seen: what the engine's own start lies beside them is taken off. Raises `Lost`."""
     from ..engines.superdex import NAME, VERSION
-    from ..engines.superdex.world import TOUCH, World, _between, _nodes, _nodes_at_start, _place
+    from ..engines.superdex.world import TOUCH, World, _between, _nodes, _place
 
     shapes, low = found
     up = lifts(scene, shapes)
@@ -131,8 +125,8 @@ def run(
     cells = {i: np.asarray(scene.cells[i], int) for i in scene.soft}
     rest = {i: mesh.sizes(shapes[i][0], c) for i, c in cells.items()}
     states = {i: [np.concatenate(_place(a))] for i, a in world.moving.items()}
-    filling = {i: [_nodes_at_start(a)] for i, a in world.fillings.items()}
-    cover = {i: [_nodes_at_start(a)] for i, a in world.covers.items()}
+    filling = {i: [_nodes(a)] for i, a in world.fillings.items()}
+    cover = {i: [_nodes(a)] for i, a in world.covers.items()}
     pushes = lambda skin, a: float(np.linalg.norm(list(skin.get_contact_force_from_actor_world(a)))) > TOUCH
     first: dict[tuple[str, str], float] = {}
     last: dict[str, float] = {}

@@ -85,7 +85,7 @@ def adapter(monkeypatch):
     package, world = types.ModuleType("real2sim.engines.superdex"), types.ModuleType("real2sim.engines.superdex.world")
     package.NAME, package.VERSION, package.__path__ = "springs", "1", []
     package.load = lambda scene, params, **own: types.SimpleNamespace(settings=Settings(**own))
-    world.TOUCH, world.World, world.Lost, world.REST, world.PATIENCE = 0.02, World, RuntimeError, 25, 300
+    world.TOUCH, world.World, world.Lost = 0.02, World, RuntimeError
     world._place = lambda a: (a.state[:3].copy(), a.state[3:].copy())
     world._nodes = world._nodes_at_start = lambda a: a.x.copy()
 
@@ -159,11 +159,10 @@ def test_the_real_adapter_has_what_the_loop_takes():
         for a in n.names
     ]
     assert {"World", "TOUCH", "_place"} <= set(asked) <= names
-    assert {"REST", "PATIENCE"} <= names
     world = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "World")
     methods = {n.name: [a.arg for a in n.args.args] for n in world.body if isinstance(n, ast.FunctionDef)}
     assert methods["__init__"] == ["self", "scene", "values", "settings", "found", "low"]
-    assert methods["start"] == ["scene", "values", "settings"]
+    assert methods["start"] == ["scene", "values", "settings", "rest"]
     assert methods["step"] == ["self", "dt"]
     held = {
         n.attr
