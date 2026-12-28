@@ -336,7 +336,7 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 | `contract.mesh`: rounded box, OBJ, mass properties | contract | register, shapes, scene, render |
 | `register.fit`: residuals and solver for a known body in a picture | register | track |
 | `track.rim`: `form_of(mesh)`, `rim(form, camera, pos, quat)`: the visible outline of any closed mesh and the pixels it covers; `through(form, camera, pos, quat, pixel)`: the place of its surface that a pixel shows | track | whoever measures an outline |
-| `track.hanging`: `Film`, `fit`, `halfway`; `track.tie`: `tie`, `wanders` | track | — |
+| `track.outline`: `Film`, `fit`, `halfway`; `track.tie`: `tie`, `wanders` | track | — |
 | `scene.hang`: `body`: which rope holds which thing; `held`: the bar it lies around | scene | track |
 | `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
