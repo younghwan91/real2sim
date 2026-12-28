@@ -129,7 +129,8 @@ async function draw(scene, over) {
       const [wanted, computing] = [next(), range.peek()?.state === "running"];
       if (!wanted && !computing) return;
       await new Promise((done) => requestAnimationFrame(done));
-      if (!wanted || (wanted.page !== PAGES - 1 && !painter.rested(computing))) continue; // how it ends is there at once
+      const isLast = wanted?.page === PAGES - 1; // how it ends is there at once
+      if (!wanted || !(isLast ? painter.ready() : painter.rested(computing))) continue;
       const { id, page } = wanted;
       if (!motions.has(id)) motions.set(id, await motionOf(`api/tries/${id}/motion.bin`, over));
       put(id, page, painter.draw(/** @type {import("./motion.js").Motion} */ (motions.get(id)), from + ((to - from) * page) / (PAGES - 1)), SMALL);

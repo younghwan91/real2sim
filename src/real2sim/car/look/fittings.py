@@ -70,9 +70,7 @@ def fix(draft: Draft, piece: dict[str, Any]) -> None:
     make = MAKE.get(piece["kind"])
     if make is None:
         raise Refused("unknown_piece", f"{piece['kind']} is none of {', '.join(MAKE)}")
-    wheels = np.unique(draft.faces[draft.of_group("tyre", "rim", "brake", "suspension")])
-    body = np.setdiff1d(draft.held, draft.hang[wheels].indices)
-    tree = cKDTree(draft.nodes[body])
+    tree = cKDTree(draft.nodes[draft.firm])
     for foot, shapes, name in make(draft, **{k: v for k, v in piece.items() if k != "kind"}):
         if np.ndim(foot) == 1:
             near = np.union1d(tree.query(foot, k=25)[1], tree.query_ball_point(foot, REACH)).astype(int)
@@ -80,7 +78,7 @@ def fix(draft: Draft, piece: dict[str, Any]) -> None:
             near = np.unique(tree.query(foot, k=8)[1])
         if name:
             draft.names[name] = int(draft.stiff.max()) + 1
-        _join(draft, shapes, body[near])
+        _join(draft, shapes, draft.firm[near])
 
 
 def _join(draft: Draft, shapes: list[tuple[str, pieces.Shape]], foot: np.ndarray) -> None:

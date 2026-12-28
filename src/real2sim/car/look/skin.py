@@ -60,6 +60,7 @@ def bare(car: Structure, gone: np.ndarray, sprayed: list[dict], left_out: list[s
     fine = refine(car.nodes, faces, sheet=part, fine=np.isin(part, [r for r in kept if named[r] in parts.SMOOTH]),
                   lost=np.isfinite(until), inside=car.nodes[np.unique(faces)].mean(0))  # fmt: skip
     draft = Draft.of(car.nodes, fine, groups, number[part[fine.owner]], _in_front(car)[element][fine.owner])
+    draft.firm = np.unique(car.shells[parts.firm(car)[car.shell_part]])
     draft.until = until[fine.owner]
     draft.uv[:] = below(draft.rest[draft.faces])
     for row in kept:

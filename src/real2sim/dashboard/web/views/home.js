@@ -3,11 +3,15 @@
 import { signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { send } from "../api.js";
 import { go, say, t, useAnswer } from "../state.js";
 import { handed } from "../ui/drop.js";
-import { Button, Dialog, Drop, Halves, Icon, Link, Lost, timeLeft, Waiting } from "../ui/parts.js";
+import { Button, Dialog, Drop, Halves, Icon, Link, Lost, timeLeft, toast, Waiting } from "../ui/parts.js";
+import { Forget } from "./make/forget.js";
+import { Sketch } from "./make/sketch.js";
 
 /** @typedef {import("../api.js").Card} Card */
+/** @typedef {import("../api.js").Say} Say */
 
 const WATCH_S = 3;
 const looked = signal(/** @type {string | null} */ (null));
@@ -21,65 +25,107 @@ const begin = (video) => {
 
 export function Home() {
   const { value: cards, trouble, ask } = useAnswer("scenes", (/** @type {Card[]} */ all) => (all.some((card) => card.state === "running") ? WATCH_S : null));
-  const begun = useAnswer("drafts", (/** @type {{drafts: Draft[]}} */ its) => (its.drafts.some((one) => one.state === "looking") ? WATCH_S : null));
+  const begun = useAnswer("drafts", (/** @type {{drafts: Draft[], works: Say}} */ its) => (its.drafts.some((one) => one.state === "looking") ? WATCH_S : null));
   const [all, showAll] = useState(false);
   const there = cards && (begun.value || begun.trouble) ? cards : null; // together, so that nothing moves when the second one comes
   const ours = there?.some((card) => card.known);
   const known = (there ?? []).filter((card) => all || card.known || !ours).sort(byInterest);
+  const trials = ours ? there?.filter((card) => !card.known).length : 0;
   const films = known.filter((card) => card.state !== "failed");
   const list = useLooking(films);
   return html`
     <h1>${t("home.title")}</h1>
-    <div class="home-drop">
-      <${Drop} onVideo=${begin}><${Button} kind="quiet" icon="right" to="/new">${t("home.which")}<//><//>
+    <div class="home-begin">
+      <${Drop} onVideo=${begin} />
+      <${Works} say=${begun.value?.works} />
     </div>
-    ${there && html`<${Begun} drafts=${begun.value?.drafts ?? []} failed=${known.filter((card) => card.state === "failed")} />`}
+    ${there && html`<${Begun} drafts=${begun.value?.drafts ?? []} failed=${known.filter((card) => card.state === "failed")} ask=${begun.ask} />`}
     <ul class="home-cards" ref=${list}>
       ${films.map((card) => html`<li key=${card.id} data-id=${card.id}><${card.state === "ready" ? Ready : Running} card=${card} /></li>`)}
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !there && html`<li class="home-word"><${Waiting} what=${t("common.loading")} /></li>`}
     </ul>
     ${there && html`
-      <p class="home-more"><${More} n=${there.length - known.length} onPress=${() => showAll(true)} /></p>
+      <p class="home-more"><${More} n=${trials} all=${all} onPress=${() => showAll(!all)} /></p>
       <${Foot} />
     `}
   `;
 }
 
+/** What a video has to show, in one sentence with its picture, and a way in for somebody who has none.
+ * @param {{say?: Say}} props the sentence comes from what can be made today; until it is here its place is kept */
+function Works({ say: works }) {
+  const [busy, setBusy] = useState(false);
+  const example = () => {
+    setBusy(true);
+    send("drafts/example").then(
+      ({ id }) => go(`/new/${id}`),
+      (trouble) => {
+        toast(say(trouble.say));
+        setBusy(false);
+      },
+    );
+  };
+  return html`
+    <section class="home-works">
+      <${Sketch} />
+      <div>
+        <h2><${Link} to="/new">${t("make.works")}<${Icon} name="right" /><//></h2>
+        <p>${works && say(works)}</p>
+      </div>
+      <p class="acts"><${Button} busy=${busy} onPress=${example}>${t("make.example")}<//><small>${t("make.example_is")}</small></p>
+    </section>
+  `;
+}
+
 const MOST_BEGUN = 3;
 const BEGUN = { looking: "common.looking", open: "home.open", ready: "home.ready" };
-/** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
+/** `job`, `ended`: its last run, when that made no scene. @typedef {{id: string, title: Say, state: keyof typeof BEGUN, made: string,
+ *   picture: string | null, job?: string, ended?: "stopped" | "refused" | "failed"}} Draft */
 
-/** What somebody has begun and is not there yet: videos with questions left, and scenes that could not be made. Each leads back to where they were.
- * @param {{drafts: Draft[], failed: Card[]}} props */
-function Begun({ drafts, failed }) {
+/** What somebody has begun and is not there yet: videos with questions left, and scenes that could not be made. Each leads back to where they were,
+ * and what came of a video can be forgotten. @param {{drafts: Draft[], failed: Card[], ask: () => void}} props */
+function Begun({ drafts, failed, ask }) {
   const [all, showAll] = useState(false);
+  const [asked, setAsked] = useState(/** @type {Draft | null} */ (null));
+  const see = (/** @type {Card["job"] | undefined} */ job) => ({ to: `/job/${job}`, word: t("home.failed"), icon: "alert" });
   const begun = [
-    ...drafts.map((one) => ({ ...one, to: `/new/${one.id}`, word: t(BEGUN[one.state]) })),
-    ...failed.map((card) => ({ ...card, picture: null, to: `/job/${card.job}`, word: t("home.failed") })),
+    ...drafts.map((one) => ({
+      ...one,
+      draft: one,
+      ...(one.ended && one.ended !== "stopped" ? see(one.job) : { to: `/new/${one.id}`, word: t(BEGUN[one.state]), icon: "film" }),
+    })),
+    ...failed.map((card) => ({ ...card, picture: null, draft: null, ...see(card.job) })),
   ].sort((a, b) => b.made.localeCompare(a.made));
   const shown = all ? begun : begun.slice(0, MOST_BEGUN);
   if (!begun.length) return null;
   return html`
     <section class="home-begun">
       <h2>${t("home.go_on")}</h2>
-      ${shown.map(({ to, title, state, picture, word }) => html`
-        <${Link} key=${to} to=${to} class="home-draft">
-          ${picture ? html`<img src=${picture} alt="" />` : html`<${Icon} name=${state === "failed" ? "alert" : "film"} />`}
-          <span><strong>${say(title)}</strong><small>${word}</small></span>
-        <//>
+      ${shown.map(({ id, to, title, picture, icon, word, draft }) => html`
+        <div key=${id} class="home-draft">
+          <${Link} to=${to}>
+            ${picture ? html`<img src=${picture} alt="" />` : html`<${Icon} name=${icon} />`}
+            <span><strong>${say(title)}</strong><small>${word}</small></span>
+          <//>
+          ${draft && html`<${Button} kind="quiet" icon="remove" label=${t("make.forget", { name: say(title) })} onPress=${() => setAsked(draft)} />`}
+        </div>
       `)}
-      <${More} n=${begun.length - shown.length} onPress=${() => showAll(true)} />
+      <${More} n=${begun.length - MOST_BEGUN} all=${all} onPress=${() => showAll(!all)} />
+      ${asked && html`<${Forget} film=${asked} onClose=${() => setAsked(null)} onGone=${ask} />`}
     </section>
   `;
 }
 
-/** @param {{n: number, onPress: () => void}} props */
-const More = ({ n, onPress }) => (n > 0 ? html`<${Button} kind="quiet" icon="down" onPress=${onPress}>${t("home.more", { n })}<//>` : null);
+/** At the end of a list: unfolds the `n` that are left out, and folds them again. @param {{n: number, all: boolean, onPress: () => void}} props */
+const More = ({ n, all, onPress }) =>
+  n > 0 ? html`<${Button} kind="quiet" icon=${all ? "up" : "down"} onPress=${onPress}>${all ? t("home.fewer") : t("home.more", { n })}<//>` : null;
 
 const ORDER = { running: 0, ready: 1, failed: 2 };
 
-/** What is being made comes first, then recordings, then what we drew ourselves; the newest first. @param {Card} a @param {Card} b */
-const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
+/** What is being made comes first, then recordings, then what we drew ourselves; the newest first. What is unfolded comes after all of them, so
+ * that they stay in their places. @param {Card} a @param {Card} b */
+const byInterest = (a, b) =>
+  Number(b.known) - Number(a.known) || ORDER[a.state] - ORDER[b.state] || Number(a.drawn) - Number(b.drawn) || b.made.localeCompare(a.made);
 
 /** Finds out what somebody looks at: what the pointer or the focus is on, on a touch screen what is in the middle of the window.
  * Until then it is the first scene. @param {Card[]} cards */
