@@ -30,10 +30,10 @@ UNITS = Card("*CONTROL_UNITS", ["mm        sec       mtrc_ton  K"])
 OWN = 90_000_000  # the numbers of what this area adds begin here, far above those of the car
 SENSORS, WELDS, FLOOR, ITSELF = OWN + 5_000_000, OWN + 100_000, OWN + 70_000, OWN + 75_000
 TYRES = "tyres"  # title of the history of what the floor takes up under them
-# Of the makers' combining file: the options and gravity. The rest is this run's own
+# Of the makers' combining file: the options, the contacts and gravity. The rest is this run's own
 AROUND = (
     "*PARAMETER", "*CONTROL_TIMESTEP", "*CONTROL_CONTACT", "*CONTROL_SHELL", "*CONTROL_SOLID", "*CONTROL_OUTPUT", "*CONTROL_ENERGY",
-    "*CONTROL_ACCURACY", "*CONTROL_HOURGLASS", "*LOAD_BODY", "*DEFINE_CURVE",
+    "*CONTROL_ACCURACY", "*CONTROL_HOURGLASS", "*CONTACT", "*SET_PART", "*LOAD_BODY", "*DEFINE_CURVE",
 )  # fmt: skip
 # Of the model, what the main file holds
 NATIVELY = (
@@ -173,14 +173,15 @@ class Car:
         return nodes[nodes > 0]
 
     @property
-    def _with_itself(self) -> Card:
-        """The contact that all of the car is in."""
+    def with_itself(self) -> Card:
+        """The contact that all of the car is in, and that the main file holds. The others stay: from the one inside of foam and rubber the reader
+        takes which solids may not be turned inside out."""
         [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
         return card
 
     @property
     def rubs(self) -> native.Friction:
-        return native.Friction(*(lsdyna.number(self._with_itself.lines[1], k) for k in range(3)))
+        return native.Friction(*(lsdyna.number(self.with_itself.lines[1], k) for k in range(3)))
 
     @property
     def touching(self) -> list[int]:
@@ -189,7 +190,7 @@ class Car:
             int(card.lines[0][:10]): [number for line in card.lines[1:] for number in lsdyna.ints(line) if number]
             for card in self.around if card.keyword == "*SET_PART_ADD"
         }  # fmt: skip
-        number = int(self._with_itself.lines[0][:10])
+        number = int(self.with_itself.lines[0][:10])
         return [part for its in joined.get(number, [number]) for part in self.part_sets[its]]
 
     @cached_property
@@ -356,7 +357,7 @@ def _accelerometers(car: Car) -> str:
 
 
 def makers_file(car: Car, going: Going) -> str:
-    around = [card for card in car.around if card.keyword.startswith(AROUND)]
+    around = [card for card in car.around if card.keyword.startswith(AROUND) and card is not car.with_itself]
     thin = sheets.of(car.parts, car.model, car.shells)
     model = [started(new, going) for card in sheets.without(car.model, thin) if (new := _without(card))]
     first = [card for card in around if card.keyword.startswith("*PARAMETER")]

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from ...contract import Impact, Structure, geom
-from . import deck, obstacle, settling
+from . import deck, native, obstacle, settling, sheets
 
 GAP = 10.0  # mm between the obstacle and a car that starts as in its deck
 
@@ -63,7 +63,8 @@ def write(
         car.step,
         car.gravity,
         its_kg,
-        {"gap_mm": round(speed * touch, 3), "touch_after_start_ms": round(1e3 * touch, 4), "settled": bool(impact.stance),
+        {"reading": sheets.READING, "contact": native.CONTACT, "gap_mm": round(speed * touch, 3),
+         "touch_after_start_ms": round(1e3 * touch, 4), "settled": bool(impact.stance),
          "springs_n": {str(number): force for number, force in springs.items()}, "parameters": parameters},
         times if impact.stance else None,
     )  # fmt: skip

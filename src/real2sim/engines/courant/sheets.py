@@ -33,6 +33,7 @@ from .cards import Card
 
 BELYTSCHKO_TSAY, FULLY_INTEGRATED = 4, 12  # the engine's own elements that stand for ELFORM 2, and for 9 and 16
 POINTS = {3: 5, 2: 3, 1: 1}  # through the thickness: LS-DYNA's -> the engine's that bend most alike
+READING = f"as LS-DYNA: ELFORM 2 as Ishell {BELYTSCHKO_TSAY}, 9 and 16 as Ishell {FULLY_INTEGRATED}, thickness kept"
 PLASTIC = "*MAT_PIECEWISE_LINEAR_PLASTICITY"
 GLASS = "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY"
 ELASTIC = "*MAT_ELASTIC"

@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+STIFFNESS = 0.3  # of the contact of a car with itself, as a share of what the engine takes by itself, see `itself`
+CONTACT = f"TYPE7, stiffness {STIFFNESS}"
+
 
 @dataclass(frozen=True)
 class Friction:
@@ -129,7 +132,7 @@ def itself(number: int, title: str, parts: Sequence[int], friction: Friction) ->
         whole(number, number, 4, 0, 3) + blank + whole(0, 1, 0, 0),
         reals(1, 0, 0) + blank * 2 + whole(0, 0),
         reals(0, 0, 0.4, 0) + whole(2, 1),
-        reals(0.3, friction.sliding, 0.3, 0, 0),
+        reals(STIFFNESS, friction.sliding, 0.3, 0, 0),
         flags + blank * 2 + whole(5) + reals(0.05, 0, 0),
         whole(2, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
         reals(0, 0, 0, 0, friction.at_rest - friction.sliding),

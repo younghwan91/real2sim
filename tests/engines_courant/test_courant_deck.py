@@ -90,7 +90,9 @@ def test_welds_are_pairs_of_nodes_with_or_without_a_number_of_their_own():
 
 def test_what_touches_itself_does_so_in_one_place_and_rubs_as_its_deck_says(tmp_path):
     car, going = read(tube(tmp_path)), Going(9000.0, 0.0, False)
-    assert "*CONTACT_AUTOMATIC" not in makers_file(car, going)
+    car.around += [Card("*CONTACT_INTERIOR", ["   1000001"]), Card("*SET_PART_ADD", ["   1000001", "   5000001"])]
+    theirs = makers_file(car, going)
+    assert "*CONTACT_AUTOMATIC" not in theirs and "*CONTACT_INTERIOR" in theirs and "*SET_PART_ADD" in theirs
     [_, itself] = main_file(car, going, {}, {}).split("/INTER/")
     *_, pushes, _, law, slower, decays, _ = itself.splitlines()
     assert number(pushes, 1, 20) == 0.1 and number(law, 0) == 2
