@@ -91,7 +91,7 @@ def camera(frames: int = FRAMES) -> Camera:
 
 
 def make(
-    folder: Path, *, rubber: Rubber = Rubber(), layers: int = 2, crf: int = 28, seed: int = 0, turn: float = 0.05
+    folder: Path, *, rubber: Rubber = Rubber(), layers: int = 2, crf: int = 28, seed: int = 0, turn: float = 0.08
 ) -> Drawn:
     """`turn`: degrees by which the poses are off in the turn, for a while and from frame to frame; `crf`: of the codec."""
     rng, eye = np.random.default_rng(seed), camera()

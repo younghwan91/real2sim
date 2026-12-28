@@ -5,10 +5,11 @@
     zero    as long as the thing on it touches nothing it carries the whole weight. How far it is stretched then follows from
             its width without a load, which a clip in which it is never slack cannot show
 
-A band that is laid around a bar hangs in two layers. How wide one of them is can be seen where the near one ends before the
-other, at a thin light line in the dark that every codec smears; the frames before the contact have to do for that. How much
-wider it gets afterwards is told by the two outer edges, which stand against the background. One of them belongs to the near
-layer and one to the far one, so they also move against each other when the thing turns, and its poses say by how much.
+A band that is laid around a bar hangs in two layers. How much wider the near one gets shows in two ways, and each may be off by
+a tenth of a millimetre, which is five newtons at 13 kg. It ends before the far one at a thin light line in the dark, and codecs
+smear that. And the two outer edges of the band stand against the background, where codecs keep them; but one belongs to the near
+layer and one to the far one, so they also move against each other when the thing turns, by what its poses say. The two errors have
+nothing to do with each other, so both ways count.
 
 Every row is measured where the thing was when that row was read, and an edge is the middle of its step (`hanging.halfway`),
 which blur leaves in its place.
@@ -40,9 +41,9 @@ EVERY = 6  # frames in one reading
 ABOVE, TALL = 2.0, 0.03  # px and m over the bar: between them lie the rows that are used
 REACH = 3.0  # px around the edge of the mask in which an edge is searched
 STANDS_OUT = 0.3  # so much lighter than the dark around it is the line at which the near layer ends
-# How far off things may be for several frames, by the drawn band and by two ways to find the poses of one clip: the turn of
-# the thing (rad), an outer edge and the line between the layers (px)
-TURN, EDGE, LINE = np.radians(0.06), 0.04, 0.15
+# How far off things may be for several frames, by the drawn band and by three ways to find the poses of one clip: the turn of
+# the thing (rad), an outer edge, the line between the layers, and a whole width in all frames alike (px)
+TURN, EDGE, LINE, WHOLE = np.radians(0.08), 0.04, 0.09, 0.15
 
 
 @dataclass(frozen=True)
@@ -180,14 +181,15 @@ def _upright(pixel: np.ndarray, way: int) -> Lines:
 
 @dataclass(frozen=True)
 class Widths:
-    """How wide one layer of a band is in the frames of a clip."""
+    """How wide one layer of a band is, m, each with its 1-sigma."""
 
-    free: float  # m, while nothing else holds the thing
-    frames: list[int]  # the ones that say so
-    wider: dict[int, float]  # m by frame: how much wider it is than that
-    unsure: float  # m, 1-sigma of `free`
-    shift: float  # m, 1-sigma by which every `wider` is off alike
-    lasts: float  # m, 1-sigma by which a few of them in a row are
+    frames: tuple[int, int]  # first and last in which nothing else holds the thing
+    free: float  # in them
+    unsure: float
+    spans: np.ndarray  # (R, 2) first and last frame of each reading after them
+    wider: np.ndarray  # (R,) how much wider it is there than `free`
+    own: np.ndarray  # (R,) of each reading alone
+    shift: float  # of `free` against all readings
 
 
 def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, long: float) -> Band:
@@ -207,29 +209,50 @@ def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, 
 
 
 def widths(band: Band, frames: np.ndarray, touch: float, wide: float) -> Widths:
-    """In the `frames` that show the band; those up to `touch` are free. No number of one frame rests on a later one."""
+    """In the `frames`, of which those up to `touch` are free. No number of a reading rests on a later frame."""
     heights = [high for f in frames if f <= touch and (high := band.height(f))]
     if not heights:
         raise Refused("nothing_hangs_free", f"no frame up to {touch} shows {band.rope} above {band.thing}")
     high = min(float(np.median(heights)), band.radius + TALL)
     edges = {int(f): seen for f in frames if (seen := band.edges(f, high))}
     before = {f: seen for f, seen in edges.items() if f <= touch}
-    if not before:
-        raise Refused("band_not_seen", f"no frame up to {touch} shows both edges of {band.rope}")
-    apart = np.array([seen.apart for seen in before.values()])
-    zero = np.average(apart, weights=[len(seen.near) for seen in before.values()])
-    place, thicker = edges[max(before)].place, 2 * THICK if band.layers == 2 else 0.0
+    after = readings(edges, int(np.floor(touch)) + 1, int(frames[-1]))
+    if not before or not after:
+        raise Refused(
+            "band_not_seen",
+            f"both edges of {band.rope} show in {len(before)} frames up to {touch}, later in {len(after)} readings",
+        )
+
+    place, count = edges[max(before)].place, len(before)
     scale = float(np.diff(place.pixel([[0.0, 0.0], [1e-3, 0.0]])[:, 0])[0]) / 1e-3  # px/m
-    lasts = float(np.hypot(2 * band.deep * TURN, EDGE * np.sqrt(2) / scale))
-    return Widths(
-        layer_width(band, before, wide) if band.layers == 2 else float(zero),
-        list(before),
-        # what gets wider gets thicker as well, and that shows at the side of each layer
-        {f: float(seen.apart - zero) / (1 + thicker * abs(seen.place.leans)) for f, seen in edges.items()},
-        LINE / scale,
-        float(np.hypot(apart.std() / np.sqrt(len(apart)), lasts)),
-        lasts,
-    )
+    apart = np.array([seen.apart for seen in before.values()])
+    free = float(np.average(apart, weights=[len(seen.near) for seen in before.values()]))
+    lasts = np.hypot(2 * band.deep * TURN, EDGE * np.sqrt(2) / scale)
+    thicker = (
+        2 * THICK if band.layers == 2 else 0.0
+    )  # what gets wider gets thicker, and that shows at the sides of both layers
+    each = [
+        np.array([(s.apart - free) / (1 + thicker * abs(s.place.leans)) for s in some.values()])
+        for some in after.values()
+    ]
+    wider = np.array([some.mean() for some in each])
+    own = np.array([np.hypot(some.std() / np.sqrt(len(some)), lasts) for some in each])
+    shift = np.hypot(apart.std() / np.sqrt(count), lasts)
+    if band.layers == 2:
+        free = layer_width(band, before, wide)
+        line, off = np.array([layer_width(band, some, wide) for some in after.values()]) - free, LINE / scale
+        trust = off**2 / (off**2 + lasts**2)  # in the edges, by the sigmas of both
+        wider = trust * wider + (1 - trust) * line
+        own, shift = np.hypot(trust * own, (1 - trust) * off), np.hypot(trust * shift, (1 - trust) * off)
+    return Widths((min(before), max(before)), free, WHOLE / scale, np.array(list(after)), wider, own, float(shift))
+
+
+def readings(edges: Mapping[int, Edges], first: int, last: int) -> dict[tuple[int, int], dict[int, Edges]]:
+    """The edges in every `EVERY` frames from `first` on, under the first and the last of these, if most of them show the band."""
+    starts = range(first, max(last - EVERY + 2, first + 1), EVERY)
+    spans = zip(starts, [*(start - 1 for start in starts[1:]), last])
+    found = {(a, b): {f: seen for f, seen in edges.items() if a <= f <= b} for a, b in spans}
+    return {span: some for span, some in found.items() if len(some) > (span[1] - span[0] + 1) / 2}
 
 
 def layer_width(band: Band, edges: Mapping[int, Edges], wide: float) -> float:
@@ -238,18 +261,12 @@ def layer_width(band: Band, edges: Mapping[int, Edges], wide: float) -> float:
     light = np.nanmean(np.concatenate([band.light(f, seen, far) for f, seen in edges.items()]), 0)
     peaks, about = find_peaks(light, prominence=STANDS_OUT * light.min())
     if not len(peaks):
-        raise Refused("band_not_seen", f"nothing shows where the near layer of {band.rope} ends before the far one")
+        said = f"nothing in frames {min(edges)} to {max(edges)} shows where the near layer of {band.rope} ends before the far one"
+        raise Refused("band_not_seen", said)
     best = about["prominences"].argmax()
     top, height = peaks[best], about["prominences"][best]
     line = np.abs(far - far[top]) < 6e-4
     return float(np.average(far[line], weights=np.clip(light[line] - light[top] + height, 0, None)))
-
-
-def readings(wider: Mapping[int, float], first: int, last: int) -> list[tuple[int, int]]:
-    """First and last frame of every `EVERY` frames from `first` on in which most frames show the band."""
-    starts = np.arange(first, max(last - EVERY + 2, first + 1), EVERY)
-    spans = zip(starts.tolist(), [*(starts[1:] - 1).tolist(), last])
-    return [(a, b) for a, b in spans if sum(f in wider for f in range(a, b + 1)) > (b - a + 1) / 2]
 
 
 # --- from widths to the pull ------------------------------------------------------------------------
@@ -303,37 +320,31 @@ def read(
     """`touch`: the frame of the first contact. `wide` and `long`: m, the band without a load, from the bar to the hand.
     `stiffer`: as in `Rubber`."""
     band = around(film, poses, assets, touch, wide[0], long[0])
-    frames = poses.frames[np.isfinite(poses.pos[band.thing]).all(1)]
-    seen = widths(band, frames, touch, wide[0])
+    seen = widths(band, poses.frames[np.isfinite(poses.pos[band.thing]).all(1)], touch, wide[0])
     if not seen.free < wide[0]:
         said = f"{1e3 * seen.free:.1f} mm wide under its load and {1e3 * wide[0]:.1f} without it"
         raise Refused("another_band", f"{band.rope} would be {said}")
-    spans = readings(seen.wider, int(np.floor(touch)) + 1, int(frames[-1]))
-    if not spans:
-        raise Refused("band_not_seen", f"no frame after {touch} shows both edges of {band.rope}")
-    each = [np.array([seen.wider[f] for f in range(a, b + 1) if f in seen.wider]) for a, b in spans]
-    wider = np.array([some.mean() for some in each])
-    own = np.array([np.hypot(some.std() / np.sqrt(len(some)), seen.lasts) for some in each])
-    if np.abs(wider).max() < 3 * np.hypot(seen.shift, seen.lasts):
+    if np.abs(seen.wider).max() < 3 * np.hypot(seen.shift, seen.own.min()):
         raise Refused("band_does_not_change", f"{band.rope} stays as wide as it was: that says nothing of its load")
 
-    hung = lifted(poses, band.thing, min(seen.frames[0], seen.frames[-1] - EVERY + 1), seen.frames[-1])
+    first, last = seen.frames
+    hung = lifted(poses, band.thing, min(first, last - EVERY + 1), last)
     rubber = Rubber(seen.free, hung, wide[0], EXPONENT[0], stiffer[0])
     unsure = {"free": seen.unsure, "wide": wide[1], "exponent": EXPONENT[1], "stiffer": stiffer[1]}
     stretch, off = rubber.stretch, rubber.sigma(lambda r: r.stretch, unsure)
     pull = Pull(
         band.rope,
         band.thing,
-        free=(seen.frames[0], seen.frames[-1]),
+        free=seen.frames,
         stretch=(stretch, off),
         length=(long[0] * stretch, float(np.hypot(long[1] * stretch, long[0] * off))),
-        frames=np.array(spans),
-        share=rubber.share(wider),
-        lift=np.array([lifted(poses, band.thing, a, b) for a, b in spans]),
-        sigma=np.abs(rubber.share(wider + own) - rubber.share(wider)),
+        frames=seen.spans,
+        share=rubber.share(seen.wider),
+        lift=np.array([lifted(poses, band.thing, a, b) for a, b in seen.spans]),
+        sigma=np.abs(rubber.share(seen.wider + seen.own) - rubber.share(seen.wider)),
         factor=rubber.sigma(lambda r: float(np.log(1 - r.share(0.02 * r.free))), unsure),
         shift=float(np.abs(rubber.share(seen.shift) - rubber.share(0.0))),
         lag=LAG,
     )
-    told = {"width_mm": 1e3 * np.r_[seen.free, seen.free + wider], "share": pull.share, "stretch": pull.stretch}
+    told = {"width_mm": 1e3 * np.r_[seen.free, seen.free + seen.wider], "share": pull.share, "stretch": pull.stretch}
     return pull, {"layers": band.layers} | {name: np.round(value, 3).tolist() for name, value in told.items()}
