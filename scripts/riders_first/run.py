@@ -1,6 +1,6 @@
 """The riders in the made-up cabin, from end to end: folds both bags, composes the deck, lets the engine go and keeps where everything went.
 
-python run.py CAR_ZIP WORK OUT END_S     (CAR_ZIP may be a folder with structure, impact and a course)
+python run.py CAR_ZIP WORK OUT END_S     (CAR_ZIP may be a folder with structure, impact and a course; END_S 0: only the deck)
 """
 
 import os
@@ -68,16 +68,16 @@ def main() -> None:
 
         car = build.structure(model.read(source))
         names.describe(car)
-        T = np.array(
-            [[0.9999459, 0, -0.0104, 1.5643], [0, 1, 0, 6.0448], [0.0104, 0, 0.9999459, -0.01626], [0, 0, 0, 1]]
+        T, wall = np.eye(4), np.eye(4)
+        T[:3, :3], T[:3, 3] = (
+            [[0.999946, 0, -0.0104], [0, 1, 0], [0.0104, 0, 0.999946]],
+            [1.564343, 6.044787, -0.016263],
         )
-        T[:3, :3] = np.linalg.qr(T[:3, :3])[0] * np.sign(np.diag(np.linalg.qr(T[:3, :3])[1]))
-        wall = np.eye(4)
-        wall[0, 3] = 1.5986
+        wall[:3, 3] = [1.5986, 6.044787, 0]
         impact = Impact(
-            speed=Quantity(15.62, 0.08, 10, 20, "film", True),
+            speed=Quantity(15.62, "m/s", 0.08, 10, 20, "measured", "first numbers of crash-camera"),
             T_world_car=T,
-            obstacle=Obstacle("wall", wall.tolist(), [1.0, 4.0, 2.0], 0.6),
+            obstacle=Obstacle("wall", wall.tolist(), [0.5, 2.143, 1.378], 0.6),
             end_s=0.322,
         )
         course = made_up(car, impact, np.round(np.arange(-0.02, 0.3225, 0.001), 9), np.arange(0, 0.33, 0.01))
@@ -101,6 +101,8 @@ def main() -> None:
         "s",
         flush=True,
     )
+    if not end:
+        return
     orders = [
         "/RUN/run/1",
         f"{end:.6g}",

@@ -7,7 +7,10 @@ import numpy as np
 from .model import Handles
 from .seen import Bodies
 
-HIDDEN, OPENS = 0.25, 0.003  # a folded bag is drawn so much smaller behind its lid, and grows to its size in so many seconds
+HIDDEN, OPENS = (
+    0.25,
+    0.003,
+)  # a folded bag is drawn so much smaller behind its lid, and grows to its size in so many seconds
 
 
 def bodies(x: np.ndarray, handles: Handles, rider: str) -> Bodies:
