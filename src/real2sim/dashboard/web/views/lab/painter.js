@@ -75,7 +75,7 @@ export class Painter {
     this.scene.show(/** @type {any} */ (motion.at(t)));
     this.scene.draw();
     if (this.took === null) {
-      const probe = /** @type {CanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext("2d"));
+      const probe = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext("2d"));
       probe.drawImage(this.canvas, 0, 0);
       probe.getImageData(0, 0, 1, 1); // waits until the picture is there: only so one learns how long it takes
       this.took = performance.now() - begin;
