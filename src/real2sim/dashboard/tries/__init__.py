@@ -45,7 +45,7 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     return {
         "scene": scene, "engine": {"name": ENGINES.get(its.engine_name, its.engine_name), "version": its.engine.partition("@")[2]},
         "price": None if its.here else _price(its), "at_once": line.HANDS, "pace": orders.pace(its),
-        "original": _short(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
+        "original": _short(its, as_it_was), "drift": _drift(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
         "luck": _luck(its), "luck_to_come": orders.luck_to_come(its), "measured_from": "original" if its.ruler.real is None else "video",
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
@@ -208,6 +208,12 @@ def _luck(its: Lab) -> dict[str, float] | None:
 def _has_own_things(changes: Mapping[str, Any]) -> bool:
     """Whether it is drawn with other things than the scene: some were added, taken away or enlarged."""
     return "added" in changes or any({"gone", "scale"} & set(thing) for thing in changes.get("things", {}).values())
+
+
+def _drift(its: Lab, original: str) -> float | None:
+    """m by which the scene as it was ends elsewhere today than in the film: the engine may have changed since. Move says it."""
+    far = read(its.folder / original / "done.json", {}).get("drift")
+    return far and far["rest"]
 
 
 def _values(knob: Mapping[str, Any], vary: Mapping[str, Any], own: float) -> list[float]:

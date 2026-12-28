@@ -266,6 +266,7 @@ export default {
     this_try: "This try",
     far_way_scene: "While they move, things are {far} from where they were in the scene as it was, on average.",
     far_rest_scene: "At the end, things are {far} from where they were in the scene as it was, on average.",
+    drift: "Computed today, the scene as it was ends {far} from the pictures in Compare, on average: the physics engine was changed since.",
     engine_changed: "The physics engine was changed since this scene was made. Part of a small difference may come from that.",
     starts_unknown: "How much a slightly different start would change is not known for this scene: every run of it has to be paid for.",
   },

@@ -76,6 +76,7 @@ def test_all_views_say_the_same_of_the_scenes_own_run(lab: TestClient, runs: Pat
     made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
     swept = until(lab, f"tries/sweep/{made['id']}", lambda sweep: sweep["state"] == "done")
     assert swept["own"]["far"] == {measure: own["far"][measure] for measure in ("way", "rest")}
+    assert 0 <= lab.get(f"/api/tries?scene={SCENE}").json()["drift"] < 0.01  # from the run that its film was drawn from
     assert lab.get(f"/api/tries?scene={SCENE}").json()["original"]["id"] == swept["own"]["id"]
     assert lab.get(f"/api/tries/{swept['own']['id']}").json()["facts"] == own["facts"]
 
