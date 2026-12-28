@@ -166,18 +166,16 @@ def _alike(takes: list[Take], part: str) -> list[Take]:
 
 @functools.cache
 def _hashes(clip: str) -> dict[str, str]:
-    file = CLIPS / clip / "source.json"
-    if not file.exists():
-        raise FileNotFoundError(f"{clip} is missing: uv run python -m real2sim.bench.fetch")
-    source = json.loads(file.read_text())
+    source = json.loads((CLIPS / clip / "source.json").read_text())
     if source["sources"][0]["revision"] != REVISION:
         raise Refused("other_data", f"{clip} is not revision {REVISION} of the dataset")
     return {f["path"]: f["sha256"] for f in source["files"]}
 
 
 def _read(clip: str, path: str) -> bytes:
-    data = (CLIPS / clip / path).read_bytes()
-    if hashlib.sha256(data).hexdigest() != _hashes(clip)[path]:
+    if not (file := CLIPS / clip / path).exists():
+        raise FileNotFoundError(f"{clip}/{path} is not here: uv run r2s fetch {clip}")
+    if hashlib.sha256(data := file.read_bytes()).hexdigest() != _hashes(clip)[path]:
         raise Refused("other_data", f"{clip}/{path} has changed since it was fetched")
     return data
 

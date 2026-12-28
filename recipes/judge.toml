@@ -1,7 +1,7 @@
 # The blind screen: ten fresh judges look at pairs of still pictures and say which side is the simulation. The rules, and why they
 # are as they are: src/real2sim/judge/protocol.py. A screen can fail a build; it never passes one.
 #
-#   1. r2s run recipes/judge.toml --until sheets --set sheets.seed=$RANDOM$RANDOM      the pictures and the sealed key
+#   1. r2s run judge --until sheets --set sheets.seed=$RANDOM$RANDOM      the pictures and the sealed key
 #   2. python -m real2sim.judge deal runs/<run> --folder F \
 #          --clip C --masks M --clip2 C2 --masks2 M2                                   a folder and a prompt for each judge; the path F
 #                                                                                      must say nothing about us

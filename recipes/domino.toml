@@ -1,13 +1,12 @@
 # The first real clip: six painted blocks, tipped over by a stick on a slow turntable (Physics-IQ, CC BY 4.0).
 #
-#     r2s run recipes/domino.toml
+#     r2s run domino              from the video to show.mp4, on Modal
+#     r2s run domino-score        and how close that is
 #
-# Take 1, centre camera, is the only video anything is fitted to. Take 2 is held out: only its frames 0-80 reach the simulation,
-# and domino-exam.toml, which is not in the repository yet, will score it.
-#
-# Every step is a module and works from the video; nothing is read from stored results. docs/build.md, "Wiring", says what is easy to get
-# wrong and which of the modules have not proven themselves yet: this recipe has not run from end to end. synthetic.toml runs the same
-# steps on a clip whose truth is known.
+# Take 1, centre camera, is the only video that anything is made from. Every step is a module and works from the video. The recipe has not run
+# from end to end; docs/build.md, "Merged, not proven", says which modules have not proven themselves yet.
+
+extends = "chains/rigid.toml"
 
 objects = [
   { id = "purple", label = "purple wooden block", role = "dynamic", surface = "block", kind = "box", size_m = [0.015, 0.025, 0.075], size_sigma = 0.04, rounding_m = 0.0014, rounding_sigma_m = 0.0006 },
@@ -21,136 +20,30 @@ objects = [
 
 [inputs]
 clip = "../data/clips/physiq-block-domino/full-videos/take-1/30FPS/0035_full-videos_30FPS_perspective-center_take-1_trimmed-block-domino.mp4"
-take2 = { path = "../data/clips/physiq-block-domino/full-videos/take-2/30FPS/0233_full-videos_30FPS_perspective-center_take-2_trimmed-block-domino.mp4", holdout = true }
 
-# ---- what is there and how it moves ----
-
-[steps.film]
-use = "ingest.clip"
-inputs = { clip = "clip" }
-
-[steps.masks]
-use = "segment.track"
-inputs = { clip = "film" }
-
-[steps.register] # camera, sizes, and where everything stands and lies
-use = "register.solve"
-inputs = { clip = "film", masks = "masks" }
-params = { still = [0, 81], driver = [4, 81], rest = [160, 240], wall = true } # frames are [first, stop); the stick arrives at 88, all rests from 160 on
-runtime = { where = "modal", cpu = 4 }
-
-[steps.track] # every body in every frame. Exposure and readout were read off the smear and the bend of the fastest blocks
-use = "track.poses"
-inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "register" }
-params = { still = [0, 81], rest = [160, 240], driver = [4, 81], exposure_s = 0.015, readout_s = 0.031 }
-
-# ---- how it moves by itself; `register`'s assets, so that a new look does not run the physics again ----
-
-[steps.scene] # `register`'s poses, never a track: both takes start from the same estimator, and what a tracker gets wrong is not fitted away
-use = "scene.build"
-inputs = { camera = "register", assets = "register", poses = "register" }
-params = { driver_frames = [4, 80] } # the stick arrives at frame 88
-
-[steps.prior]
-use = "sysid.priors"
-inputs = { masks = "masks", assets = "register" }
-params = { materials = { support = "laminate" } } # what the table is made of, seen by eye
-
-[steps.fit] # friction and density with which the engine moves like the clip. On Modal, a minute
-use = "sysid.fit"
-inputs = { scene = "scene", params = "prior", poses = "track", camera = "register", assets = "register" }
-
-[steps.roll]
-use = "engines.mujoco.rollout"
-inputs = { scene = "scene", params = "fit.params" }
-
-# ---- how it looks ----
-
-[steps.plate] # the table and the wall without the things, and the camera's blur, focus, noise and colours
-use = "plate.build"
-inputs = { clip = "film", masks = "masks", poses = "track", camera = "register", assets = "register" }
-runtime = { where = "modal", cpu = 4 }
-
-[steps.dress] # the stick with its tape; the strips are at the end of this file
-use = "shapes.dress"
-inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "track" }
-
-[steps.light] # lamps, paints and gloss
-use = "light.fit"
-inputs = { clip = "film", masks = "masks", camera = "register", assets = "dress", poses = "track", appearance = "plate" }
-params = { still = [[0, 81], [160, 240]] }
-
-[steps.frames] # on Modal: about 0.0012 USD per frame. The fall alone: --set 'frames.frames=[80,128]', four stills: --set 'frames.pick=[0,60,150,239]'
-use = "render.frames"
-inputs = { assets = "light", camera = "register", appearance = "light", rollout = "roll" }
-
-# ---- how close it is ----
-
-[steps.compare]
-use = "evaluate.compare"
-inputs = { clip = "film", frames = "frames" }
-# compare.mp4: the plain pair. show.mp4: the film for people, with titles, the fall slowly and a line between both. sheet.png: single frames, which must have been drawn
-params = { sheet = [84, 92, 98, 102, 108, 120, 135, 239], event = [84, 134], credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0" }
-runtime = { where = "modal", cpu = 4 } # both films are a minute of one core
-
-[steps.physics]
-use = "evaluate.physics"
-inputs = { rollout = "roll", poses = "track", camera = "register", assets = "register", scene = "scene", params = "fit.params", prior = "prior", other_poses = false, other_camera = false }
-
-[steps.look] # what gives the drawing away beside the film. `before` compares it with an earlier one, area by area
-use = "evaluate.look"
-inputs = { clip = "film", frames = "frames", masks = "masks", camera = "register", assets = "register", poses = "track", rollout = "roll", before = false }
-runtime = { where = "modal", cpu = 2 }
-
-[steps.speed] # with the first guess: a value fitted for one engine is refused by every other
-use = "evaluate.speed"
-inputs = { scene = "scene", params = "prior" }
-
-[steps.summary] # the lines of the look are in the report of `look`; here they would make `--until summary` draw a film
-use = "evaluate.summary"
-inputs = { physics = "physics", speed = "speed", compare = false } # no film: `--until summary` scores without drawing one
-params = { gates = ["physics", "speed"], take = "fitted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
-
-[steps.audit] # was it simulated and drawn, or taken from the video? A step of its own: when it refuses, the scores can still be read
-use = "evaluate.audit"
-inputs = { scene = "scene", params = "fit.params", rollout = "roll", camera = "register", assets = "register", poses = "track", clip = "film", masks = "masks", frames = "frames", appearance = "light", dressed = "light", fitted = false, tracked = false, regained = false }
-params = { driver_frames = [4, 80] }
-
-# ---- take 2: the row set up again, predicted with the numbers of take 1 ----
-# It is cut first: for these steps nothing after frame 80 exists, and in frame 80 the stick has not arrived yet.
-
-[steps.start2]
-use = "ingest.clip"
-inputs = { clip = "take2" }
-params = { duration_s = 2.7 }
-
-[steps.masks2]
-use = "segment.track"
-inputs = { clip = "start2" }
-
-[steps.place2]
-use = "register.place"
-inputs = { clip = "start2", masks = "masks2", camera = "register", assets = "register", poses = "register" }
-params = { still = [0, 81], driver = [4, 81] } # up to and including frame 80
-runtime = { where = "modal", cpu = 4 }
-
-[steps.scene2]
-use = "scene.build"
-inputs = { camera = "register", assets = "register", poses = "place2" }
-params = { driver_frames = [4, 80] }
-
-[steps.roll2] # `shared`: without the start offsets and the delay of take 1
-use = "engines.mujoco.rollout"
-inputs = { scene = "scene2", params = "fit.shared" }
-
-[steps.preflight2] # is the prediction whole enough to be scored? It reads nothing of the take
-use = "evaluate.preflight"
-inputs = { rollout = "roll2", camera = "register", assets = "register" }
+[facts] # the stick arrives in frame 88, and all lies still from 160 on
+exposure_s = 0.015 # these two from the smear and the bend of the fastest blocks
+readout_s = 0.031
+still = [0, 81]
+driver = [4, 80]
+rest = [160, 240]
+wall = true
+support = "laminate" # seen by eye
+event = [84, 134]
+sheet = [84, 92, 98, 102, 108, 120, 135, 239]
+credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
 
 # ---- the strips of tape that hold the stick, and a broken piece of wood beside it ----
 # By hand, read off the frames as seen from straight above: which strips there are, roughly where each one ends, what it folds over. The
 # module moves the outlines onto the edges it measures. All in mm, in the frame that turns with the stick: x along the bare wood next to the
 # tape, y to its left, z up from the disc.
+
+[steps.light]
+inputs = { assets = "dress" }
+
+[steps.dress]
+use = "shapes.dress"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "track" }
 
 [steps.dress.params]
 still = [[0, 84], [130, 240]]
@@ -194,9 +87,3 @@ y = [[9.3, -8.5], [34.8, -7.5]]
 z = [[9.3, 1.9], [34.8, 2.4]]
 width = 3.7
 height = 3.5
-
-[results]
-compare = "compare"
-report = "summary"
-look = "look"
-audit = "audit"
