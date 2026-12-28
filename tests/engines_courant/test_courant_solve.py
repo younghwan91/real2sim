@@ -7,6 +7,8 @@ import pytest
 from real2sim.contract import Refused
 from real2sim.engines.courant import solve
 
+LINE = " NC=    1000 T= 9.9578E-04 DT= 9.9578E-07 ERR= -0.1% DM/M= 2.3126E-03"  # the engine's, every 1000 steps
+
 
 @pytest.fixture
 def play(tmp_path, monkeypatch):
@@ -28,10 +30,23 @@ def test_after_its_seconds_the_engine_is_told_to_stop_and_keeps_its_state(play, 
     assert (tmp_path / "run_0002.ctl").read_text() == "/STOP\n"
 
 
+def test_a_run_that_is_not_worth_going_on_is_told_to_stop_and_says_why(play, tmp_path, monkeypatch):
+    monkeypatch.setattr(solve, "TELL", 0.2)
+    stops = 'until [ -s run_0001.ctl ]; do sleep 0.05; done; echo "NORMAL TERMINATION" > run_0001.out'
+    play("mpiexec", f'echo "{LINE}"; {stops}')
+    assert solve.go(tmp_path, 1, 4, seconds=60, unsound=lambda: "it makes energy") == "it makes energy"
+
+
+def test_nobody_asks_how_a_run_is_that_has_not_begun(play, tmp_path, monkeypatch):
+    """There is no history to read yet."""
+    monkeypatch.setattr(solve, "TELL", 0.1)
+    play("mpiexec", 'sleep 0.5; echo "NORMAL TERMINATION" > run_0001.out')
+    assert solve.go(tmp_path, 1, 4, seconds=60, unsound=lambda: pytest.fail("asked")) == ""
+
+
 def test_it_tells_how_far_it_is(play, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(solve, "TELL", 0.2)
-    lines = " NC=    1000 T= 9.9578E-04 DT= 9.9578E-07 ERR= -0.1% DM/M= 2.3126E-03"
-    play("mpiexec", f'echo "{lines}"; sleep 1; echo "NORMAL TERMINATION" > run_0001.out')
+    play("mpiexec", f'echo "{LINE}"; sleep 1; echo "NORMAL TERMINATION" > run_0001.out')
     solve.go(tmp_path, 1, 4, seconds=5)
     said = capsys.readouterr().out.splitlines()
     assert "step 1000, 1.0 ms" in said[-1] and "energy off by -0.1%" in said[-1] and "steps/s" in said[-1]

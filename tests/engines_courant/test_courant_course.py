@@ -8,7 +8,7 @@ from courant_toys import CORNERS, NODE_IDS, PLACES, SHELL_IDS, histories, pictur
 
 from real2sim.contract import Obstacle, Part, Refused, Structure
 from real2sim.engines.courant import course, obstacle
-from real2sim.engines.courant.files import GLOBAL, read_histories, read_picture
+from real2sim.engines.courant.files import GLOBAL, Histories, read_histories, read_picture
 
 
 def plate() -> Structure:
@@ -104,13 +104,12 @@ def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
 def test_energy_that_comes_from_nowhere_is_told_from_energy_that_is_booked_wrongly():
     """What contact and friction take may only grow, whatever the engine books as theirs."""
     t = np.linspace(0, 0.1, 101)
-    taken = np.interp(t, [0, 0.05, 0.1], [0, 5e3, 4.6e3])  # J: a contact gives back a little of what its springs held
-    level = {"internal": 9e4 * t / 0.1, "hourglass": 0 * t, "external": 0 * t}
-    level["kinetic"] = 1e5 - level["internal"] - taken
-    signals = {f"energy:{name}": np.stack([t, value]) for name, value in level.items()}
-    assert course.made(signals) == pytest.approx(0.004, abs=1e-4)
-    signals["energy:internal"][1, t > 0.06] += 3e4
-    assert course.made(signals) == pytest.approx(0.30, abs=0.01)
+    taken = np.interp(t, [0, 0.05, 0.1], [0, 5e6, 4.6e6])  # mJ: a contact gives back a little of what its springs held
+    whole = {name: np.zeros(101) for name in GLOBAL} | {"internal": 9e7 * t / 0.1}
+    whole["kinetic"] = 1e8 - whole["internal"] - taken
+    assert course.made(Histories(t, whole, {})) == pytest.approx(0.004, abs=1e-4)
+    whole["internal"][t > 0.06] += 3e7
+    assert course.made(Histories(t, whole, {})) == pytest.approx(0.30, abs=0.01)
 
 
 def test_histories_of_two_runs_are_one(tmp_path):

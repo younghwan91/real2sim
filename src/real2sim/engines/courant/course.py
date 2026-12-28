@@ -87,22 +87,22 @@ def mass(h: Histories) -> float:
 
 
 def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
-    """The largest share of all energy that was lost or came from nowhere, and what the steps' length made heavier."""
+    """By how much the engine's own sum of all energy was off, the largest shares of its parts, and what the steps' length made heavier."""
     total, begun = signals["energy:total"][1], signals["energy:total"][1, 0]
     contact, hourglass = (
         float(np.abs(signals[f"energy:{name}"][1]).max() / begun) for name in ("contact", "hourglass")
     )
     return {
-        "energy_off": round(float(np.abs(total / begun - 1).max()), 5), "energy_made": round(made(signals), 5), "energy_contact": round(contact, 5),
+        "energy_off": round(float(np.abs(total / begun - 1).max()), 5), "energy_contact": round(contact, 5),
         "energy_hourglass": round(hourglass, 5), "added_mass": round(float(signals["added_mass"][1].max()), 5),
     }  # fmt: skip
 
 
-def made(signals: dict[str, np.ndarray]) -> float:
+def made(h: Histories) -> float:
     """The share of its energy that a run has got from nowhere. What is gone from motion and sheets went into contact and friction, and those only
     take, but for the little that their springs give back. The engine's own book of friction is not asked: it grows where nothing moves."""
-    level = sum(signals[f"energy:{name}"][1].astype(np.float64) for name in ("internal", "kinetic", "hourglass"))
-    level = level - signals["energy:external"][1]
+    level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
+    level = level - h.whole["external"]
     taken = level[0] - level
     return float((np.maximum.accumulate(taken) - taken).max() / level[0])
 

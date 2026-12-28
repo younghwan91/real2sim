@@ -6,6 +6,7 @@ import datetime
 import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -17,7 +18,10 @@ from .state import State, keep, take_up
 EVERY, SAMPLE = 1e-3, 2e-5  # s between two pictures of the mesh, and between two samples of a history
 HAND_OUT = 400.0  # s for all that comes after the engine: reading its pictures, and writing course and state
 RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
-MADE = 0.02  # share of its energy that a run may get from nowhere: two sound ones of the car got 0.003 and 0.005
+TOLD, MADE = (
+    0.01,
+    0.02,
+)  # shares of its energy that a run may get from nowhere, in silence and at all: two of the car got 0.003 and 0.005
 INPUTS = {"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive}
 PARAMS = {
     "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
@@ -62,12 +66,12 @@ def settle(job: Job) -> None:
 def run(job: Job) -> None:
     done = _compute(job, settling=False)
     structure, impact, planned, folder = done.structure, done.impact, done.planned, job.scratch
-    taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
+    taken = read_histories(*_histories(folder))
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
     free = planned.settled.release + EVERY if planned.settled else 0.0  # until then something else drives the car
     pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle, free, planned.gravity, planned.still_kg)
     reached, credit = float(rows["t"][-1]), structure.source.get("credit")
-    finished = reached > impact.end_s - EVERY
+    finished, energy_made = reached > impact.end_s - EVERY, course.made(taken)
     settings = planned.settings | {
         "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * done.step, "ranks": done.state.ranks,
         "precision": "single",
@@ -80,21 +84,17 @@ def run(job: Job) -> None:
         terms=f"to be named wherever it is shown. {credit}" if credit else "",
         car=structure.digest(),
         told=impact.plain(),
-        origin=_origin(reached, done.state.spent),
+        origin=origin(reached, done.state.spent, energy_made),
     )
     np.savez(folder / course.ROWS, **rows)
     _keep(job, done.state, over=finished or bool(done.broke_off))
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
-    balance = course.balance(made.signals)
     job.note(
-        terms=made.terms, finished=finished, reached_s=round(reached, 4), **balance, **settings,
-        **_held(job, planned),
+        terms=made.terms, finished=finished, reached_s=round(reached, 4), energy_made=round(energy_made, 5),
+        **course.balance(made.signals), **settings, **_held(job, planned),
     )  # fmt: skip
-    if balance["energy_made"] > MADE:
-        raise Refused(
-            "energy_made",
-            f"{100 * balance['energy_made']:.0f} % of its energy came from nowhere: {done.broke_off or 'unstable'}",
-        )
+    if energy_made > MADE:
+        raise Refused("energy_made", _from_nowhere(energy_made))
 
 
 @dataclass(frozen=True)
@@ -124,11 +124,25 @@ def _compute(job: Job, settling: bool) -> _Done:
     this = state.runs + 1
     solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
-    broke_off = solve.go(folder, this, state.ranks, seconds_for_the_engine(params["hours"], set_up))
+    seconds = seconds_for_the_engine(params["hours"], set_up)
+    broke_off = solve.go(folder, this, state.ranks, seconds, lambda: _unsound(folder))
     cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
     job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke_off)
     return _Done(structure, impact, planned, state, step, broke_off)
+
+
+def _histories(folder: Path) -> list[Path]:
+    return sorted(folder.glob(f"{deck.RUN}T[0-9][0-9]"))
+
+
+def _unsound(folder: Path) -> str:
+    made = course.made(read_histories(*_histories(folder)))
+    return _from_nowhere(made) if made > MADE else ""
+
+
+def _from_nowhere(made: float) -> str:
+    return f"{100 * made:.1f} % of its energy came from nowhere"
 
 
 def seconds_for_the_engine(hours: float, set_up: float) -> float:
@@ -153,8 +167,9 @@ def _held(job: Job, planned: plan.Plan) -> dict[str, float]:
     )
 
 
-def _origin(reached: float, spent: list[list[float]]) -> str:
-    """For whoever sees the film: which engine, when, how far and at what expense."""
+def origin(reached: float, spent: list[list[float]], made: float) -> str:
+    """For whoever sees the film: which engine, when, how far and at what expense, and whether its energy is in doubt."""
     today = datetime.datetime.now(datetime.UTC).strftime("%-d %B %Y")
     expense = " and ".join(f"{hours:.1f} h on {cores:.0f} cores" for hours, cores in spent)
-    return f"OpenCourant {RELEASE}, {today}, {reached:.2f} s after the touch in {expense}"
+    doubt = f"; {_from_nowhere(made)}" if made > TOLD else ""
+    return f"OpenCourant {RELEASE}, {today}, {reached:.2f} s after the touch in {expense}{doubt}"

@@ -20,6 +20,15 @@ def test_the_engine_stops_in_time_for_what_comes_after_it(monkeypatch):
     assert modules.seconds_for_the_engine(0.1, 60.0) == 300.0
 
 
+def test_a_course_with_energy_from_nowhere_says_so_wherever_it_is_shown():
+    assert modules.origin(0.13, [[2.5, 4], [1.0, 4]], made=0.004).endswith(
+        "0.13 s after the touch in 2.5 h on 4 cores and 1.0 h on 4 cores"
+    )
+    assert modules.origin(0.13, [[2.5, 4]], made=0.0142).endswith(
+        "in 2.5 h on 4 cores; 1.4 % of its energy came from nowhere"
+    )
+
+
 def test_a_car_of_which_nobody_says_how_it_stands_has_nothing_to_settle_to(tmp_path):
     Archive(file=tube(tmp_path)).save(tmp_path / "deck")
     call(read, {"deck": tmp_path / "deck"}, tmp_path / "car")

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
@@ -43,19 +44,21 @@ def orders(folder: Path, run: int, end: float, first_picture: float, every: floa
     (folder / f"{RUN}_{run:04d}.rad").write_text("\n".join(text) + "\n")
 
 
-def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
-    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. When it breaks off by
-    itself this is what it says, otherwise nothing. Its listing ends with NORMAL TERMINATION in all three cases."""
+def go(folder: Path, run: int, ranks: int, seconds: float, unsound: Callable[[], str] = str) -> str:
+    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. `unsound` says why it is
+    not worth going on, or nothing; it is asked once a minute from the first line of the log on. What comes back is its answer, or what the engine says when it breaks off by itself,
+    otherwise nothing. The engine's listing ends with NORMAL TERMINATION in all these cases."""
     engine = f"engine_ompi{PRECISION}"
     line = ["mpiexec", "--oversubscribe", "--bind-to", "none", "-np", str(ranks), engine, "-i", f"{RUN}_{run:04d}.rad"]
     patient = {"OMPI_MCA_mpi_yield_when_idle": str(int(ranks > os.cpu_count()))}  # who waits lets others work
     began, log = time.monotonic(), folder / f"engine-{run}.log"
     with open(log, "wb") as output:
         process = _begin(folder, line, output, patient)
-        told, before = 0, (0.0, 0)
-        while process.poll() is None and (spent := time.monotonic() - began) < seconds:
+        told, before, why = 0, (0.0, 0), ""
+        while process.poll() is None and not why and (spent := time.monotonic() - began) < seconds:
             if spent > (told + 1) * TELL:
                 told, before = told + 1, _tell(log, spent, before)
+                why = unsound() if before[1] else ""
             time.sleep(0.05)
         if process.poll() is None:
             (folder / f"{RUN}_{run:04d}.ctl").write_text("/STOP\n")
@@ -64,7 +67,7 @@ def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
     said = "".join(file.read_text("latin-1")[-2000:] for file in folder.glob(f"{RUN}_{run:04d}.out"))
     if status or "NORMAL TERMINATION" not in said:
         return f"status {status}: {said}"
-    return "; ".join(re.findall(r"ERROR ?:.*|.*RUN KILLED.*|.*LIMIT REACHED.*", log.read_text("latin-1")))
+    return why or "; ".join(re.findall(r"ERROR ?:.*|.*RUN KILLED.*|.*LIMIT REACHED.*", log.read_text("latin-1")))
 
 
 def _tell(log: Path, spent: float, before: tuple[float, int]) -> tuple[float, int]:
