@@ -19,7 +19,7 @@ RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
 # Modules that recipes name and that may still be to come. As soon as one is there, its wiring is checked
 COMING = {
-    "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash",
+    "crash.camera.solve", "engines.courant.run", "car.look.skin", "car.look.paint", "render.crash",
     "render.plain", "crash.exam.watch", "crash.exam.score",
     "crash.exam.first", "crash.exam.cut", "crash.exam.admit", "crash.exam.unseal", "evaluate.views",
 }  # fmt: skip

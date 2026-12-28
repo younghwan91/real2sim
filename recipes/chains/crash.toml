@@ -19,7 +19,8 @@ source = "what is said about the model of the car wherever it is shown: { versio
 springs = "N that a spring of the suspension bears as the model draws it, by the number of its curve, so that the car stands as it was filmed"
 parameters = "what the makers of the model left open in their files, by its name there, such as the switches of their dummies"
 left_out = "parts of the model that the filmed car does not show, by name, such as windows that were let down"
-above_m = "how high over the car's outline something is fixed on it that the model does not have"
+above_m = "how high over the car's roof something is fixed on it that the model does not have"
+black = "scene light up to which the film is black: things of known colours tell it, such as rubber, black ink, or the paint in the shade"
 letters = "boxes [x0, y0, x1, y1] in the picture with lines that a player burnt into the film"
 empty_points = "places of the hall in `empty`: [px, py, x, y, z], the hall's numbers from the wall towards the car, to its right, up; nan for one that nobody knows"
 empty_aspect = "the width of a pixel of `empty` over its height"
@@ -38,6 +39,7 @@ letters = []
 load = []
 springs = {}
 parameters = {}
+black = 0.0
 left_out = []
 sprayed = []
 wheels = []
@@ -80,7 +82,7 @@ params = { duration_s = 0.8, height = 480 }
 [steps.hall] # the hall without the car, its lamps, and what the camera makes of light
 use = "crash.hall.build"
 inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera", empty = "other" }
-params = { gone = "$left_out", above_m = "$above_m", letters = "$letters", empty_frames = [0, 24], empty_points = "$empty_points", empty_aspect = "$empty_aspect" }
+params = { gone = "$left_out", above_m = "$above_m", letters = "$letters", black = "$black", empty_frames = [0, 24], empty_points = "$empty_points", empty_aspect = "$empty_aspect" }
 
 [steps.dress] # the whole car as one sees it, for the paint alone; `skin` is the same with the breaks of the course
 use = "car.look.skin"
