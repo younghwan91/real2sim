@@ -21,6 +21,7 @@ from ..contract import Clip, Frames
 from . import Trouble, media, scenes
 
 PAIRS, STILLS, PIECE_S = 10, 5, 1.2
+LEAST = 2 * PAIRS  # pictures of a film, or its moments are not ten different ones
 FROM_EVENT = 5  # of the ten pairs; the others show the time before and after it
 ROUNDS = 50  # that are remembered
 
@@ -60,6 +61,13 @@ def begin(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
             "nobody_filmed_it",
             "Nobody filmed this scene: both sides are drawn.",
             "아무도 찍지 않은 장면입니다. 양쪽 모두 그린 것입니다.",
+        )
+    if scene["film"]["frames"] < LEAST:
+        raise Trouble(
+            409,
+            "too_short",
+            "This video is too short for ten different moments.",
+            "영상이 짧아서 서로 다른 순간을 열 개 고를 수 없습니다.",
         )
     clip, frames = Clip.load(its["clip"]), Frames.load(its["frames"])
     fps = float(media.rate(frames))

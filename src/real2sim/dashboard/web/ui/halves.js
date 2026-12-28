@@ -55,7 +55,7 @@ export function Halves({ film, still, drawn, plays = !calm.matches }) {
     <div class="halves" style=${where} onPointerMove=${pull} onPointerLeave=${() => (line.value = 0.5)}>
       <canvas ref=${canvas}></canvas>
       <img ref=${image} src=${still} alt="" hidden onLoad=${draw} />
-      <video ref=${video} src=${film} preload=${still ? "none" : "auto"} muted loop playsinline hidden onLoadedData=${draw}></video>
+      <video ref=${video} src=${film} preload=${still ? "none" : "auto"} class="decoded" aria-hidden="true" muted loop playsinline onLoadedData=${draw}></video>
       <div class="halves-side"><${Tag} is=${drawn ? "drawn" : "real"} /></div>
       <div class="halves-side simulated"><${Tag} is="simulated" right /></div>
     </div>

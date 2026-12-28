@@ -24,7 +24,15 @@ Parts = Mapping[str, Path]
 MOST = 5  # facts
 BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
 WAY = {"en": "Average distance from the real ones while they move", "ko": "움직이는 동안 실제와의 평균 거리"}
-REST = {"en": "Average distance from the real ones at the end", "ko": "멈춘 자리에서 실제와의 평균 거리"}
+REST = {
+    "en": "Average distance at the end, for those still in the picture",
+    "ko": "멈춘 자리에서 실제와의 평균 거리, 화면에 남은 것만",
+}
+ACROSS = {  # one camera hardly shows how far away a thing is, so `evaluate` leaves that direction out
+    "en": "Measured in the same way in the video and in the simulation, sideways and up or down; how far away a thing is "
+    "does not count.",
+    "ko": "영상과 시뮬레이션을 같은 방법으로 쟀습니다. 옆과 위아래만 재고, 카메라에서 얼마나 먼지는 넣지 않았습니다.",
+}
 OVERLAP = {
     "en": "How deep things sink into each other at most (0 is perfect)",
     "ko": "물건끼리 파고든 깊이, 가장 클 때 (0이면 완벽)",
@@ -38,7 +46,8 @@ PLATE = {
 def scene(scene_id: str, beside: Path, its: Parts) -> Record:
     """`beside`: the report of the step that laid both films beside each other."""
     case, frames, run = _case(its), Frames.load(its["frames"]), Rollout.load(its["rollout"])
-    ruler = Ruler(case, Camera.load(its["camera"]), Poses.load(its["track"]) if "track" in its else None)
+    camera = Camera.load(its["camera"])
+    ruler = Ruler(case, camera, Poses.load(its["track"]) if "track" in its else None)
     happens = {fact["id"]: fact for fact in ruler.facts(run, case, run)}
     address = f"/api/scenes/{scene_id}"
     return {
@@ -51,6 +60,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
             "frames": len(frames.t),
             "size": list(frames.size),
             "t0": float(frames.t[0]),
+            "middle": _middle(run, case, camera, frames.size),
         },
         "moments": _moments(happens),
         "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames),
@@ -58,6 +68,19 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
         "numbers": knobs(case),
         "credit": _credit(beside, its),
     }
+
+
+def _middle(run: Rollout, case: Case, camera: Camera, size: tuple[int, int]) -> float:
+    """Where in the picture things move, from 0 at its left edge to 1 at its right one: there a line between video and simulation shows
+    something on both sides."""
+    ways = [run.pos[i] for i, role in case.scene.roles.items() if role == "dynamic" and i in run.pos]
+    if not ways:
+        return 0.5
+    places = np.concatenate([way[1:] for way in ways])
+    moved = np.concatenate([np.linalg.norm(np.diff(way, axis=0), axis=1) for way in ways])
+    share = camera.project(places)[0] / size
+    moved = moved * ((share >= 0) & (share <= 1)).all(1)  # what has left the picture shows nothing
+    return float(np.clip(np.average(share[:, 0], weights=moved), 0.15, 0.85)) if moved.sum() > 1e-3 else 0.5
 
 
 def _moments(happens: Mapping[str, Record]) -> list[Record]:
@@ -75,8 +98,8 @@ def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, 
     """The first five that are known, those that say most about how near the simulation is first."""
     made = [
         happens.get("fall"),
-        _fact("way", WAY, far.get("way"), "m", IN_FILM_AND_RUN),
-        _fact("rest", REST, far.get("rest"), "m", IN_FILM_AND_RUN),
+        _fact("way", WAY, far.get("way"), "m", ACROSS),
+        _fact("rest", REST, far.get("rest"), "m", ACROSS),
         happens.get("height"),
         happens.get("rests"),
         _fact("overlap", OVERLAP, float(run.overlap.max()), "m", BY_THE_ENGINE),
@@ -84,7 +107,11 @@ def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, 
     ]
     keys = ("id", "say", "value", "real", "unit", "measured_by")
     known = [{key: fact[key] for key in keys} for fact in made if fact and fact["value"] is not None][:MOST]
-    return known if far else [fact | {"measured_by": BY_THE_ENGINE} for fact in known]  # nobody followed the film
+    if far:
+        return known
+    return [  # nobody followed the video, so the detector has only seen the run
+        fact | {"measured_by": BY_THE_ENGINE} if fact["measured_by"] == IN_FILM_AND_RUN else fact for fact in known
+    ]
 
 
 def _fact(name: str, say: names.Say, value: float | None, unit: str, by: names.Say) -> Record:

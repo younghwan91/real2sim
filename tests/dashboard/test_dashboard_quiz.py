@@ -24,13 +24,14 @@ COUNT = 60
 @pytest.fixture
 def filmed(runs: Path, truth_domino: Truth, tmp_path: Path) -> str:
     """A scene that somebody filmed, whose film and drawing say which side and which picture they are."""
-    folder = made_up_run.make(runs.parent, truth_domino, "filmed-20261228T020000.000Z", source="clip")
-    for artifact, made in {
-        "film.clip": coded.clip(tmp_path, COUNT),
-        "frames.frames": coded.drawing(tmp_path, range(COUNT)),
-    }.items():
-        made.save(made_up_run.with_own(folder, artifact))
-    return folder.name
+    return a_film_of(COUNT, runs, truth_domino, tmp_path)
+
+
+def a_film_of(count: int, runs: Path, truth: Truth, folder: Path) -> str:
+    run = made_up_run.make(runs.parent, truth, "filmed-20261228T020000.000Z", source="clip")
+    coded.clip(folder, count).save(made_up_run.with_own(run, "film.clip"))
+    coded.drawing(folder, range(count)).save(made_up_run.with_own(run, "frames.frames"))
+    return run.name
 
 
 def begun(page: TestClient, scene: str) -> dict:
@@ -130,6 +131,13 @@ def test_a_slip_can_be_mended_until_the_last_answer_and_not_after(page: TestClie
 def test_a_scene_that_nobody_filmed_has_no_real_side(page: TestClient) -> None:
     answer = page.post("/api/quiz", json={"scene": SCENE})
     assert answer.status_code == 409 and answer.json()["code"] == "nobody_filmed_it"
+
+
+def test_a_film_that_is_too_short_for_ten_moments_is_refused(
+    runs: Path, truth_domino: Truth, tmp_path: Path, page: TestClient
+) -> None:
+    answer = page.post("/api/quiz", json={"scene": a_film_of(8, runs, truth_domino, tmp_path)})
+    assert answer.status_code == 409 and answer.json()["code"] == "too_short"
 
 
 @pytest.mark.parametrize(

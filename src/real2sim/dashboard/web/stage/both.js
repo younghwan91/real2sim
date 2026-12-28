@@ -29,8 +29,9 @@ export const newView = (look) => ({ look: signal(look), line: signal(0.5), eye: 
 
 /** @typedef {"real" | "drawn" | "simulated"} Side */
 
-/** @param {{film: Pictures, view: View, sides?: [Side, Side], onPick?: (side: 0 | 1) => void, onPlayer?: (player: FilmPlayer | null) => void}} props
- *   `sides`: what the two are; without that nothing says it. `onPick`: a press on a picture chooses it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
+/** `sides`: what the two are; without that nothing says it. `onPick`: a press on a picture chooses it. `onPlayer` gets the player of a film once it
+ * can be told to go somewhere, and null at the end.
+ * @param {{film: Pictures, view: View, sides?: [Side, Side], onPick?: (side: 0 | 1) => void, onPlayer?: (player: FilmPlayer | null) => void}} props */
 export function Both({ film, view, sides, onPick, onPlayer }) {
   const { look, line, eye, room } = view;
   const [width, height] = room.value;
@@ -141,13 +142,15 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   const point = ({ offsetX: x, offsetY: y }) => onPick && matchMedia("(hover: hover)").matches && setPointed(under({ x, y }));
   const at = line.value * width;
   return html`
-    ${film.both && html`<video ref=${video} hidden onError=${why}></video>`}
-    <canvas ref=${canvas} class=${["compare-picture", look.value, zoom > 1 && "close", pointed !== null && "pointed"].filter(Boolean).join(" ")} tabindex="0" role="img"
-      aria-label=${t("both.picture")} onKeyDown=${press} onMouseMove=${point} onMouseLeave=${() => setPointed(null)} ...${held}></canvas>
+    ${film.both && html`<video ref=${video} class="decoded" aria-hidden="true" onError=${why}></video>`}
+    <div class="compare-hands" onMouseMove=${point} onMouseLeave=${() => setPointed(null)} ...${held}>
+      <canvas ref=${canvas} class=${["compare-picture", look.value, zoom > 1 && "close", pointed !== null && "pointed"].filter(Boolean).join(" ")} tabindex="0"
+        role="img" aria-label=${t("both.picture")} onKeyDown=${press}></canvas>
+      ${over && html`<${Line} at=${line.value} put=${put} />`}
+    </div>
     ${pointed !== null && html`<div class="compare-pointed" style=${placed(laid(look.value, room.value, film.size, eye.value)[pointed].pane)}></div>`}
     ${sides && width > 0 && look.value !== "difference" && named(sides)}
     ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
-    ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
     <div class="compare-closer">
       ${zoom > 1 && html`<${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />`}
       <span class="compare-steps-closer">
@@ -166,7 +169,9 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   /** What each side is, on its picture and nowhere else: at the line a word is cut off. @param {[Side, Side]} sides */
   function named([left, right]) {
     const panes = laid(look.value, room.value, film.size, eye.value).map(({ pane }) => pane);
-    const boxes = over ? [{ ...panes[0], width: at }, { ...panes[0], x: at, width: width - at }] : panes;
+    const [{ x, width: wide, ...its }] = panes;
+    const line = Math.min(x + wide, Math.max(x, at));
+    const boxes = over ? [{ x, width: line - x, ...its }, { x: line, width: x + wide - line, ...its }] : panes;
     return boxes.map((box, side) => html`
       <div class="compare-side" style=${placed(box)}>
         <${Tag} is=${side ? right : left} right=${over && side === 1} />
@@ -175,9 +180,9 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   }
 }
 
-/** The line between the two sides: with the mouse, a finger, or the arrow keys.
- * @param {{at: number, put: (to: number) => void, slide: (x: number) => void}} props */
-export function Line({ at, put, slide }) {
+/** The line between the two sides. Mouse and fingers slide it as part of the picture, here are the arrow keys.
+ * @param {{at: number, put: (to: number) => void}} props */
+export function Line({ at, put }) {
   /** @param {KeyboardEvent} event */
   const press = (event) => {
     const to = {
@@ -187,12 +192,11 @@ export function Line({ at, put, slide }) {
     event.preventDefault();
     put(to);
   };
-  const held = useHands({ slide });
   const percent = Math.round(at * 100);
   return html`
     <div class="compare-line" style=${`--line: ${at}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-orientation="horizontal"
       aria-valuemin="0" aria-valuemax="100" aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })}
-      onKeyDown=${press} ...${held}>
+      onKeyDown=${press}>
       <span><${Icon} name="wipe" /></span>
     </div>
   `;

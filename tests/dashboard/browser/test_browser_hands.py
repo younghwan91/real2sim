@@ -31,7 +31,7 @@ class Finger:
     """Touches as the browser itself gets them, so that it also scrolls and cancels as on a phone."""
 
     def __init__(self, page: Page) -> None:
-        self.session = page.context.new_cdp_session(page)
+        self.page, self.session = page, page.context.new_cdp_session(page)
 
     def _send(self, kind: str, *points: tuple[float, float]) -> None:
         touches = [{"x": x, "y": y, "id": number} for number, (x, y) in enumerate(points)]
@@ -52,6 +52,9 @@ class Finger:
                 ),
             )
         self._send("touchEnd")
+        self.page.wait_for_timeout(
+            300
+        )  # as long as a hand needs for the next touch; the browser waits for a second one, too
 
 
 # --- the line --------------------------------------------------------------------------------------
@@ -73,7 +76,7 @@ def test_the_mouse_takes_the_line_along(page: Page, scene: str) -> None:
 def test_the_line_goes_by_keys(page: Page, scene: str) -> None:
     opened(page, scene)
     page.locator(LINE).focus()
-    for key, at in (("ArrowRight", 52), ("PageDown", 42), ("ArrowLeft", 40), ("Home", 0), ("End", 100)):
+    for key, at in (("Home", 0), ("ArrowRight", 2), ("PageUp", 12), ("ArrowLeft", 10), ("PageDown", 0), ("End", 100)):
         page.keyboard.press(key)
         assert line(page) == at
 
@@ -102,23 +105,31 @@ def test_closer_and_back(page: Page, scene: str) -> None:
     page.keyboard.up("Control")
     page.locator(".compare-picture.close").wait_for()
     page.get_by_role("button", name="Show all of it").click()
-    assert not zoomed(page)
+    page.locator(".compare-picture:not(.close)").wait_for()
     page.mouse.dblclick(box["x"] + 0.25 * box["width"], box["y"] + 0.5 * box["height"])
     page.locator(".compare-picture.close").wait_for()
     page.locator(".compare-picture").focus()
     page.keyboard.press("0")
-    assert not zoomed(page)
+    page.locator(".compare-picture:not(.close)").wait_for()
     page.keyboard.press("+")
-    assert zoomed(page)
+    page.locator(".compare-picture.close").wait_for()
 
 
-def test_two_fingers_bring_it_closer_and_one_pulls_it(phone: Page, scene: str) -> None:
+@pytest.mark.parametrize("on_the_line", [False, True])
+def test_two_fingers_bring_it_closer_and_one_pulls_it(phone: Page, scene: str, on_the_line: bool) -> None:
     box, finger = opened(phone, scene), Finger(phone)
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    finger.go([(x - 30, y), (x + 30, y)], [(x - 110, y), (x + 110, y)])
+    at = line(phone) / 100 if on_the_line else 0.75
+    x, y = box["x"] + at * box["width"], box["y"] + box["height"] / 2
+    finger.go([(x, y), (x + 40, y)], [(x - 60, y), (x + 80, y)])
     phone.locator(".compare-picture.close").wait_for()
     before = line(phone)
-    finger.drag((x, y), (x + 5, y + 70))
+    away = box["x"] + (0.8 if before < 50 else 0.2) * box["width"]
+    finger.drag((away, y), (away + 5, y + 70))
     assert phone.evaluate("scrollY") == 0 and line(phone) == before, "now a finger pulls the picture"
+    knob = box["x"] + before / 100 * box["width"]
+    finger.drag((knob, y), (knob + 50, y))
+    phone.wait_for_function(
+        "(before) => Number(document.querySelector('.compare-line').ariaValueNow) > before + 5", arg=before
+    )
     phone.get_by_role("button", name="Show all of it").tap()
-    assert not zoomed(phone)
+    phone.locator(".compare-picture:not(.close)").wait_for()

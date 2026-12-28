@@ -1,7 +1,8 @@
 // Plays a film that holds both sides of a scene in one picture, real above simulated, so that one decoder and one clock serve both.
 //
-// Each picture is taken from the video once, as a `VideoFrame`, and whatever is drawn is drawn from that. A video that plays hands out a later
-// picture when it is drawn a second time, so its two halves would show two moments.
+// Each picture is taken from the video once and copied, and whatever is drawn is drawn from the copy. A video that plays hands out a later
+// picture when it is drawn a second time, so its two halves would show two moments. (Drawn from the `VideoFrame` itself it would be converted
+// for each half: without a graphics card that costs a quarter of the pictures.)
 //
 // Which picture it is, the line of time learns from the picture. Not every browser knows: Firefox gives all of them the time 0, and what it says
 // beside them belongs now and then to another one. So the film carries the number of each picture between its two halves (`media.py`).
@@ -40,27 +41,30 @@ export const noPlayer = ({ fps, frames }) => ({
 });
 
 /** @param {HTMLVideoElement} video what decodes the film; it need not be seen @param {Film} film
- * @param {(picture: VideoFrame) => void} show gets every picture as it comes; it stays whole until the next one
+ * @param {(picture: OffscreenCanvas) => void} show is called for every picture as it comes; it stands there until the next one
  * @returns {FilmPlayer} */
 export function filmPlayer(video, { address, fps, frames }, show) {
   const at = signal(0);
   const playing = signal(false);
   const speed = signal(1);
-  let picture = /** @type {VideoFrame | null} */ (null);
+  const picture = new OffscreenCanvas(1, 1);
+  const pen = /** @type {OffscreenCanvasRenderingContext2D} */ (picture.getContext("2d", { alpha: false }));
   let wanted = /** @type {number | null} */ (null); // the picture that a seek is on its way to
   let waiting = 0;
 
   /** The picture that the video shows now goes on the stage. */
   const take = () => {
-    let next;
+    let frame;
     try {
-      next = new VideoFrame(video);
+      frame = new VideoFrame(video);
     } catch {
       return; // Firefox calls before it has one; it calls again
     }
-    picture?.close();
-    picture = next;
-    const number = numberOf(picture, fps);
+    const { displayWidth: width, displayHeight: height } = frame;
+    if (picture.width !== width || picture.height !== height) Object.assign(picture, { width, height });
+    pen.drawImage(frame, 0, 0);
+    const number = numberOf(frame, fps);
+    frame.close();
     if (wanted === null) at.value = number / fps;
     show(picture);
   };
@@ -105,7 +109,6 @@ export function filmPlayer(video, { address, fps, frames }, show) {
       video.pause();
       video.removeAttribute("src");
       video.load();
-      picture?.close();
     },
   };
 }
