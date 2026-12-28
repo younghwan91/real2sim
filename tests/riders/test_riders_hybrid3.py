@@ -2,11 +2,12 @@
 
 import numpy as np
 import pytest
+from riders_toys import swung
 
 from real2sim.riders import hybrid3 as h3
 from real2sim.riders.numbers import Numbers
 
-INCH = 0.0254
+INCH, IN_LB = 0.0254, 0.112985
 
 
 @pytest.fixture(scope="module")
@@ -66,14 +67,28 @@ def test_the_long_way_of_the_pelvis_runs_from_its_back_down_to_the_thighs():
 
 
 def test_joints_resist_as_they_were_measured():
-    """At 50 degrees the neck 3500 in lb forwards and 1500 backwards, the lower back 23000. A knee is free up to its stop."""
-    in_lb = 0.112985
-    neck, back, knee = h3.JOINTS["neck"], h3.JOINTS["lower_back"], h3.JOINTS["knee_r"]
-    assert neck.torque("y", np.radians(50)) == pytest.approx(-3500 * in_lb, rel=0.01)
-    assert neck.torque("y", np.radians(-50)) == pytest.approx(1500 * in_lb, rel=0.01)
-    assert back.torque("y", np.radians(50)) == pytest.approx(-23000 * in_lb, rel=0.01)
+    """A knee is free up to its stop."""
+    knee = h3.JOINTS["knee_r"]
     assert knee.torque("y", np.radians(55)) == 0
-    assert knee.torque("y", np.radians(55 + 48.9 + 25.5)) == pytest.approx(-2.32 * 25.5**2 * in_lb, rel=0.01)
+    assert knee.torque("y", np.radians(55 + 48.9 + 25.5)) == pytest.approx(-2.32 * 25.5**2 * IN_LB, rel=0.01)
+
+
+def test_neck_and_spine_bend_as_when_a_cable_pulled_at_their_tops():
+    """The report held them at the base and gives in lb there per degree at the top. A force at the top bends only the lower of two joints."""
+    for name, axis, way, stiff in (
+        ("neck", "y", 1, 34.8),
+        ("lower_back", "y", 1, 230),
+        ("lower_back", "y", -1, 150),
+        ("lower_back", "x", 1, 340),
+    ):
+        assert -way * h3.JOINTS[name].torque(axis, way * np.radians(20)) == pytest.approx(20 * stiff * IN_LB, rel=0.02)
+
+
+def test_the_hip_passes_the_federal_test():
+    """49 CFR 572.35(c): a thigh that lies level is lifted. At 30 degrees it takes 95 N m at most, and 203 N m somewhere from 40 to 50."""
+    lifted = lambda degrees: h3.JOINTS["hip_r"].torque("y", np.radians(-90 - degrees))
+    assert 0 < lifted(10) < lifted(30) <= 95
+    assert lifted(40) <= 203 <= lifted(50)
 
 
 def test_a_joint_holds_its_limb_stretched_out_and_no_more():
@@ -84,19 +99,39 @@ def test_a_joint_holds_its_limb_stretched_out_and_no_more():
     assert h3.JOINTS["neck"].rub == 0
 
 
-def test_the_head_swings_out_on_its_neck_as_measured():
-    """Table 8 of the report: a fifth of critical damping, to every side. Here two joints in a row turn alike and the head sits still on them."""
-    losses = [h3.losses(name) for name in ("neck", "head")]
+def test_a_neck_and_a_spine_swing_out_as_measured():
+    """Table 8 of the report: a fifth of critical damping, to every side. Here two joints in a row turn alike and what they carry sits still on them.
+    How the neck nods is asked by the federal test."""
     placed = h3.assemble({}, np.zeros(3))
+    column, carried = ("neck", "head"), ("neck", "head")
+    losses = [h3.losses(name) for name in column]
     base = placed["chest"][1] + h3.JOINTS["neck"].in_parent
-    for k, axis in enumerate("xyz"):
-        stiff = [-(h3.JOINTS[n].torque(axis, 0.05) - h3.JOINTS[n].torque(axis, -0.05)) / 0.1 for n in ("neck", "head")]
+    for k, axis in ((0, "x"), (2, "z")):
+        stiff = [-(h3.JOINTS[n].torque(axis, 0.05) - h3.JOINTS[n].torque(axis, -0.05)) / 0.1 for n in column]
         both, damped = (1 / sum(1 / x for x in its) for its in (stiff, [loss[axis] for loss in losses]))
         weight = 0.0
-        for name in ("neck", "head"):
+        for name in carried:
             r = placed[name][1] - base
             weight += h3.BODIES[name].inertia[k, k] + h3.BODIES[name].kg * (r @ r - r[k] ** 2)
         assert damped / (2 * np.sqrt(both * weight)) == pytest.approx(0.20, abs=0.01), axis
+
+
+@pytest.mark.parametrize("base", [1.835, 1.88])  # the end of the pendulum, without and with the bracket of the neck
+@pytest.mark.parametrize(
+    ("ahead", "most", "at_ms", "back_ms", "moment", "moment_ms", "gone_ms"),
+    [
+        (1, (64, 78), (57, 64), (113, 128), (88.1, 108.5), (47, 58), (97, 107)),
+        (-1, (81, 106), (72, 82), (147, 174), (52.9, 80.0), (65, 79), (120, 148)),
+    ],
+)
+def test_the_neck_passes_the_federal_test(ahead, most, at_ms, back_ms, moment, moment_ms, gone_ms, base):
+    t, turn, pull = swung(ahead, base)
+    first, strongest = turn[t < 0.1].argmax(), pull[t < 0.1].argmax()
+    after = lambda values, since: 1e3 * t[since + np.argmax(values[since:] < 0)]
+    assert most[0] <= turn[first] <= most[1] and at_ms[0] <= 1e3 * t[first] <= at_ms[1]
+    assert back_ms[0] <= after(turn, first) <= back_ms[1]
+    assert moment[0] <= pull[strongest] <= moment[1] and moment_ms[0] <= 1e3 * t[strongest] <= moment_ms[1]
+    assert gone_ms[0] <= after(pull, strongest) <= gone_ms[1]
 
 
 def test_the_ribs_pass_the_federal_test_of_the_chest():

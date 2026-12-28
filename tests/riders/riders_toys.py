@@ -3,6 +3,7 @@
 import numpy as np
 
 from real2sim.contract import Course, Impact, Obstacle, Part, Quantity, Structure
+from real2sim.riders import hybrid3
 from real2sim.riders.hybrid3 import turn
 
 SEATED = {
@@ -100,3 +101,46 @@ def course(car: Structure, told: Impact) -> Course:
         strain=np.zeros((1, cells), np.uint8), t_strain=np.zeros(1), gone=np.full(cells, np.inf, np.float32),
         car=car.digest(), told=told.plain(), origin="a toy",
     )  # fmt: skip
+
+
+STOPS = {
+    1: ([0, 2.5, 10, 20, 30, 34, 38, 41], [0, 22, 25, 20.1, 15.5, 13.5, 5, 0]),
+    -1: ([0, 2.5, 10, 20, 30, 38, 42, 45], [0, 17, 19.2, 16.5, 13.5, 11, 5, 0]),
+}  # ms and g, the middle of tables A and B of 49 CFR 572.33
+FALLS = {1: 7.01, -1: 6.07}  # m/s
+
+
+def swung(ahead: int, base: float, told: float = 1.6574, up: float = 1.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The head on its neck on the pendulum of 49 CFR 572.33, figure 22, that honeycomb stops within 40 ms, with the face leading (1) or the back of
+    the head (-1). `base` and `told`: m from the pivot to the neck, and to where its speed is taken. s, degrees by which the head is turned against
+    the pendulum, and N m at its joint. Drawn upright, so gravity pulls `up`."""
+    joints, bodies = [hybrid3.JOINTS[n] for n in ("neck", "head")], [hybrid3.BODIES[n] for n in ("neck", "head")]
+    flat, step = [0, 2], 5e-5
+    ms, g = STOPS[ahead]
+    slows = np.array(g) / np.trapezoid(g, np.array(ms) / 1e3)  # so that it stands at the end
+    speed = ahead * FALLS[ahead] / told  # rad/s
+    neck, top, head = (
+        -joints[0].in_child[flat],
+        (joints[1].in_parent - joints[0].in_child)[flat],
+        -joints[1].in_child[flat],
+    )
+    turned = lambda a, x: np.array([np.cos(a) * x[0] + np.sin(a) * x[1], np.cos(a) * x[1] - np.sin(a) * x[0]])
+    quarter = lambda a, x: turned(a + np.pi / 2, x)  # its slope by the angle
+    arm, turns, q, w, went = 0.0, speed, np.zeros(2), np.full(2, speed), []
+    for t in np.arange(0, 0.18, step):
+        slower = -speed * np.interp(t, np.array(ms) / 1e3, slows)
+        turns = turns + step * slower if 1e3 * t < ms[-1] else 0.0
+        arm += step * turns
+        carried = np.array([0, -9.81 * up]) + base * (
+            slower * np.array([np.cos(arm), -np.sin(arm)]) - turns**2 * np.array([np.sin(arm), np.cos(arm)])
+        )
+        ways = [np.stack([quarter(q[0], neck), np.zeros(2)], 1), np.stack([quarter(q[0], top), quarter(q[1], head)], 1)]
+        round_ = [-turned(q[0], neck) * w[0] ** 2, -turned(q[0], top) * w[0] ** 2 - turned(q[1], head) * w[1] ** 2]
+        inertia = np.diag([b.inertia[1, 1] for b in bodies]) + sum(b.kg * J.T @ J for b, J in zip(bodies, ways))
+        lower, upper = (float(j.torque("y", a)) - hybrid3.losses(n)["y"] * r
+                        for j, n, a, r in ((joints[0], "neck", q[0] - arm, w[0] - turns), (joints[1], "head", q[1] - q[0], w[1] - w[0])))  # fmt: skip
+        push = [lower - upper, upper] - sum(b.kg * J.T @ (carried + r) for b, J, r in zip(bodies, ways, round_))
+        w = w + step * np.linalg.solve(inertia, push)
+        q = q + step * w
+        went.append((t, ahead * np.degrees(q[1] - arm), -ahead * upper))
+    return tuple(np.array(went).T)

@@ -5,6 +5,11 @@ Source: I. Kaleps, R. P. White, R. M. Beecher, J. Whitestone, L. A. Obergefell, 
 Simulation Data Base Development", AAMRL-TR-88-005, 1988 (DTIC ADA205205, "approved for public release, distribution unlimited"),
 tables 33 to 45, the seated dummy.
 
+What a real dummy of this kind has to show before it may be used in a crash is written in 49 CFR 572 subpart E. The nodding of the neck and the
+lifting of a thigh are set so that both pass; with the numbers of the report they do not. Its neck was measured again by E. K. Spittle, D. J. Miller,
+B. W. Shipley, I. Kaleps, "Hybrid II and Hybrid III Dummy Neck Properties for Computer Modeling", AL-TR-1992-0049 (DTIC ADA255544, public release),
+which found the same.
+
 The own frame of a body has its origin in the centre of mass, +x ahead, +y to the dummy's left and +z up while it stands with its arms hanging, so
 an arm or a leg runs along -z. Turning by a positive angle about +y leans a trunk forwards, bends a knee, and swings an arm back.
 (The report has +y to the right and +z down.)
@@ -96,6 +101,13 @@ def _spring(ahead: float, back: float, hard: float) -> Callable:
     return _law(np.r_[-end[:0:-1], end], np.r_[-back * bent[:0:-1], ahead * bent])
 
 
+def _bends(ahead: tuple[float, float], back: tuple[float, float]) -> Callable:
+    """So many N m per radian and per cube of it, one way and the other."""
+    a = np.radians(np.arange(-180.0, 181.0, 4.0))
+    moment = np.where(a > 0, ahead[0] * a + ahead[1] * a**3, back[0] * a + back[1] * a**3)
+    return _law(np.degrees(a), moment / IN_LB)
+
+
 def _stops(low: float, high: float, square: float, cube: float = 0.0, linear: float = 0.0) -> Callable:
     """Free from `low` to `high` degrees, then a polynomial of the way beyond."""
     over = np.linspace(0.0, 60.0, 61)
@@ -108,9 +120,10 @@ def _law(degrees: np.ndarray, in_lb: np.ndarray) -> Callable:
     return lambda a: -np.interp(a, angle, moment)
 
 
-# Table 45, the seated hip: from straight ahead, in lb at every ten degrees up, down, inwards and outwards
+# Table 45, the seated hip: from straight ahead, in lb at every ten degrees up, down, inwards and outwards. Upwards it is the later hip, whose
+# thigh meets a stop: a cube through the 150 lb ft that 49 CFR 572.35(c) wants at 45 degrees
 _HIP = {
-    "up": (0, 8, 17, 28, 50, 94, 182, 358, 710, 1410, 2820, 5640),
+    "up": tuple(1800 * (degrees / 45) ** 3 for degrees in range(0, 120, 10)),
     "down": (0, 7, 22, 52, 112, 232, 472, 952, 1910, 3830, 7670, 15400),
     "in": (0, 17, 51, 119, 255, 527, 1070, 2160, 4340, 8690, 17400, 34900),
     "out": (0, 7, 13, 18, 23, 33, 53, 93, 173, 333, 653, 1290),
@@ -122,13 +135,16 @@ def _hip(minus: str, plus: str, middle: float) -> Callable:
     return _law(np.r_[-end[:0:-1], end] + middle, np.r_[-np.array(_HIP[minus][:0:-1], float), _HIP[plus]])
 
 
-# Tables 38 to 45. The shoulder's polynomials are in in lb per radian there
+# Tables 38 to 45. The shoulder's polynomials are in in lb per radian there. The report has the bending of neck and spine twice as stiff as it was
+# measured, because it makes two joints out of one piece of rubber. But a cable pulled at the top, and the moment is that at the base: this bends
+# only the lower joint, so each of the two is as stiff as measured. What twists goes through both. The head's joint nods as the pendulum of
+# 49 CFR 572.33 wants it, which the later report shows as well, and the neck's back as that measured it
 _RAD = np.pi / 180
 _LAWS = {
-    "lower_back": {"y": _spring(460, 300, 90), "x": _spring(680, 680, 90), "z": _spring(34.38, 34.38, 180)},
-    "upper_back": {"y": _spring(460, 300, 90), "x": _spring(680, 680, 90), "z": _spring(34.38, 34.38, 180)},
-    "neck": {"y": _spring(70, 30, 120), "x": _spring(60, 60, 120), "z": _spring(15, 15, 180)},
-    "head": {"y": _spring(70, 30, 120), "x": _spring(60, 60, 120), "z": _spring(15, 15, 180)},
+    "lower_back": {"y": _spring(230, 150, 90), "x": _spring(340, 340, 90), "z": _spring(34.38, 34.38, 180)},
+    "upper_back": {"y": _spring(230, 150, 90), "x": _spring(340, 340, 90), "z": _spring(34.38, 34.38, 180)},
+    "neck": {"y": _spring(35, 20, 120), "x": _spring(30, 30, 120), "z": _spring(15, 15, 180)},
+    "head": {"y": _bends((34.0, 215.0), (30.0, 28.0)), "x": _spring(30, 30, 120), "z": _spring(15, 15, 180)},
     "hip_r": {"y": _hip("up", "down", -90.0), "z": _hip("out", "in", 0.0), "x": _stops(-55, 55, 75, 75, 7.5)},
     "knee_r": {"y": _stops(55 - 48.9, 55 + 48.9, 2.32)},
     "ankle_r": {"y": _stops(10 - 30, 10 + 30, 6.69), "z": _stops(-27, 27, 10, 10, 1)},
@@ -189,8 +205,9 @@ _LIMBS = ["hip_r", "knee_r", "ankle_r", "shoulder_r", "elbow_r", "wrist_r"]
 JOINTS: dict[str, Joint] = {n: _joint(name, side) for name in _JOINTS for n, side in _both(name)}
 
 # Of critical damping: the neck with a weight on it swung out like that when it was bent to any side (table 8, 0.20 to 0.22). The spine is of rubber
-# as well, and nobody measured it: it is taken like the neck
+# as well, and nobody measured it: it is taken like the neck. What the neck loses when it nods is that of the pendulum, N m s/rad
 RUBBER = 0.20
+_NODS = {"neck": 5.6, "head": 0.25}
 _COLUMNS = (("lower_back", "upper_back"), ("neck", "head"))
 
 HIP = JOINTS["hip_r"].in_parent * [1.0, 0.0, 1.0]  # m, between the two hips, in the frame of the pelvis
@@ -224,7 +241,7 @@ def losses(name: str) -> dict[str, float]:
             weight += BODIES[body].inertia[k, k] + BODIES[body].kg * (r @ r - r[k] ** 2)
         both = 1 / sum(1 / _stiff(JOINTS[joint], axis) for joint in column)
         made[axis] = 2 * RUBBER * float(np.sqrt(weight / both)) * _stiff(JOINTS[name], axis)
-    return made
+    return made | ({"y": _NODS[name]} if name in _NODS else {})
 
 
 def _stiff(joint: Joint, axis: str, reach: float = 0.05) -> float:

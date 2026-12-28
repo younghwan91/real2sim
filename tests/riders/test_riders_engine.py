@@ -8,7 +8,12 @@ import pytest
 import riders_toys as toys
 
 from real2sim.contract import Course, Job, Structure, call
-from real2sim.riders.modules import build, run
+from real2sim.engines.courant import solve
+from real2sim.engines.courant.deck import RUN
+from real2sim.riders import hybrid3, outcome, records
+from real2sim.riders.model import Handles, Model
+from real2sim.riders.modules import EVERY, SAMPLE, STEP, build, run
+from real2sim.riders.numbers import Numbers
 
 pytestmark = pytest.mark.skipif(
     not shutil.which("starter_sp"), reason="runs in the image engines.courant, see .github/workflows/riders.yml"
@@ -95,3 +100,38 @@ def test_a_sensor_goes_as_fast_as_its_place(ran):
             )
         )
         assert np.median(np.abs(own - size)) < 0.35 * np.median(size) + 15, name
+
+
+@pytest.mark.parametrize("ahead", [1, -1])
+def test_a_neck_swings_as_on_paper(tmp_path, ahead):
+    """That one passes the federal test, see `test_riders_hybrid3`. Here it stands, and its chest goes straight on while it is stopped."""
+    end, names = 0.13, ("chest", "neck", "head")
+    model, at, frame = Model(Numbers(), 0.0, np.inf), hybrid3.assemble({}, np.zeros(3)), {}
+    d, held = model.deck, {name: [] for name in hybrid3.BODIES}
+    for joint in names[1:]:
+        model._joint(joint, at, frame, held)
+    mains = {}
+    for name in names:
+        body, nodes = hybrid3.BODIES[name], np.concatenate([np.atleast_1d(its) for its in held[name]])
+        mains[name] = d.rigid(name, nodes, at[name][1], body.kg, body.inertia)
+        held[name] = [*nodes, mains[name]]
+    ms, g = toys.STOPS[ahead]
+    t, speed = np.r_[np.arange(0, ms[-1], 0.25), ms[-1], 1e3 * end + 1] / 1e3, ahead * toys.FALLS[ahead]
+    lost = np.concatenate([[0], np.cumsum(np.diff(t) * np.interp((t[1:] + t[:-1]) / 2, np.array(ms) / 1e3, g))])
+    stopped = d.node_group("chest", [mains["chest"]])
+    d.push("IMPVEL", "stops", "X", d.curve("stops", t, speed * (1 - lost / lost[-1])), stopped)
+    for way in ("Y", "Z", "XX", "YY", "ZZ"):
+        d.push("IMPVEL", "stays", way, d.curve("stays", [0, 1], [0, 0]), stopped)
+    d.start("on its way", (speed, 0, 0), d.node_group("all", np.concatenate([held[name] for name in names])))
+    d.gravity(d.node_group("free", [*held["neck"], *held["head"]]))
+    d.history("NODE", "bodies", "V", mains.values())
+    (tmp_path / f"{RUN}_0000.rad").write_text(d.write())
+    solve.start(tmp_path, 1)
+    solve.orders(tmp_path, 1, end, 0.0, EVERY, SAMPLE, STEP)
+    assert not solve.go(tmp_path, 1, 1, 600)
+    went = records.went(tmp_path, Handles(axes={"driver": frame}), end)
+    heads = [outcome.bodies(x, frame)["head"][0] for x in went.x]
+    turned = ahead * np.degrees([np.arctan2(R[0, 2], R[2, 2]) for R in heads])
+    clock, paper, _ = toys.swung(ahead, 1e4, 1e4, up=-1.0)
+    assert turned.max() == pytest.approx(paper.max(), rel=0.03)
+    assert np.abs(turned - np.interp(went.t, clock, paper)).max() < 0.05 * paper.max()
