@@ -103,7 +103,7 @@ def test_the_cord_hangs_on_a_corner_that_lies_flat(cloth, bow):
 def test_the_drawn_seam_runs_along_the_piping(cloth):
     eye = camera()
     seen = look(eye, {"pillow": cloth})
-    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points, np.inf)
+    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points)
     beside = cloth.vertices.copy()
     beside[cloth.front, 2] += 0.004  # about 6 px
     bent = method.Bent(cloth.at(beside), 0.036, see)

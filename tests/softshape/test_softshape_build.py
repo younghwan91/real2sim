@@ -193,7 +193,7 @@ def test_a_pillow_becomes_assets_that_pass(kind, tmp_path):
 
     eye, true = camera(), pillow((0.254, 0.33), 4.5, (-0.13, 0.9), 0.02, 0.08)
     seen = look(eye, {"pillow": true})
-    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points, np.inf)
+    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points)
     thing = {"role": "dynamic", "material": "pillow", "sewn": {**CUT, "cover": kind}}
     folder = tmp_path / "meshes"
     folder.mkdir()

@@ -82,16 +82,16 @@ def build(job: Job) -> None:
         far = z["xyz"][..., 2].astype(float)
     camera, points, notes = _scaled(camera, far, shown, weight, want)
     free = ~np.any(list(shown.values()), 0) & (np.indices(masks.size[::-1])[0] < _top(shown, things) - 60)
-    ahead = room.wall(points, free)
-    pillows, more = _pillows(clip, camera, things, shown, points, ahead, weight, want)
+    pillows, more = _pillows(clip, camera, things, shown, points, weight, want)
     folder = job.scratch / "meshes"
     folder.mkdir()
     made = _Made(folder)
     _add_pillows(made, camera, pillows, things, weight, want)
     if weight:
         _add_weight(made, weight, things)
-    room_mesh = room.upright(ahead)
-    made.write("wall", {"wall": room_mesh})
+    # how far away a wall is, a point map hardly knows. How long a pillow is, the recipe says, and none goes through the wall
+    ahead = max(room.wall(points, free), made.behind + 0.005)
+    made.write("wall", {"wall": room.upright(ahead)})
     made.items.append(Asset("wall", "background", [], "wall.obj", 0.0, [0.0] * 3, method="upright, from the point map"))
     edges = want["table"] or {}
     top = room.table(camera, edges["front"], edges.get("left"), edges.get("right"), ahead - 0.005) if edges else []
@@ -144,6 +144,7 @@ class _Made:
     def __init__(self, folder: Path) -> None:
         self.folder, self.items, self.places, self.notes = folder, [], {}, {}
         self.nodes, self.cells, self.follow, self.shares, self.covers = {}, {}, {}, {}, {}
+        self.behind = -np.inf  # m, world y: where the pillows end
 
     def write(self, name: str, groups: dict[str, mesh.Mesh]) -> np.ndarray:
         from .skin import write
@@ -312,7 +313,6 @@ def _pillows(
     things: dict[str, dict],
     shown: dict[str, np.ndarray],
     points: np.ndarray,
-    ahead: float,
     weight: _Weight | None,
     want: dict[str, Any],
 ) -> tuple[dict, dict]:
@@ -338,7 +338,7 @@ def _pillows(
     cuts = {i: pillow.Cut(tuple(s["panel"]), s.get("gathered", 0.0)) for i, s in sewn.items()}
     masks = {i: shown[i] for i in sewn}
     lower = {i: (weight.spot, s["lower_m"]) for i, s in sewn.items() if weight and s.get("lower_m")}
-    found = pillow.close(camera, cuts, masks, lines, points, ahead - 0.005, touched, beside, lower)
+    found = pillow.close(camera, cuts, masks, lines, points, touched, beside, lower)
     return found, {"touched_m": {i: [round(float(x), 4) for x in p] for i, p in touched.items()}}
 
 
@@ -404,6 +404,7 @@ def _add_pillows(
                 Asset(i, o["role"], shapes, f"{i}.obj", float(volume), moments, quat, method=method, **usual)
             )
         made.write(i, {"cloth": cloth.moved(-middle), "piping": cord.moved(-middle)})
+        made.behind = max(made.behind, float(cloth.vertices[:, 1].max()), float(cord.vertices[:, 1].max()))
         (made.folder / f"{i}_sheet.json").write_text(json.dumps(sheet.picture()) + "\n")
         _panels(made.folder / f"{i}_panels.npz", covers[i], shape, middle)
         made.places[i], made.notes[i] = middle, notes
