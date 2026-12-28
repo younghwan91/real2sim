@@ -18,8 +18,9 @@ import { named, written } from "./values.js";
 /** Next to the stage while a range is open. The answer comes first, then the picture of it, then what it means. */
 export function Found() {
   const its = range.value;
-  if (!its) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
-  const film = about.value?.measured_from !== "original";
+  // Both are asked for at once, and which answer comes first is luck
+  if (!its || !about.value) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
+  const film = about.value.measured_from !== "original";
   const near = its.state === "running" ? null : its.nearest[measure.value];
   const run = runs.value.find(({ id }) => id === shown.value);
   return html`

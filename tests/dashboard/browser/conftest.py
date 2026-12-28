@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 ENGINE = os.environ.get("ENGINE", "chromium")
 ONLY_IN_CHROMIUM = [  # tests of the harness itself, of times, and what needs a finger or 3D, which the others do not offer to a test
     "test_browser_hands.py",
+    "test_browser_lab.py",
     "test_browser_look.py",
     "test_browser_move.py",
     "test_browser_speed.py",

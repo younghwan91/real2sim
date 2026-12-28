@@ -11,9 +11,10 @@ import { about, alone, leave, trouble } from "./runs.js";
 
 export function Alone() {
   const its = alone.value;
-  if (!its) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
+  // Both are asked for at once, and which answer comes first is luck
+  if (!its || !about.value) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
   const changed = its.say.map(say);
-  const film = about.value?.measured_from !== "original";
+  const film = about.value.measured_from !== "original";
   const [far, word] = film ? [its.against?.real, "lab.far_way"] : [its.against?.original, "lab.far_way_scene"];
   return html`
     <${Panel} title=${its.name ?? t("lab.changed")} onClose=${leave}>
