@@ -40,6 +40,8 @@ def course(car: Structure, impact: Impact, t: np.ndarray, t_strain: np.ndarray) 
         gone=crash.gone(t_strain, strain),
         signals=crash.signals(t[-1]),
         engine="mock@1",
+        car=car.digest(),
+        told=impact.plain(),
         settings={"pulse_s": round(crash.pulse, 4), "crush_m": round(float(crash.travel(crash.pulse)), 4)},
     )
 
