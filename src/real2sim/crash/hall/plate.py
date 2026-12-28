@@ -20,7 +20,7 @@ from ...contract import CameraProfile
 from ...plate.fill import away_from, continued, grow, smooth
 
 SAME = 6  # levels: pictures of one pixel that differ by less show the same thing
-LEAST = 3  # so many of them have to show a pixel
+LEAST = 3  # so many of them have to show a place on which the car's shade falls; elsewhere one is enough
 FEATHER = 24.0  # px over which one state gives way to the other
 PREFER = 8  # how strongly the state counts that the car shades less
 FULL = 0.97  # share of a channel's limit from which on it may have been cut
@@ -29,6 +29,7 @@ ALIKE = (
     -0.7,
     1.5,
 )  # in logarithms: a rim place that is darker shows something that stands before it, a brighter one another thing
+DIM = 0.02  # scene light: below it another camera's picture is black
 COARSE = 4  # px of the picture per pixel of what changes slowly
 
 
@@ -57,7 +58,7 @@ def state(
         agree = open_ & (np.abs(values - near).max(-1) <= SAME)
         votes = agree.sum(0)[..., None]
         level[rows] = np.where(votes > 0, (values * agree[..., None]).sum(0) / np.maximum(votes, 1), near[0])
-        count[rows] = np.where(many >= LEAST, many, 0)
+        count[rows] = np.where(many >= np.where(arrives[rows] < 0.95, LEAST, 1), many, 0)
     light = camera.to_linear(level / 255) / float(np.mean(gain[list(frames)]))
     return State(np.maximum(light, 0).astype(np.float32), count, arrives)
 
@@ -117,7 +118,13 @@ def hidden(
     for surface in (floor, ~floor):
         inside = _inward(ratio, surface & (hole | (rim & ~alike)), surface & alike)
         factor[surface] = np.exp(inside[surface])
-    filled = np.where(white[..., None], np.maximum(source, 2 * max(limit)), source * factor)
+    filled = source * factor
+    # Where the other picture is black it does not say how dark it is there: what is beside it does
+    dim, near = hole & (filled.max(-1) < 2 * DIM), rim & (light.max(-1) < 4 * DIM)
+    more = np.clip(_inward(smooth(light, near, 4) - smooth(filled, near, 4), dim, near), 0, 2 * DIM)
+    less = np.clip(2 - filled.max(-1, keepdims=True) / DIM, 0, 1)  # the brighter it is there, the more it does say
+    filled = np.where(dim[..., None], filled + less * more, filled)
+    filled = np.where(white[..., None], np.maximum(source, 2 * max(limit)), filled)
     return np.where(hole[..., None], filled, light).astype(np.float32)
 
 

@@ -53,6 +53,25 @@ def test_a_leaning_pane_mirrors_what_hangs_above():
     assert found.share[head_on] == pytest.approx(2 * 0.04 / 1.04, rel=0.05)
 
 
+def test_only_what_is_on_the_roof_needs_room_above_it():
+    """A side of a car, 1.4 m high at the roof and 0.8 m at the bonnet, with something 0.2 m high on its roof."""
+    corners = [([-3, 0, 0.2], [3, 0, 0], [0, 0, 0.6]), ([-3, 0, 0.8], [2, 0, 0], [0, 0, 0.6])]
+    nodes = np.concatenate([[np.add(a, np.multiply(u, b) + np.multiply(v, c)) for u in np.linspace(0, 1, 13) for v in np.linspace(0, 1, 5)]
+                            for a, b, c in corners])  # fmt: skip
+    k = np.arange(65).reshape(13, 5)
+    shells = np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4)
+    car = Structure(nodes.astype(np.float32), np.arange(130) + 1, np.concatenate([shells, shells + 65]).astype(np.int32),
+                    np.zeros(96, np.int32), np.empty((0, 8), np.int32), np.empty(0, np.int32), [Part(1, "side", "paint", True, 0.001, 7890.0, None, 20.0)])  # fmt: skip
+    eye = replace(camera(0.0), K=np.array([[250.0, 0, 200], [0, 250, 130], [0, 0, 1]]))
+    outline = cover.Outline.at(eye, car, told(), cover.Hull.of(car), 0.02, 0.2)
+    bare = cover.Outline.at(eye, car, told(), cover.Hull.of(car), 0.02, 0.0)
+    top = lambda mask: np.where(mask.any(0), mask.argmax(0), 0)
+    higher = (top(bare.car) - top(outline.car)) / outline.metre
+    columns = np.flatnonzero(bare.car.any(0))
+    front, back = columns[-20:-8], columns[30:60]
+    assert np.abs(higher[front]).max() == 0 and np.abs(higher[back] - 0.2).max() < 0.03
+
+
 def test_normals_between_the_nodes_follow_the_bend():
     car, eye = pane(0.3, bend=0.4), camera()
     found = paint.mirror(eye, car, told(), cover.Hull.of(car), 0.02)

@@ -14,7 +14,7 @@ from ...contract import Appearance, Camera, Clip, Impact, Job, Refused, Runtime,
     params={
         "hall": "mga",  # the table of a hall that somebody has measured, `<name>.toml` beside this file
         "gone": [],  # names of parts that the model has and the filmed car does not show, such as a window that is lowered
-        "above_m": 0.0,  # so high over the car's outline something is fixed on it that the model does not have
+        "above_m": 0.0,  # so high over the car's roof something is fixed on it that the model does not have
         "letters": [],  # [[x0, y0, x1, y1], ...] px: lines that a player burnt into the film
         "black": 0.0,  # scene light up to which the file is black: things of known colours tell it, the hall does not
         # `empty`: a film of the hall without the car, from the other side. Its pictures [first, last + 1] in which the car has not come yet,

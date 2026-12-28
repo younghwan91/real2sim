@@ -32,7 +32,7 @@ class Facts:
 
     hall: str
     gone: Sequence[str] = ()  # names of parts that the model has and the filmed car does not show
-    above_m: float = 0.0  # so high over the car's outline something is fixed on it
+    above_m: float = 0.0  # so high over the car's roof something is fixed on it
     letters: Sequence[Sequence[int]] = ()  # boxes with lines that a player burnt into the film
     black: float = 0.0  # scene light up to which the file is black
 

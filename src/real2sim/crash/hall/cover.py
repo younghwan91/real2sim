@@ -17,6 +17,7 @@ from ...softshape import raster
 MARGIN = 5  # px that the car's outline is grown by: it is a pixel or two off, and its edge is blurred
 TAIL = 0.45  # share of the car's length, from its rear end, that no frontal crash bends
 STEP = 1.5  # px by which a followed point may miss the common motion
+ROOF = 0.2  # m below its highest point to which a car's roof reaches
 CRUSH = 0.7  # m, how far the front end can be pushed back; there the car may be anywhere
 WHEEL = 0.2, 0.15  # m: up to this height there are only wheels, and they are pushed back by less than this
 
@@ -57,14 +58,16 @@ class Outline:
 
     @classmethod
     def at(cls, camera: Camera, structure: Structure, impact: Impact, hull: Hull, t: float, above_m: float) -> Outline:
-        """At a clip time up to the first touch. `above_m`: so high over its outline something is fixed on it."""
+        """At a clip time up to the first touch. `above_m`: so high over its roof something is fixed on it."""
         shown = view(camera, impact.before(structure, float(impact.since(t)))[hull.nodes], hull.faces)
         on = shown.face >= 0
         if not on.any():
             raise Refused("no_car", f"the camera does not see the car at {t:.3f} s")
         metre = camera.K[0, 0] / float(np.median(shown.depth[on]))
-        car = cv2.dilate(on.astype(np.uint8), np.ones((round(above_m * metre) + 1, 1), np.uint8), anchor=(0, 0))
-        car = cv2.dilate(car, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * MARGIN + 1,) * 2)) > 0
+        high = structure.nodes[hull.nodes, 2]
+        roof = on & (high > high.max() - ROOF)[hull.faces].all(1)[shown.face]
+        load = cv2.dilate(roof.astype(np.uint8), np.ones((round(above_m * metre) + 1, 1), np.uint8), anchor=(0, 0))
+        car = cv2.dilate(load | on, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * MARGIN + 1,) * 2)) > 0
         own = structure.nodes[hull.nodes, 0]
         behind = (own < own.min() + TAIL * np.ptp(own))[hull.faces].all(1)
         columns = np.flatnonzero((on & behind[shown.face]).any(0))

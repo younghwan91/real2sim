@@ -17,6 +17,7 @@ from . import before, cover, plate, response, room
 from .passing import Passing
 
 PASSES = 21  # pictures before the first touch that are laid over each other
+AFTER = 0.025, 12  # s after it, and so many pictures: the car's floor still goes on as one piece, and slows down little
 CLEAR = 0.3  # of the light has to come through a place of the glass, or nobody can tell what is behind it
 Numbers = Sequence[Sequence[float]]
 
@@ -51,8 +52,10 @@ def look(
         raise Refused("no_pit", f"the table of {facts.hall} knows no lamps below the floor")
     touch = int(np.searchsorted(camera.t, impact.touch_s.value)) - 1  # the last picture before it
     profile = _profile(film, above.camera, facts, np.linspace(0, touch, 7).astype(int)[1:-1])
-    frames = np.unique(np.linspace(0, touch, min(touch + 1, PASSES)).round().astype(int)).tolist()
-    passing = Passing(camera, structure, impact, cover.Hull.of(structure, facts.gone), frames)
+    last = int(np.searchsorted(camera.t, impact.touch_s.value + AFTER[0])) - 1
+    frames = {*_some(0, touch, PASSES), *_some(touch, last, AFTER[1] + 1)}
+    light = {f: np.maximum(profile.to_linear(film[f] / 255), 0).astype(np.float32) for f in sorted(frames)}
+    passing = Passing(camera, structure, impact, cover.Hull.of(structure, facts.gone), light)
     front = before.layer(film, passing, profile, facts.ropes, facts.letters, facts.apart)
     light, count = _behind(film, front, profile, facts)
     shutil.copytree(above.textures, folder, dirs_exist_ok=True)
@@ -63,12 +66,18 @@ def look(
     made = Appearance(above.materials, [*above.lights, shines], profile, light, count, folder, front=front)
     haze = np.median(front[front[..., 3] < 0.1][:, :3], 0) if (front[..., 3] < 0.1).any() else np.zeros(3)
     return made, {
+        "followed_m": round(max(passing.gone.values()), 3),
         "limit": np.round(profile.limit, 3).tolist(),
         "softness_px": round(profile.psf_px, 2),
         "dirty": round(float((front[..., 3] > 0.2).mean()), 4),
         "haze": np.round(haze, 4).tolist(),
         "seen_behind": round(float((count > 0).mean()), 4),
     }
+
+
+def _some(first: int, last: int, most: int) -> list[int]:
+    """Whole numbers from the first to the last, evenly, at most so many."""
+    return np.unique(np.linspace(first, last, min(last - first + 1, most)).round().astype(int)).tolist()
 
 
 def _profile(film: np.ndarray, like: CameraProfile, facts: Facts, pictures: Sequence[int]) -> CameraProfile:

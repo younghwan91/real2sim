@@ -84,6 +84,20 @@ def test_the_hidden_part_joins_the_seen_one():
     assert (made[102:108, 102:118] >= 0.9).all()
 
 
+def test_a_dim_curtain_goes_on_where_the_other_camera_sees_black():
+    """The curtain hangs over a floor; the car hides the lower half of it and a part of the floor."""
+    true = np.full((*SIZE, 3), 0.03, np.float32)
+    floor = np.zeros(SIZE, bool)
+    floor[110:] = True
+    true[floor] = 0.4
+    seen = np.ones(SIZE, bool)
+    seen[60:140, 60:180] = False
+    source = np.where(floor[..., None], true, 0.0).astype(np.float32)
+    made = plate.hidden(np.where(seen[..., None], true, 0), seen, source, floor, [0.9] * 3)
+    np.testing.assert_allclose(made[62:104, 60:180], 0.03, atol=0.008)
+    np.testing.assert_allclose(made[116:138, 60:180], 0.4, atol=0.03)
+
+
 def test_flicker_is_read_beside_smoke():
     true, chance = hall(), np.random.default_rng(1)
     gain = 1 + 0.05 * np.sin(np.arange(30) / 2)

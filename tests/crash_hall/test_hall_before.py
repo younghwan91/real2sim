@@ -11,26 +11,27 @@ from real2sim.crash.hall.passing import Passing, lamplight
 CAMERA = CameraProfile()
 
 
+def pictures(film, frames):
+    return {f: CAMERA.to_linear(film[f] / 255).astype(np.float32) for f in frames}
+
+
 @pytest.fixture(scope="module")
 def passed():
     sheet, impact, camera = toys.underside()
     film = toys.film(CAMERA)
-    return film, Passing(camera, sheet, impact, cover.Hull.of(sheet), range(21))
+    return film, Passing(camera, sheet, impact, cover.Hull.of(sheet), pictures(film, range(21)))
 
 
 def test_the_sheet_comes_out_clean(passed):
     """The median of the pictures knows the paint, and neither the seam nor the speck."""
-    film, passing = passed
-    light = {f: CAMERA.to_linear(film[f] / 255).astype(np.float32) for f in passing.frames}
-    off = np.abs(passing.behind(passing.picture(light), 10) - toys.behind(toys.paint(), 10) - toys.HAZE)
+    _, passing = passed
+    off = np.abs(passing.behind(passing.picture(passing.light), 10) - toys.behind(toys.paint(), 0.1) - toys.HAZE)
     for place in (toys.SEAM, toys.SPECK, np.s_[:, 120:200]):
         assert np.nanmedian(off[place]) < 0.03
 
 
 def test_the_light_along_the_way_comes_back(passed):
-    film, passing = passed
-    light = {f: CAMERA.to_linear(film[f] / 255).astype(np.float32) for f in passing.frames}
-    found = lamplight(light, passing, CAMERA)
+    found = lamplight(passed[1], CAMERA)
     slope = np.polyfit(np.arange(toys.SIZE[0]), found[20:180].mean(0), 1)[0]
     assert slope == pytest.approx(0.6 / toys.SIZE[0], rel=0.15)
 
@@ -60,10 +61,24 @@ def test_letters_give_way_to_what_is_above_and_below(passed):
     np.testing.assert_allclose(at_the_edge[180:, 60:140], at_the_edge[179:180, 60:140].repeat(20, 0), atol=1e-6)
 
 
-def test_a_car_that_has_touched_is_no_witness():
+def test_the_floor_is_followed_after_the_touch():
+    """It slows down from picture to picture, and what is behind the front half of the car is not looked at any more."""
+    sheet, impact, camera = toys.underside()
+    way = np.concatenate([np.arange(21) * 0.01, 0.2 + np.cumsum(0.01 - 0.0004 * np.arange(1, 13))])
+    film = toys.film(CAMERA, way)
+    passing = Passing(camera, sheet, impact, cover.Hull.of(sheet), pictures(film, [*range(21), *range(22, 33, 2)]))
+    assert list(passing.gone)[-1] == 32
+    found = np.array([passing.gone[f] for f in range(22, 33, 2)])
+    np.testing.assert_allclose(found, way[22:33:2] - toys.SPEED * impact.touch_s.value, atol=0.001)
+    car = passing.picture(passing.light)
+    off = np.abs(passing.behind(car, 32) - toys.behind(toys.paint(), way[32]) - toys.HAZE).mean(-1)
+    assert np.nanmedian(off[:, :150]) < 0.03 and np.isnan(off[:, 300:]).all()
+
+
+def test_a_film_that_begins_with_the_touch_is_refused(passed):
     sheet, impact, camera = toys.underside()
     with pytest.raises(Refused, match="not_passing"):
-        Passing(camera, sheet, impact, cover.Hull.of(sheet), range(26))
+        Passing(camera, sheet, impact, cover.Hull.of(sheet), pictures(passed[0], range(18, 26)))
 
 
 def test_the_look_from_below(passed, tmp_path):

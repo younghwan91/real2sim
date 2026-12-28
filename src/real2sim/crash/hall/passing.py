@@ -2,12 +2,12 @@
 
 Until the first touch the car only rolls on, and its model says how far from the camera everything on it is. So every pixel of every picture can
 be laid onto the place of the car that it shows. A speck on the glass before the camera lies on another place each time, and the median of all
-pictures does not know it.
+pictures does not know it. Soon after the touch the floor behind the crushed front still goes on as one piece; how far, its picture tells.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 import cv2
@@ -18,6 +18,11 @@ from .cover import Hull, view
 from .facing import ways
 
 NOWHERE = -1e4  # px: a place that no picture has
+WHOLE = 1.5  # m behind the nose: from there on a car stays in one piece for the first hundredths of a second
+APART = 0.12  # in logarithms: pixels that differ by more from the car's picture do not count for its place
+STEP = 1e-3  # m, by which the car is moved to see what changes
+LOST = 0.5  # of the pixels at least have to fit, or the car is not followed any further
+FINE = 20.0  # px, sigma: what changes over longer ways is the lamps' light and does not tell where the car is
 EVENLY = 100  # px: over such a way the light on the car changes evenly
 SPARSE = 12  # px between the places at which it is looked at
 DARK = 0.06  # scene light: darker things do not tell how brightly they are lit
@@ -30,56 +35,117 @@ class Passing:
     structure: Structure
     impact: Impact
     hull: Hull
-    frames: Sequence[int]  # pictures up to the first touch
+    light: Mapping[
+        int, np.ndarray
+    ]  # scene light (H, W, 3) of some pictures of the film: five or more up to the first touch, and later ones
 
     def __post_init__(self) -> None:
-        self.seconds = {f: float(self.impact.since(self.camera.t[f])) for f in self.frames}
-        if len(self.frames) < 5 or max(self.seconds.values()) > 0:
-            raise Refused("not_passing", f"{len(self.frames)} pictures; it takes five before the first touch")
-        self.middle = self.seconds[self.frames[len(self.frames) // 2]]
-        self.way = self.impact.speed.value * self.impact.ahead()
+        way = {f: self.impact.speed.value * float(self.impact.since(self.camera.t[f])) for f in sorted(self.light)}
+        first = [f for f in way if way[f] <= 0]
+        if len(first) < 5:
+            raise Refused("not_passing", f"{len(first)} pictures up to the first touch; it takes five")
+        self.gone = {f: way[f] for f in first}  # m, how far the car is in each picture; 0 at the first touch
+        self.middle = way[first[-1] if len(first) < len(way) else first[len(first) // 2]]
+        own = self.structure.nodes[self.hull.nodes, 0]
+        self.floor = self.hull.faces[(own < own.max() - WHOLE)[self.hull.faces].all(1)]
         depth = view(self.camera, self._nodes(self.middle), self.hull.faces).depth
         if not np.isfinite(depth).any():
             raise Refused("no_car", "the camera does not see the car before the first touch")
-        farthest = max(abs(s - self.middle) for s in self.seconds.values()) * self.impact.speed.value
+        farthest = max(abs(m - self.middle) for m in way.values())
         self.margin = int(farthest * self.camera.K[0, 0] / float(depth.min())) + 2
         width, height = self.camera.size
         shift = np.array([[0, 0, self.margin], [0, 0, 0], [0, 0, 0]])
         self.wide = replace(self.camera, size=(width + 2 * self.margin, height), K=self.camera.K + shift)
-        whole, _ = self._places(self.wide, self.middle)
-        self.back, self.onto = (
+        self.places, _ = self._places(self.wide, self.middle, self.hull.faces)
+        nose = (self._nodes(self.middle) @ self.impact.ahead()).max()
+        self.whole = (
+            self.places @ self.impact.ahead() < nose - WHOLE
+        )  # (H, W + 2 margin): what stays in one piece of the car's picture
+        self.onto, self.back = (
             {},
             {},
-        )  # px: where each place of the car is in a picture, and where each pixel of a picture is on the car
-        for f, seconds in self.seconds.items():
-            self.back[f] = _pixels(self.camera, whole + self.way * (seconds - self.middle))
-            places, on = self._places(self.camera, seconds)
-            self.onto[f] = _pixels(self.wide, places + self.way * (self.middle - seconds))
-            self.onto[f][~on] = NOWHERE
+        )  # px: where each pixel of a picture is on the car, and where each place of the car is in a picture
+        for f in self.gone:
+            self._lay(f, self.hull.faces)
+        self._follow([f for f in way if way[f] > 0])
 
-    def _nodes(self, seconds: float) -> np.ndarray:
-        return self.impact.before(self.structure, seconds)[self.hull.nodes]
+    def _nodes(self, metres: float) -> np.ndarray:
+        nodes = self.impact.before(self.structure, min(metres, 0.0) / self.impact.speed.value)[self.hull.nodes]
+        return nodes + max(metres, 0.0) * self.impact.ahead()
 
-    def _places(self, camera: Camera, seconds: float) -> tuple[np.ndarray, np.ndarray]:
+    def _places(self, camera: Camera, metres: float, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(H, W, 3) the place in the world that each pixel shows, and (H, W) whether it is on the car. Beside it the way there is guessed."""
-        depth = view(camera, self._nodes(seconds), self.hull.faces).depth
+        depth = view(camera, self._nodes(metres), faces).depth
         on = np.isfinite(depth)
-        depth = cv2.medianBlur(np.where(on, depth, np.median(depth[on])).astype(np.float32), 5)
+        depth = cv2.medianBlur(np.where(on, depth, np.median(depth[on]) if on.any() else 1.0).astype(np.float32), 5)
         return camera.T()[:3, 3] + ways(camera) * depth[..., None], on
 
+    def _lay(self, f: int, faces: np.ndarray) -> None:
+        way = (self.gone[f] - self.middle) * self.impact.ahead()
+        places, on = self._places(self.camera, self.gone[f], faces)
+        self.back[f], self.onto[f] = _pixels(self.camera, self.places + way), _pixels(self.wide, places - way)
+        self.onto[f][~on] = NOWHERE
+
+    def _follow(self, later: list[int]) -> None:
+        """Adds these pictures one after the other, each where the car's floor fits best on what those up to the touch show of it."""
+        if not later:
+            return
+        picture = self.picture(self.light)
+        known = np.isfinite(picture).all(-1) & self.whole
+        car = np.where(known, _fine(np.nan_to_num(picture)), np.nan).astype(np.float32)
+        one, two = list(self.gone)[-2:]
+        speed = (self.gone[two] - self.gone[one]) / (two - one)  # m a picture
+        for f in later:
+            last = max(self.gone)
+            found = self._fitted(car, f, self.gone[last] + speed * (f - last))
+            if found is None:
+                return
+            self.gone[f], speed = found, (found - self.gone[last]) / (f - last)
+            self._lay(f, self.floor)
+
+    def _fitted(self, car: np.ndarray, f: int, metres: float) -> float | None:
+        """How far the car is in the picture f, from a guess; None when its floor is not found there. `car`: what is `_fine` in its picture."""
+        some = np.s_[2::4, 2::4]
+        places, on = self._places(self.camera, metres, self.floor)
+        places, on, seen, fits = places[some], on[some], _fine(self.light[f])[some], 0.0
+        laid = lambda m: _shown(car, _pixels(self.wide, places - (m - self.middle) * self.impact.ahead()))
+        for _ in range(8):
+            slope = (laid(metres + STEP) - laid(metres - STEP)) / (2 * STEP)
+            off = np.where(on, seen - laid(metres), np.nan)
+            good = np.isfinite(off) & np.isfinite(slope)
+            if good.sum() < 1000:
+                return None
+            trust = 1 / (1 + (off[good] / APART) ** 2)
+            change = (trust * slope[good] * off[good]).sum() / (trust * slope[good] ** 2).sum()
+            metres += float(np.clip(change, -0.01, 0.01))
+            fits = float((np.abs(off[good]) < APART).mean())
+        return metres if fits > LOST else None
+
     def picture(self, light: Mapping[int, np.ndarray], clean: np.ndarray | None = None) -> np.ndarray:
-        """(H, W + 2 margin, 3) light of the car at the middle of the time, from that of every picture (H, W, 3); NaN where fewer than three
-        show it. `clean` (H, W): the pixels before which nothing stands."""
+        """(H, W + 2 margin, 3) light of the car where it is at `middle`, from that of every picture (H, W, 3); NaN where fewer than three show
+        it. `clean` (H, W): the pixels before which nothing stands."""
         width, height = self.camera.size
         free = np.ones((height, width), np.uint8) if clean is None else clean.astype(np.uint8)
         code = lambda x: np.clip(x * STEPS, 0, 65535).astype(np.uint16)
         shown = np.array([cv2.remap(code(light[f]), at, None, cv2.INTER_LINEAR) for f, at in self.back.items()])
-        valid = np.array([cv2.remap(free, at, None, cv2.INTER_NEAREST) > 0 for at in self.back.values()])
+        valid = np.array([
+            (cv2.remap(free, at, None, cv2.INTER_NEAREST) > 0) & (self.whole | (self.gone[f] <= 0)) for f, at in self.back.items()
+        ])  # fmt: skip
         return usual(shown, valid) / STEPS
 
     def behind(self, car: np.ndarray, f: int) -> np.ndarray:
         """(H, W, 3) what lies behind each pixel of the picture f, by the `picture` of the car, NaN where that is not the car."""
-        return cv2.remap(car, self.onto[f], None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(np.nan,) * 3)  # fmt: skip
+        return _shown(car, self.onto[f])
+
+
+def _fine(light: np.ndarray) -> np.ndarray:
+    """(H, W) the logarithm of brightness without what changes over long ways."""
+    bright = np.log(light.mean(-1) + DARK).astype(np.float32)
+    return bright - cv2.GaussianBlur(bright, (0, 0), FINE)
+
+
+def _shown(picture: np.ndarray, at: np.ndarray) -> np.ndarray:
+    return cv2.remap(picture, at, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(np.nan,) * 3)
 
 
 def _pixels(camera: Camera, places: np.ndarray) -> np.ndarray:
@@ -101,16 +167,17 @@ def usual(values: np.ndarray, valid: np.ndarray, least: int = 3) -> np.ndarray:
     return out
 
 
-def lamplight(light: Mapping[int, np.ndarray], passing: Passing, camera: CameraProfile) -> np.ndarray:
+def lamplight(passing: Passing, camera: CameraProfile) -> np.ndarray:
     """(H, W) by how much the lamps make a thing brighter at each place of the picture than elsewhere, as a logarithm. Every place of the car is
-    seen at many, so the change along its way can be known, and nothing else: the mean of every row is about 0. `light`: of every picture."""
+    seen at many, so the change along its way can be known, and nothing else: the mean of every row is about 0."""
     height, width = passing.camera.size[::-1]
     limit = 0.9 * np.asarray(camera.limit or [np.inf] * 3, np.float32)
     values, weights, places = [], [], []
-    for f, seen in light.items():
-        at = passing.back[f][SPARSE // 2 :: SPARSE, SPARSE // 2 :: SPARSE]
+    for f in passing.gone:
+        seen, at = passing.light[f], passing.back[f][SPARSE // 2 :: SPARSE, SPARSE // 2 :: SPARSE]
         soft = cv2.remap(cv2.GaussianBlur(seen, (0, 0), SPARSE / 4), at, None, cv2.INTER_LINEAR)
         inside = (at >= 0).all(-1) & (at[..., 0] < width) & (at[..., 1] < height)
+        inside &= (passing.whole | (passing.gone[f] <= 0))[SPARSE // 2 :: SPARSE, SPARSE // 2 :: SPARSE]
         weights.append(inside & (soft < limit).all(-1) & (soft.mean(-1) > DARK))
         values.append(np.log(np.maximum(soft.mean(-1), DARK)))
         places.append(at)

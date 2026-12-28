@@ -8,7 +8,7 @@ then taken from both sides.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -23,7 +23,7 @@ RUST = (
     1.7  # times its weakest colour is the most that own light has of another: before a full sensor there is no telling
 )
 LEAST = 0.02  # scene light that is added before a logarithm is taken
-OFTEN = 2 / 3  # of the pictures have to show the car behind a place
+OFTEN = 2 / 3  # of the pictures up to the touch: in so many the car has to be behind a place
 STILL = 0.2  # of the usual change over time: what changes less has nothing behind it that shows
 RIM = 24, 3  # px from the upper and lower edge of the picture, and from the others, in which its frame may show
 ROPE = 6  # px to both sides of a rope's middle line that may belong to it
@@ -39,17 +39,15 @@ def layer(
 ) -> np.ndarray:  # fmt: skip
     """(H, W, 4) as `Appearance.front`: light times cover, and cover. `film` (F, H, W, 3) levels; `ropes`: of each some places [x, y] in the
     picture. Boxes [x0, y0, x1, y1]: `letters` with lines that a player burnt in, `apart` with something that stands still for a while only."""
-    light = lambda f: np.maximum(camera.to_linear(film[f] / 255), 0).astype(np.float32)
     other, near_a_rope = inside([*letters, *apart], film.shape[1:3]), np.zeros(film.shape[1:3], bool)
     for places in ropes:
         near_a_rope |= _away(np.array(places, float), other.shape) <= ROPE
     least = darkest(film, camera)
-    passes = {f: light(f) for f in passing.frames}
-    through, own, dirty = _dirt(passes, passing, camera, least, other | near_a_rope)
+    through, own, dirty = _dirt(passing, camera, least, other | near_a_rope)
     for places in ropes:
-        _add_rope(through, own, passes, np.array(places, float), dirty | other)
-    shut = _shut([film[f] for f in passing.frames]) & _shut(film[::EVERY])
-    through[shut], own[shut] = 0, np.mean(list(passes.values()), 0)[shut]
+        _add_rope(through, own, passing, np.array(places, float), dirty | other)
+    shut = _shut([film[f] for f in passing.gone]) & _shut(film[::EVERY])
+    through[shut], own[shut] = 0, np.mean([passing.light[f] for f in passing.gone], 0)[shut]
     veil = haze(least, dirty | near_a_rope | shut | other)
     full = np.asarray(camera.limit or [1.0] * 3, np.float32)
     clear = through * (1 - (veil / full).max(-1))  # so what is full stays full
@@ -73,11 +71,13 @@ def inside(boxes: Sequence[Sequence[int]], shape: tuple[int, int]) -> np.ndarray
 
 
 def _dirt(
-    light: Mapping[int, np.ndarray], passing: Passing, camera: CameraProfile, least: np.ndarray, other: np.ndarray
+    passing: Passing, camera: CameraProfile, least: np.ndarray, other: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(H, W) what the glass lets through, (H, W, 3) its own light, and (H, W) where it is not clean."""
-    around, lamps = np.zeros_like(other), lamplight(light, passing, camera)
+    around, lamps = np.zeros_like(other), lamplight(passing, camera)
+    light = {f: passing.light[f] for f in passing.gone}
     even = {f: seen / np.exp(lamps)[..., None] for f, seen in light.items()}
+    often = OFTEN * sum(way <= 0 for way in passing.gone.values())
     first = passing.picture(even)
     for sure, likely in DIRTY:
         clean = passing.picture(even, ~around) if around.any() else first
@@ -85,7 +85,7 @@ def _dirt(
         behind = {f: passing.behind(car, f) for f in light}
         ratios = np.stack([np.log((even[f].mean(-1) + LEAST) / (behind[f].mean(-1) + LEAST)) for f in light])
         off = _middle(np.abs(ratios))
-        off[(np.isfinite(ratios).sum(0) < OFTEN * len(light)) | other] = 0
+        off[(np.isfinite(ratios).sum(0) < often) | other] = 0
         around = (cv2.dilate(_connected(off > likely, off > sure).astype(np.uint8), np.ones((5, 5))) > 0) & ~other
     fit, limit = Lines((*other.shape, 3)), FULL[0] * np.asarray(camera.limit or [np.inf] * 3, np.float32)
     for f, seen in light.items():
@@ -123,11 +123,10 @@ def _away(places: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return np.where((x >= places[0, 0]) & (x <= places[-1, 0]), np.abs(y - middle), np.inf)
 
 
-def _add_rope(
-    through: np.ndarray, own: np.ndarray, light: Mapping[int, np.ndarray], places: np.ndarray, taken: np.ndarray
-) -> None:
+def _add_rope(through: np.ndarray, own: np.ndarray, passing: Passing, places: np.ndarray, taken: np.ndarray) -> None:
     """Puts a rope into the layer. Its cross-section is one for its whole length: a pipe that runs beside it for a while then hardly counts."""
     height, width = through.shape
+    pictures = [passing.light[f] for f in passing.gone]
     x = np.arange(width, dtype=np.float32)
     first = np.interp(x, places[:, 0], places[:, 1])
     reach = BESIDE[1] + ASTRAY
@@ -135,7 +134,7 @@ def _add_rope(
         picture, np.tile(x, (2 * far + 1, 1)), (middle + np.arange(-far, far + 1)[:, None]).astype(np.float32),
         cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)  # fmt: skip
     # Where it really runs: the darkest line near the one that was told, as a curve that bends evenly
-    dark = np.mean([band(np.log(seen[..., 1] + LEAST), first, reach) for seen in light.values()], 0)
+    dark = np.mean([band(np.log(seen[..., 1] + LEAST), first, reach) for seen in pictures], 0)
     dark = cv2.GaussianBlur(dark, (0, 0), sigmaX=40, sigmaY=1) - cv2.GaussianBlur(dark, (0, 0), sigmaX=40, sigmaY=6)
     near = dark[reach - ASTRAY : reach + ASTRAY + 1]
     off, sharp = near.argmin(0) - ASTRAY, np.maximum(-near.min(0), 0)
@@ -144,7 +143,7 @@ def _add_rope(
     free = band((~taken).astype(np.uint8), middle, BESIDE[1]).min(0) > 0
     away = np.arange(-BESIDE[1], BESIDE[1] + 1)
     fit, share = Lines((2 * ROPE + 1, 1, 3)), (np.arange(-ROPE, ROPE + 1) / (2 * BESIDE[0]) + 0.5)[:, None, None]
-    for picture in light.values():
+    for picture in pictures:
         seen = band(picture, middle, BESIDE[1])
         above, below = (seen[side].mean(0) for side in (away <= -BESIDE[0], away >= BESIDE[0]))
         behind = above + share * (below - above)

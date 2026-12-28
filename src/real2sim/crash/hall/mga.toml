@@ -8,9 +8,9 @@ top = 1.378
 thick = 0.12
 
 [floor]  # found by the camera of film 9 out of car, wall and floor together
-glass = [-0.68, 0.672]
-steel = [-1.11, 1.111]  # strips on both sides of the glass; concrete from there on
-seams = [0.07, 0.66, 1.28, 1.87, 2.48, 2.84, 3.45, 4.05]
+glass = [-0.668, 0.663]
+steel = [-1.15, 1.095]  # strips on both sides of the glass; concrete from there on
+seams = [0.08, 0.69, 1.29, 1.885, 2.5, 2.84, 3.455, 4.04]
 curtains = [-6.15, 6.45]
 
 [box]  # that carries three lamps on the floor, one on each side: its front foot in film 1, its back edge in film 9

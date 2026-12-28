@@ -29,7 +29,7 @@ def underside() -> tuple[Structure, Impact, Camera]:
     impact = Impact(Quantity(SPEED, "m/s", 0.05, 0, 40, "measured", "a test"), at, wall, end_s=0.1,
                     touch_s=Quantity(TOUCH + 0.0004, "s", 0.001, 0, 1, "measured", "a test"))  # fmt: skip
     pose = np.eye(4)
-    pose[:3, 3] = -1.2, 0.0, -1.0
+    pose[:3, 3] = -1.7, 0.0, -1.0
     K = np.array([[500.0, 0, 160], [0, 500, 100], [0, 0, 1]])
     return sheet, impact, Camera(size=SIZE, K=K, T_world_cam=pose, t=np.arange(36) / 1000)
 
@@ -74,17 +74,19 @@ def paint() -> np.ndarray:
     return cv2.GaussianBlur(made, (0, 0), 1.0).astype(np.float32)
 
 
-def behind(sheet: np.ndarray, picture: int) -> np.ndarray:
-    """(H, W, 3) the light of the sheet with this `paint` in one picture, as if there were no glass."""
+def behind(sheet: np.ndarray, metres: float) -> np.ndarray:
+    """(H, W, 3) the light of the sheet with this `paint` when it has gone so far, as if there were no glass."""
     x, y = np.meshgrid(np.arange(SIZE[0], dtype=np.float32), np.arange(SIZE[1], dtype=np.float32))
-    way = 500 / (1 + HIGH) * SPEED * picture / 1000  # px that the sheet has gone
+    way = float(500 / (1 + HIGH) * metres)  # px
     return cv2.remap(sheet, x + 500 - way, y + 140, cv2.INTER_LINEAR) * lamps()[None, :, None]
 
 
-def film(camera: CameraProfile) -> np.ndarray:
-    """36 pictures: 20 before the first touch, and more with the same speed."""
+def film(camera: CameraProfile, way: np.ndarray | None = None) -> np.ndarray:
+    """A picture for each place of the sheet on its `way`, m: 20 before the first touch, and more after it. None: it goes on
+    as before."""
+    way = SPEED * np.arange(36) / 1000 if way is None else way
     chance, pane, sheet, pictures = np.random.default_rng(1), glass(), paint(), []
-    for f in range(36):
-        levels = 255 * camera.to_display(pane.before(behind(sheet, f)).astype(np.float32))
+    for metres in way:
+        levels = 255 * camera.to_display(pane.before(behind(sheet, metres)).astype(np.float32))
         pictures.append(np.clip(levels + chance.normal(0, 0.7, levels.shape), 0, 255).round().astype(np.uint8))
     return np.array(pictures)
