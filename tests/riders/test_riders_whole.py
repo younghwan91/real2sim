@@ -221,9 +221,10 @@ def test_a_run_that_breaks_off_is_refused_with_the_engines_words(given, monkeypa
         call(modules.run, given, tmp_path / "run")
 
 
-def test_a_course_that_does_not_say_what_it_is_of_is_refused(given, tmp_path):
+@pytest.mark.parametrize(("what", "value", "code"), [("told", {}, "untold"), ("car", "0" * 64, "other_car")])
+def test_a_course_of_who_knows_what_is_refused(given, tmp_path, what, value, code):
     course = Course.load(given["course"])
-    course.told = {}
+    setattr(course, what, value)
     course.save(tmp_path / "course")
-    with pytest.raises(Refused, match="untold"):
+    with pytest.raises(Refused, match=code):
         call(modules.run, given | {"course": tmp_path / "course"}, tmp_path / "run")

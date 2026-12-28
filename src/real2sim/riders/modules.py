@@ -76,6 +76,8 @@ def run(job: Job) -> None:
         raise Refused(
             "untold", "the course does not say what its engine was told: how fast the car came, and where it stood"
         )
+    if course.car != car.digest():
+        raise Refused("other_car", "the course is of another car or another mesh")
     impact = course.impact  # the car's own, so that both courses are of one crash
     numbers, folder, ranks = Numbers(), job.scratch, job.params["ranks"]
     with np.load(job.load("folded").file) as kept:
