@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Route
 
 PLAYS = "[...document.querySelectorAll('.home-film video')].map((film) => !film.paused)"
-LINE = "getComputedStyle(document.querySelector('.home-film')).getPropertyValue('--line')"
+LINE = "getComputedStyle(document.querySelector('.halves')).getPropertyValue('--line')"
 
 
 def _answer(page: Page, cards: list[dict[str, Any]]) -> None:

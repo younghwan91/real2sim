@@ -375,7 +375,11 @@ main {
   padding-left: 0;
 }
 
-.segmented span {
+.segmented > .off {
+  font-weight: var(--fw-text);
+}
+
+.segmented > * > span {
   display: flex;
   flex: 1;
   align-items: center;
@@ -401,7 +405,7 @@ main {
     flex: 1 1 auto;
   }
 
-  .segmented span {
+  .segmented > * > span {
     padding: 0 var(--s-3);
   }
 
@@ -448,7 +452,7 @@ main {
 }
 
 @media (hover: hover) {
-  .segmented > :hover {
+  .segmented > :hover:not(.off) {
     color: var(--ink);
   }
 
@@ -719,13 +723,44 @@ main {
   gap: var(--s-2) var(--s-3);
 }
 
-.steps {
-  display: inline-flex;
+.transport-steps {
+  display: flex;
+  grid-area: steps;
+}
+
+.transport-speed {
+  display: none;
+  grid-area: speed;
+}
+
+.transport-own {
+  display: flex;
+  grid-area: own;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
 }
 
 @media (width < 900px) {
   .transport {
-    grid-template: "line line line" auto "play . clock" auto "more more more" auto / auto minmax(0, 1fr) auto;
+    grid-template: "line line line line" auto "play steps speed clock" auto "own own own own" auto / auto auto auto minmax(0, 1fr);
+    column-gap: var(--s-1);
+  }
+
+  .transport > .clock {
+    justify-self: end;
+  }
+
+  .transport-more {
+    display: contents;
+  }
+
+  .transport-speeds {
+    display: none;
+  }
+
+  .transport-speed {
+    display: block;
   }
 }
 
@@ -755,7 +790,7 @@ main {
     right: 0;
     bottom: 0;
     left: 0;
-    max-height: 56dvh;
+    max-height: max(43dvh, var(--around)); /* the stage and the row with Play stay in sight */
     padding: 0 var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
     overflow-y: auto;
     border: var(--hair) solid var(--line);
@@ -1028,6 +1063,32 @@ progress::-moz-progress-bar {
 
 .stage progress::-moz-progress-bar {
   background: var(--stage-accent);
+}
+
+/* halves.js */
+
+.halves {
+  position: absolute;
+  inset: 0;
+}
+
+.halves > canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* each side ends at the line, and so does the word that names it */
+.halves-side {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--line) * 100%) 0 0);
+}
+
+.halves-side.simulated {
+  left: calc(var(--line) * 100% - var(--bold) / 2);
+  border-left: var(--bold) solid var(--stage-ink);
+  clip-path: none;
 }
 
 /* drop.js */

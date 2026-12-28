@@ -77,24 +77,10 @@
   aspect-ratio: 16 / 9;
 }
 
-.home-film > canvas,
 .home-film > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-/* each side ends at the line, and so does the word that names it */
-.home-half {
-  position: absolute;
-  inset: 0;
-  clip-path: inset(0 calc(100% - var(--line) * 100%) 0 0);
-}
-
-.home-half.simulated {
-  border-left: var(--bold) solid var(--stage-ink);
-  clip-path: none;
-  left: calc(var(--line) * 100% - var(--bold) / 2);
 }
 
 .home-more {

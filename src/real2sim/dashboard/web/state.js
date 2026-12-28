@@ -104,7 +104,7 @@ if (history.state?.layer) history.back(); // loaded anew while a layer was open
 
 // --- the top row: what one sees, beside the way home ---
 
-/** @typedef {{to: string, say: string, here: boolean}[]} Places links to the views of one thing */
+/** @typedef {{to: string, say: string, here: boolean, off?: boolean}[]} Places links to the views of one thing, or to the steps of one act */
 const NOTHING = { name: "", label: "", places: /** @type {Places} */ ([]) };
 export const head = signal(NOTHING);
 

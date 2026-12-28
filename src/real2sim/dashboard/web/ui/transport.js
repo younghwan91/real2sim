@@ -24,18 +24,21 @@ export function Transport({ player, moments, children }) {
     seek(Math.min(seconds, Math.max(0, (Math.round(at.peek() * fps) + pictures) / fps)));
   };
   const hold = holding(player);
+  /** On a phone there is room for one button: it goes from one speed to the next. */
+  const slower = () => (speed.value = SPEEDS[(SPEEDS.findIndex(({ value }) => value === speed.peek()) + 1) % SPEEDS.length].value);
   return html`
     <div class="transport">
       <${Button} kind="play" icon=${playing.value ? "pause" : "play"} label=${t(playing.value ? "ui.pause" : "ui.play")} onPress=${playing.value ? pause : play} />
       <${Timeline} at=${at} seconds=${seconds} fps=${fps} moments=${moments} onSeek=${seek} onHold=${hold} />
       <${Clock} at=${at} seconds=${seconds} />
       <div class="transport-more">
-        <${Segmented} label=${t("ui.speed")} options=${SPEEDS} value=${speed.value} onChange=${(/** @type {number} */ to) => (speed.value = to)} />
-        <span class="steps">
+        <div class="transport-speeds"><${Segmented} label=${t("ui.speed")} options=${SPEEDS} value=${speed.value} onChange=${(/** @type {number} */ to) => (speed.value = to)} /></div>
+        <div class="transport-speed"><${Button} kind="quiet" onPress=${slower} aria-description=${t("ui.speed")}>${SPEEDS.find(({ value }) => value === speed.value)?.say}<//></div>
+        <div class="transport-steps">
           <${Button} kind="quiet" icon="back" label=${t("ui.step_back")} onPress=${() => step(-1)} />
           <${Button} kind="quiet" icon="next" label=${t("ui.step_on")} onPress=${() => step(1)} />
-        </span>
-        ${children}
+        </div>
+        ${children && html`<div class="transport-own">${children}</div>`}
       </div>
     </div>
   `;
