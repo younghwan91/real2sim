@@ -103,8 +103,9 @@ def test_a_tape_is_gone_where_it_has_torn_and_stays_so():
     before = np.stack([np.zeros(4), np.zeros(4), np.arange(4) * 0.02], 1)
     torn = before + [[0, 0, 0], [0, 0, 0], [0, 0, 0.003], [0, 0, 0.003]]
     way = np.stack([before, before + [0, 0, 0.001], torn, before])
-    since = outcome.tears(np.array([0, 0.01, 0.02, 0.03]), way, 0.10)
-    assert since.tolist() == [np.inf, pytest.approx(0.02), np.inf]
+    clock = np.array([0, 0.01, 0.02, 0.03])
+    assert outcome.tears(clock, way, np.full(3, 0.10)).tolist() == [np.inf, pytest.approx(0.02), np.inf]
+    assert np.isinf(outcome.tears(clock, way, np.array([0.10, 0.20, 0.10]))).all()
 
 
 def test_a_corner_that_the_engine_has_lost_goes_back_among_its_neighbours():

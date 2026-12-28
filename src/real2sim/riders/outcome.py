@@ -16,7 +16,7 @@ from . import seen
 from .belt import Strip
 from .compose import Composed
 from .crew import Member
-from .model import TAPE_CELLS
+from .model import TAPE_CELLS, Handles
 from .seen import SENSED, Bodies, Fixed, Ribbon, Seen
 
 HIDDEN, DEPTH, OPENS = 0.15, 0.070, 0.003  # its size behind the lid, m that it lies below it, s in which it comes out
@@ -54,11 +54,16 @@ def at_rest(parts: list[Seen], members: list[Member], folded: dict[str, np.ndarr
 
 
 def outcome(
-    parts: list[Seen], rest: np.ndarray, members: list[Member], made: Composed, went: Went, impact: Impact, course: Course,
-    most: float,
-) -> Course:  # fmt: skip
+    parts: list[Seen],
+    rest: np.ndarray,
+    members: list[Member],
+    made: Composed,
+    went: Went,
+    impact: Impact,
+    course: Course,
+) -> Course:
     """How everything went that one sees, at the times of the `course` of their car. Its rows are those of `rest`: all nodes of the riders'
-    `Structure`, in the own frame of the car. `most`: share by which a tape is longer when it tears."""
+    `Structure`, in the own frame of the car."""
     velocity = impact.speed.value * impact.ahead()
     clock = course.t[course.t <= went.t[-1] + 5e-4]
     first = riding(rest, made.stands, velocity, float(clock[0]))
@@ -69,16 +74,17 @@ def outcome(
         else:
             x = np.concatenate(_shown(parts, members, made, went, float(t), k)) + made.stands[:3, 3]
         move[k] = Course.way(x, first)
-    gone = np.concatenate([_gone(part, made.handles.cloth, went, most) for part in parts])
+    gone = np.concatenate([_gone(part, made.handles, went) for part in parts])
     return Course(
         t=clock, x0=first.astype(np.float32), move=move, strain=np.zeros((1, len(gone)), np.uint8), t_strain=np.zeros(1), gone=gone,
     )  # fmt: skip
 
 
-def _gone(part: Seen, nodes: dict[str, np.ndarray], went: Went, most: float) -> np.ndarray:
+def _gone(part: Seen, handles: Handles, went: Went) -> np.ndarray:
     """(F,) float32, s: only tape tears."""
     if isinstance(part, Ribbon):
-        return tears(went.t, went.x[:, nodes[part.cloth] - 1], most).astype(np.float32)
+        way = went.x[:, handles.cloth[part.cloth] - 1]
+        return tears(went.t, way, handles.tears[part.cloth]).astype(np.float32)
     return np.full(len(part.faces), np.inf, np.float32)
 
 
@@ -143,8 +149,8 @@ def behind(x: np.ndarray, lid: np.ndarray, t: float, gas: float) -> np.ndarray:
     return geom.transform(lid, (HIDDEN + (1 - HIDDEN) * out) * here - np.array([0, 0, DEPTH * (1 - out)]))
 
 
-def tears(t: np.ndarray, way: np.ndarray, most: float) -> np.ndarray:
-    """(N-1,) s, when each piece of a tape was first longer by more than its share `most`; inf: it held. `way`: (M, N, 3) its nodes over time."""
+def tears(t: np.ndarray, way: np.ndarray, most: np.ndarray) -> np.ndarray:
+    """(N-1,) s, when each piece of a tape was first longer by more than its share `most`, (N-1,); inf: it held. `way`: (M, N, 3) its nodes."""
     long = np.linalg.norm(np.diff(way, axis=1), axis=2)
     torn = long > (1 + most) * long[0]
     return np.where(torn.any(0), t[torn.argmax(0)], np.inf)

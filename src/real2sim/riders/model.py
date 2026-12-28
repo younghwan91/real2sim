@@ -6,6 +6,7 @@ The deck's axes are those of the world, its origin is where the own frame of the
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from zlib import crc32
 
 import numpy as np
 
@@ -23,6 +24,7 @@ from .solid import Solid, bone, melt, placed, skin, slope
 SPARE = " " * 20
 LIES = 0.003  # m from the shirt to the belt
 TAPE_CELLS = 12
+STRONGER = 1.3  # by which a paper tape gets longer elsewhere than at its weakest place before it tears: so it tears once, and what is left goes slack
 HAND_TAPE = 5e4  # N/m
 KNUCKLES = -0.045  # m, own frame of a hand: below it the fingers begin
 PIECE_KG = 1.0  # of the cabin
@@ -53,6 +55,9 @@ class Handles:
     rings: dict[str, int] = field(default_factory=dict)  # and the node at its far end, on the pillar
     ribs: dict[str, Ribs] = field(default_factory=dict)
     numbers: dict[int, int] = field(default_factory=dict)  # main node -> rigid body
+    tears: dict[str, np.ndarray] = field(
+        default_factory=dict
+    )  # tape -> share by which each of its pieces is longer when it tears
 
 
 @dataclass
@@ -383,13 +388,18 @@ class Model:
         return np.concatenate(self.deck.places)[nodes - 1]
 
     def tape(self, name: str, roof: np.ndarray, corner: int, piece: str) -> None:
-        """Paper tape from the roof, where a piece of the cabin holds it, to a corner of a belt. It pulls until it tears, and pushes nothing."""
+        """Paper tape from the roof, where a piece of the cabin holds it, to a corner of a belt. It pulls until it tears, and pushes nothing. Which
+        place is its weakest nobody knows: its name draws it."""
         d, n = self.deck, self.n
         way = np.linspace(roof, self.places(np.array([corner]))[0], TAPE_CELLS + 1)
         ids = np.r_[d.nodes(way[:-1]), corner]
-        long = _length(way) / TAPE_CELLS
-        spring = _pull_only(d, n.tape / long, n.tape, 0.02, tears=n.tape_tears * long, kg=n.tape_kg_per_m * long)
-        d.part(f"tape {name}", d.add("/PROP/TYPE4", f"tape {name}", *spring), 0, np.stack([ids[:-1], ids[1:]], 1))
+        long, pairs = _length(way) / TAPE_CELLS, np.stack([ids[:-1], ids[1:]], 1)
+        tears = np.full(TAPE_CELLS, STRONGER * n.tape_tears)
+        tears[crc32(name.encode()) % TAPE_CELLS] = n.tape_tears
+        for share in np.unique(tears):
+            spring = _pull_only(d, n.tape / long, n.tape, 0.02, tears=share * long, kg=n.tape_kg_per_m * long)
+            d.part(f"tape {name}", d.add("/PROP/TYPE4", f"tape {name}", *spring), 0, pairs[tears == share])
+        self.handles.tears[f"tape {name}"] = tears
         self.hold(piece, ids[:1])
         self.moving.append(ids[1:-1])
         self.handles.cloth[f"tape {name}"] = ids

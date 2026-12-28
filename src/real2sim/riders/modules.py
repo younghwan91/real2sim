@@ -91,9 +91,8 @@ def run(job: Job) -> None:
         raise Refused("engine_stopped", said[-600:])
     went, taken = records.went(folder, made.handles, end), records.histories(folder)
     ride = outcome.outcome(
-        seen.parts(members, steering_wheel(car)), riders.nodes.astype(float), members, made, went, impact, course,
-        numbers.tape_tears,
-    )  # fmt: skip
+        seen.parts(members, steering_wheel(car)), riders.nodes.astype(float), members, made, went, impact, course
+    )
     ride.engine, ride.settings = f"opencourant@{RELEASE}", numbers.plain() | {"fires_s": round(made.fire, 5)}
     ride.signals = records.signals(taken, went, made.handles)
     ride.car, ride.told, ride.terms = riders.digest(), course.told, course.terms

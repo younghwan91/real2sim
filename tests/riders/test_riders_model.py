@@ -111,7 +111,7 @@ def test_the_cabin_weighs_little_beside_the_riders(made):
     assert riders == pytest.approx(75.9, abs=0.5) and cabin < 0.1 * riders
 
 
-def test_a_tape_hangs_between_roof_and_belt_and_can_tear(made):
+def test_a_tape_hangs_between_roof_and_belt_and_tears_at_its_weakest_place(made):
     ids, belt_ = made.handles.cloth["tape driver 1"], made.handles.cloth["belt driver shoulder"]
     assert ids[-1] == belt_[20] and len(ids) == model.TAPE_CELLS + 1
     x = {
@@ -121,8 +121,11 @@ def test_a_tape_hangs_between_roof_and_belt_and_can_tear(made):
     line = np.stack([x[int(n)] for n in ids])
     steps = np.linalg.norm(np.diff(line, axis=0), axis=1)
     assert np.allclose(steps, steps[0], rtol=1e-3)
-    prop = made.text.split("\ntape driver 1\n")[1].split("\n")
-    assert float(prop[2][-20:]) == pytest.approx(steps[0] * Numbers().tape_tears, rel=1e-3)
+    tears = made.handles.tears["tape driver 1"]
+    assert (tears == Numbers().tape_tears).sum() == 1 and np.sort(tears)[1] > 1.2 * tears.min()
+    props = [text.split("\n") for text in made.text.split("/PROP/TYPE4/")[1:]]
+    said = {float(lines[4][-20:]) for lines in props if lines[1] == "tape driver 1"}
+    assert sorted(said) == pytest.approx(steps[0] * np.unique(tears), rel=1e-3)
 
 
 def test_the_ribs_hang_on_the_spine_and_weigh_what_the_chest_lacks(made):

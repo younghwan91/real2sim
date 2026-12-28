@@ -54,7 +54,7 @@ def test_riders_whose_nodes_go_with_the_car_stay_in_their_seats(all_of_it):
     rest = outcome.at_rest(parts, members, folded)
     riders = seen.structure(parts, rest, members, {})
     assert riders.check() == []
-    ride = outcome.outcome(parts, riders.nodes.astype(float), members, made, went, told, course, 0.1)
+    ride = outcome.outcome(parts, riders.nodes.astype(float), members, made, went, told, course)
     ride.engine = "mock@1"
     assert ride.check() == [] and ride.t[-1] == pytest.approx(0.004) and np.isinf(ride.gone).all()
     for t in (-0.002, 0.0, 0.002, 0.004):
