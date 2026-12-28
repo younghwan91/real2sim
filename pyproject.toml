@@ -16,6 +16,7 @@ r2s = "real2sim.cli:main"
 
 [dependency-groups]
 dev = ["httpx2", "pytest", "pytest-xdist", "ruff"]
+browser = ["playwright>=1.65,<1.66"] # for tests/dashboard/browser alone
 
 [build-system]
 requires = ["hatchling"]
