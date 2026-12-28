@@ -73,7 +73,7 @@ class Draft:
 
     def __init__(self, nodes, hang, faces, groups, group, element) -> None:
         self.nodes, self.hang = np.asarray(nodes, float), _Rows(sparse.csr_matrix(hang))
-        self.held = np.unique(hang.indices)  # the nodes that carry anything
+        self.firm = np.unique(hang.indices)  # nodes that pieces may be fixed to
         self.rest = hang @ self.nodes
         self.faces, self.groups = np.asarray(faces, np.int64), list(groups)
         self.group, self.element = np.asarray(group, np.int64), np.asarray(element, np.int64)

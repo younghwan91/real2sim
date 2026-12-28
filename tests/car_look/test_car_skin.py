@@ -109,18 +109,20 @@ def test_a_wheel_house_is_closed_behind_the_wheel(car, tmp_path):
     assert abs(x[:, 2].min() + 0.2 * np.sin(np.radians(20))) < 1e-5 and "liner" in out.groups
 
 
-def test_nothing_is_tied_to_a_wheel(car, tmp_path):
-    """The flange behind the door is taken for a tyre: it is nearer to the liner than the door, but it turns."""
-    names = {"sidepanel": "tirefrontleft", "sidepanelR": "tirefrontright"}
+@pytest.mark.parametrize(
+    "left, right", [("tirefrontleft", "tirefrontright"), ("exhaustcontainer", "bumperplasticrear")]
+)
+def test_nothing_is_tied_to_what_does_not_go_with_the_body(car, tmp_path, left, right):
+    """The flange behind the door is taken for a tyre, an exhaust, the cover of a bumper: it is nearer to the liner than the door is, but it swings."""
+    names = {"sidepanel": left, "sidepanelR": right}
     parts = [replace(p, name=names.get(p.name, p.name)) for p in car.parts]
     liner = {"kind": "liner", "axle": [0.0, 0.3], "radius": 0.2, "across": [-0.7, -0.88], "start": 20, "end": 160}
     out = made(replace(car, parts=parts), tmp_path, pieces=[liner])
-    turning = np.unique(
-        car.shells[np.isin(car.shell_part, [k for k, p in enumerate(parts) if p.name.startswith("tire")])]
+    swinging = np.unique(
+        car.shells[np.isin(car.shell_part, [k for k, p in enumerate(parts) if p.name in names.values()])]
     )
-    assert (
-        "tyre" in out.groups and not np.isin(out.on[(out.stiff >= 0)][out.shares[out.stiff >= 0] != 0], turning).any()
-    )
+    its = out.stiff >= 0
+    assert its.any() and not np.isin(out.on[its][out.shares[its] != 0], swinging).any()
 
 
 def test_a_cover_goes_smoothly_through_the_lines_that_it_is_given(car, tmp_path):
