@@ -21,9 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  page:
+  types:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +33,15 @@ jobs:
           cache-dependency-path: tests/dashboard/types/package-lock.json
       - run: npm ci --no-audit --no-fund --prefix tests/dashboard/types
       - run: npm run check --prefix tests/dashboard/types
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
@@ -47,3 +56,4 @@ jobs:
         with:
           name: pictures
           path: .cache/browser
+          include-hidden-files: true
