@@ -31,8 +31,8 @@ LABELS = [((-1.78, 0.40), (0.84, 0.21)), ((-1.70, 0.59), (0.53, 0.16))]
 class Drawing:
     """A structure on its way, in front of the hall."""
 
-    def __init__(self, structure: Structure, course: Course, impact: Impact, camera: Camera) -> None:
-        self.canvas, self.hall, self.course = Canvas(camera), hall(impact), course
+    def __init__(self, structure: Structure, course: Course, impact: Impact, camera: Camera, fine: int = 2) -> None:
+        self.canvas, self.hall, self.course = Canvas(camera, fine), hall(impact), course
         self.eye = camera.T()[:3, 3]
         shown = [row for row, part in enumerate(structure.parts) if part.outside]
         faces, part = structure.faces(shown)
@@ -55,14 +55,12 @@ class Drawing:
         x = self.course.nodes(t).astype(np.float64)
         paint, rest = self.paint[self.paint_gone > t], self.rest_gone > t
         self.canvas.clear()
-        self.canvas.fill(*self.hall)
-        for corners in (x[paint], x[self.rest[rest]]):
-            shadow = corners * [1, 1, 0] + [0, 0, 0.002]
-            self.canvas.fill(shadow, np.tile(0.35 * np.array(FLOOR), (len(shadow), 1)))
         self.canvas.fill(x[self.rest[rest]], lit(x[self.rest[rest]], self.colours[rest]))
         self.canvas.fill(x[paint], self._glossy(x, paint))
+        light = self.canvas.gloom()  # before floor and wall are there: they are no sheets of the car
+        self.canvas.fill(*self.hall)
         self.canvas.fill(*self.marks.at(x, t))
-        return self.canvas.picture()
+        return self.canvas.picture(light)
 
     def _glossy(self, x: np.ndarray, faces: np.ndarray) -> np.ndarray:
         """(F, 4, 3) the paint at every corner, with the lamps that it mirrors."""
