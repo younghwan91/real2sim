@@ -60,6 +60,7 @@ function Question({ its }) {
     <${Slider} label=${t("lab.how_many")} value=${count} low=${RUNS.least} high=${RUNS.most} step=${1} onInput=${(/** @type {number} */ to) => change({ count: to })} />
     ${its.price && html`<p class="lab-quiet">${t("lab.rented", { engine: its.engine.name })}</p>`}
     <${Start} say=${t("lab.start")} count=${count} off=${low >= high} onStart=${go} />
+    ${sessionStorage.getItem(`move api/scenes/${its.scene}`) && html`<p class="lab-quiet">${t("lab.as_in_video")}</p>`}
     ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
   `;
 }

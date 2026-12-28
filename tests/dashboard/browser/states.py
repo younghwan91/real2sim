@@ -77,10 +77,11 @@ def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     runs = [
         {"id": f"{k:016x}", "value": round(0.06 * 1.37**k, 3), "state": names[state]}
         | {"far": {"way": 0.004 * (k + 1), "rest": 0.007 * (k + 1)} if state == "d" else None}
-        | {"why": why if state == "f" else None}
+        | {"why": why if state == "f" else None, "off": 0.004 * (k + 1) if state == "d" else None}
+        | {"tells": [{"en": "Nothing falls over.", "ko": "아무것도 쓰러지지 않습니다."}] if state == "d" else None}
         for k, state in enumerate(states)
     ]
-    own = {"id": "f" * 16, "value": 0.18, "state": "waiting", "far": None, "why": None}
+    own = {"id": "f" * 16, "value": 0.18, "state": "waiting", "far": None, "why": None, "tells": None, "off": None}
     its = {
         "id": "e" * 16,
         "scene": "",
@@ -94,6 +95,7 @@ def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     its |= {
         "luck": None,
         "luck_to_come": False,
+        "strikes": next((run["id"] for run in reversed(runs) if run["state"] == "done"), None),
         "nearest": {"way": None, "rest": None},
         "state": "running",
         "left_s": 7,
@@ -134,6 +136,16 @@ def _as_a_table(page: Page) -> None:
     _try_it(page)
     page.locator(".acts [aria-haspopup=menu]").click()
     page.locator(".menu:popover-open button").last.click()
+
+
+def _back_to_before_a_change(page: Page) -> None:
+    rail = page.locator(".transport input[type=range]")
+    rail.press("End")
+    page.locator(".move-add button").first.click()
+    page.locator(".menu:popover-open button").first.click()
+    page.locator(".timeline-below.noted").wait_for()
+    rail.press("Home")
+    page.locator(".transport-own .button.quiet:not(:has(svg))").wait_for()  # to have the change from here on
 
 
 LAB, ANSWER = "/scene/{scene}/lab", "/scene/{scene}/lab?range=" + "e" * 16
@@ -196,6 +208,7 @@ STATES = [
         ".move-stage.ready",
         act=lambda page: page.locator(".things button").nth(2).click(),
     ),
+    State("move-later", "/scene/{scene}/move", ".move-stage.ready", act=_back_to_before_a_change),
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),
     State("lab-flat", LAB, ".lab-span", act=_try_the_weight),

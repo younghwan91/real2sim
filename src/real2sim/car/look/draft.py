@@ -73,7 +73,7 @@ class Draft:
 
     def __init__(self, nodes, hang, faces, groups, group, element) -> None:
         self.nodes, self.hang = np.asarray(nodes, float), _Rows(sparse.csr_matrix(hang))
-        self.held = np.unique(hang.indices)  # the nodes that carry anything
+        self.firm = np.unique(hang.indices)  # nodes that pieces may be fixed to
         self.rest = hang @ self.nodes
         self.faces, self.groups = np.asarray(faces, np.int64), list(groups)
         self.group, self.element = np.asarray(group, np.int64), np.asarray(element, np.int64)
@@ -81,6 +81,8 @@ class Draft:
         self.since, self.until = np.full(len(self.faces), -np.inf), np.full(len(self.faces), np.inf)
         self.uv = np.zeros((len(self.faces), 3, 2))
         self.stiff = np.full(len(self.rest), -1)
+        self.names: dict[str, int] = {}  # of stiff pieces that can come loose
+        self.hinges: dict[str, dict] = {}  # {"at": [x, y, z], "axis": [x, y, z]}, own frame
 
     @classmethod
     def of(cls, nodes: np.ndarray, fine: Fine, groups: list[str], group: np.ndarray, element: np.ndarray) -> Draft:
@@ -219,7 +221,8 @@ class Draft:
             rest=self.rest[vertex].astype(np.float32), faces=row.reshape(-1, 3).astype(np.int32),
             uv=uv[first].astype(np.float32), group=group.astype(np.int16),
             element=element.astype(np.int32), groups=[self.groups[k] for k in used], on=on, shares=shares, since=since.astype(np.float32),
-            until=until.astype(np.float32), stiff=self.stiff[vertex].astype(np.int16), source=source or {},
+            until=until.astype(np.float32), stiff=self.stiff[vertex].astype(np.int16),
+            source=(source or {}) | ({"pieces": self.names, "hinges": self.hinges} if self.names else {}),
         )  # fmt: skip
 
 

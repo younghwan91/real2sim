@@ -176,6 +176,21 @@
   fill: var(--stage-accent);
 }
 
+/* a ring: what lies in its middle has to be seen */
+.make-corner {
+  fill: transparent;
+  stroke: var(--stage-accent);
+  stroke-width: calc(1.5 * var(--bold));
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+
+.make-corner:focus-visible {
+  outline: none;
+  stroke: var(--stage-ink);
+  stroke-width: calc(3 * var(--bold));
+}
+
 .make-beside {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -236,6 +251,11 @@
 
 .make-open:focus {
   outline: none;
+}
+
+/* there is mostly nothing in it, and then it takes no place */
+.make-ways {
+  display: contents;
 }
 
 .make-open > .segmented {

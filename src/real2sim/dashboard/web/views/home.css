@@ -1,5 +1,14 @@
 /* Only names that begin with `home-`; values from css/tokens.css. */
 
+.home-title {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.home-title > p {
+  color: var(--ink-quiet);
+}
+
 .home-begin {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

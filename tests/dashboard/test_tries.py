@@ -136,6 +136,25 @@ def test_a_range_of_values_and_the_nearest_of_them(lab: TestClient) -> None:
     assert {row[0] for row in rows[1:6]} == {"0.08", "0.17", "0.251159", "0.37", "0.8"}
 
 
+def test_a_range_says_what_happens_in_it(lab: TestClient) -> None:
+    """Before it says which value is nearest to the film: somebody who takes gravity away wants to know what becomes of it. That nothing becomes of
+    it, however heavy the blocks are, is an answer as well."""
+
+    def ranged(name: str, low: float, high: float) -> dict[str, Any]:
+        vary = {"name": name, "low": low, "high": high, "count": 3}
+        made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
+        return until(lab, f"tries/sweep/{made['id']}", lambda sweep: sweep["state"] == "done" and sweep["luck"])
+
+    weak = ranged("/gravity", 1.0, 20.0)
+    light, _, strong = weak["tries"]
+    assert weak["strikes"] == light["id"] and light["off"] > 0.01
+    assert [one["en"] for one in light["tells"]] == ["Not everything comes to rest by the end."]
+    assert "earlier" in strong["tells"][0]["en"] and weak["own"]["tells"] == []
+    assert lab.get(f"/api/tries/{light['id']}").json()["tells"] == light["tells"]
+    heavy = ranged("/surfaces/block:mass_kg", 0.01, 0.05)
+    assert heavy["strikes"] is None and all(one["tells"] == [] for one in heavy["tries"])
+
+
 def test_the_scenes_own_value_within_a_range_counts_once(lab: TestClient) -> None:
     """Things in this scene do not bounce, so the first of these runs is the scene as it was."""
     vary = {"name": "/pairs/block__support:restitution", "low": 0.0, "high": 0.8, "count": 3}

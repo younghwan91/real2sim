@@ -20,11 +20,13 @@ export function TextField({ label, value, placeholder, most, suggest = [], onCha
   `;
 }
 
-/** A number to type, with its unit. What cannot be read brings the old number back; what lies outside becomes the nearest that is allowed. A `value`
- * of null is one that nobody has said yet: the field is empty, and that is not wrong.
+/** A number to type, with its unit. What cannot be read brings the old number back; what lies outside becomes the nearest that is allowed, and the
+ * limits stay beside the field until somebody types again. A `value` of null is one that nobody has said yet: the field is empty, and that is not
+ * wrong.
  * @param {{label: string, value: number | null, low: number, high: number, unit?: string, by?: number, onChange: (value: number) => void}} props */
 export function NumberField({ label, value, low, high, unit = "", by = 1, onChange }) {
   const [typed, setTyped] = useState(/** @type {string | null} */ (null));
+  const [cut, setCut] = useState(false); // it was given something else than what was typed
   const field = useRef(/** @type {any} */ (null));
   const shown = typed ?? (value === null ? "" : plain(value));
   const number = Number(shown.trim().replace(",", ".").replace("\u2212", "-") || NaN);
@@ -33,6 +35,7 @@ export function NumberField({ label, value, low, high, unit = "", by = 1, onChan
   /** @param {number} next */
   const give = (next) => {
     const allowed = Math.min(high, Math.max(low, next));
+    setCut(typed !== null && typed.trim() !== "" && allowed !== next);
     if (Number.isFinite(allowed) && allowed !== value) onChange(allowed);
     setTyped(null);
   };
@@ -51,9 +54,9 @@ export function NumberField({ label, value, low, high, unit = "", by = 1, onChan
     <span class="number">
       <input ref=${field} type="text" inputmode="decimal" autocomplete="off" size=${Math.max(2, shown.length)} value=${shown}
         aria-label=${`${label}${unit && `, ${unitAlone(unit)}`}`} aria-invalid=${wrong} aria-description=${limits} title=${limits}
-        onFocus=${() => field.current.select()} onInput=${() => setTyped(field.current.value)} onKeyDown=${key} onBlur=${() => typed !== null && give(number)} />
+        onFocus=${() => field.current.select()} onInput=${() => (setCut(false), setTyped(field.current.value))} onKeyDown=${key} onBlur=${() => typed !== null && give(number)} />
       ${unit && html`<span class="unit" aria-hidden="true">${unitAlone(unit)}</span>`}
-      ${wrong && html`<span class="number-limits" role="status">${limits}</span>`}
+      ${(wrong || cut) && html`<span class="number-limits" role="status">${limits}</span>`}
     </span>
   `;
 }

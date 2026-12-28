@@ -40,7 +40,8 @@ What was changed:
 
 
 def table(asked: Mapping[str, Any], swept: Mapping[str, Any], tries: Mapping[str, Mapping[str, Any]], its: Lab) -> str:
-    """One row for each value, in order, and rows for the video and the terms below. `tries`: as `find` gives them, by their names."""
+    """One row for each value, in order, and rows for the video and the terms below. `tries`: as `find` gives them, by their names. Times are those of
+    the clock on the page."""
     knob = asked["vary"]
     what = f"{knob['name'].rpartition(':')[2].strip('/')}{': ' + knob['of']['en'] if knob['of'] else ''}"
     once = {one["id"]: one for one in [*swept["tries"], swept["own"]]}  # its own value can be one of the range
@@ -48,6 +49,7 @@ def table(asked: Mapping[str, Any], swept: Mapping[str, Any], tries: Mapping[str
     facts = {fact["id"]: fact for one in rows for fact in tries[one["id"]]["facts"]}
     things = sorted({i for one in rows for i in _far(tries[one["id"]]).get("things", {})})
     head = [what, "state", *(f"{measure}_mm" for measure in MEASURES), *(_column(fact) for fact in facts.values())]
+    cell = lambda name, value: _cell(value - its.begins if value is not None and facts[name]["unit"] == "s" else value)
     out = io.StringIO()
     lines = csv.writer(out)
     lines.writerow([*head, *(f"rest_mm {i}" for i in things)])
@@ -55,9 +57,9 @@ def table(asked: Mapping[str, Any], swept: Mapping[str, Any], tries: Mapping[str
         its_facts, far = {fact["id"]: fact["value"] for fact in tries[one["id"]]["facts"]}, _far(tries[one["id"]])
         apart = [*(far.get(measure) for measure in MEASURES), *(far.get("things", {}).get(i) for i in things)]
         ways, ends = (list(map(_mm, x)) for x in (apart[: len(MEASURES)], apart[len(MEASURES) :]))
-        said = [_cell(its_facts.get(name)) for name in facts]
+        said = [cell(name, its_facts.get(name)) for name in facts]
         lines.writerow([f"{one['value']:.6g}", one["state"], *ways, *said, *ends])
-    lines.writerow(["video", "", *("" for _ in MEASURES), *(_cell(fact["real"]) for fact in facts.values())])
+    lines.writerow(["video", "", *("" for _ in MEASURES), *(cell(name, fact["real"]) for name, fact in facts.items())])
     lines.writerow([])
     lines.writerows([term] for term in terms(its))
     return out.getvalue()

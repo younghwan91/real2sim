@@ -6,12 +6,24 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from . import common
+
 Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
 STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
 CHECKS, CHANGES, WORKS, RULES = (_TABLE[name] for name in ("checks", "changes", "works", "rules"))
-QUESTIONS = ("video", "things", "what", "size", "on", "starter", "ground", "when")  # what somebody can be asked again
+QUESTIONS = (
+    "video",
+    "things",
+    "ruler",
+    "what",
+    "size",
+    "on",
+    "starter",
+    "ground",
+    "when",
+)  # what somebody can be asked again
 
 
 def step(module: str) -> Say:
@@ -62,9 +74,27 @@ def rule(code: str) -> Say:
     return _both(RULES[code]) if code in RULES else _both(TAKES[code], "rule_")
 
 
-def obstacle(code: str) -> dict[str, Any]:
-    """A condition of a chain that a scene breaks."""
-    return _trouble(TAKES[code]) | {"code": code}
+def obstacle(code: str, alone: bool = False) -> dict[str, Any]:
+    """A condition of a chain that a scene breaks. `alone`: the video is about the things that break it, so nobody can be told to do without them.
+    `final`: only another video helps."""
+    its = TAKES[code]
+    said = _trouble(its) | {"code": code, "final": its.get("final", False)}
+    return said | {"next": _both(its, "alone_")} if alone and "alone_en" in its else said
+
+
+def seems(obstacle: dict[str, Any], shape: str | None) -> Say:
+    """What stands in the way, before anybody has said what the thing is: only its look tells its shape."""
+    its = TAKES[obstacle["code"]]
+    if "seems_en" not in its or shape is None:
+        return obstacle["say"]
+    called = common.in_words(common.SHAPES, shape)
+    return {language: its[f"seems_{language}"].format(shape=called[language]) for language in ("en", "ko")}
+
+
+def instead(name: str) -> Say:
+    """What one can film for a chain, for somebody whose video cannot be made."""
+    said = works(name)
+    return {"en": f"What works today: {said['en']}", "ko": f"지금은 이런 영상만 됩니다. {said['ko']}"}
 
 
 def _trouble(its: dict[str, str]) -> dict[str, Any]:

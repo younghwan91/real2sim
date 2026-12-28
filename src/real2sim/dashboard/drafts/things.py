@@ -23,6 +23,8 @@ LIKE = (
     1.6,
     1.3,
 )  # by which factor `Look.high`, `slim` and `taper` may differ in one kind: a box shows one side or two
+RIM = 1.28  # `Look.taper` from which on something is a cup: blocks reach 1.2
+SQUAT = 0.45, 1.3  # between these `Look.slim` of a cup lies
 RASTER = 48
 TINT, DARK, BRIGHT = (
     0.35,
@@ -107,6 +109,12 @@ class Look:
     high: float  # px
     slim: float  # its area, of a square as high as it
     taper: float  # how wide its upper quarter is, of the lower one
+
+    @property
+    def kind(self) -> str:
+        """The shape that it probably has: a cup is wider at its rim, and a can looks like a box."""
+        low, high = SQUAT
+        return "cup" if self.shape == "box" and self.taper > RIM and low < self.slim < high else self.shape
 
     def like(self, other: Look) -> bool:
         pairs = zip(LIKE, (self.high, self.slim, self.taper), (other.high, other.slim, other.taper))

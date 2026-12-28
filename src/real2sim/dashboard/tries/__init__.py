@@ -21,9 +21,10 @@ from . import desk as line
 from .asked import plain
 from .knobs import knobs
 from .lab import NAME, Lab, lab, name_of, parts_of
-from .measures import MEASURES, farthest, nearest
+from .measures import MEASURES, SAME, farthest, nearest
+from .tells import tells
 from .turned import spread, told, value_of, varied
-from .words import impossible, named, out_of_range
+from .words import Say, impossible, named, out_of_range
 
 MANY = 2, 32  # so many values a range may have
 LONG_NAME = 80
@@ -46,7 +47,7 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     return {
         "scene": scene, "engine": {"name": ENGINES.get(its.engine_name, its.engine_name), "version": its.engine.partition("@")[2]},
         "price": None if its.here else _price(its), "at_once": line.HANDS, "pace": orders.pace(its),
-        "original": _short(its, as_it_was), "drift": _drift(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
+        "original": _short(its, as_it_was, {}), "drift": _drift(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
         "luck": _luck(its), "luck_to_come": orders.luck_to_come(its), "measured_from": "original" if its.ruler.real is None else "video",
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
@@ -105,14 +106,15 @@ def find(runs: Path, name: str) -> dict[str, Any]:
         "id": name, "scene": its.id, "changes": changes, "say": told(changes, its.case), "name": _names(its).get(name),
         "state": state, "seconds": done.get("seconds"), "why": orders.why(its, name),
         "facts": done.get("facts", []), "against": done.get("against"), "own_world": _has_own_things(changes),
+        "tells": _tells(its, done, changes),
     }  # fmt: skip
 
 
 def find_sweep(runs: Path, name: str) -> dict[str, Any]:
     its = _of(runs, name, sweeps=True)
     asked = read(its.folder / f"{name}.json")
-    tries = [_short(its, one["id"], one["value"]) for one in asked["tries"]]
-    own = _short(its, asked["own"]["id"], asked["own"]["value"])
+    tries = [_short(its, one["id"], asked["changes"], one["value"]) for one in asked["tries"]]
+    own = _short(its, asked["own"]["id"], asked["changes"], asked["own"]["value"])
     states, knob = {one["state"] for one in tries}, asked["vary"]
     luck, known = _luck(its), {one["id"]: one for one in [*tries, own] if one["far"]}.values()
     near = {}
@@ -129,7 +131,7 @@ def find_sweep(runs: Path, name: str) -> dict[str, Any]:
     return {
         "id": name, "scene": its.id, "name": _names(its).get(name), "vary": knob, "changes": asked["changes"],
         "say": told(asked["changes"], its.case), "tries": tries, "own": own, "nearest": near,
-        "luck": luck, "luck_to_come": orders.luck_to_come(its),
+        "luck": luck, "luck_to_come": orders.luck_to_come(its), "strikes": _strikes(tries, luck),
         "state": "running" if going else "stopped" if "stopped" in states else "done",
         "left_s": orders.left_s(its, [one["id"] for one in tries]),
     }  # fmt: skip
@@ -230,12 +232,32 @@ def _values(knob: Mapping[str, Any], vary: Mapping[str, Any], own: float) -> lis
     return spread(*ends, count, knob["factors"], own)
 
 
-def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
-    """What a point on the chart needs."""
+def _short(its: Lab, name: str, changes: Mapping[str, Any], value: float | None = None) -> dict[str, Any]:
+    """What a point on the chart needs. `off`: m on the way from the scene as it was, whatever the film says."""
     state = orders.state(its, name)  # before the results, as in `find`
-    far = _far(read(its.folder / name / "done.json", {}))
+    done = read(its.folder / name / "done.json", {})
+    far = _far(done)
     far = far and {measure: far[measure] for measure in MEASURES}
-    return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)}
+    off = ((done.get("against") or {}).get("original") or {}).get("way")
+    said = {"tells": _tells(its, done, changes), "off": off}
+    return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)} | said
+
+
+def _strikes(tries: list[dict[str, Any]], luck: Mapping[str, float] | None) -> str | None:
+    """The try in which most happens otherwise than in the scene as it was; None: nobody would see a difference in any of them."""
+    done = [one for one in tries if one["state"] == "done"]
+    most = max(done, key=lambda one: (len(one["tells"]), one["off"] or 0), default=None)
+    seen = max(SAME, (luck or {}).get("way") or 0)
+    return most["id"] if most and (most["tells"] or (most["off"] or 0) > seen) else None
+
+
+def _tells(its: Lab, done: Mapping[str, Any], changes: Mapping[str, Any]) -> list[Say] | None:
+    """What happens otherwise than in the scene as it was; None: nobody knows yet."""
+    if done.get("state") != "done":
+        return None
+    gone = {i for i, one in changes.get("things", {}).items() if one.get("gone")}
+    free = {i for i, role in its.case.scene.roles.items() if role == "dynamic"} - gone
+    return tells(done["facts"], its.case.names, len(free) + len(changes.get("added", ())))
 
 
 def _farthest_off(its: Lab, name: str, measure: str) -> dict[str, Any] | None:

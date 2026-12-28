@@ -1,6 +1,6 @@
 """A new video: what is checked at once, what was found in it, what somebody has answered, and the recipe that comes out.
 
-    runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it last
+    runs/drafts/<id>/about.json    the video's name, the how manieth of this name it is, when it came, and the job that was started with it last
                      video.*       as it was given; clip-*.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
                      found.json    what `look` has found, with frame-*.jpg and a picture of every thing
                      said.json     what somebody has answered
@@ -27,8 +27,8 @@ from starlette.requests import Request
 from ...contract import Refused, media
 from ...core import runs
 from .. import Trouble, guard, notes
-from . import answers, common, draft, film, looking, progress, recipes, says, takes
-from .look import cut_out
+from . import answers, common, draft, film, given, looking, progress, recipes, says, takes
+from .look import cut_out, on_its_edges
 
 MOST_BYTES = 2_000_000_000
 LONGEST_NAME = 40
@@ -90,7 +90,9 @@ def _ending(name: str) -> str:
 
 def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
     now = datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
-    notes.write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
+    others = (notes.read(other / "about.json", {}) for other in _folder("").glob("*"))
+    number = 1 + max((its.get("number", 1) for its in others if its and its["name"] == name), default=0)
+    notes.write(folder / "about.json", {"video": video, "name": name, "number": number, "made": now, "job": None})
     return read(folder.name)
 
 
@@ -147,12 +149,19 @@ def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 "picture": its["film"]["first"]
             }
             refused = its["refused"]
+            stuck = next((one for one in its["obstacles"] if one["final"]), None)
             if its["job"]:
                 if _made(runs() / its["job"]) is not False:
                     continue
                 card["ended"] = progress.told(runs() / its["job"], alive=False)["state"]
-            if refused and not refused["may_go_on"] and refused["code"] not in draft.ASKS_FOR_A_PART:
-                useless.append(card | {"why": refused["say"]})
+            if (
+                refused
+                and (refused.get("final") or not refused["may_go_on"])
+                and refused["code"] not in draft.ASKS_FOR_A_PART
+            ):
+                stuck = refused
+            if stuck:
+                useless.append(card | {"why": stuck["say"]})
             else:
                 begun.append(card | ({"state": "open"} if refused else {}))
     return tuple(sorted(cards, key=lambda card: card["made"], reverse=True) for cards in (begun, useless))
@@ -173,7 +182,7 @@ def offers() -> dict[str, Any]:
         "works": takes.works(),
         "takes": takes.rules(),
         "several": takes.chains()[-1].several,
-        "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
+        "offers": choices | {"names": common.NAMES},
     }
 
 
@@ -201,10 +210,10 @@ def _write_strip(path: Path, video: Path) -> None:
 
 
 def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """One or more answers, see `answers`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
+    """One or more answers, see `given`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
     with _alone(draft_id) as folder:
         found, before = looking.found(folder), notes.read(folder / "said.json", {})
-        said = answers.taken(found, before, body)
+        said = given.taken(found, before, body)
         if said.get("part") != before.get("part"):
             only = {"part": said["part"]} if "part" in said else {}
             looking.again(folder, lambda: notes.write(folder / "said.json", only))
@@ -212,6 +221,8 @@ def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
         if listed := said.get("things", {}).get("list"):
             cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
             said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
+        if len(said.get("ruler", {}).get("px", ())) == 4:
+            said["ruler"] = on_its_edges(folder, found, said["ruler"], before.get("ruler"))
         notes.write(folder / "said.json", said)
         return read(draft_id)
 
@@ -246,11 +257,15 @@ def began(draft_id: str, job_id: str) -> None:
 
 
 def title(run_id: str) -> dict[str, str] | None:
-    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads three small files and no more."""
+    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads a few small files and no more."""
     draft_id = run_id.rpartition("-")[0]
     if not ID.fullmatch(draft_id) or not (folder := _folder(draft_id)).is_dir():
         return None
-    return _answers(folder).title() or draft.named(notes.read(folder / "about.json"))
+    name = draft.named(notes.read(folder / "about.json"), _answers(folder).title())
+    before = [run for run in _runs_of(draft_id) if run.name < run_id]
+    if number := sum(notes.read(run / "run.json", {}).get("status") == "done" for run in before):
+        return {"en": f"{name['en']}, scene {number + 1}", "ko": f"{name['ko']}, 장면 {number + 1}"}
+    return name
 
 
 def _answers(folder: Path) -> answers.Answers:
