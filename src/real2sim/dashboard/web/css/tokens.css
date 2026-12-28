@@ -32,6 +32,7 @@
   --stage-ink: #ffffff;
   --stage-ink-quiet: #c3c7ce;
   --stage-accent: #82a9ff;
+  --stage-rim: #ffffff4d;
   --veil: #0c0d0fbf; /* behind words on a film: they read at 4.5 : 1 whatever it shows */
   --knob: #ffffff;
   --shade: light-dark(#0c0d0f2b, #0000008c);

@@ -28,3 +28,8 @@ def recipe(draft_id: str) -> Path:
 
 def began(draft_id: str, job_id: str) -> None:
     raise not_there_yet()
+
+
+def title(run_id: str) -> dict[str, str] | None:
+    """What the person called the video from which this run was made; None: it comes from no draft."""
+    return None

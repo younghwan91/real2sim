@@ -1,0 +1,108 @@
+"""The dashboard in a real browser. `uv sync --all-extras --group browser` brings Playwright, `uv run playwright install chromium` its browser;
+without them these tests are left out.
+
+    uv run pytest -q tests/dashboard/browser                 # everything, parts of a minute
+    uv run pytest -q tests/dashboard/browser -k compare      # one view
+    DASHBOARD=http://127.0.0.1:8800 uv run pytest ...        # what is running there, with its real scenes
+
+The pictures of every view lie in .cache/browser afterwards.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import threading
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import made_up_run
+import pytest
+
+from real2sim.synth.truth import Truth
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page
+
+if importlib.util.find_spec("playwright") is None:
+    collect_ignore_glob = ["test_*.py"]
+
+
+@pytest.fixture(scope="session")
+def address(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """Where a dashboard answers: a server of our own with one made-up scene, or the one that `$DASHBOARD` names."""
+    if given := os.environ.get("DASHBOARD"):
+        yield given.rstrip("/")
+        return
+    import uvicorn
+
+    from real2sim.dashboard import app, libraries
+
+    libraries.fetch()
+    there = libraries.folder()
+    root = tmp_path_factory.mktemp("dashboard")
+    (root / "cache" / "dashboard").mkdir(parents=True)
+    (root / "cache" / "dashboard" / "lib").symlink_to(there)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("R2S_RUNS", str(made_up_run.make(root, truth_domino).parent))
+        patch.setenv("R2S_CACHE", str(root / "cache"))
+        server = uvicorn.Server(uvicorn.Config(app.build(), host="127.0.0.1", port=0, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        while not server.started:
+            thread.join(0.02)
+            assert thread.is_alive(), "the server did not start"
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        server.should_exit = True
+        thread.join(5)
+
+
+@pytest.fixture(scope="session")
+def scene(address: str) -> str:
+    """The id of the scene to look at: a filmed one before a drawn one."""
+    with urllib.request.urlopen(f"{address}/api/scenes") as answer:
+        cards = [card for card in json.load(answer) if card["state"] == "ready"]
+    return min(cards, key=lambda card: (not card.get("known", True), card.get("drawn", False)))["id"]
+
+
+@pytest.fixture(scope="session")
+def chromium() -> Iterator[Browser]:
+    from playwright.sync_api import Error, sync_playwright
+
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        except Error as error:
+            pytest.skip(str(error).partition("\n")[0])
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(chromium: Browser, address: str) -> Iterator[Page]:
+    """An English page of 1440 x 900 on the running dashboard: `page.goto("/")`. Whatever it reports as an error fails the test."""
+    import look
+
+    with look.opened(chromium, address, "en", 1440) as (page, errors):
+        yield page
+    assert not errors, "\n".join(errors)
+
+
+@pytest.fixture
+def phone(chromium: Browser, address: str) -> Iterator[Page]:
+    """The same on a phone of 390 x 844 that is touched."""
+    import look
+
+    with look.opened(chromium, address, "en", 390) as (page, errors):
+        yield page
+    assert not errors, "\n".join(errors)
+
+
+@pytest.fixture(scope="session")
+def pictures() -> Path:
+    folder = Path(__file__).parents[3] / ".cache" / "browser"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder

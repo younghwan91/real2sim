@@ -7,6 +7,12 @@
   margin-block: var(--s-5);
 }
 
+/* where the first scene would be */
+.home-word {
+  display: grid;
+  align-content: center;
+}
+
 .home-card {
   display: grid;
   gap: var(--s-2);
