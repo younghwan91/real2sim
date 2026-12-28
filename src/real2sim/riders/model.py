@@ -34,7 +34,9 @@ class Handles:
         default_factory=dict
     )  # "belt driver", "bag passenger", ... -> nodes in the order of its corners
     pieces: dict[str, int] = field(default_factory=dict)  # of the cabin -> main node
-    volumes: dict[str, int] = field(default_factory=dict)
+    volumes: dict[str, int] = field(default_factory=dict)  # rider -> bag
+    reels: dict[str, int] = field(default_factory=dict)  # rider -> the spring that pulls at the shoulder belt
+    numbers: dict[int, int] = field(default_factory=dict)  # main node -> rigid body
 
 
 @dataclass
@@ -238,7 +240,7 @@ class Model:
             *_pull_only(d, n.webbing / 1.0, most, 60.0, n.slack * np.linalg.norm(np.diff(line, axis=0), axis=1).sum()),
         )
         far = d.nodes(line[0])
-        d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))
+        [self.handles.reels[who.name]] = d.elements[d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))]
         self._reel(who, far, line, ring[0])
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
         self._touch(
@@ -296,7 +298,7 @@ class Model:
         law, prop = fabric(d, n)
         part = d.part(f"bag {who}", prop, law, ids[faces])
         d.reference(part, ids, true)
-        closed, group = d.surface(f"bag {who}", [part]), d.node_group(f"bag {who}", ids)
+        closed = d.surface(f"bag {who}", [part])
         self.hold(piece, ids[mouth])
         self.moving.append(ids)
         ms, flow, kelvin = np.array(FLOW).T
@@ -317,8 +319,8 @@ class Model:
             whole(1, 0), whole(0, 1) + reals(vent, 0), reals(0, 1e30, 0, 0) + BLANK + whole(0), none, none,
         )  # fmt: skip
         self.handles.cloth[f"bag {who}"] = ids
-        self._touch(f"bag {who} on itself", group, closed, 0.0008, 0.15, None)
-        self.bags = getattr(self, "bags", {}) | {who: group}
+        self._cloth(f"bag {who} on itself", closed, closed, 0.0008, 0.15, 1e5)
+        self.bags = getattr(self, "bags", {}) | {who: closed}
 
     def straps(self, who: str, between: np.ndarray, length: float) -> None:
         """Inside a bag, from its foot to a ring on its front: each corner pulls once it is farther than the strap is long."""
@@ -334,14 +336,12 @@ class Model:
     def meet(self, who: Rider, bag: str) -> None:
         """A bag and the dummy behind it."""
         parts, _ = self.skins[who.name]
-        self._touch(
-            f"{who.name} in the bag",
-            self.bags[bag],
-            self.deck.surface(f"{who.name} all", parts.values()),
-            0.003,
-            self.n.bag_rub,
-            3e4,
-        )
+        whole_one = self.deck.surface(f"{who.name} all", [part for name, part in parts.items() if name != "ribs"])
+        self._cloth(f"{who.name} in the bag", self.bags[bag], whole_one, 0.003, self.n.bag_rub, 3e4)
+
+    def round_the_bag(self, bag: str, pieces: list[str]) -> None:
+        for surface in self._surfaces(pieces):
+            self._cloth(f"bag {bag} in the cabin", self.bags[bag], surface, 0.002, self.n.bag_rub, 2e4)
 
     def against(
         self,
@@ -355,9 +355,20 @@ class Model:
         loaded: bool = False,
     ) -> None:
         """Nodes against pieces of the cabin. `loaded`: what is closer than the gap at the start already pushes; otherwise it counts from there."""
-        parts = [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
-        for surface in parts:
+        for surface in self._surfaces(pieces):
             self._touch(title, self.deck.node_group(title, nodes), surface, gap, rub, n_m, loss, loaded)
+
+    def _surfaces(self, pieces: list[str]) -> list[int]:
+        return [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
+
+    def _cloth(self, title: str, cloth: int, other: int, gap: float, rub: float, n_m: float) -> None:
+        """Cloth against a surface or itself: a spring of `n_m` newtons per metre and corner that stays as it is. Layers of a full bag are pressed
+        flat on each other; a law that rises without end as the gap closes throws them apart."""
+        self.deck.add(
+            "/INTER/TYPE23", title, whole(cloth, other, 1) + BLANK + whole(0) + BLANK + whole(0, 0),
+            reals(1, 0, 1), reals(0, 1e30), reals(n_m, rub, gap, 0, 1e30), " " * 30 + whole(6) + reals(1.0) + SPARE + reals(0),
+            whole(0, 0) + reals(0), BLANK, BLANK, BLANK,
+        )  # fmt: skip
 
     def _touch(
         self,
@@ -366,15 +377,15 @@ class Model:
         surface: int,
         gap: float,
         rub: float,
-        n_m: float | None,
+        n_m: float,
         loss: float = 0.05,
         loaded: bool = False,
     ) -> None:
-        """A penalty: `n_m` newtons per metre and node, rising as the gap closes, or by the stiffness of both when it is None."""
+        """A penalty: `n_m` newtons per metre and node, rising as the gap closes."""
         self.deck.add(
-            "/INTER/TYPE7", title, whole(group, surface, 1 if n_m else 4, 0, 0 if n_m else 1) + BLANK + whole(0, 0, 0, 0),
+            "/INTER/TYPE7", title, whole(group, surface, 1, 0, 0) + BLANK + whole(0, 0, 0, 0),
             reals(1, 1.2 * gap, 0) + SPARE + whole(0, 0), reals(1e2, 0, 0.4, 0) + whole(0, 0),
-            reals(n_m or 0.5, rub, gap, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
+            reals(n_m, rub, gap, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
             whole(0, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
         )  # fmt: skip
 
@@ -387,13 +398,11 @@ class Model:
             np.concatenate([np.r_[np.concatenate(v), self.handles.pieces[k]] for k, v in self.kept.items()])
         )
         d.gravity(d.node_group("free", np.setdiff1d(everything, held)))
+        self.handles.numbers = number = d.bodies
         d.history("MONV", "bags", "DEF", self.handles.volumes.values())
-        d.history(
-            "RBODY",
-            "bodies",
-            "DEF",
-            [*self.handles.pieces.values(), *(m for b in self.handles.bodies.values() for m in b.values())],
-        )
+        d.history("RBODY", "cabin", "F", [number[main] for main in self.handles.pieces.values()])
+        d.history("RBODY", "bodies", "V", [number[m] for its in self.handles.bodies.values() for m in its.values()])
+        d.history("SPRING", "reels", "DEF", self.handles.reels.values())
         return d.write()
 
 

@@ -30,6 +30,8 @@ class Deck:
         self.text = ["#RADIOSS STARTER", "/BEGIN", name, whole(2026, 0), units, units]
         self.places: list[np.ndarray] = []
         self.names: dict[int, str] = {}
+        self.elements: dict[int, range] = {}  # part -> the numbers of its elements
+        self.bodies: dict[int, int] = {}  # main node -> its rigid body
         self._count = itertools.count(1)
         self._nodes = self._elements = 0
 
@@ -57,9 +59,9 @@ class Deck:
         """Triangles, quadrilaterals or springs by how many corners a row has."""
         number = self.add("/PART", title, whole(prop, material))
         kind = {2: "SPRING", 3: "SH3N", 4: "SHELL"}[corners.shape[1]]
-        first = self._elements + 1
+        its = self.elements[number] = range(self._elements + 1, self._elements + 1 + len(corners))
         self._elements += len(corners)
-        self.text += [f"/{kind}/{number}", *(whole(first + k, *row) for k, row in enumerate(corners))]
+        self.text += [f"/{kind}/{number}", *(whole(k, *row) for k, row in zip(its, corners))]
         return number
 
     def node_group(self, title: str, nodes: Iterable[int]) -> int:
@@ -82,7 +84,7 @@ class Deck:
         """The number of its main node, which lies in the centre of mass. The mass and inertia (3, 3) are all that it has."""
         [main], J = self.nodes(centre), np.asarray(inertia, float)
         group = self.node_group(title, nodes)
-        self.add(
+        self.bodies[int(main)] = self.add(
             "/RBODY", title,
             whole(main, 0, 0, 0) + reals(kg) + whole(group, 0, 3, 0),
             reals(J[0, 0], J[1, 1], J[2, 2]), reals(J[0, 1], J[1, 2], J[0, 2]), whole(0, 0, 0),
@@ -104,7 +106,8 @@ class Deck:
         return self.add("/SENSOR/TIME", title, reals(at), reals(1e30))
 
     def history(self, kind: str, title: str, values: str, things: Iterable[int]) -> None:
-        self.add(f"/TH/{kind}", title, f"{values:<10}", *_tens(things))
+        lines = [whole(thing) for thing in things] if kind == "SPRING" else _tens(things)
+        self.add(f"/TH/{kind}", title, f"{values:<10}", *lines)
 
     def wall(self, title: str, at: Sequence[float], normal: Sequence[float], curve: int, group: int) -> None:
         """An endless one that keeps these nodes, and no others, on the side to which `normal` points. It goes along x, y or z as the curve says, in m."""

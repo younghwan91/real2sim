@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..contract import Structure
+from ..contract import Structure, geom
 from ..contract.crash import Part
 from . import belt
 from .bag import Sewn
@@ -231,8 +231,7 @@ def placed(
     """(V, 3) of a part. `start` and `now`: the bodies of its rider, in the car's frame as seated and where they are; `cloth`: corners of belts and
     bags now; `cabin`: (4, 4) from the car's own frame to where each piece has gone."""
     if isinstance(part, Fixed):
-        T = cabin[part.piece]
-        return part.x @ T[:3, :3].T + T[:3, 3]
+        return geom.transform(cabin[part.piece], part.x)
     if isinstance(part, Sheet):
         x = np.einsum("vk,vkc->vc", part.share, cloth[part.cloth][part.nodes])
         if not part.off:

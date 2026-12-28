@@ -1,6 +1,6 @@
 """The riders in the made-up cabin, from end to end: folds both bags, composes the deck, lets the engine go and keeps where everything went.
 
-python run.py CAR_ZIP WORK OUT END_S     (CAR_ZIP may be a folder with structure, impact and a course; END_S 0: only the deck)
+python run.py CAR_ZIP WORK OUT END_S THREADS     (CAR_ZIP may be a folder with structure, impact and a course; THREADS 0: only the deck)
 """
 
 import os
@@ -16,7 +16,7 @@ from real2sim.contract import Course, Impact, Quantity, Structure
 from real2sim.contract.crash import Obstacle
 from real2sim.riders import press
 from real2sim.riders.compose import compose
-from real2sim.riders.crew import crew
+from real2sim.riders.crew import crew, steering_wheel
 from real2sim.riders.numbers import Numbers
 
 IMAGE = "ghcr.io/opencourant/opencourant@sha256:31f53aab37da92e77831e6d276280cac34dfa9b415d3e3f7d495c3b07b2b8093"
@@ -101,7 +101,11 @@ def main() -> None:
         "s",
         flush=True,
     )
-    if not end:
+    text, made.text = made.text, ""  # it is long, and the engine has it
+    kept = {"members": members, "wheel": steering_wheel(car), "made": made, "impact": impact}
+    (out / "made.pkl").write_bytes(pickle.dumps(kept))
+    if not threads:
+        (out / "run_0000.rad").write_text(text)
         return
     orders = [
         "/RUN/run/1",
@@ -116,7 +120,7 @@ def main() -> None:
         "/PRINT/-1000",
         "/PARITH/OFF",
     ]
-    engine(work / "main", made.text, "\n".join(orders) + "\n", threads)
+    engine(work / "main", text, "\n".join(orders) + "\n", threads)
     pictures = [read_picture(p) for p in sorted((work / "main").glob("runA[0-9][0-9][0-9]"))]
     last = max(int(v.max()) for v in [*made.handles.cloth.values(), np.array(list(made.handles.pieces.values()))])
     last = max(last, *(int(v.max()) for r in made.handles.axes.values() for v in r.values()))
@@ -125,12 +129,12 @@ def main() -> None:
         t=[p.time for p in pictures],
         x=np.stack([corners(p, last) for p in pictures]).astype(np.float32),
     )
-    kept = {"members": members, "handles": made.handles, "fire": made.fire, "off": made.off, "turn": made.turn}
-    (out / "made.pkl").write_bytes(pickle.dumps(kept))
     for name in ("runT01", "starter.log", "engine.log", "run_0000.out", "run_0001.out"):
         if (work / "main" / name).exists():
             (out / name).write_bytes((work / "main" / name).read_bytes())
     print("done", round(time.monotonic() - began), "s,", len(pictures), "pictures")
+    if pictures[-1].time < end - 0.0015:
+        sys.exit(f"the engine stopped at {1e3 * pictures[-1].time:.1f} of {1e3 * end:.0f} ms")
 
 
 if __name__ == "__main__":
