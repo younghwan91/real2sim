@@ -129,7 +129,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": title(folder, card["recipe"])}
+    return card and card | {"title": _title(folder, card["recipe"])}
 
 
 def _folders(runs: Path) -> set[Path]:
