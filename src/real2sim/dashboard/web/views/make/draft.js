@@ -38,6 +38,11 @@ export function DraftView({ id }) {
   const [told, setTold] = useState(/** @type {Draft | null} */ (null));
   const [wrong, setWrong] = useState(/** @type {Trouble | null} */ (null));
   const its = /** @type {Draft | null} */ (told ?? value);
+  // The example knows its answers and costs nothing, so it runs to its end by itself; not for somebody who comes back to one of its questions.
+  const runs = Boolean(its?.example && its.state === "ready" && !its.job && !wrong && !query.value.get("ask"));
+  useEffect(() => {
+    if (runs) send("jobs", { draft: id, at_most_usd: 0 }).then((run) => go(`/job/${run.id}`, { replace: true }), setWrong);
+  }, [runs]);
   const at = its && its.questions.length > 0 ? asked(its, query.value.get("ask")) : VIDEO;
   const to = (/** @type {string} */ step) => `/new/${id}?ask=${step}`;
   useSteps({
@@ -64,7 +69,7 @@ export function DraftView({ id }) {
   if (trouble && its?.state !== "open" && its?.state !== "ready") return html`<${Lost} trouble=${trouble} again=${ask} />`; // what is still looked at would seem to be so for ever
   if (!its) return html`<${Waiting} what=${t("common.loading")} />`;
   const shape = its.film.size ? `--film: ${its.film.size[0] / its.film.size[1]}` : `--film: ${16 / 9}`;
-  return html`<div class="scene" style=${shape}>${its.questions.length === 0 ? html`<${Arriving} its=${its} tell=${tell} />` : html`<${Asking} its=${its} at=${at} tell=${tell} wrong=${wrong} />`}</div>`;
+  return html`<div class="scene" style=${shape}>${its.questions.length === 0 || runs ? html`<${Arriving} its=${its} tell=${tell} />` : html`<${Asking} its=${its} at=${at} tell=${tell} wrong=${wrong} />`}</div>`;
 }
 
 /** The question that the address names, by its kind or in full; else the first open one, else the end. @param {Draft} its @param {string | null} wanted */
@@ -79,7 +84,11 @@ function Arriving({ its, tell }) {
   const { film, refused } = its;
   return html`
     <div class="stage make-stage">
-      ${film.first && film.size ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />` : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "common.looking")} />`}
+      ${refused && film.film
+        ? html`<${Played} its=${its} />`
+        : film.first && film.size
+          ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />`
+          : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "common.looking")} />`}
     </div>
     <aside class="scene-beside make-beside">
       <${FilmChecks} its=${its} tell=${tell} />
@@ -97,6 +106,9 @@ function Arriving({ its, tell }) {
     </aside>
   `;
 }
+
+/** The video itself, to see what was said about it. @param {{its: Draft}} props */
+const Played = ({ its }) => html`<video class="make-played" src=${its.film.film} poster=${its.film.first} controls muted loop playsinline preload="metadata" aria-label=${t("common.video")}></video>`;
 
 /** One question at a time, the video beside it. @param {{its: Draft, at: string, tell: Tell, wrong: Trouble | null}} props */
 function Asking({ its, at, tell, wrong }) {
@@ -122,7 +134,7 @@ function Asking({ its, at, tell, wrong }) {
 
   const Open = question && kindOf(question).View;
   return html`
-    <div class="stage make-stage">${stageFor(its, question, mode, setMode)}</div>
+    <div class="stage make-stage">${at === VIDEO && its.film.film ? html`<${Played} its=${its} />` : stageFor(its, question, mode, setMode)}</div>
     <aside class="scene-beside make-beside" ref=${list}>
       ${at === VIDEO ? html`<${FilmChecks} its=${its} tell=${tell} onDone=${() => goTo(its.open ?? MAKE)} />` : html`<${Answered} said=${its.checks[0].more} title=${t("common.video")} icon="down" onOpen=${() => goTo(VIDEO)} />`}
       <ol class="make-questions">
@@ -139,7 +151,7 @@ function Asking({ its, at, tell, wrong }) {
           </li>
         `)}
       </ol>
-      ${at === MAKE && html`<${MakeIt} its=${its} goTo=${goTo} />`}
+      ${at === MAKE && html`<${MakeIt} its=${its} goTo=${goTo} wrong=${wrong} />`}
     </aside>
   `;
 }
@@ -167,12 +179,13 @@ function OfWhat({ its, question }) {
   return thing && html`<img src=${thing.picture} alt="" />`;
 }
 
-/** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void}} props */
-function MakeIt({ its, goTo }) {
+/** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void, wrong: Trouble | null}} props */
+function MakeIt({ its, goTo, wrong }) {
   const account = useAccount();
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   const [busy, setBusy] = useState(false);
   const { price, obstacles } = its;
+  const refused = trouble ?? wrong;
   const missing = its.questions.filter((one) => !one.answered);
   const poor = price.usd > 0 && !obstacles.length && account === false; // nobody opens an account for a scene that cannot be made
   const start = () => {
@@ -200,7 +213,7 @@ function MakeIt({ its, goTo }) {
       ${poor && html`<${NoAccount} />`}
       <${Spend} say=${t("make.start")} usd=${price.usd} most=${price.at_most_usd} minutes=${price.minutes} busy=${busy} off=${its.state !== "ready" || poor} onStart=${start} />
       ${price.usd > 0 && html`<p><small>${t(price.kept ? "make.goes_on" : "make.stops_early")}</small></p>`}
-      ${trouble && html`<${Note} kind="bad">${say(trouble.say)}<//>`}
+      ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
     </section>
   `;
 }

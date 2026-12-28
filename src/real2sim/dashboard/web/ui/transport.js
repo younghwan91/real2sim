@@ -1,5 +1,5 @@
 import { html } from "htm/preact";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { t } from "../state.js";
 import { Button } from "./button.js";
 import { Segmented } from "./choice.js";
@@ -10,12 +10,13 @@ import { exactly, Timeline } from "./timeline.js";
  * @typedef {{at: import("@preact/signals").Signal<number>, playing: import("@preact/signals").Signal<boolean>, speed: import("@preact/signals").Signal<number>,
  *   slower: number, seconds: number, fps: number, play: () => void, pause: () => void, seek: (t: number) => void}} Player */
 
+const ROOM_PX = 8; // between the row with Play and a sheet
 const TAKES_SPACE = "button, summary, textarea, dialog, input:not([type=range])";
 const SPEEDS = /** @type {[number, string][]} */ ([[1, "1\u00d7"], [0.5, "\u00bd\u00d7"], [0.25, "\u00bc\u00d7"]]);
 
-/** Play, picture by picture, the line of time and how fast: the same below every stage. What only one view needs goes in as children.
- * @param {{player: Player, moments?: import("../api.js").Moment[], note?: string, children?: any}} props */
-export function Transport({ player, moments, note, children }) {
+/** Play, picture by picture, the line of time and how fast: the same below every stage. What only one view needs goes in as children, and its `undo`
+ * apart from them. @param {{player: Player, moments?: import("../api.js").Moment[], note?: string, undo?: any, children?: any}} props */
+export function Transport({ player, moments, note, undo, children }) {
   const { at, playing, speed, slower, seconds, fps, play, pause, seek } = player;
   const speeds = SPEEDS.map(([value, say]) => ({ value, say: slower > 1 ? t("ui.slower", { n: Math.round(slower / value) }) : say }));
   /** @param {number} pictures */
@@ -35,10 +36,24 @@ export function Transport({ player, moments, note, children }) {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [player]);
+  const row = useRef(/** @type {any} */ (null));
+  useLayoutEffect(() => {
+    /** How far down the page the row with Play ends: a sheet leaves it in sight. */
+    const measure = () => {
+      const { bottom } = row.current.querySelector(".play").getBoundingClientRect();
+      document.documentElement.style.setProperty("--controls", `${Math.ceil(bottom + scrollY + ROOM_PX)}px`);
+    };
+    const watch = new ResizeObserver(measure);
+    watch.observe(row.current);
+    return () => {
+      watch.disconnect();
+      document.documentElement.style.removeProperty("--controls");
+    };
+  }, []);
   /** On a phone there is room for one button: it goes from one speed to the next. */
   const next = () => (speed.value = SPEEDS[(SPEEDS.findIndex(([value]) => value === speed.peek()) + 1) % SPEEDS.length][0]);
   return html`
-    <div class=${`transport${slower > 1 ? " slowed" : ""}`}>
+    <div ref=${row} class=${`transport${slower > 1 ? " slowed" : ""}`}>
       <${Button} kind="play" icon=${playing.value ? "pause" : "play"} label=${t(playing.value ? "ui.pause" : "ui.play")} onPress=${playing.value ? pause : play} />
       <${Timeline} at=${at} seconds=${seconds} fps=${fps} moments=${moments} note=${note} onSeek=${seek} onHold=${hold} />
       <${Clock} at=${at} seconds=${seconds} fps=${fps} />
@@ -49,6 +64,7 @@ export function Transport({ player, moments, note, children }) {
           <${Button} kind="quiet" icon="back" label=${t("ui.step_back")} onPress=${() => step(-1)} />
           <${Button} kind="quiet" icon="next" label=${t("ui.step_on")} onPress=${() => step(1)} />
         </div>
+        ${undo && html`<div class="transport-undo">${undo}</div>`}
         ${children && html`<div class="transport-own">${children}</div>`}
       </div>
     </div>

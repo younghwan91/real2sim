@@ -6,7 +6,7 @@ import { Engine } from "./engine.js";
 /** @type {Engine} */
 let engine;
 
-const CALLS = /** @type {const} */ (["advance", "begin", "change", "hold", "release", "play", "pause", "seek", "remember", "undo", "start", "course"]);
+const CALLS = /** @type {const} */ (["advance", "begin", "change", "hold", "release", "play", "pause", "seek", "remember", "undo", "keep", "resume", "start", "course"]);
 
 /** @param {string} library address of mujoco.js: import maps do not reach into workers @param {any} world @param {any} ways */
 async function open(library, world, ways) {

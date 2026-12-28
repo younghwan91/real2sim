@@ -5,14 +5,11 @@ import { useRef } from "preact/hooks";
 import { say, t, useAnswer } from "../../state.js";
 import { amount, Icon } from "../../ui/parts.js";
 import { exactly } from "../../ui/timeline.js";
-import { apart } from "./chart.js";
 import { filmed } from "./film.js";
 import { about, isBefore, other } from "./runs.js";
 import { called } from "./stage.js";
 
 /** @typedef {import("./runs.js").Fact} Fact */
-
-const TELLS_M = 1e-3; // a difference that is worth a word
 
 /** @param {{id: string}} props of a try that is done */
 export function Facts({ id }) {
@@ -62,13 +59,9 @@ function Table({ id, beside, facts, others }) {
 const written = (value, unit) =>
   value === null ? "\u2013" : unit === "s" ? t("unit.s", { n: exactly(value, filmed.value?.film.fps ?? 0) }) : amount(value, unit);
 
-/** What else may be the reason for a small difference. */
+/** What else may be the reason for a small difference, where every run has to be paid for. */
 function Doubts() {
-  const { drift, engine_changed, price } = /** @type {import("./runs.js").About} */ (about.value);
-  const said = [
-    drift !== null && drift > TELLS_M && t("lab.drift", { far: apart(drift) }),
-    engine_changed && t("lab.engine_changed"),
-    price && t("lab.starts_unknown"),
-  ].filter(Boolean);
+  const { engine_changed, price } = /** @type {import("./runs.js").About} */ (about.value);
+  const said = [engine_changed && t("lab.engine_changed"), price && t("lab.starts_unknown")].filter(Boolean);
   return said.map((text) => html`<p key=${text}><small>${text}</small></p>`);
 }
