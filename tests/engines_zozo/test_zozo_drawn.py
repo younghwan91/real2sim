@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import small
+import zozo_small as small
 from test_zozo_bodies import flat_cloth, lump
 
 from real2sim.contract import Assets, Rollout, geom, mesh

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import small
+import zozo_small as small
 
 from real2sim.contract import Assets, Refused, Rollout, call
 from real2sim.engines.zozo import RELEASE, Numbers, bodies, press
