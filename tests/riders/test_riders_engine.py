@@ -21,10 +21,9 @@ def ran(tmp_path_factory) -> Job:
     folder, car, told = tmp_path_factory.mktemp("toy"), toys.cabin(), toys.impact()
     told.end_s = END
     car.save(folder / "structure")
-    told.save(folder / "impact")
     toys.course(car, told).save(folder / "course")
     seated = call(build, {"structure": folder / "structure"}, folder / "build", {"seated": toys.SEATED})
-    given = {name: folder / name for name in ("structure", "impact", "course")} | seated.outputs
+    given = {name: folder / name for name in ("structure", "course")} | seated.outputs
     return call(run, given, folder / "run", {"ranks": 4})
 
 

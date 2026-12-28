@@ -3,7 +3,7 @@ them, by a second, small run in the cabin that the first one moved. `riders.skin
 
 from __future__ import annotations
 
-from ..contract import Appearance, Archive, Course, Impact, Job, Refused, Runtime, Skin, Structure, module
+from ..contract import Appearance, Archive, Course, Job, Refused, Runtime, Skin, Structure, module
 
 STEP, EVERY, SAMPLE = 3e-6, 1e-3, 1e-4  # s: of the engine, between two pictures, between two samples of a history
 
@@ -49,7 +49,7 @@ def build(job: Job) -> None:
 
 @module(
     "riders.run",
-    inputs={"structure": Structure, "impact": Impact, "course": Course, "riders": Structure, "folded": Archive},
+    inputs={"structure": Structure, "course": Course, "riders": Structure, "folded": Archive},
     outputs={"course": Course},
     params={
         "ranks": 8,  # processes
@@ -71,7 +71,12 @@ def run(job: Job) -> None:
     from .crew import crew, steering_wheel
     from .numbers import Numbers
 
-    car, impact, course, riders = (job.load(name) for name in ("structure", "impact", "course", "riders"))
+    car, course, riders = (job.load(name) for name in ("structure", "course", "riders"))
+    if not course.told:
+        raise Refused(
+            "untold", "the course does not say what its engine was told: how fast the car came, and where it stood"
+        )
+    impact = course.impact  # the car's own, so that both courses are of one crash
     numbers, folder, ranks = Numbers(), job.scratch, job.params["ranks"]
     with np.load(job.load("folded").file) as kept:
         seated, folded = json.loads(str(kept["seated"])), {name: kept[name] for name in kept.files if name != "seated"}
@@ -89,7 +94,7 @@ def run(job: Job) -> None:
     )  # fmt: skip
     ride.engine, ride.settings = f"opencourant@{RELEASE}", numbers.plain() | {"fires_s": round(made.fire, 5)}
     ride.signals = records.signals(taken, went, made.handles)
-    ride.car, ride.told, ride.terms = riders.digest(), impact.plain(), course.terms
+    ride.car, ride.told, ride.terms = riders.digest(), course.told, course.terms
     ride.origin = f"computed in the cabin of: {course.origin or course.engine}"
     job.save("course", ride)
     job.note(

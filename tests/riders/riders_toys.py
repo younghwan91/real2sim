@@ -98,4 +98,5 @@ def course(car: Structure, told: Impact) -> Course:
     return Course(
         t=CLOCK, x0=x[0].astype(np.float32), move=np.stack([Course.way(p, x[0]) for p in x]), engine="mock@1",
         strain=np.zeros((1, cells), np.uint8), t_strain=np.zeros(1), gone=np.full(cells, np.inf, np.float32),
+        car=car.digest(), told=told.plain(), origin="a toy",
     )  # fmt: skip

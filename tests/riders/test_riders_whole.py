@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import riders_toys as toys
 
-from real2sim.contract import Appearance, Course, Impact, Refused, Skin, Structure, call, geom
+from real2sim.contract import Appearance, Course, Refused, Skin, Structure, call, geom
 from real2sim.engines.courant import solve
 from real2sim.engines.courant.files import Histories
 from real2sim.riders import cabin, modules, outcome, press, records, seen
@@ -136,17 +136,18 @@ def test_nobody_guesses_how_they_sat(all_of_it):
 def given(tmp_path_factory) -> dict:
     """What `riders.run` gets, from a press that gives a small bag."""
     folder, car, told = tmp_path_factory.mktemp("given"), toys.cabin(), toys.impact()
-    for name, its in (("structure", car), ("impact", told), ("course", toys.course(car, told))):
+    for name, its in (("structure", car), ("course", toys.course(car, told))):
         its.save(folder / name)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(press, "fold", lambda bag, *_: bag.x * [0.4, 0.4, 0.3])
         seated = call(modules.build, {"structure": folder / "structure"}, folder / "build", {"seated": toys.SEATED})
-    return {name: folder / name for name in ("structure", "impact", "course")} | seated.outputs
+    return {name: folder / name for name in ("structure", "course")} | seated.outputs
 
 
 def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_path):
     """In the run every node goes with the car."""
-    car, told, course = toys.cabin(), Impact.load(given["impact"]), Course.load(given["course"])
+    car, course = toys.cabin(), Course.load(given["course"])
+    told = course.impact
     riders = Structure.load(given["riders"])
     assert riders.source["title"] and set(riders.sensors) == {f"{who}_{b}" for who in toys.SEATED for b in seen.SENSED}
 
@@ -205,3 +206,11 @@ def test_a_run_that_breaks_off_is_refused_with_the_engines_words(given, monkeypa
     monkeypatch.setattr(solve, "go", lambda *_: "status 0: ** RUN KILLED: TOTAL MASS ERROR LIMIT REACHED")
     with pytest.raises(Refused, match="MASS ERROR"):
         call(modules.run, given, tmp_path / "run")
+
+
+def test_a_course_that_does_not_say_what_it_is_of_is_refused(given, tmp_path):
+    course = Course.load(given["course"])
+    course.told = {}
+    course.save(tmp_path / "course")
+    with pytest.raises(Refused, match="untold"):
+        call(modules.run, given | {"course": tmp_path / "course"}, tmp_path / "run")
