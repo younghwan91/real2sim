@@ -76,7 +76,7 @@ def test_a_round_by_keys_alone(page: Page, scene: str) -> None:
     assert int(chosen.inner_text()) == before % PAIRS + 1
     page.keyboard.press("Escape")
     page.locator("dialog").wait_for(state="detached")
-    assert page.evaluate("document.activeElement.textContent") == "Take a guess"
+    page.wait_for_function("() => document.activeElement.textContent === 'Take a guess'", timeout=2000)
 
 
 def test_what_is_shown_at_the_end_is_what_the_server_told(page: Page, scene: str, told: list[dict[str, Any]]) -> None:

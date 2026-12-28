@@ -43,7 +43,7 @@ function begin(its) {
 /** Right below the stage. @param {Props} props */
 export function Under({ scene }) {
   const { film, moments } = scene;
-  const named = useMemo(() => moments.map((moment) => ({ ...moment, t: moment.t - film.t0 })), [scene]);
+  const named = useMemo(() => moments.map((moment) => ({ ...moment, t: moment.t - film.t0 })).filter(({ t }) => t >= 0 && t <= film.frames / film.fps), [scene]);
   const none = useMemo(() => noPlayer(film), [film]);
   useAddress(player.value);
   return html`
@@ -97,8 +97,8 @@ export function Beside({ scene }) {
   `;
 }
 
-/** Two digits: nothing here is measured more finely. @param {number} value @param {string} unit */
-const about = (value, unit) => amount(Number(value.toPrecision(2)), unit);
+/** Two digits, for nothing here is measured more finely; a count stays as it is. @param {number} value @param {string} unit */
+const about = (value, unit) => amount(unit ? Number(value.toPrecision(2)) : value, unit);
 
 /** How close the two are. What was measured the same way stands together, and how is said once. @param {{facts: import("../api.js").Fact[]}} props */
 function Facts({ facts }) {
