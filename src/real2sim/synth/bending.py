@@ -110,6 +110,8 @@ def make(
     try:
         for index, (name, eye) in enumerate(eyes.items()):
             folder = out if name == "main" else out / "views" / name
+            if name == "main":
+                eye.camera.points = _points(renderer, eye.camera, motion, folder / "camera")
             eye.camera.save(folder / "camera")
             noise = int(np.random.SeedSequence([seed, 99, index]).generate_state(1)[0])
             seen, look = generate._film(renderer, eye, camera, motion, folder, noise, clean=name == "main")
@@ -128,6 +130,18 @@ def make(
             "physics": rollout.settings}  # fmt: skip
     (out / "note.json").write_text(json.dumps(note, indent=1) + "\n")
     return Truth(out)
+
+
+def _points(renderer: Renderer, camera: Camera, motion: generate.Motion, folder: Path) -> Path:
+    """`Camera.points` of the first picture, as `geometry.start` would have it, with a place for every second pixel."""
+    K = camera.K / [[2], [2], [1]]
+    half = Camera((camera.size[0] // 2, camera.size[1] // 2), K, camera.T_world_cam, camera.t)
+    far = renderer.depth(half, renderer.place(*motion(np.zeros(1))))
+    x, y = np.meshgrid(np.arange(half.size[0]) + 0.5, np.arange(half.size[1]) + 0.5)
+    xyz = np.stack([(x - K[0, 2]) / K[0, 0], (y - K[1, 2]) / K[1, 1], np.ones_like(x)], -1) * far[..., None]
+    folder.mkdir(parents=True)
+    np.savez_compressed(folder / "points.npz", xyz=xyz.astype(np.float32), confidence=np.ones(far.shape, np.float32))
+    return folder / "points.npz"
 
 
 def draw(

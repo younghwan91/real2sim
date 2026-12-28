@@ -7,6 +7,7 @@ import json
 import cv2
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 from synth_raster import draw
 
 from real2sim.contract import Refused, Scene, call, geom, mesh
@@ -89,6 +90,24 @@ def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
     assert len(off) > 25 and np.linalg.norm(end - start, axis=1).max() > 1
     assert np.median(np.linalg.norm(off, axis=1)) < 0.2
     assert np.abs(np.median(off, axis=0)).max() < 0.05, "no shift that all of them share"
+
+
+def test_the_camera_has_the_shape_of_its_first_picture(truth_pillow) -> None:
+    """Every place that it knows lies on what the picture shows there: the table, the wall or a thing."""
+    camera, assets, rollout, masks = (truth_pillow.load(k) for k in ("camera", "assets", "rollout", "masks"))
+    with np.load(camera.points) as kept:
+        xyz, sure = kept["xyz"], kept["confidence"]
+    height, width = sure.shape
+    x, y = np.meshgrid((np.arange(width) + 0.5) / width, (np.arange(height) + 0.5) / height)
+    places = geom.transform(camera.T(), xyz.reshape(-1, 3).astype(float))
+    np.testing.assert_allclose(camera.project(places)[0], np.stack([x, y], -1).reshape(-1, 2) * camera.size, atol=0.02)
+    inner = lambda m: cv2.erode(cv2.resize(m.astype(np.uint8), (width, height)), np.ones((5, 5), np.uint8)).ravel() > 0
+    seen = [masks.mask(i)[0] for i in masks.ids()]
+    behind, wall = inner(~np.any(seen, 0)), mesh.read_obj(assets.visual_path("wall")).vertices[:, 1].min()
+    off = np.minimum(np.abs(places[behind, 2]), np.abs(places[behind, 1] - wall))
+    assert np.quantile(off, 0.99) < 1e-3 and sure.min() == 1
+    cloth = cKDTree(rollout.surface(assets, "pillow", 0.0))
+    assert cloth.query(places[inner(masks.mask("pillow")[0])])[0].max() < 0.015  # its vertices are up to 2 cm apart
 
 
 def test_scene_build_finds_the_scene_from_the_poses(truth_pillow, tmp_path) -> None:
