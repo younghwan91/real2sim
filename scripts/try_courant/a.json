@@ -1,0 +1,172 @@
+{
+ "speed": {
+  "value": 15.612556386478799,
+  "unit": "m/s",
+  "sigma": 0.020254811551343475,
+  "lo": 0.0,
+  "hi": 100,
+  "provenance": "measured",
+  "source": "crash.camera.solve: marks on the paint, the model of the car as the ruler",
+  "log": false,
+  "identifiable": null,
+  "engine": null
+ },
+ "T_world_car": [
+  [
+   0.999939464174512,
+   -0.004863366045590816,
+   -0.009869937036107852,
+   1.5479231084164378
+  ],
+  [
+   0.004923458395464847,
+   0.9999694369143628,
+   0.006073285321826113,
+   6.177141409932496
+  ],
+  [
+   0.00984009877075763,
+   -0.0061215118948488665,
+   0.9999328475194236,
+   -0.01788731913498874
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "obstacle": {
+  "kind": "wall",
+  "T_world": [
+   [
+    0.9999714560142035,
+    -0.004040108004723785,
+    0.0063847227147453825,
+    1.5796550196670938
+   ],
+   [
+    0.004049241612586825,
+    0.9999907960448898,
+    -0.0014182622715578144,
+    6.161291972986794
+   ],
+   [
+    -0.006378934017288007,
+    0.0014440750736009766,
+    0.9999786116952626,
+    -2.2298658787535397e-06
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "size_m": [
+   0.5,
+   2.143,
+   1.3780000000000001
+  ],
+  "friction": 0.6
+ },
+ "load": [
+  {
+   "name": "driver",
+   "kg": 1.95,
+   "place": [
+    -1.9,
+    0.325,
+    0.636
+   ]
+  },
+  {
+   "name": "passenger",
+   "kg": 1.95,
+   "place": [
+    -1.9,
+    -0.325,
+    0.636
+   ]
+  },
+  {
+   "name": "cargo",
+   "kg": 13.4,
+   "place": [
+    -3.56,
+    0.0,
+    0.4
+   ]
+  }
+ ],
+ "end_s": 0.322,
+ "change": {},
+ "stance": {
+  "sink": [
+   {
+    "value": 0.025615370642940463,
+    "unit": "m",
+    "sigma": 0.005,
+    "lo": -0.3,
+    "hi": 0.3,
+    "provenance": "measured",
+    "source": "crash.camera.solve: where the rubber of its tyre ends",
+    "log": false,
+    "identifiable": null,
+    "engine": null
+   },
+   {
+    "value": 0.05049367485505188,
+    "unit": "m",
+    "sigma": 0.005,
+    "lo": -0.3,
+    "hi": 0.3,
+    "provenance": "measured",
+    "source": "crash.camera.solve: where the rubber of its tyre ends",
+    "log": false,
+    "identifiable": null,
+    "engine": null
+   }
+  ],
+  "flat": [
+   {
+    "value": 0.019940009984827364,
+    "unit": "m",
+    "sigma": 0.005,
+    "lo": -0.3,
+    "hi": 0.3,
+    "provenance": "measured",
+    "source": "crash.camera.solve: the outline of its tyre",
+    "log": false,
+    "identifiable": null,
+    "engine": null
+   },
+   {
+    "value": 0.012962775514501403,
+    "unit": "m",
+    "sigma": 0.005,
+    "lo": -0.3,
+    "hi": 0.3,
+    "provenance": "measured",
+    "source": "crash.camera.solve: the outline of its tyre",
+    "log": false,
+    "identifiable": null,
+    "engine": null
+   }
+  ]
+ },
+ "touch_s": {
+  "value": 0.020757012811162066,
+  "unit": "s",
+  "sigma": 0.000286290279504772,
+  "lo": 0.0,
+  "hi": 1000,
+  "provenance": "measured",
+  "source": "crash.camera.solve: the way to the wall's face, at its speed",
+  "log": false,
+  "identifiable": null,
+  "engine": null
+ }
+}

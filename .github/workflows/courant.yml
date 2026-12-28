@@ -1,27 +1,338 @@
 name: courant
-# OpenCourant as its makers publish it, with a Python: src/real2sim/engines/courant/Dockerfile, and the tests that need it. Elsewhere those are
-# skipped. By hand, or:
-#   git push origin HEAD:slow/courant && gh run watch -i 60
 permissions:
   contents: read
+  actions: read
 on:
   push:
     branches: ["slow/courant*"]
-  workflow_dispatch:
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
+env:
+  MODEL: https://media.ccsa.gmu.edu/model/2010-toyota-yaris-coarse-v1l.zip
+  MODEL_SHA384: 4f2b837ba0c85c2ef123a75201ac341c5de6763fb2768b818d41ec4c027af921aabea83f0069bfa8b457a56c44c34ed0
+  GH_TOKEN: ${{ github.token }}
 jobs:
-  engine:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  first:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    outputs:
+      how: ${{ steps.last.outputs.how }}
+      state: ${{ steps.last.outputs.state }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -q -t courant src/real2sim/engines/courant
-      - name: The tests that need the engine
+      - name: The engine and the car
         run: |
-          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src courant sh -c "
-            python -m pip install -q --disable-pip-version-check --root-user-action ignore pytest &&
-            python -m pytest -q -rP --durations=15 -p no:cacheprovider -m 'not modal and not gpu' tests/engines_courant"
+          docker build -q -t courant src/real2sim/engines/courant
+          mkdir -p work out && curl -sSfL -o work/car.zip $MODEL && echo "$MODEL_SHA384  work/car.zip" | sha384sum -c
+          sed -i 's/^/export /' scripts/try_courant/run.env && . scripts/try_courant/run.env
+          if [ -n "$FROM" ]; then gh run download "$FROM" --repo "$GITHUB_REPOSITORY" -n "$STATE" -D out; fi
+      - id: p1
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-1
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p2
+        if: steps.p1.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-2
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p3
+        if: steps.p2.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-3
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p4
+        if: steps.p3.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-4
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p5
+        if: steps.p4.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-5
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p6
+        if: steps.p5.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-6
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p7
+        if: steps.p6.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-7
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p8
+        if: steps.p7.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-8
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p9
+        if: steps.p8.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-9
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: last
+        if: always()
+        run: |
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+          echo "state=first-$(ls out/log-* | wc -l)" >> "$GITHUB_OUTPUT"
+  second:
+    needs: first
+    if: needs.first.outputs.how == 'more'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    outputs:
+      how: ${{ steps.last.outputs.how }}
+      state: ${{ steps.last.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The engine and the car
+        run: |
+          docker build -q -t courant src/real2sim/engines/courant
+          mkdir -p work out && curl -sSfL -o work/car.zip $MODEL && echo "$MODEL_SHA384  work/car.zip" | sha384sum -c
+          sed -i 's/^/export /' scripts/try_courant/run.env && . scripts/try_courant/run.env
+          if [ -n "$GITHUB_RUN_ID" ]; then gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "${{ needs.first.outputs.state }}" -D out; fi
+      - id: p1
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-1
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p2
+        if: steps.p1.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-2
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p3
+        if: steps.p2.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-3
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p4
+        if: steps.p3.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-4
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p5
+        if: steps.p4.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-5
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p6
+        if: steps.p5.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-6
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p7
+        if: steps.p6.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-7
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p8
+        if: steps.p7.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-8
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p9
+        if: steps.p8.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-9
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: p10
+        if: steps.p9.outputs.how == 'more'
+        run: |
+          . scripts/try_courant/run.env
+          docker run --rm --shm-size=2g -v "$PWD:/repo:ro" -v "$PWD/work:/work" -v "$PWD/out:/out" -e PYTHONPATH=/repo/src courant \
+            python -u /repo/scripts/try_courant/piece.py /work /out $IMPACT "$PARAMS"
+          sudo chown -R $USER work out
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.p10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-10
+          path: out
+          retention-days: 7
+          compression-level: 0
+      - id: last
+        if: always()
+        run: |
+          echo "how=$(cat out/how)" >> "$GITHUB_OUTPUT"
+          echo "state=second-$(ls out/log-* | wc -l)" >> "$GITHUB_OUTPUT"
