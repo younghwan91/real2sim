@@ -420,7 +420,12 @@ def set_parameters(car: Car, values: dict[str, float]) -> None:
 
 def springs(car: Car, forces: dict[int, float]) -> None:
     """Sets the force, N, that a spring of the suspension has at the length at which it stands in the deck, by the number of its curve: the
-    curve's level stretch. It is the same as another free length."""
+    curve's level stretch. It is the same as another free length.
+
+    It follows from how the car stands: what its axle carries, by the levers of wheel and pivot, less 18.5 N for every millimetre that the spring
+    is shorter than in the deck. For the car of NHTSA test 5677 that is 3020 N in front and 2160 at the rear, for a body that sank by 25.6 and
+    50.5 mm on tyres that are flat by 19.9 and 13.0. An earlier reading of its film, 14.0 and 42.6 mm on 15.4 and 10.9, gave 3160 and 2270; the
+    makers draw 3320 and 2610. The tyres of the model flatten by 7 to 8 mm only: let go, the car rises by 2 to 3 mm in a tenth of a second."""
     for card in car.of("*DEFINE_CURVE"):
         force = forces.get(int(card.lines[0][:10]))
         if force is not None:
