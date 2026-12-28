@@ -25,7 +25,8 @@ runs:
         from real2sim.render import image as i
         print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
         sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
-        curl -fsSL -o /tmp/blender.tar.xz "$release"
+        mirror=${release/download.blender.org/mirrors.ocf.berkeley.edu/blender} # for when blender.org turns a runner away
+        curl -fsSL -o /tmp/blender.tar.xz "$release" || curl -fsSL -o /tmp/blender.tar.xz "$mirror"
         echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
         sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
         rm /tmp/blender.tar.xz && "$place/blender" --version
