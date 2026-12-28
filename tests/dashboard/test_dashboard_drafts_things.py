@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
+from real2sim.contract import geom
 from real2sim.dashboard.drafts import things
 
 W, H = 640, 360
@@ -59,15 +60,50 @@ def test_a_box_in_which_nothing_stands_out_is_taken_as_it_is(film: np.ndarray) -
     assert found.sum() == 80 * 80 and found[100:180, 400:480].all()
 
 
-# three blocks, the last one turned so that it shows two of its sides, and a book
-BOXES = {"a": [100, 100, 140, 260], "b": [180, 104, 222, 262], "c": [260, 96, 330, 250], "book": [400, 200, 600, 260]}
+def outline(*corners: tuple[float, float]) -> list[list[list[float]]]:
+    return [[list(corner) for corner in corners]]
 
 
 def test_what_looks_alike_is_taken_for_one_kind() -> None:
-    assert things.alike(BOXES) == {"a": "a", "b": "a", "c": "a", "book": "book"}
+    """Three blocks, the last one turned so that it shows two of its sides; a book; a cup as high as the book; and a ball."""
+    looks = {
+        "a": things.look([100, 100, 140, 260], [], "box"),
+        "b": things.look([180, 104, 222, 262], [], "box"),
+        "c": things.look([260, 96, 330, 250], outline((260, 106), (300, 96), (330, 240), (290, 250)), "box"),
+        "book": things.look([400, 120, 575, 260], outline((400, 120), (545, 120), (575, 250), (415, 260)), "box"),
+        "cup": things.look([600, 107, 718, 260], outline((600, 115), (718, 115), (695, 255), (620, 255)), "box"),
+        "ball": things.look([750, 160, 850, 260], [], "sphere"),
+    }
+    assert things.alike(looks) == {"a": "a", "b": "a", "c": "a", "book": "book", "cup": "cup", "ball": "ball"}
+
+
+def test_what_may_stand_on_something() -> None:
+    book, can = [100, 200, 300, 260], [180, 120, 230, 215]
+    assert things.stacked({"can": can, "book": book}) == {"can": {"book": True}}
+    behind = [180, 120, 230, 201]  # the book hides its foot
+    assert things.stacked({"can": behind, "book": book}) == {"can": {"book": False}}
+    beside, before = [320, 120, 370, 215], [180, 180, 230, 290]
+    assert things.stacked({"can": beside, "book": book}) == things.stacked({"can": before, "book": book}) == {}
 
 
 def test_a_round_mask_is_a_ball_and_a_long_one_a_box(mask: np.ndarray) -> None:
     row, column = np.mgrid[: H // 2, : W // 2]
     assert things.shape(np.hypot(row - 90, column - 160) < 40) == "sphere"
     assert things.shape(mask) == "box"
+
+
+def test_a_shadow_on_known_ground_is_no_part_of_the_thing() -> None:
+    rng = np.random.default_rng(0)
+    bare = np.clip(np.array([150, 110, 70]) + rng.normal(0, 6, (H, W, 1)) + rng.normal(0, 2, (H, W, 3)), 0, 255).astype(
+        np.uint8
+    )
+    row, column = np.mgrid[:H, :W]
+    ball, shadow = np.hypot(row - 150, column - 200) < 40, np.hypot((row - 175) * 2, column - 245) < 40
+    light = geom.srgb_to_linear(bare.astype(np.float32) / 255)
+    light[shadow] *= 0.25
+    film = np.rint(geom.linear_to_srgb(light) * 255).astype(np.uint8)
+    film[ball] = [220, 120, 30]
+    found = things.refined(film, ball | shadow, bare)
+    assert (found & ball).sum() > 0.97 * ball.sum() and (found & ~ball).sum() < 0.05 * ball.sum()
+    assert things.shape(found) == "sphere"
+    assert (things.refined(bare, ball, bare) == ball).all()  # there is nothing: the mask stays as it was

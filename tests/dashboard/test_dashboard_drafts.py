@@ -27,7 +27,7 @@ from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
 from real2sim.core.store import digest
 from real2sim.dashboard import drafts, jobs
-from real2sim.dashboard.drafts import draft, film, look, looking
+from real2sim.dashboard.drafts import draft, film, look, looking, takes
 from real2sim.intake.event import Event
 from real2sim.synth.truth import Truth
 
@@ -120,7 +120,10 @@ def test_the_highest_price_is_written_into_the_recipe(
 
 
 @pytest.mark.usefixtures("at_once")
-def test_nothing_starts_while_an_answer_is_missing(page: TestClient, video: Path, truth_domino: Truth) -> None:
+def test_nothing_starts_while_an_answer_is_missing(
+    page: TestClient, video: Path, truth_domino: Truth, monkeypatch
+) -> None:
+    monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID,))
     its = filmed.upload(page, video)
     answer = page.post("/api/jobs", json={"draft": its["id"], "at_most_usd": 1})
     assert answer.status_code == 409 and answer.json()["code"] == "not_ready"
@@ -220,7 +223,7 @@ def test_a_finder_that_is_wrong_does_not_have_the_last_word(
     page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch
 ) -> None:
     def refuses(*_):
-        raise look.Refused("hand", "something that comes from the edge of the picture sets the things in motion")
+        raise look.Refused("no_event", "one thing moves from the first frame to the last, and nothing reacts to it")
 
     monkeypatch.setattr(look, "find_event", refuses)
     its = filmed.upload(page, video)
@@ -461,6 +464,26 @@ def test_no_answer_is_lost_when_two_come_together(
 
 
 @pytest.mark.usefixtures("at_once")
+def test_no_answer_comes_between_while_the_recipe_is_written(
+    page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch
+) -> None:
+    its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
+    read, coming = drafts.read, []
+
+    def then_somebody_answers(draft_id: str) -> dict:
+        told = read(draft_id)
+        if not coming:
+            coming.append(pool.submit(filmed.told, page, draft_id, ground={"material": "glass", "wall": True}))
+            time.sleep(0.3)
+        return told
+
+    monkeypatch.setattr(drafts, "read", then_somebody_answers)
+    with ThreadPoolExecutor(1) as pool:
+        written = tomllib.loads(drafts.recipe(its["id"], tmp_path).read_text())
+    assert written["facts"]["support"] == "laminate" and coming[0].result()["ground"]
+
+
+@pytest.mark.usefixtures("at_once")
 @pytest.mark.parametrize("name", ["..%2f..%2fabout.json", "about.json", "said.json", "nothing.png"])
 def test_only_pictures_and_the_film_are_handed_out(page: TestClient, video: Path, name: str) -> None:
     its = filmed.upload(page, video)
@@ -480,7 +503,7 @@ def test_a_moment_is_found_quickly_in_the_film_of_the_page(page: TestClient, vid
 def test_the_page_learns_what_works_before_anybody_films(page: TestClient) -> None:
     its = page.get("/api/drafts").json()
     assert its["drafts"] == [] and len(its["takes"]) >= 3 and set(its["takes"][0]) == {"en", "ko"}
-    assert {"materials", "grounds", "starters", "lengths", "names"} <= set(its["offers"])
+    assert {"materials", "grounds", "starters", "names"} <= set(its["offers"])
 
 
 def test_nothing_is_left_of_what_a_test_has_made(runs: Path) -> None:
