@@ -72,8 +72,14 @@ class Hall:
         at = lambda f: cover.Outline.at(self.camera, self.structure, self.impact, self.hull, float(self.camera.t[f]), self.facts.above_m)  # fmt: skip
         self.first, self.last = at(WINDOW - 1), at(self.touch)
         tail = self.last.tail()
-        back = cover.way(self.film, tail, self.touch, 0)[::-1]
-        ahead = cover.way(self.film, tail, self.touch, len(self.film) - 1)
+        ran = (
+            self.impact.speed.value
+            * float(self.camera.t[self.touch] - self.camera.t[self.touch - WINDOW])
+            * self.last.metre
+        )
+        marks = cover.marks(self.film, tail, self.touch, self.touch - WINDOW, ran)
+        back = cover.way(self.film, marks, self.touch, 0)[::-1]
+        ahead = cover.way(self.film, marks, self.touch, len(self.film) - 1)
         self.maps = np.concatenate([back[:-1], ahead])
         middle = np.append(np.argwhere(tail).mean(0)[::-1], 1.0)
         self.run = (self.maps @ middle)[:, 0] - middle[0]  # px from its place at the touch
@@ -114,7 +120,7 @@ class Hall:
         limit, colors, miss = response.response(file, greys, np.median(file[white], 0))
         made = CameraProfile(limit=limit, colors=colors, curve=curve)
         moving = range(2, self.touch, max(1, self.touch // 5))
-        resting = range(self.farthest - 5, self.farthest + 6)
+        resting = range(self.farthest - 5, min(self.farthest + 6, len(self.film)))
         share, spread = response.shutter(self.film, self.maps, moving, resting, self.last.tail(), made)
         made.shutter_s = share * float(np.diff(self.camera.t).mean())
         made.psf_px = response.softness(first, self._lines()) or 0.0

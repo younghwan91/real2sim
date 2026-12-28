@@ -17,6 +17,7 @@ from ...softshape import raster
 MARGIN = 5  # px that the car's outline is grown by: it is a pixel or two off, and its edge is blurred
 TAIL = 0.45  # share of the car's length, from its rear end, that no frontal crash bends
 STEP = 1.5  # px by which a followed point may miss the common motion
+AWRY = 2.5  # px by which a mark's own way may differ from that of the whole car: it is nearer or farther
 ROOF = 0.2  # m below its highest point to which a car's roof reaches
 CRUSH = 0.7  # m, how far the front end can be pushed back; there the car may be anywhere
 WHEEL = 0.2, 0.15  # m: up to this height there are only wheels, and they are pushed back by less than this
@@ -104,23 +105,41 @@ def _to_the_left(mask: np.ndarray, pixels: float) -> np.ndarray:
     return cv2.dilate(mask.astype(np.uint8), np.ones((1, round(pixels) + 1), np.uint8), anchor=(0, 0)) > 0
 
 
-def way(film: np.ndarray, mask: np.ndarray, first: int, last: int) -> np.ndarray:
-    """(|last - first| + 1, 2, 3) similarity maps from the picture `first` to every one up to `last`, which may come before it, of what lies in
-    `mask` then. Mirror images of lamps slide over the paint while the car goes; stickers do not, and most of the points agree with them."""
+def marks(film: np.ndarray, mask: np.ndarray, f: int, before: int, ran: float) -> np.ndarray:
+    """(N, 1, 2) px: marks on the car in the picture f, inside `mask` (H, W). The mirror image of a lamp in a flat pane stands out more, but it
+    stays where it is; so only what has run as the car had to since the picture `before` counts: by `ran` px to the right."""
+    first, now = (cv2.cvtColor(np.asarray(film[k]), cv2.COLOR_RGB2GRAY) for k in (before, f))
+    inside = cv2.erode(mask.astype(np.uint8), np.ones((19, 19)))
+    found = cv2.goodFeaturesToTrack(now, 2000, 0.01, 7, mask=inside)
+    if found is None:
+        raise Refused("nothing_to_follow", f"the car's tail has no marks in picture {f}")
+    then, seen = _tracked(now, first, found, found - np.float32([ran, 0]))
+    along = (found - then)[:, 0] - [ran, 0]
+    found = found[seen & (np.abs(along) < AWRY).all(1)][:600]
+    if len(found) < 12:
+        raise Refused("nothing_to_follow", f"{len(found)} marks on the car's tail go with it up to picture {f}")
+    return found
+
+
+def way(film: np.ndarray, start: np.ndarray, first: int, last: int) -> np.ndarray:
+    """(|last - first| + 1, 2, 3) similarity maps from the picture `first` to every one up to `last`, which may come before it, of what has the
+    `marks` `start` there. Mirror images of lamps slide over the paint while the car goes; stickers do not, and most of the marks agree."""
     grey = lambda f: cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY)
     begin = grey(first)
-    start = cv2.goodFeaturesToTrack(begin, 600, 0.01, 7, mask=cv2.erode(mask.astype(np.uint8), np.ones((19, 19))))
-    if start is None or len(start) < 12:
-        raise Refused("nothing_to_follow", f"the car's tail has no marks in picture {first}")
     maps = [np.eye(2, 3), np.eye(2, 3)]
     step = 1 if last >= first else -1
     for f in range(first + step, last + step, step):
         guess = cv2.transform(start, 2 * maps[-1] - maps[-2]).astype(np.float32)  # it goes on as in the last step
-        flags = {"flags": cv2.OPTFLOW_USE_INITIAL_FLOW, "winSize": (21, 21), "maxLevel": 2}
-        at, found, _ = cv2.calcOpticalFlowPyrLK(begin, grey(f), start, guess, **flags)
-        kept = found[:, 0] > 0
+        at, kept = _tracked(begin, grey(f), start, guess)
         fit, agrees = cv2.estimateAffinePartial2D(start[kept], at[kept], ransacReprojThreshold=STEP)
         if fit is None or agrees.sum() < 8:
             raise Refused("lost_the_car", f"its tail cannot be followed from picture {f - step} to the next")
         maps.append(fit)
     return np.stack(maps[1:])
+
+
+def _tracked(begin: np.ndarray, end: np.ndarray, start: np.ndarray, guess: np.ndarray) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
+    """(N, 1, 2) where these places of one picture are in another, and (N,) whether they were found."""
+    flags = {"flags": cv2.OPTFLOW_USE_INITIAL_FLOW, "winSize": (21, 21), "maxLevel": 2}
+    at, found, _ = cv2.calcOpticalFlowPyrLK(begin, end, start, guess.astype(np.float32), **flags)
+    return at, found[:, 0] > 0

@@ -138,12 +138,15 @@ def test_the_tail_is_followed_and_what_it_leaves_is_free():
         car = marks.copy()
         car[10:14, (60 - 3 * f) % 100 : (60 - 3 * f) % 100 + 18] = 250
         picture[80:140, 40 + int(x) : 160 + int(x)] = car
+        picture[84:136:12, 124:240:12] = picture[85:137:12, 124:240:12] = 255  # mirror images that stay where they are
         film.append(np.repeat(cv2.GaussianBlur(picture, (0, 0), 0.8)[..., None], 3, -1))
     mask = np.zeros((height, width), bool)
     mask[80:140, 40:160] = True
-    maps = cover.way(np.array(film), mask, 0, len(place) - 1)
-    np.testing.assert_allclose(maps[:, 0, 2], place, atol=0.5)
-    back = cover.way(np.array(film), np.roll(mask, 80, 1), len(place) - 1, 0)
-    np.testing.assert_allclose(back[-1][0, 2], -80, atol=0.5)
+    film, late = np.array(film), 19
+    marks = cover.marks(film, np.roll(mask, int(place[late]), 1), late, late - 8, place[late] - place[late - 8])
+    ahead, back = cover.way(film, marks, late, len(place) - 1), cover.way(film, marks, late, 0)[::-1]
+    np.testing.assert_allclose(ahead[:, 0, 2], place[late:] - place[late], atol=0.5)
+    np.testing.assert_allclose(back[:, 0, 2], place[: late + 1] - place[late], atol=0.5)
+    maps = cover.way(film, marks - np.float32([place[late], 0]), 0, len(place) - 1)
     free = cover.Outline(mask, tail_end=100, metre=40).passed(maps[-3:])
     assert free[100, :118].all() and not free[100, 125:235].any() and free[170].all() and not free[20].any()
