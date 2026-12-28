@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
+import warnings
 
 import numpy as np
 import pytest
@@ -11,7 +12,20 @@ import pytest
 from real2sim.contract import Params, Quantity, Refused
 from real2sim.sysid import soft
 from real2sim.sysid.search import IDENTIFIED, PRIOR, Unknown, guessed
-from real2sim.sysid.soft import FACTOR, Comparison, Look, Seen, fit, learnt, led, posterior, shows, watched, written
+from real2sim.sysid.soft import (
+    FACTOR,
+    Comparison,
+    Look,
+    Lost,
+    Seen,
+    fit,
+    learnt,
+    led,
+    posterior,
+    shows,
+    watched,
+    written,
+)
 
 M = "/materials/pillow:"
 DEPTH = np.array([0.02, 0.035, 0.05, 0.065, 0.08, 0.095])
@@ -105,8 +119,9 @@ def test_known_numbers_lie_in_the_ranges_and_what_shows_nothing_stays_as_it_was(
     )
 
 
-def test_the_whole_way_from_a_video_to_a_stiffness(truth_pillow, monkeypatch) -> None:
-    """The engine is replaced: a pillow twice as stiff pushes twice as hard and lets the weight sink the same way."""
+def without_an_engine(truth_pillow, monkeypatch, gone=lambda young: False) -> tuple[list, dict]:
+    """What `fit` takes: a pillow twice as stiff pushes twice as hard and lets the weight sink the same way. `gone`: with which `young`,
+    as a share of the true one, a run is lost."""
     parts = [truth_pillow.load(k) for k in ("scene", "params", "poses", "tracks", "masks", "camera", "assets")]
     rollout, true, touch = truth_pillow.load("rollout"), parts[1].values[M + "young"].value, _touch(truth_pillow)
     last = min(int(touch) + 24, len(parts[2].t) - 1)
@@ -115,35 +130,48 @@ def test_the_whole_way_from_a_video_to_a_stiffness(truth_pillow, monkeypatch) ->
         assert press.scene.roles["kettlebell"] == "driver" and not [k for k in press.params.values if "/ropes/" in k]
         push = np.tile([0.0, 0.0, 20.0], (len(rollout.t), 1))
         run = shows(dataclasses.replace(rollout, driver_force={"kettlebell": push}), press.look, "kettlebell", "pillow", press.camera, press.assets)  # fmt: skip
-        return [Seen(run.force * r[M + "young"] / true, run.rim, run.places) for r in rows]
+        stiff = [r[M + "young"] / true for r in rows]
+        return [Lost("no start") if gone(x) else Seen(run.force * x, run.rim, run.places) for x in stiff]
 
     monkeypatch.setattr(soft, "many", many)
     guess = dataclasses.replace(parts[1].values[M + "young"], value=1.4 * true, sigma=0.6, lo=true / 5, hi=5 * true, provenance="estimated", log=True)  # fmt: skip
     parts[1] = dataclasses.replace(parts[1], values=parts[1].values | {M + "young": guess})
-    scale = [[f, f + 1, 20.0, 1.0] for f in range(int(touch) + 10, last, 4)]
-    told = {
-        "engine": "superdex",
-        "settings": {},
-        "lag": 2.0,
-        "touch": touch,
-        "last": last,
-        "held": [],
-        "way_sigma_m": 0.003,
-        "runs": 90,
-        "cores": 2,
-        "patience_s": 60.0,
-        "seed": 0,
-    }
-    made = fit(*parts, scale=scale, **told)
+    return parts, {
+        "engine": "superdex", "settings": {}, "lag": 2.0, "touch": touch, "last": last, "held": [], "way_sigma_m": 0.003, "runs": 90,
+        "cores": 2, "patience_s": 60.0, "seed": 0, "scale": [[f, f + 1, 20.0, 1.0] for f in range(int(touch) + 10, last, 4)],
+    }  # fmt: skip
+
+
+def test_the_whole_way_from_a_video_to_a_stiffness(truth_pillow, monkeypatch) -> None:
+    parts, told = without_an_engine(truth_pillow, monkeypatch)
+    true, last = truth_pillow.load("params").values[M + "young"].value, told["last"]
+    made = fit(*parts, **told)
     young = made.values[M + "young"]
     assert abs(np.log(young.value / true)) < 2 * young.sigma < 0.6 and made.fit["last_frame"] == last
     assert made.fit["told"][M + "young"] in ("identified", "both") and not made.check()
     turning = dataclasses.replace(parts[5], T_world_cam=np.tile(parts[5].T_world_cam, (60, 1, 1)))
     with pytest.raises(Refused, match="moving_camera"):
-        fit(*parts[:5], turning, parts[6], scale=scale, **told)
+        fit(*parts[:5], turning, parts[6], **told)
     assert made.fit["squares"] > 5  # without their number nobody can compare the evidence of two fits
-    alone = fit(*parts, scale=[], **told)  # nothing in the picture is a scale
+    assert made.fit["lost"] == {"first": 0, "where_the_video_points": 0}
+    alone = fit(*parts, **told | {"scale": []})  # nothing in the picture is a scale
     assert alone.fit["told"][M + "young"] == PRIOR and "force" not in alone.fit["misses"]
+
+
+def test_the_report_says_which_sets_were_lost_and_why(truth_pillow, monkeypatch) -> None:
+    parts, told = without_an_engine(truth_pillow, monkeypatch, gone=lambda young: young > 2.5)
+    made, true = fit(*parts, **told), truth_pillow.load("params").values[M + "young"].value
+    lost = made.fit["lost"]
+    assert 5 < lost["first"] < 30 and lost["where_the_video_points"] == 0 and lost["why"] == {"no start": lost["first"]}
+    low, middle, high = lost["where"][M + "young"]
+    assert 2.5 * true < low < middle < high <= 5 * true and made.fit["rollouts"] == 90 - lost["first"]
+
+
+def test_an_answer_that_lies_among_lost_sets_is_none(truth_pillow, monkeypatch) -> None:
+    """Three quarters of the first sets come through, so nothing would tell that the video points to the others."""
+    parts, told = without_an_engine(truth_pillow, monkeypatch, gone=lambda young: 0.8 < young < 1.25)
+    with pytest.raises(Refused, match=r"blew_up: .* of 30 .* where the video points to.*no start"):
+        fit(*parts, **told)
 
 
 def _touch(truth) -> float:
@@ -164,7 +192,7 @@ def _slow(row: dict) -> float:
 
 
 def test_a_run_that_hangs_does_not_cost_the_others() -> None:
-    assert soft.many(_slow, [{"wait": 0}, {"wait": 60}, {"wait": 1}], 2, 6.0) == [0, None, 1]
+    assert soft.many(_slow, [{"wait": 0}, {"wait": 60}, {"wait": 1}], 2, 6.0) == [0, Lost("not done in time"), 1]
 
 
 def test_a_run_gets_its_numbers_and_a_way_moved_along_the_line_of_sight(truth_pillow, monkeypatch) -> None:
@@ -193,3 +221,10 @@ def test_a_run_gets_its_numbers_and_a_way_moved_along_the_line_of_sight(truth_pi
     assert np.linalg.norm(moved, axis=1) == pytest.approx(0.01) and np.ptp(moved, axis=0).max() < 1e-12
     at, before = (camera.project(x[len(x) // 2 :][:1])[0] for x in (way, lead.driver_pos["kettlebell"]))
     assert np.abs(at - before).max() < 1.0  # px: the camera hardly sees it
+
+    def gives_up(self, candidates):
+        warnings.warn("a run is given up: no start", stacklevel=1)
+        return [None]
+
+    monkeypatch.setattr(Engine, "run", gives_up)
+    assert press({M + "young": 900.0}) == Lost("a run is given up: no start")

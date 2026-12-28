@@ -2,7 +2,8 @@
 
     lead        the weight follows its measured way, so neither the hand nor the strap enters: compared is what the soft thing
                 does with it
-    runs        a few hundred of them with random numbers, side by side; the last third where the first two thirds point to
+    runs        a few hundred of them with random numbers, side by side; the last third where the first two thirds point to. What
+                is lost there is missing where it counts, so the fit refuses when that is more than a few
     foretell    what a run with any other numbers would show (`emulator`), with its error measured by leaving runs out
     draw        numbers in proportion to first guess times agreement with the video (`temper`)
 
@@ -20,6 +21,8 @@ from __future__ import annotations
 import dataclasses
 import multiprocessing
 import time
+import warnings
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
@@ -44,6 +47,8 @@ EARLY = 5.0  # N of force within which a scale comes to keep `lag` to itself
 SMALL = 0.5  # N: forces are foretold as ln(force + SMALL)
 DRAWS = 30  # joint draws that go into `Params.fit`, for whoever predicts something with them
 REACH = 2.0  # sigmas of a first guess, to either side, that the runs cover
+BEFORE = 4  # frames from the start of a run to the touch: nothing moves there, and the places are counted from two frames before it
+BLIND = 0.25  # share of the runs where the video points to that may be lost
 AWAY = "away"  # m, how far the whole way of the weight is moved along the line of sight
 
 
@@ -54,6 +59,13 @@ class Seen:
     force: np.ndarray  # (R,) N, mean over the frames of each row of the scale
     rim: np.ndarray  # (F,) px, lowest row in which the weight shows
     places: np.ndarray  # (F, S, 2) px moved since the first frame, mean over the places in a square
+
+
+@dataclasses.dataclass(frozen=True)
+class Lost:
+    """Of a run that did not come to its end."""
+
+    why: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -91,38 +103,34 @@ def fit(
     if camera.T_world_cam.ndim > 2:
         raise Refused("moving_camera", "the runs are looked at from one place")
     look, video = watched(poses, tracks, masks, camera, assets, weight, thing, scale, touch, last)
-    unknowns = [
-        dataclasses.replace(u, low=max(u.low, u.guess - REACH * u.sigma), high=min(u.high, u.guess + REACH * u.sigma))
-        for u in guessed(params.values)
-        if _of(u.name, scene, thing) and not u.name.endswith(tuple(held))
-    ]
-    if way_sigma_m:
-        unknowns.append(Unknown(AWAY, 0.0, -REACH * way_sigma_m, REACH * way_sigma_m, way_sigma_m))
-    rng, first, n = np.random.default_rng(seed), int(touch) - 10, len(unknowns)
-    lead, still = led(scene, poses, weight, first, last), _without_ropes(params)
+    unknowns = doubted(params, scene, thing, held, way_sigma_m)
+    rng, n, few = np.random.default_rng(seed), len(unknowns), runs // 3
+    lead, still = led(scene, poses, weight, int(touch) - BEFORE, last), _without_ropes(params)
     press = Press(engine, settings, lead, still, look, weight, thing, camera, assets)
-    low, high = np.array([[u.low, u.high] for u in unknowns]).T
-    x, seen = np.empty((0, n)), []
-    wanted = low + (high - low) * LatinHypercube(n, rng=rng).random(runs - runs // 3)
-    for count in (0, runs // 3):
-        if count:  # and then where the video points to
-            draws, _ = posterior(rng, unknowns, Comparison(video, look, learnt(x, seen)), lag)
-            wanted = draws[rng.choice(len(draws), count, replace=False), :n]
-        made = many(
-            press,
-            [{u.name: u.value(v) for u, v in zip(unknowns, r)} for r in wanted],
-            cores,
-            patience_s * len(wanted) / runs,
-        )
-        good = [k for k, run in enumerate(made) if run is not None]
-        if len(good) < max(4 * n, len(made) / 2) and not count:
-            raise Refused("blew_up", f"{len(made) - len(good)} of {len(made)} runs did not come to an end")
-        x, seen = np.concatenate([x, wanted[good]]), [*seen, *(made[k] for k in good)]
+
+    def run(x: np.ndarray, needed: float, where: str = "") -> tuple[np.ndarray, list[Seen | Lost]]:
+        rows = [{u.name: u.value(v) for u, v in zip(unknowns, row)} for row in x]
+        made = many(press, rows, cores, patience_s * len(rows) / runs)
+        why = Counter(m.why for m in made if isinstance(m, Lost))
+        if len(made) - why.total() < needed:
+            raise Refused("blew_up", f"{why.total()} of {len(made)} runs{where} did not come to an end: {dict(why)}")
+        return x, made
+
+    def shown(*parts: tuple[np.ndarray, list[Seen | Lost]]) -> tuple[np.ndarray, list[Seen]]:
+        pairs = [(row, m) for part in parts for row, m in zip(*part) if isinstance(m, Seen)]
+        return np.array([row for row, _ in pairs]), [m for _, m in pairs]
+
+    even = run(evenly(rng, unknowns, runs - few), max(4 * n, (runs - few) / 2))
+    draws, _ = posterior(rng, unknowns, Comparison(video, look, learnt(*shown(even))), lag)
+    pointed = run(
+        draws[rng.choice(len(draws), few, replace=False), :n], (1 - BLIND) * few, " where the video points to"
+    )
+    x, seen = shown(even, pointed)
     says = Comparison(video, look, learnt(x, seen))
     draws, evidence = posterior(rng, unknowns, says, lag)
     factor, shift, size, kept = np.median(draws[:, n:], 0)
     report = {
-        "status": "fitted", "engine": engine, "settings": dict(settings), "last_frame": last, "rollouts": len(x),
+        "status": "fitted", "engine": engine, "settings": dict(settings), "last_frame": last, "rollouts": len(x), "lost": lost(unknowns, even, pointed),
         "evidence": round(evidence, 1), "squares": len(look.middle), "misses": says.misses(draws), "scale_factor": round(float(np.exp(factor)), 3),
         "scale_shift_N": round(float(shift), 2), "scale_lag_N": round(float(kept), 1),
         "size_factor": round(float(np.exp(size)), 3),
@@ -132,6 +140,37 @@ def fit(
         report["way_moved_mm"] = [round(float(1e3 * v), 1) for v in (draws[:, n - 1].mean(), draws[:, n - 1].std())]
     source = f"sysid.soft: {len(x)} runs of {engine} against the clip to frame {last}"
     return written(params, unknowns, draws, engine, source, report)
+
+
+def doubted(params: Params, scene: Scene, thing: str, held: Sequence[str], way_sigma_m: float) -> list[Unknown]:
+    """What is looked for, last the way of the weight when it is in doubt."""
+    found = [u for u in guessed(params.values) if _of(u.name, scene, thing) and not u.name.endswith(tuple(held))]
+    return near([*found, *([Unknown(AWAY, 0.0, -np.inf, np.inf, way_sigma_m)] if way_sigma_m else [])])
+
+
+def near(unknowns: Sequence[Unknown]) -> list[Unknown]:
+    """Each within REACH sigmas of its first guess."""
+    low, high = (lambda u: max(u.low, u.guess - REACH * u.sigma)), (lambda u: min(u.high, u.guess + REACH * u.sigma))
+    return [dataclasses.replace(u, low=low(u), high=high(u)) for u in unknowns]
+
+
+def evenly(rng: np.random.Generator, unknowns: Sequence[Unknown], count: int) -> np.ndarray:
+    """(count, numbers) spread evenly over all ranges at once."""
+    low, high = np.array([[u.low, u.high] for u in unknowns]).T
+    return low + (high - low) * LatinHypercube(len(unknowns), rng=rng).random(count)
+
+
+def lost(unknowns: Sequence[Unknown], even: tuple, pointed: tuple) -> dict:
+    """How many runs gave nothing, those spread evenly and those where the video points to; why; and the lowest, the middle and the
+    highest value that each number had in them."""
+    rows = [(row, m.why) for x, made in (even, pointed) for row, m in zip(x, made) if isinstance(m, Lost)]
+    count = lambda made: sum(isinstance(m, Lost) for m in made)
+    told = {"first": count(even[1]), "where_the_video_points": count(pointed[1])}
+    if not rows:
+        return told
+    columns = np.quantile([row for row, _ in rows], [0, 0.5, 1], axis=0).T
+    where = {u.name: [float(f"{u.value(v):.4g}") for v in column] for u, column in zip(unknowns, columns)}
+    return told | {"why": dict(Counter(why for _, why in rows)), "where": where}
 
 
 def _of(name: str, scene: Scene, thing: str) -> bool:
@@ -390,17 +429,17 @@ def written(
 
 
 def many(
-    job: Callable[[Mapping[str, float]], Seen | None], rows: Sequence[Mapping[str, float]], cores: int, seconds: float
-) -> list[Seen | None]:
-    """In processes of their own: engines keep threads and memory. What is not done after `seconds` counts as blown up, so that
-    one run that hangs does not cost all the others."""
+    job: Callable[[Mapping[str, float]], Seen | Lost], rows: Sequence[Mapping[str, float]], cores: int, seconds: float
+) -> list[Seen | Lost]:
+    """In processes of their own: engines keep threads and memory. What is not done after `seconds` is lost, so that one run that hangs
+    does not cost all the others."""
     end, out = time.monotonic() + seconds, []
     with multiprocessing.get_context("spawn").Pool(cores, maxtasksperchild=1) as pool:
         for waiting in [pool.apply_async(job, (row,)) for row in rows]:
             try:
                 out.append(waiting.get(max(end - time.monotonic(), 0)))
             except multiprocessing.TimeoutError:
-                out.append(None)
+                out.append(Lost("not done in time"))
     return out
 
 
@@ -418,11 +457,14 @@ class Press:
     camera: Camera
     assets: Assets
 
-    def __call__(self, numbers: Mapping[str, float]) -> Seen | None:
+    def __call__(self, numbers: Mapping[str, float]) -> Seen | Lost:
         numbers = dict(numbers)
         way = self.scene.driver_pos[self.weight]
         ahead = way.mean(0) - self.camera.T()[:3, 3]
         moved = way + numbers.pop(AWAY, 0.0) * ahead / np.linalg.norm(ahead)
         scene = dataclasses.replace(self.scene, driver_pos=self.scene.driver_pos | {self.weight: moved})
-        run = load_engine(self.engine, scene, self.params, **self.settings).run([numbers])[0]
-        return None if run is None else shows(run, self.look, self.weight, self.thing, self.camera, self.assets)
+        with warnings.catch_warnings(record=True) as told:  # an engine warns of the run that it gives up
+            run = load_engine(self.engine, scene, self.params, **self.settings).run([numbers])[0]
+        if run is None:
+            return Lost(str(told[-1].message) if told else "the engine does not say why")
+        return shows(run, self.look, self.weight, self.thing, self.camera, self.assets)
