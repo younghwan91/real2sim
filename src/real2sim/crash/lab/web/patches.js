@@ -8,6 +8,7 @@ import { CAR_FRAGMENT, CAR_VERTEX, COVER, GHOST_FRAGMENT, GLASS_FRAGMENT, NORMAL
 const WIDE = 1024;
 const RIGID = 4;
 const BENDS = 12;
+export const [PANE, LEFT_OUT] = [1, 2]; // kinds of parts; all others are solid
 
 /** How the knots of a piece go in one run: row after row, four numbers for each. `step` is m in one of the first three, `value` what one of the fourth stands
  * for. `gone`: the faces that broke away, and at which `way` of the cabin each did.
@@ -45,8 +46,8 @@ function pass(fragmentShader, values) {
 /** Some of the vertices, with the faces between them. */
 export class Piece {
   /** @param {{head: any, arrays: Record<string, any>}} file @param {Moves[]} moves run by run @param {Record<string, {value: any}>} shared uniforms of all pieces
-   * @param {Uint8Array} glass 1 for the parts that are panes */
-  constructor({ head, arrays }, moves, shared, glass) {
+   * @param {Uint8Array} kinds of the parts */
+  constructor({ head, arrays }, moves, shared, kinds) {
     const { vertices, faces, box, groups } = head;
     this.vertices = vertices;
     this.moves = moves;
@@ -61,14 +62,14 @@ export class Piece {
     const corners = joined(arrays.face, faces);
     this.corners = corners;
     this.starts = new Uint32Array(faces); // where the triangles of a face begin, among those of the panes or of all others
-    this.panes = new Uint8Array(faces);
+    this.kinds = new Uint8Array(faces);
     this.torn = { run: 0, count: 0 };
     this.around = table(ring(corners, vertices), vertices, THREE.RGBAIntegerFormat, THREE.UnsignedIntType, "RGBA32UI");
     this.places = target(vertices);
     this.normals = target(vertices);
     this.first_pass = pass(PLACES, { rigid, bends, knots: this.knots });
     this.second_pass = pass(NORMALS, { places: this.places.texture, around: this.around });
-    const { solid, clear, ghost } = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, glass);
+    const { solid, clear, ghost } = this.draw(rest, paired(arrays.open, vertices), corners, groups, box, shared, kinds);
     this.solid = solid;
     this.clear = clear; // panes
     this.ghost = ghost; // the outlines of what has been taken away
@@ -110,17 +111,18 @@ export class Piece {
   }
 
   /** @param {Uint16Array} rest @param {Uint8Array} light @param {Uint32Array} corners @param {{part: number, start: number, count: number}[]} groups @param {number[][]} box
-   * @param {Record<string, {value: any}>} shared @param {Uint8Array} glass */
-  draw(rest, light, corners, groups, box, shared, glass) {
+   * @param {Record<string, {value: any}>} shared @param {Uint8Array} kinds */
+  draw(rest, light, corners, groups, box, shared, kinds) {
     const part = new Uint16Array(this.vertices);
     const [solid, clear] = [[], []].map(() => /** @type {number[]} */ ([]));
     for (const { part: which, start, count } of groups) {
-      const into = glass[which] ? clear : solid;
+      const into = kinds[which] === PANE ? clear : solid;
+      this.kinds.fill(kinds[which], start, start + count);
+      if (kinds[which] === LEFT_OUT) continue;
       for (let face = start; face < start + count; face++) {
         const [a, b, c, d] = corners.subarray(4 * face, 4 * face + 4);
         part[a] = part[b] = part[c] = part[d] = which;
         this.starts[face] = into.length;
-        this.panes[face] = glass[which];
         into.push(a, b, c);
         if (d !== c) into.push(a, c, d);
       }
@@ -180,9 +182,10 @@ export class Piece {
 
   /** @param {number} face @param {boolean} there without it all its corners are one */
   cover(face, there) {
+    if (this.kinds[face] === LEFT_OUT) return;
     const [a, b, c, d] = this.corners.subarray(4 * face, 4 * face + 4);
     const triangles = d === c ? [a, b, c] : [a, b, c, a, c, d];
-    const index = /** @type {THREE.BufferAttribute} */ ((this.panes[face] ? this.clear : this.solid).geometry.index);
+    const index = /** @type {THREE.BufferAttribute} */ ((this.kinds[face] === PANE ? this.clear : this.solid).geometry.index);
     triangles.forEach((corner, k) => (index.array[this.starts[face] + k] = there ? corner : a));
     index.addUpdateRange(this.starts[face], triangles.length);
     index.needsUpdate = true;

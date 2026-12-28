@@ -37,9 +37,15 @@ WALL_M = 0.5, 3.6, 1.5  # depth, width and height, where no film shows it
 
 
 def write(
-    folder: Path, car: Structure, library: Library, about: dict[str, Any], sprayed: list[dict] = ()
+    folder: Path,
+    car: Structure,
+    library: Library,
+    about: dict[str, Any],
+    sprayed: list[dict] = (),
+    left_out: list[str] = (),
 ) -> dict[str, Any]:
-    """`about` goes into lab.json as it is: `credit`, `tests`, `film`. `sprayed`: see `car.look.parts.materials`."""
+    """`about` goes into lab.json as it is: `credit`, `tests`, `film`. `sprayed`: see `car.look.parts.materials`. `left_out`: names of parts that the
+    filmed car did not show, such as windows that were let down."""
     shutil.copytree(WEB, folder, dirs_exist_ok=True)
     (folder / "index.html").write_text(
         (WEB / "index.html").read_text().replace("%imports%", json.dumps({"imports": libraries.into(folder)}))
@@ -56,6 +62,7 @@ def write(
         "parts": [
             {"name": its.name, "look": its.look, "depth": int(depth)}
             | ({"spray": material.removeprefix(SPRAY)} if material.startswith(SPRAY) else {})
+            | ({"left_out": True} if its.name in left_out else {})
             for its, depth, material in zip(car.parts, deep, materials(car, sprayed))
         ],
         "runs": library.runs,

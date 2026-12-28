@@ -153,6 +153,7 @@ def rehearse(job: Job) -> None:
         "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
         "credit": [],  # lines that name whose car and film it is, beside the terms of the runs
         "sprayed": [],  # {color, parts}: with what the underside was painted for the test, as in `car.look.skin`
+        "left_out": [],  # names of parts that the filmed car did not show, as there
         "other": "",  # address of a second page: made-up crashes to try out beside computed ones, or the other way round
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
@@ -181,7 +182,7 @@ def export(job: Job) -> None:
         if clip := job.load(f"clip{which}"):
             about[name] = film.write(folder / "data", name, clip, job.load(f"camera{which}"), job.load("impact"))
             about[name]["test"] = want["film"]
-    said = page.write(folder, job.load("structure"), library, about, want["sprayed"])
+    said = page.write(folder, job.load("structure"), library, about, want["sprayed"], want["left_out"])
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])
 

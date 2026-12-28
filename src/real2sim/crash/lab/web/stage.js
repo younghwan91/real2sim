@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { Orbit } from "./orbit.js";
 import { FLOOR_FRAGMENT, OBSTACLE_FRAGMENT, THING_VERTEX } from "./shaders.js";
-import { Passes, Piece } from "./patches.js";
+import { LEFT_OUT, PANE, Passes, Piece } from "./patches.js";
 
 const FOV = 30; // degrees, up and down
 const RAD = Math.PI / 180;
@@ -45,7 +45,7 @@ const FINISH = /** @type {Record<string, [number, number, number, number, number
 });
 
 export class Stage {
-  /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas @param {{name: string, look: string, depth: number, spray?: string}[]} parts */
+  /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas @param {{name: string, look: string, depth: number, spray?: string, left_out?: true}[]} parts */
   constructor(place, canvas, parts) {
     this.place = place;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -53,7 +53,7 @@ export class Stage {
     this.passes = new Passes(this.renderer);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
-    this.glass = Uint8Array.from(parts, ({ look }) => Number(look === "glass"));
+    this.kinds = Uint8Array.from(parts, ({ look, left_out }) => (left_out ? LEFT_OUT : look === "glass" ? PANE : 0));
     this.shared = {
       cabin: { value: new THREE.Matrix4() },
       seen: { value: new THREE.Matrix4() },
@@ -114,7 +114,7 @@ export class Stage {
 
   /** One more piece of the car. @param {{head: any, arrays: Record<string, any>}} file @param {import("./patches.js").Moves[]} moves run by run */
   add(file, moves) {
-    const piece = new Piece(file, moves, this.shared, this.glass);
+    const piece = new Piece(file, moves, this.shared, this.kinds);
     this.pieces.push(piece);
     this.scene.add(piece.solid, piece.clear, piece.ghost);
   }

@@ -24,7 +24,7 @@ params = { names = { run01 = "film" } }
 [steps.page]
 use = "crash.lab.export"
 inputs = { structure = "car", library = "library", plan = "plan", clip = "film", camera = "camera", impact = "camera" }
-params = { sprayed = "$sprayed", credit = ["Film: NHTSA test 5677, public domain.", "Car model: CCSA, George Mason University, for FHWA."] }
+params = { sprayed = "$sprayed", left_out = "$left_out", credit = ["Film: NHTSA test 5677, public domain.", "Car model: CCSA, George Mason University, for FHWA."] }
 
 [results]
 page = "page"
