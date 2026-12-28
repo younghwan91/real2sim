@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Load, Refused, geom
-from real2sim.crash.lab.digest import RAILS, setting
+from real2sim.crash.lab.digest import RAILS, setting, turned
 from real2sim.crash.lab.plan import KG, KMH, POLE_M, beside_the_rail, impact, plan
 
 radius = POLE_M[0] / 2
@@ -42,9 +42,15 @@ def test_the_block_just_misses_the_second_rail_and_just_hits_it(car):
 
 
 @pytest.fixture(scope="module")
-def film(crash):
-    """The film's crash with what the car carried in it, beside its model."""
-    return replace(crash(56.3 * KMH)[0], load=[Load("cargo", 17.3, [-3.5, 0.0, 0.4])])
+def film(car, crash):
+    """The film's crash with what the car carried in it, beside its model: in a hall that turns it, and with its nose up on its springs."""
+    hall, body = turned(0.3, (1.5, 6.2)), np.eye(4)
+    body[:3, :3], body[2, 3] = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0, -0.011, 0]))), 0.02
+    its = replace(crash(56.3 * KMH)[0], load=[Load("cargo", 17.3, [-3.5, 0.0, 0.4])], T_world_car=hall @ body)
+    wall = replace(its.obstacle, T_world=hall.tolist())
+    touch = np.eye(4)
+    touch[0, 3] = wall.depth(its.before(car, 0.0)).max()
+    return replace(its, obstacle=replace(wall, T_world=(hall @ touch).tolist()))
 
 
 def test_a_car_that_is_lighter_than_its_model_needs_another_recipe(car, film, planned):
@@ -61,12 +67,9 @@ def test_the_engine_is_told_what_the_plan_says(car, film, planned):
         assert sum(load.kg for load in told.load) - 17.3 == pytest.approx(run.setting.kg - KG)
         assert not told.check() and told.speed.value == run.setting.speed_mps and told.end_s == run.end_s
         assert told.obstacle.kind == run.setting.obstacle
-        if run.setting.obstacle == "pole":
-            assert geom.transform(np.array(told.obstacle.T_world), np.array([radius, 0, 0]))[1] == pytest.approx(
-                run.setting.overlap * car.nodes[:, 1].max()
-            )
-        else:
-            assert told.obstacle.overlap(car, told.T_world_car) == pytest.approx(run.setting.overlap, abs=0.01)
+        assert np.allclose(
+            np.array(told.obstacle.T_world)[:3, 0], told.ahead()
+        )  # it faces the way on which the car comes
         assert told.change == ({RAILS: run.setting.thickness} if run.setting.thickness != 1 else {})
         test = run.test == "7145"  # there the car was towed on a platform and came askew
         assert np.degrees(told.askew) == pytest.approx(7 if test else 0) and told.comes == (

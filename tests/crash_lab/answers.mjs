@@ -13,7 +13,7 @@ const own = (/** @type {string} */ run) => Object.fromEntries(Object.entries(arr
 const small = new Small(lab.runs.map((/** @type {any} */ run) => new Run(run, own(run.name), lab.curves_hz)), lab.reach);
 const answers = JSON.parse(asked).map((/** @type {any} */ setting) => {
   const crash = small.at(setting);
-  const times = [0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02];
+  const times = [0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02, crash.rests];
   return {
     top: crash.top,
     stopped: crash.stopped,
@@ -32,5 +32,11 @@ const { head, arrays: mesh } = await file(lab.pieces[0].file);
 const { arrays: moves } = await file(`run-${lab.runs[0].name}-${lab.pieces[0].name}.bin`);
 const rest = summed(mesh.rest, head.vertices);
 const knots = summed(moves.knots, lab.runs[0].rows);
-const gone = { faces: [...moves.gone], ways: [...moves.gone_way] };
+/** Where the corners of a face are at rest, m; its first corner is told as steps, the others are counted from it. @param {number} face */
+function corners(face) {
+  const [low, high] = head.box;
+  const first = mesh.face.subarray(0, face + 1).reduce((sum, step) => sum + step, 0);
+  return [0, 1, 2, 3].map((k) => first + (k ? mesh.face[k * head.faces + face] : 0)).map((v) => low.map((from, axis) => from + (rest[axis * head.vertices + v] / 65535) * (high[axis] - from)));
+}
+const gone = { corners: [...moves.gone].map(corners), ways: [...moves.gone_way] };
 console.log(JSON.stringify({ answers, gone, rest: [...rest.slice(0, 5)], knots: [...knots.slice(0, 2 * lab.runs[0].rows)], vertices: head.vertices, faces: head.faces }));

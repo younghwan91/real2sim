@@ -69,7 +69,7 @@ def test_it_says_when_the_crash_goes_beyond_all_that_was_computed(digested):
 
 
 def test_the_brakes_do_not_jump_where_a_run_ends(runs):
-    """What brakes the cabin is read off the runs that come so far. One that ends hands over to the others little by little."""
+    """What brakes the cabin is mixed at equal times of all runs, and none of them ends before the others know enough."""
     clock = np.arange(0, 0.12, 0.0005)
     unlike = [
         replace(its, curves=its.curves | {"decel": np.float32(share) * its.curves["decel"]})
@@ -83,6 +83,18 @@ def test_the_brakes_do_not_jump_where_a_run_ends(runs):
 
     alone = max(steepest(its.setting) for its in unlike)
     assert steepest(Setting(19.0, 0.7, "block", 1.0, KG)) < 1.2 * alone
+
+
+def test_a_run_that_ends_early_springs_back_as_the_others_do(digested):
+    """An engine stops soon after the standstill, for every millisecond costs. The page looks at the car when it has sprung back."""
+    late, early = digested(15.0), [digested(22.0, end=0.125), digested(9.0, end=0.125)]
+    crash = Small([late, *early]).at(Setting(18.0, 1.0, "wall", 1.0, KG))
+    truth = digested(18.0)
+    assert crash.rests - crash.stopped > max(its.t[-1] - its.t[its.stop] for its in early) + 0.01
+    alone = Small([truth]).at(truth.setting)
+    ahead = float(crash.value("ahead", crash.rests))
+    assert ahead == pytest.approx(float(alone.value("ahead", crash.rests)), abs=0.005) and ahead < crash.top - 0.025
+    assert crash.cabin(crash.rests)[0, 3] == pytest.approx(alone.cabin(crash.rests)[0, 3], abs=0.01)
 
 
 def test_what_a_run_beside_says_is_chance_and_not_counted_as_distance(car, digested, runs):

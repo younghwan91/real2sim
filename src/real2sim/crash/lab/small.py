@@ -10,6 +10,7 @@ weights are those of kriging over the settings of the page, for something that c
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,6 +21,7 @@ from .types import Digest, Setting
 LEAST = 1e-3  # a weight below this is none
 BEYOND_M = 0.01  # so much farther than the farthest run it may go, and the shape is held to be that of its end
 GROWS = {"ahead": 1, "pushed": 1, "decel": -1}  # power of the time that a heavier car takes longer, by curve
+ALIKE_S = 1e-3  # runs that end so near each other know the same
 AFTER_S = 0.1  # after the standstill until it has sprung back and is looked at, or as long as the runs know
 FAMILY = {"wall": "wall", "block": "wall", "pole": "pole"}  # a wall is a block that all of the front hits
 # How far a run tells something about others
@@ -57,6 +59,22 @@ class Stretch:
     runs: list[int]
     weights: np.ndarray
     far: float
+
+
+@dataclass
+class Share:
+    """What one run gives to a crash as a whole. The same front stops a heavier car later, after a longer way: as a spring does, both with the root
+    of the weight."""
+
+    i: int
+    run: Run
+    weight: float
+    longer: float  # times what the run took
+
+    @property
+    def knows(self) -> float:
+        """s after the standstill."""
+        return self.longer * (float(self.run.its.t[-1]) - self.run.stopped)
 
 
 class Small:
@@ -134,36 +152,45 @@ class Crash:
             kept = np.abs(weights) > LEAST
             its = [i for i, keep in zip(among, kept) if keep]
             self.stretches.append(Stretch(begin, end, its, weights[kept] / weights[kept].sum(), far))
-        # The same front stops a heavier car later, after a longer way: as a spring does, both with the root of the weight
         first = self.stretches[0]
-        runs = [small.runs[i] for i in first.runs]
-        self.all = [(run, weight, np.sqrt(setting.kg / run.setting.kg)) for run, weight in zip(runs, first.weights)]
-        self.stopped = float(sum(weight * longer * run.stopped for run, weight, longer in self.all))
+        self.all = [
+            Share(i, small.runs[i], weight, float(np.sqrt(setting.kg / small.runs[i].setting.kg)))
+            for i, weight in zip(first.runs, first.weights)
+        ]
+        most = max(its.knows for its in self.all) - ALIKE_S
+        self.longest = max((its for its in self.all if its.knows > most), key=lambda its: its.weight)
+        self.stopped = float(sum(its.weight * its.longer * its.run.stopped for its in self.all))
         self.clock = np.r_[np.arange(0, self.stopped, 1 / HZ), self.stopped]
         self.ahead = np.maximum.accumulate(self.value("ahead", self.clock))
         self.top = float(self.ahead[-1])
-        # Sprung back, or as far as all runs know it
-        self.rests = self.stopped + min(
-            AFTER_S, *(longer * (run.its.t[-1] - run.stopped) for run, _, longer in self.all)
-        )
+        self.rests = self.stopped + min(AFTER_S, self.longest.knows)  # sprung back, or as far as anybody knows it
         self.beyond = self.top > tops[-1] + BEYOND_M
         gone = [max(0.0, min(part.end, self.top) - part.begin) / self.top for part in self.stretches]
         self.far = sum(share * part.far for share, part in zip(gone, self.stretches))  # the mean over its way
 
-    def _own(self, run: Run, longer: float, t: np.ndarray | float) -> np.ndarray:
-        """The time of a run that belongs to a time of this crash: at first the same, at the standstill its own."""
-        until = np.minimum(t, self.stopped)
-        shift = (longer * run.stopped - self.stopped) * (until / self.stopped) ** 2
-        return (t + shift) / longer
+    def _mixed(self, read: Callable[[Share, np.ndarray | float], np.ndarray], t: np.ndarray | float) -> np.ndarray:
+        """What `read(share, the run's own time)` gives, weighted. A run that has ended goes on as the one does that knows longest."""
+
+        def at(its: Share, t: np.ndarray | float) -> np.ndarray:
+            until = np.minimum(t, self.stopped)  # both clocks begin alike and meet at the standstill
+            shift = (its.longer * its.run.stopped - self.stopped) * (until / self.stopped) ** 2
+            return read(its, (t + shift) / its.longer)
+
+        made = sum(its.weight * at(its, t) for its in self.all)
+        for its in self.all:
+            end = self.stopped + its.knows
+            if np.max(t) > end:
+                made = made + its.weight * (at(self.longest, np.maximum(t, end)) - at(self.longest, end))
+        return made
 
     def value(self, name: str, t: np.ndarray | float) -> np.ndarray | float:
         """One of the curves of `measure.curves` at a time, or at many."""
-        made = 0.0
-        for run, weight, longer in self.all:
-            values = run.its.curves[name]
-            felt = np.interp(self._own(run, longer, t) * HZ, np.arange(len(values)), values)
-            made = made + weight * longer ** GROWS.get(name, 0) * felt
-        return made
+
+        def read(its: Share, own: np.ndarray | float) -> np.ndarray:
+            values = its.run.its.curves[name]
+            return its.longer ** GROWS.get(name, 0) * np.interp(np.asarray(own) * HZ, np.arange(len(values)), values)
+
+        return self._mixed(read, t)
 
     def where(self, t: float) -> tuple[float, float]:
         """m, how far the cabin has gone, and s since its standstill."""
@@ -171,14 +198,15 @@ class Crash:
 
     def cabin(self, t: float) -> np.ndarray:
         """(4, 4) from the cabin's frame to the page's."""
-        made = np.zeros((4, 4))
-        for run, weight, longer in self.all:
-            row = run.row_when(float(self._own(run, longer, t)))
-            low = min(int(row), len(run.its.t) - 2)
-            pose = (1 - row + low) * run.its.cabin[low] + (row - low) * run.its.cabin[low + 1]
-            pose[:3, 3] *= longer
-            made += weight * pose
-        return made
+
+        def read(its: Share, own: float) -> np.ndarray:
+            row, poses = its.run.row_when(float(own)), its.run.its.cabin
+            low = min(int(row), len(poses) - 2)
+            pose = (1 - row + low) * poses[low] + (row - low) * poses[low + 1]
+            pose[:3, 3] *= its.longer
+            return pose
+
+        return self._mixed(read, t)
 
     def terms(self, t: float) -> dict[tuple[int, int], float]:
         """The rows that make up the shape at a time: (run, row) -> how much it counts."""
@@ -198,10 +226,13 @@ class Crash:
                 add(i, self.small.runs[i].row_at(min(way, part.end)), weight)
                 if part.begin:
                     add(i, self.small.runs[i].row_at(part.begin), -weight)
-        if after:
-            for i, weight in zip(self.stretches[0].runs, self.stretches[0].weights):
-                add(i, self.small.runs[i].row_after(after), weight)
-                add(i, self.small.runs[i].its.stop, -weight)
+        last = self.longest
+        for its in self.all if after else ():
+            add(its.i, its.run.row_after(min(after, its.knows)), its.weight)
+            add(its.i, its.run.its.stop, -its.weight)
+            if after > its.knows:
+                add(last.i, last.run.row_after(after), its.weight)
+                add(last.i, last.run.row_after(its.knows), -its.weight)
         return {key: weight for key, weight in made.items() if abs(weight) > LEAST}
 
     def numbers(self) -> dict[str, float]:

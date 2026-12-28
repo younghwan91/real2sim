@@ -6,6 +6,7 @@
 const LEAST = 1e-3; // a weight below this is none
 const BEYOND_M = 0.01; // so much farther than the farthest run it may go, and the shape is held to be that of its end
 const GROWS = /** @type {Record<string, number>} */ ({ ahead: 1, pushed: 1, decel: -1 }); // power of the time that a heavier car takes longer, by curve
+const ALIKE_S = 1e-3; // runs that end so near each other know the same
 const AFTER_S = 0.1; // after the standstill until it has sprung back and is looked at, or as long as the runs know
 const EVEN = 100; // how freely something may grow evenly with a setting
 export const SAME = 0.05; // of their reach: runs that differ by less differ by chance
@@ -15,7 +16,7 @@ const HAIR = 1e-3; // of their reach: nobody means a difference that small
 /** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, decel: Float32Array, pushed: Float32Array, feet: Float32Array}} Table */
 /** @typedef {"ahead" | "decel" | "pushed" | "feet"} Curve */
 /** @typedef {{run: number, row: number, weight: number}} Term one stored row of one run and how much of it counts */
-/** @typedef {{run: Run, i: number, weight: number}} Weighed */
+/** @typedef {{run: Run, i: number, weight: number, longer: number, knows: number}} Share what one run gives to a crash as a whole */
 
 /** One computed crash, and which of its rows belong to a way or a time; rows have a fraction. */
 export class Run {
@@ -161,10 +162,16 @@ export class Crash {
       this.stretches.push({ begin, end, its, far });
       begin = end;
     }
-    /** All runs of the kind. The same front stops a heavier car later, after a longer way: as a spring does, both with the root of the weight. */
-    this.all = this.stretches[0].its.map((one) => ({ ...one, longer: Math.sqrt(setting.kg / one.run.setting.kg) }));
+    /** All runs of the kind. The same front stops a heavier car later, after a longer way: as a spring does, both with the root of the weight. `knows`: s after
+     * the standstill. @type {Share[]} */
+    this.all = this.stretches[0].its.map((one) => {
+      const longer = Math.sqrt(setting.kg / one.run.setting.kg);
+      return { ...one, longer, knows: longer * (one.run.table.t[one.run.table.t.length - 1] - one.run.stopped) };
+    });
+    const enough = Math.max(...this.all.map(({ knows }) => knows)) - ALIKE_S;
+    this.longest = this.all.filter(({ knows }) => knows > enough).reduce((best, one) => (one.weight > best.weight ? one : best));
     this.stopped = this.all.reduce((sum, { run, weight, longer }) => sum + weight * longer * run.stopped, 0);
-    this.rests = this.stopped + Math.min(AFTER_S, ...this.all.map(({ run, longer }) => longer * (run.table.t[run.table.t.length - 1] - run.stopped))); // sprung back, or as far as all runs know it
+    this.rests = this.stopped + Math.min(AFTER_S, this.longest.knows); // sprung back, or as far as anybody knows it
     const { hz } = this.all[0].run;
     this.clock = [...Array.from({ length: Math.ceil(this.stopped * hz) }, (_, k) => k / hz), this.stopped];
     let most = 0;
@@ -175,14 +182,24 @@ export class Crash {
     this.most = /** @type {{t: number, decel: number} | null} */ (null);
   }
 
-  /** The time of a run that belongs to a time of this crash: at first the same, at the standstill its own. @param {Run} run @param {number} longer @param {number} t */
-  own(run, longer, t) {
-    return (t + (longer * run.stopped - this.stopped) * (Math.min(t, this.stopped) / this.stopped) ** 2) / longer;
+  /** What `read` gives of the runs at their own times, weighted. Their clocks begin alike and meet at the standstill, and a run that has ended goes on as the
+   * one does that knows longest. @param {(one: Share, own: number) => number} read @param {number} t */
+  mixed(read, t) {
+    const at = (/** @type {Share} */ one, /** @type {number} */ t) => {
+      const until = Math.min(t, this.stopped) / this.stopped;
+      return read(one, (t + (one.longer * one.run.stopped - this.stopped) * until ** 2) / one.longer);
+    };
+    let sum = 0;
+    for (const one of this.all) {
+      const end = this.stopped + one.knows;
+      sum += one.weight * (at(one, t) + (t > end ? at(this.longest, t) - at(this.longest, end) : 0));
+    }
+    return sum;
   }
 
   /** A curve at a time. @param {Curve} name @param {number} t */
   value(name, t) {
-    return this.all.reduce((sum, { run, weight, longer }) => sum + weight * longer ** (GROWS[name] ?? 0) * run.curve(name, this.own(run, longer, t)), 0);
+    return this.mixed(({ run, longer }, own) => longer ** (GROWS[name] ?? 0) * run.curve(name, own), t);
   }
 
   /** How far the cabin has gone, and the time since its standstill. @param {number} t */
@@ -206,9 +223,14 @@ export class Crash {
         if (begin) add(i, run.rowAt(begin), -weight);
       }
     }
-    if (after) for (const { run, i, weight } of this.all) {
-      add(i, run.rowAfter(after), weight);
+    const last = this.longest;
+    if (after) for (const { run, i, weight, knows } of this.all) {
+      add(i, run.rowAfter(Math.min(after, knows)), weight);
       add(i, run.setting.stop, -weight);
+      if (after > knows) {
+        add(last.i, last.run.rowAfter(after), weight);
+        add(last.i, last.run.rowAfter(knows), -weight);
+      }
     }
     return [...made].filter(([, weight]) => Math.abs(weight) > LEAST).map(([key, weight]) => ({ run: Math.floor(key / 4096), row: key % 4096, weight }));
   }
@@ -231,15 +253,11 @@ export class Crash {
 
   /** The place of the cabin: 12 numbers, three rows of four. @param {number} t */
   cabin(t) {
-    const made = new Float32Array(12);
-    for (const { run, weight, longer } of this.all) {
-      const row = run.rowWhen(this.own(run, longer, t));
+    return Float32Array.from({ length: 12 }, (_, k) => this.mixed(({ run, longer }, own) => {
+      const row = run.rowWhen(own);
       const low = Math.min(Math.floor(row), run.table.t.length - 2);
-      for (let k = 0; k < 12; k++) {
-        const [here, next] = [run.table.cabin[12 * low + k], run.table.cabin[12 * (low + 1) + k]];
-        made[k] += weight * (k % 4 === 3 ? longer : 1) * (here + (row - low) * (next - here));
-      }
-    }
-    return made;
+      const [here, next] = [run.table.cabin[12 * low + k], run.table.cabin[12 * (low + 1) + k]];
+      return (k % 4 === 3 ? longer : 1) * (here + (row - low) * (next - here));
+    }, t));
   }
 }

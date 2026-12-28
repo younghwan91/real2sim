@@ -10,8 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Clip, Impact, Refused, call, media
+from real2sim.contract import Camera, Clip, Impact, Quantity, Refused, call, geom, media
 from real2sim.crash.lab import film, libraries, page
+from real2sim.crash.lab.digest import turned
 from real2sim.crash.lab.library import build
 from real2sim.crash.lab.modules import digest, export, plan, reduce
 from real2sim.crash.lab.small import Small
@@ -23,11 +24,17 @@ KG = 1200.0
 
 @pytest.fixture(scope="module")
 def runs(digested):
+    def at_a_pole(its, place, askew):  # nobody looks what it is that the car hits
+        return replace(its, setting=replace(its.setting, obstacle="pole", overlap=place, askew=askew))
+
     return {
         "film": digested(15.0),
         "fast": digested(22.0),
         "narrow": digested(15.0, 0.4),
         "narrow-fast": digested(22.0, 0.4),
+        "pole": at_a_pole(digested(15.0, 0.4), 0.0, 0.0),
+        "pole-askew": at_a_pole(digested(16.0, 0.4), 0.6, 0.12),
+        "pole-soon-over": at_a_pole(digested(18.0, 0.4, end=0.125), 0.3, 0.0),
     }
 
 
@@ -69,12 +76,15 @@ def test_the_folder_is_whole(folder, library):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_the_page_says_what_python_says(folder, library, runs):
+def test_the_page_says_what_python_says(car, folder, library, runs):
     asked = [
         Setting(15.0, 1.0, "wall", 1.0, KG),
         Setting(18.3, 0.62, "block", 1.0, KG),
         Setting(16.0, 1.0, "wall", 1.0, 1400.0),
         Setting(25.0, 0.8, "block", 1.0, KG),
+        Setting(30.0, 1.0, "wall", 1.0, KG),
+        Setting(16.0, 0.4, "pole", 1.0, KG, 0.05),
+        Setting(15.5, 0.1, "pole", 1.0, KG),
     ]
     said = answers(folder, asked)
     small = Small(list(runs.values()))
@@ -85,17 +95,19 @@ def test_the_page_says_what_python_says(folder, library, runs):
         )
         assert its["far"] == pytest.approx(crash.far, abs=1e-4) and its["beyond"] == crash.beyond
         assert its["numbers"] == pytest.approx(crash.numbers(), rel=2e-3, abs=2e-4)
-        times = (0.0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02)
+        times = (0.0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02, crash.rests)
         for t, terms, decel, cabin in zip(times, its["terms"], its["decel"], its["cabin"], strict=True):
             mine = {f"{run},{row}": weight for (run, row), weight in crash.terms(t).items()}
             both = terms.keys() | mine.keys()
             assert max(abs(terms.get(key, 0) - mine.get(key, 0)) for key in both) < 3e-3
             assert decel == pytest.approx(crash.value("decel", t), rel=5e-3, abs=0.5)
             assert cabin == pytest.approx(crash.cabin(t)[:3].ravel().tolist(), abs=1e-4)
-    assert [its["computed"] for its in said["answers"]] == ["film", None, None, None]
+    assert [its["computed"] for its in said["answers"]] == ["film"] + [None] * 6
+    assert [its["beyond"] for its in said["answers"]] == [False] * 4 + [True, False, False]
     broke = runs["film"].gone  # one element, of the hood
-    assert broke["face"].tolist() == [0] and said["gone"]["ways"] == pytest.approx(broke["way"].tolist())
-    assert len(said["gone"]["faces"]) == 1 and said["gone"]["faces"][0] < said["faces"]
+    assert said["gone"]["ways"] == pytest.approx(broke["way"].tolist())
+    ((corners),) = said["gone"]["corners"]
+    assert np.allclose(np.sort(corners, 0), np.sort(car.nodes[car.shells[broke["face"][0]]], 0), atol=1e-3)
     first = library.moves["film"][:, :2, 0].T.ravel()
     assert said["knots"] == first.tolist()
     assert said["vertices"] == int(library.count[library.piece == 0].sum())
@@ -118,9 +130,10 @@ def test_what_all_runs_have_in_common_says_nothing_of_anything_else(folder, runs
     asked = [
         Setting(18.0, 0.6, "block", 1.0, KG),
         Setting(18.0, 0.6, "block", 1.1, KG),
-        Setting(18.0, 0.0, "pole", 1.0, KG),
+        Setting(15.5, 0.1, "pole", 1.0, KG),
     ]
-    assert [its["blind"] for its in answers(folder, asked)["answers"]] == [False, True, True]
+    assert [its["blind"] for its in answers(folder, asked)["answers"]] == [False, True, False]
+    assert [its["blind"] for its in answers(one_speed, asked[2:])["answers"]] == [True]
 
 
 def test_both_languages_have_the_same_words():
@@ -184,23 +197,37 @@ def test_the_library_survives_the_disk(library, tmp_path):
 
 
 def test_the_film_is_straightened_and_keeps_its_clock(tmp_path, crash):
-    wide, high = 96, 64
-    video = tmp_path / "video.mp4"
-    media.write_video(video, np.full((12, high, wide, 3), 90, np.uint8), 30)
+    """A bright spot in the hall lies in the page's film where the page's camera has it."""
+    wide, high, spot = 480, 320, np.array([1.1, 0.4, 1.3])
+    hall = turned(0.3, (1.5, 0.5))
+    impact: Impact = replace(
+        crash(15.0)[0], T_world_car=hall, touch_s=Quantity(0.004, "s", 0.0, 0.0, 1.0, "measured", "a test")
+    )
+    beside = np.eye(4)
+    beside[:3, :3], beside[:3, 3] = [[1, 0, 0], [0, 0, 1], [0, -1, 0]], [0.2, -3.0, 0.9]
     t = np.arange(12) / 1000
-    clip = Clip(video=video, size=(wide, high), t=t)
     camera = Camera(
         size=(wide, high),
-        K=np.array([[100.0, 0, 48], [0, 100.0, 32], [0, 0, 1]]),
-        dist=np.array([-0.1, 0, 0, 0, 0]),
-        T_world_cam=np.eye(4),
+        K=np.array([[500.0, 0, 236], [0, 500.0, 163], [0, 0, 1]]),
+        dist=np.array([-0.3, 0.05, 0, 0, 0]),
+        T_world_cam=beside,
         t=t[:5],  # one that stands still is told for the pictures from which it was found
         scale_anchor="a test",
         metric=True,
     )
-    impact: Impact = crash(15.0)[0]
-    impact.touch_s = impact.speed.__class__(0.004, "s", 0.0, 0.0, 1.0, "measured", "a test")
+    filmed = camera.project(spot[None])[0][0]
+    y, x = np.mgrid[:high, :wide]
+    picture = np.uint8(230 * np.exp(-((x - filmed[0]) ** 2 + (y - filmed[1]) ** 2) / 50))
+    media.write_video(tmp_path / "video.mp4", np.repeat(picture[None, ..., None], 12, 0).repeat(3, -1), 30)
+    clip = Clip(video=tmp_path / "video.mp4", size=(wide, high), t=t)
     said = film.write(tmp_path, "film", clip, camera, impact)
     assert said["t"][0] == -0.004 and len(said["t"]) == 12
-    assert media.probe(tmp_path / said["file"])["n_frames"] == 12
-    assert said["K"][0][0] == pytest.approx(100.0 * said["size"][0] / wide)
+    straight = Clip(tmp_path / said["file"], tuple(said["size"]), t).read()
+    bright = next(iter(straight)).astype(float).mean(-1)
+    y, x = np.mgrid[: bright.shape[0], : bright.shape[1]]
+    seen = np.array([(bright * x).sum(), (bright * y).sum()]) / bright.sum()
+    page_spot = geom.transform(geom.invert(hall), spot)
+    K, there = np.array(said["K"]), geom.transform(geom.invert(np.array(said["T_page_cam"])), page_spot)
+    assert np.linalg.norm(seen - (K @ (there / there[2]))[:2]) < 1.0  # px
+    without = np.array(said["size"]) / (wide, high) * filmed
+    assert np.linalg.norm(seen - without) > 5  # the lens bends more than that
