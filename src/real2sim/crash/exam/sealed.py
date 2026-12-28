@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ...contract import Impact, Refused
+
 DAY = "5 June 2007"  # of the crash, by its record: the caption of the film has to say so too
 TOLD = {  # the only fields of the agency's record that are read out before the score, by the table they stand in
     "TEST": ("TSTNO", "TSTDAT", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
@@ -49,6 +51,16 @@ def _tables(record: str | Path) -> dict[str, dict]:
     result = json.loads(Path(record).read_text())["results"][0]
     first = lambda table: table[0] if isinstance(table, list) else table
     return {name: first(result[name]) for name in TOLD if result.get(name)}
+
+
+def admit(impact: Impact, asked: dict) -> float:
+    """By what share the speed that the camera found is off the record's. Refuses one that is off by more than the rule allows: then the lengths are off too."""
+    kmh = impact.speed.value * 3.6
+    off = abs(kmh / asked["kmh"] - 1)
+    if off > asked["off_share"]:
+        why = f"{kmh:.2f} km/h by the film and {asked['kmh']} by the record are {off:.1%} apart, and {asked['off_share']:.1%} are allowed"
+        raise Refused("other_speed", f"{why}: there is no sealed test")
+    return off
 
 
 def first_picture(video: str | Path, size: tuple[int, int]) -> np.ndarray:

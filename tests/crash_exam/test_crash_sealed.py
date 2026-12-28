@@ -10,9 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Clip, Course, Refused, Report, call, media
+from real2sim.contract import Camera, Clip, Course, Impact, Refused, Report, call, media
 from real2sim.crash.exam import sealed
-from real2sim.crash.exam.modules import cut, first, score, unseal
+from real2sim.crash.exam.modules import admit, cut, first, score, unseal
+from real2sim.crash.exam.rules import admitted
 from real2sim.evaluate import gates
 
 SHA = hashlib.sha256((gates.FOLDER / "gates-crash.toml").read_bytes()).hexdigest()
@@ -74,6 +75,28 @@ def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Pat
         call(cut, {"clip": film}, tmp_path / "long", said | {"trigger_picture": 41})
 
 
+@pytest.fixture
+def drawn_speed(crash, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The drawn car of the first test stands for that of the sealed one, and it comes faster."""
+    asked = admitted() | {"kmh": crash.impact.speed.value * 3.6}
+    monkeypatch.setattr("real2sim.crash.exam.rules.admitted", lambda file: asked)
+
+
+def test_a_camera_that_finds_another_speed_is_not_good_enough(crash, ready, tmp_path: Path) -> None:
+    """Before an engine computes for hours, and again at the score."""
+    speed, params = crash.impact.speed, {"sha256": SHA}
+    for name, kmh in (("right", 39.8 * 1.016), ("slow", 39.8 * 0.982)):
+        replace(crash.impact, speed=replace(speed, value=kmh / 3.6)).save(tmp_path / name)
+    job = call(admit, {"impact": tmp_path / "right"}, tmp_path / "a", params)
+    assert job.notes["off_share"] == pytest.approx(0.016, abs=1e-4)
+    assert Impact.load(job.outputs["impact"]).plain() == Impact.load(tmp_path / "right").plain()
+    with pytest.raises(Refused, match="other_speed"):
+        call(admit, {"impact": tmp_path / "slow"}, tmp_path / "b", params)
+    _, inputs, params = ready
+    with pytest.raises(Refused, match="other_speed"):
+        call(unseal, inputs, tmp_path / "c", params)
+
+
 @pytest.fixture(scope="module")
 def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict[str, Path], dict]:
     """A course that was scored on the first test, and what its score on the second one gets: here both are the same drawn film."""
@@ -97,6 +120,7 @@ def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict
     return course, inputs, {"sha256": SHA, "course": "A", "trigger_picture": 21, "most_m": 0.5}
 
 
+@pytest.mark.usefixtures("drawn_speed")
 def test_the_sealed_test_is_scored_once_by_its_six_lines(ready, tmp_path: Path) -> None:
     _, inputs, params = ready
     folder = call(unseal, inputs, tmp_path / "one", params).outputs["report"]
@@ -109,6 +133,7 @@ def test_the_sealed_test_is_scored_once_by_its_six_lines(ready, tmp_path: Path) 
         call(unseal, inputs | {"before": folder}, tmp_path / "two", params)
 
 
+@pytest.mark.usefixtures("drawn_speed")
 def test_an_unsure_touch_decides_nothing_here_either(crash, ready, tmp_path: Path) -> None:
     _, inputs, params = ready
     replace(crash.impact, touch_s=replace(crash.impact.touch_s, sigma=0.001)).save(tmp_path / "impact")
@@ -119,6 +144,7 @@ def test_an_unsure_touch_decides_nothing_here_either(crash, ready, tmp_path: Pat
     assert values["film/crush_off_share"] is None and values["film/rise_off_share"] is not None
 
 
+@pytest.mark.usefixtures("drawn_speed")
 def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None:
     course, inputs, params = ready
     with pytest.raises(Refused, match="other_settings"):

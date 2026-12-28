@@ -58,6 +58,7 @@ def test_the_true_course_leaves_nothing_but_the_error_of_reading(itself: Report)
     assert m["film/stop_off_ms"] < 0.5 and m["film/rise_off_share"] < 0.02 and m["film/fender_rms_mm"] < 4
     assert m["film/bonnet_rms_mm"] < 15 and abs(m["film/clock_off_ms"]) <= 0.1
     assert m["film/outline_before_mm"] < 15 and m["film/outline_rms_mm"] < 15
+    assert m["film/scale_sigma_share"] == 0.002
     assert min(m[f"lab/{n}"] for n in ("speed_left", "speed_right", "engine_top", "force")) > 0.99
     assert m["lab/force_peak_off_share"] < 0.01 and m["lab/force_end_off_ms"] < 0.3
     kept = {gate["name"] for gate in itself.gates if gate["passed"]}
