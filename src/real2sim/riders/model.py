@@ -12,10 +12,12 @@ import numpy as np
 
 from . import belt, figure
 from .bag import area
+from .balance import SPINE, Rest, Shape
 from .belt import Strip
 from .cabin import Piece, Surface, spin
 from .cards import BLANK, Deck, reals, whole
 from .hybrid3 import BODIES, JOINTS, losses
+from .layer import felt
 from .numbers import FLOW, GAS_HEAT, GAS_KG_MOL, PASSENGER_GAS, PASSENGER_TIME, Numbers
 from .press import fabric
 from .seating import Placed
@@ -81,6 +83,11 @@ class Model:
         self.stiff = d.add("/MAT/VOID", "skin", reals(1.0, 1e9, 0.3))
         self.thin = d.add("/PROP/VOID", "skin", reals(0.001))
         self.moving: list[np.ndarray] = []  # nodes that begin with the speed of the car
+        self.joints: list[tuple] = []  # what `_springs` takes
+        self.under: dict[
+            str, float
+        ] = {}  # rider -> how many times harder than from one facet the skin over his ribs is felt
+        self.rests: dict[str, Rest] = {}  # rider -> what holds him before anything happens
 
     # Things that the car carries
 
@@ -91,10 +98,11 @@ class Model:
         self.pieces: dict[str, Piece] = {}
         self.kept: dict[str, list[np.ndarray]] = {}
         self.surfaces: dict[str, int] = {}
+        self.shapes: dict[str, Shape] = {}
         for its in surfaces:
             ids = self.deck.nodes(its.x)
             part = self.deck.part(its.name, self.thin, self.stiff, ids[its.faces])
-            self.surfaces[its.name] = self.deck.surface(its.name, [part])
+            self.surfaces[its.name], self.shapes[its.name] = self.deck.surface(its.name, [part]), (its.x, its.faces)
             for k, piece in enumerate(its.pieces):
                 self.pieces[piece.name], self.kept[piece.name] = piece, [ids[its.of == k]]
 
@@ -135,7 +143,7 @@ class Model:
         self.skins = getattr(self, "skins", {})
         extra: dict[str, list[np.ndarray]] = {name: [] for name in BODIES}
         for name in JOINTS:
-            self._joint(name, at, frame, extra)
+            self._joint(who.name, name, at, frame, extra)
         nodes_of, inside = self._trunk(who, surfaces)
         self._ribs(who, inside, frame["chest"], extra["chest"])
         for name, body in BODIES.items():
@@ -185,6 +193,7 @@ class Model:
         )
         nearest, inner = np.argmin([solid(deep) for solid in solids], 0), self.deck.nodes(deep)
         surfaces["ribs"] = self.deck.part(f"{who.name} ribs", self.thin, self.stiff, inner[faces])
+        self.under[who.name] = felt(deep, faces, self.n.jacket + LIES)
         for k, name in enumerate(TRUNK):
             if name != "chest":
                 own[name].append(inner[nearest == k])
@@ -209,8 +218,8 @@ class Model:
         self.moving.append(np.r_[nodes, b, main])
         self.handles.ribs[who.name] = Ribs(main, spring)
 
-    def _joint(self, name: str, at: Placed, frame: dict, extra: dict) -> None:
-        """Two springs between two nodes at one place: one holds them together and turns as the joint was measured, the other rubs."""
+    def _joint(self, who: str, name: str, at: Placed, frame: dict, extra: dict) -> None:
+        """A place that two bodies share, with a node of each. Its springs come at the end, when it is known what it holds."""
         joint = JOINTS[name]
         d, (R, p) = self.deck, at[joint.parent]
         place = p + R @ joint.in_parent
@@ -223,17 +232,22 @@ class Model:
         a, b = d.nodes(place), d.nodes(place)
         extra[joint.parent].append(a)
         extra[joint.child].append(b)
-        relative = R.T @ at[joint.child][0]
+        self.joints.append((who, name, skew, a, b, R.T @ at[joint.child][0]))
+
+    def _springs(self, who: str, name: str, skew: int, a: np.ndarray, b: np.ndarray, relative: np.ndarray) -> None:
+        """Two between the nodes of a joint: one holds them together and turns as the joint was measured, the other rubs. `relative`: (3, 3) how the
+        child is turned in the frame of its parent as it sits."""
+        joint, d = JOINTS[name], self.deck
         begin = {"x": 0.0, "y": float(np.arctan2(relative[0, 2], relative[2, 2])), "z": 0.0}
-        if joint.child in ("abdomen", "chest", "neck", "head"):
-            begin["y"] = 0.0  # as the dummy sits its spine is at rest
+        holds = self.rests[who].holds.get(name, 0.0) if who in self.rests else 0.0
+        if name in SPINE:
+            begin["y"] = 0.0  # as the dummy sits its spine is straight in itself
         turned = np.radians(np.arange(-180, 181, 2.0))
         laws = {}
         for axis in "xyz":
             moment = -joint.torque(axis, begin[axis] + turned) if axis in joint.laws else np.zeros(len(turned))
-            laws[axis] = d.curve(
-                f"{joint.child} {axis}", turned, moment - (moment[90] if axis != "y" or not joint.rub else 0.0)
-            )
+            moment -= moment[90] if axis != "y" or not joint.rub else 0.0
+            laws[axis] = d.curve(f"{joint.child} {axis}", turned, moment - (holds if axis == "y" else 0.0))
         if joint.rub:
             inertia = min(np.linalg.eigvalsh(BODIES[n].inertia).min() for n in (joint.parent, joint.child))
             loss = dict.fromkeys("xyz", 0.04 * np.sqrt(500.0 * inertia))
@@ -302,8 +316,10 @@ class Model:
         [self.handles.reels[who.name]] = d.elements[d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))]
         self._reel(who, far, shoulder.line, pillar)
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
-        ribs = d.surface("ribs", [parts["ribs"]])
-        self._deep(f"{who.name} belt on the ribs", group, ribs, n.jacket + LIES, n.belt_rub, n.jacket_n_m, 0.3)
+        ribs, deep = d.surface("ribs", [parts["ribs"]]), n.jacket + LIES
+        self._deep(
+            f"{who.name} belt on the ribs", group, ribs, deep, n.belt_rub, n.jacket_n_m / self.under[who.name], 0.3
+        )
         limbs = d.surface("under the belt", [parts[b] for b in ("neck", "thigh_r", "thigh_l")])
         self._thin(f"{who.name} belt on the limbs", d.surface("belts", cloth), limbs, 0.8 * LIES, n.belt_rub, 1e5)
 
@@ -416,13 +432,15 @@ class Model:
         for surface in self._surfaces(pieces):
             self._thin(f"bag {bag} in the cabin", self.bags[bag], surface, 0.002, self.n.bag_rub, 2e4)
 
-    def against(
-        self, title: str, nodes: np.ndarray, pieces: list[str], deep: float, rub: float, n_m: float, loaded: bool = False
-    ) -> None:  # fmt: skip
-        """Nodes against pieces of the cabin that give way. `loaded`: what lies deeper than their surface at the start already pushes; otherwise it
-        counts from there."""
-        for surface in self._surfaces(pieces):
-            self._deep(title, self.deck.node_group(title, nodes), surface, deep, rub, n_m, 0.3, loaded)
+    def against(self, title: str, nodes: np.ndarray, pieces: list[str], deep: float, rub: float, n_m: float) -> None:
+        """Nodes against pieces of the cabin that give way, `n_m` N per metre and node. What lies in their foam at the start counts from there."""
+        group = self.deck.node_group(title, nodes)
+        for name in pieces:
+            self._deep(title, group, self.surfaces[name], deep, rub, n_m / felt(*self.shapes[name], deep), 0.3)
+
+    def lies_on(self, title: str, nodes: np.ndarray, piece: str, deep: float, rub: float, facet: float) -> None:
+        """Nodes in the foam of a piece that already carries them, `facet` N per metre of each facet."""
+        self._deep(title, self.deck.node_group(title, nodes), self.surfaces[piece], deep, rub, facet, 0.3, loaded=True)
 
     def beside(
         self, title: str, who: Rider, bodies: tuple[str, ...], pieces: list[str], gap: float, n_m: float
@@ -447,14 +465,14 @@ class Model:
         return [self.surfaces[name] for name in names]
 
     def _deep(
-        self, title: str, group: int, surface: int, deep: float, rub: float, n_m: float, loss: float, loaded: bool = False
+        self, title: str, group: int, surface: int, deep: float, rub: float, facet: float, loss: float, loaded: bool = False
     ) -> None:  # fmt: skip
-        """Foam: `n_m` newtons per metre and node at first, and without end when it is pressed through. When that happens the engine makes the node
-        as heavy as its step asks for, so this is for layers of centimetres that nothing presses through."""
+        """Foam: `facet` newtons per metre at first from each facet that is near, and without end when it is pressed through. When that happens the
+        engine makes the node as heavy as its step asks for, so this is for layers of centimetres that nothing presses through."""
         self.deck.add(
             "/INTER/TYPE7", title, whole(group, surface, 1, 0, 0) + BLANK + whole(0, 0, 0, 0),
-            reals(1, 1.2 * deep, 0) + SPARE + whole(0, 0), reals(1e2, 0, 0.4, 0) + whole(0, 0),
-            reals(n_m, rub, deep, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
+            reals(1, 1.2 * deep, 0) + SPARE + whole(0, 0), reals(1e-3, 0, 0.4, 0) + whole(0, 0),
+            reals(facet, rub, deep, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
             whole(0, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
         )  # fmt: skip
 
@@ -470,6 +488,8 @@ class Model:
 
     def finish(self) -> str:
         d = self.deck
+        for joint in self.joints:
+            self._springs(*joint)
         self.close_cabin()
         everything = np.unique(np.concatenate(self.moving))
         d.start("on its way", (self.velocity, 0, 0), d.node_group("moving", everything))

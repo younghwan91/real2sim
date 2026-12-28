@@ -9,7 +9,7 @@ import riders_toys as toys
 from real2sim.contract import Appearance, Course, Refused, Skin, Structure, call, geom
 from real2sim.engines.courant import solve
 from real2sim.engines.courant.files import Histories
-from real2sim.riders import cabin, modules, outcome, press, records, seen
+from real2sim.riders import cabin, layer, modules, outcome, press, records, seen
 from real2sim.riders.compose import compose
 from real2sim.riders.crew import crew, steering_wheel
 from real2sim.riders.numbers import Numbers
@@ -108,9 +108,10 @@ def test_who_is_never_thrown_ahead_needs_no_bag(all_of_it):
 def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
     made = all_of_it[-1]
     titles = re.findall(r"^/INTER/TYPE\d+/\d+\n(.*)\n", made.text, re.MULTILINE)
-    for name in ("driver", "passenger"):
+    for name, side in (("driver", "left"), ("passenger", "right")):
         assert {
-            f"{name} on the seat",
+            f"{name} on the seat {side}",
+            f"{name} on the back {side}",
             f"{name} knees",
             f"{name} feet",
             f"{name} arms",
@@ -125,15 +126,17 @@ def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
 
 
 def test_of_an_arm_only_what_is_clear_of_the_seat_touches_it(all_of_it):
-    car, *_, made = all_of_it
-    text = made.text
-    back = car.nodes[car.nodes_of(car.rows("seat_cover_back"))][:, 0].max()
-    start = geom.transform(geom.invert(made.turn), _start(text))
-    for name in ("driver", "passenger"):
-        [group] = re.findall(rf"^/INTER/TYPE7/\d+\n{name} arms on the seat\n *(\d+)", text, re.MULTILINE)
-        block = text.split(f"/GRNOD/NODE/{group}\n")[1].split("\n/")[0].split("\n", 1)[1]
+    """What begins inside the foam of the back rest would be caught in it."""
+    text, start = all_of_it[-1].text, _start(all_of_it[-1].text)
+    for name, side in (("driver", "left"), ("passenger", "right")):
+        groups = re.findall(rf"^/INTER/TYPE7/\d+\n{name} arms on the seat\n *(\d+)", text, re.MULTILINE)
+        assert len(groups) == 2 and len(set(groups)) == 1
+        block = text.split(f"/GRNOD/NODE/{groups[0]}\n")[1].split("\n/")[0].split("\n", 1)[1]
         its = np.array(block.split(), int)
-        assert len(its) > 100 and (start[its - 1, 0] > back + 0.029).all()
+        lines = text.split(f"\nback {side}\n")[1].split("\n/")[1].split("\n")[1:]
+        back = np.array([line.split()[1:] for line in lines], int) - 1
+        assert len(its) > 100
+        assert (np.abs(layer.pushes(start[its - 1], start, back, 0.025)).max(1) == 0).all()
 
 
 def test_the_hands_can_leave_the_wheel(all_of_it):

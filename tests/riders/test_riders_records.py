@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from real2sim.contract import Refused
 from real2sim.contract.crash import SIGNAL
 from real2sim.engines.courant.files import Histories
 from real2sim.riders import records
@@ -31,9 +32,7 @@ def made() -> tuple[Handles, Histories, Went]:
     ribs[:, 7] = -0.03 * T / T[-1]
     push = lambda newton: np.stack([newton * T, 0 * T, 0 * T], 1)
     things = {
-        ("bodies", 7): speed,
-        ("bodies", 8): speed,
-        ("bodies", 9): speed,
+        **{("bodies", main): speed.copy() for main in (7, 8, 9)},
         ("bags", 30): bag,
         ("reels", 40): spring,
         ("ribs", 41): ribs,
@@ -80,6 +79,16 @@ def test_the_summary_says_what_belts_and_bags_did(made):
     assert told["bag_kpa"] == {"driver": 20.0} and told["bag_litres"] == {"driver": 50}
     assert told["chest_mm"] == {"driver": 30.0}
     assert told["added_mass"] == pytest.approx(0.01)
+
+
+def test_a_rider_who_is_thrown_off_his_seat_is_refused(made):
+    """Who sits still has a speed that does not change. 7 m/s2 upwards are 0.7 times the weight more."""
+    handles, taken, _ = made
+    assert records.at_the_touch(taken, handles) == {"driver": pytest.approx(1.0)}
+    for main in (7, 8, 9):
+        taken.things["bodies", main][:, 2] = 7 * T
+    with pytest.raises(Refused, match="thrown_off: .*1.71"):
+        records.at_the_touch(taken, handles)
 
 
 def test_what_the_riders_do_to_the_car_beyond_their_weight(made):

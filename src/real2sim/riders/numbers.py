@@ -68,8 +68,10 @@ class Numbers:
     # and harder as the layer closes
     jacket: float = 0.025  # m, of the chest's skin over its ribs, and of the flesh of belly and pelvis under a belt
     jacket_n_m: float = 4000.0
-    cushion: float = 0.060  # of the seat; it carries the dummy after about 1 cm
-    cushion_n_m: float = 100.0
+    # Of the seat. How hard it is follows from the weight that it carries, see `balance`, when he lies so deep in it. Nobody publishes that depth
+    cushion: float = 0.060
+    sunk: float = 0.010
+    arms_n_m: float = 2.0e3  # of its back where an arm meets it
     padding: float = 0.040  # of the dashboard where the knees reach it
     padding_n_m: float = 4.0e3
 

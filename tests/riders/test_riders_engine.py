@@ -11,6 +11,8 @@ from real2sim.contract import Course, Job, Structure, call
 from real2sim.engines.courant import solve
 from real2sim.engines.courant.deck import RUN
 from real2sim.riders import hybrid3, outcome, records
+from real2sim.riders.compose import compose
+from real2sim.riders.crew import crew
 from real2sim.riders.model import Handles, Model
 from real2sim.riders.modules import EVERY, SAMPLE, STEP, build, run
 from real2sim.riders.numbers import Numbers
@@ -41,6 +43,43 @@ def _ahead(ran: Job, sensor: str, t: float) -> float:
         toys.moved(frame, toys.impact(), t) - toys.moved(frame, toys.impact(), 0.0),
     )
     return float((here - there)[0, 0])
+
+
+@pytest.fixture(scope="module")
+def idle(tmp_path_factory) -> Job:
+    """The car goes on at even speed for 70 ms. The run ends after 60, before anything fires."""
+    folder, car, told = tmp_path_factory.mktemp("idle"), toys.cabin(), toys.impact()
+    told.end_s = 0.060
+    car.save(folder / "structure")
+    toys.course(car, told, np.arange(-2, 116) / 1000.0, even=0.070).save(folder / "course")
+    seated = call(build, {"structure": folder / "structure"}, folder / "build", {"seated": toys.SEATED})
+    given = {name: folder / name for name in ("structure", "course")} | seated.outputs
+    return call(run, given, folder / "run", {"ranks": 4})
+
+
+@pytest.mark.parametrize("who", ["driver", "passenger"])
+def test_before_anything_happens_a_rider_stays_where_he_was_seated(idle, who):
+    """Within 3 mm for 60 ms, head and pelvis."""
+    riders, ride = Structure.load(idle.inputs["riders"]), Course.load(idle.outputs["course"])
+    for body in ("head", "pelvis"):
+        row = np.array([riders.sensors[f"{who}_{body}"]])
+        strays = [
+            ride.nodes(t, row)[0] - ride.nodes(0.0, row)[0] - [toys.SPEED * t, 0, 0]
+            for t in np.arange(0, 0.0601, 0.005)
+        ]
+        assert np.linalg.norm(strays, axis=1).max() < 0.003, body
+
+
+def test_before_anything_happens_seat_and_floor_carry_their_weight(idle):
+    """Within a tenth from the fifth millisecond on, in every span of 10 ms."""
+    car, course, numbers = Structure.load(idle.inputs["structure"]), Course.load(idle.inputs["course"]), Numbers()
+    members = crew(car, toys.SEATED, numbers)
+    folded = {m.name: m.bag.x for m in members}  # only the numbers of the nodes matter here
+    handles = compose(members, folded, car, course, course.impact, numbers, 0.060).handles
+    for who, (clock, share) in records.held_up(records.histories(idle.scratch), handles).items():
+        assert idle.notes["held_up"][who] == pytest.approx(1, abs=0.5)
+        for begin in np.arange(0.005, 0.0501, 0.005):
+            assert share[(clock >= begin) & (clock < begin + 0.010)].mean() == pytest.approx(1, abs=0.10), (who, begin)
 
 
 def test_the_energy_is_kept(ran):
@@ -106,7 +145,7 @@ def test_a_neck_swings_as_on_paper(tmp_path, ahead):
     model, at, frame = Model(Numbers(), 0.0, np.inf), hybrid3.assemble({}, np.zeros(3)), {}
     d, held = model.deck, {name: [] for name in hybrid3.BODIES}
     for joint in names[1:]:
-        model._joint(joint, at, frame, held)
+        model._joint("driver", joint, at, frame, held)
     mains = {}
     for name in names:
         body, nodes = hybrid3.BODIES[name], np.concatenate([np.atleast_1d(its) for its in held[name]])
@@ -120,6 +159,8 @@ def test_a_neck_swings_as_on_paper(tmp_path, ahead):
     for way in ("Y", "Z", "XX", "YY", "ZZ"):
         d.push("IMPVEL", "stays", way, d.curve("stays", [0, 1], [0, 0]), stopped)
     d.start("on its way", (speed, 0, 0), d.node_group("all", np.concatenate([held[name] for name in names])))
+    for joint in model.joints:
+        model._springs(*joint)
     d.gravity(d.node_group("free", [*held["neck"], *held["head"]]))
     d.history("NODE", "bodies", "V", mains.values())
     (tmp_path / f"{RUN}_0000.rad").write_text(d.write())

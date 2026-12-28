@@ -101,7 +101,8 @@ def run(job: Job) -> None:
     job.note(
         terms=ride.terms, fires_ms=round(1e3 * made.fire, 1), stands_off_mm=round(1e3 * made.stands_off(impact), 1),
         cabin_off_mm={name: [count, round(1e3 * most, 1), round(1e3 * all_, 1)] for name, (count, most, all_) in made.loose.items()},
-        lost_corners=outcome.lost(members, made.handles.cloth, went), **records.summary(taken, made.handles), **records.on_the_car(taken, made, went, course.t),
+        held_up=records.at_the_touch(taken, made.handles), lost_corners=outcome.lost(members, made.handles.cloth, went),
+        **records.summary(taken, made.handles), **records.on_the_car(taken, made, went, course.t),
     )  # fmt: skip
 
 

@@ -28,6 +28,16 @@ def _plate(middle: tuple, wide: tuple, across: int = 6) -> tuple[np.ndarray, np.
     return x, np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4)
 
 
+def _seat(
+    rear: tuple[float, float], front: tuple[float, float], side: int, cells: int = 18
+) -> tuple[np.ndarray, np.ndarray]:
+    """A sheet half a metre wide between two edges across the car, each given by how far ahead and how high it is."""
+    x, faces = _plate((0.5, 0.33 * side, 0), (1, 0.5, 0), cells)
+    share = x[:, :1]
+    x[:, [0, 2]] = (1 - share) * rear + share * front
+    return x, faces
+
+
 def _rim(around: int = 48) -> tuple[np.ndarray, np.ndarray]:
     a, tube = (
         2 * np.pi * np.arange(around) / around,
@@ -55,10 +65,14 @@ def cabin() -> Structure:
     for side in (-1, 1):
         rails = "seatfrontglideR" if side < 0 else "seatfrontglide"
         places += [
-            ("seat_cover_cushion", (-1.85, 0.33 * side, 0.36), (0.45, 0.45, 0)), ("seat_cover_back", (-2.25, 0.33 * side, 0.75), (0, 0.45, 0.6)),
             (rails, (-1.9, 0.33 * side, 0.25), (0.4, 0.3, 0)), ("doorfronttrim", (-1.8, 0.68 * side, 0.6), (1.0, 0, 0.5)),
             ("bpillaruppertrim", (-2.3, 0.62 * side, 1.2), (0.1, 0, 0.4)), ("seatbeltbpillarbrktslide", (-2.268, 0.612 * side, 1.149), (0.02, 0, 0.02)),
         ]  # fmt: skip
+    for side in (-1, 1):
+        made += [
+            ("seat_cover_cushion", _seat((-2.10, 0.42), (-1.55, 0.58), side)),
+            ("seat_cover_back", _seat((-2.07, 0.50), (-2.21, 1.10), side)),
+        ]
     made += [(name, _plate(middle, wide)) for name, middle, wide in places]
     names = list(dict.fromkeys(name for name, _ in made))
     start = np.cumsum([0, *(len(x) for _, (x, _) in made)])
@@ -86,18 +100,18 @@ def impact() -> Impact:
     )
 
 
-def moved(x: np.ndarray, told: Impact, t: float) -> np.ndarray:
-    """Places in the own frame of the car, in the world: it slows down and its tail lifts."""
-    s = max(t, 0.0)
+def moved(x: np.ndarray, told: Impact, t: float, even: float = 0.0) -> np.ndarray:
+    """Places in the own frame of the car, in the world: after `even` seconds at its speed it slows down and its tail lifts."""
+    s = max(t - even, 0.0)
     here = x @ (turn("y", 0.3 * s) @ told.T_world_car[:3, :3]).T + told.T_world_car[:3, 3]
     return here + [SPEED * t - SLOWS / 2 * s * s, 0, 0]
 
 
-def course(car: Structure, told: Impact) -> Course:
-    x = np.stack([moved(car.nodes.astype(float), told, t) for t in CLOCK])
+def course(car: Structure, told: Impact, clock: np.ndarray = CLOCK, even: float = 0.0) -> Course:
+    x = np.stack([moved(car.nodes.astype(float), told, t, even) for t in clock])
     cells = len(car.shells)
     return Course(
-        t=CLOCK, x0=x[0].astype(np.float32), move=np.stack([Course.way(p, x[0]) for p in x]), engine="mock@1",
+        t=clock, x0=x[0].astype(np.float32), move=np.stack([Course.way(p, x[0]) for p in x]), engine="mock@1",
         strain=np.zeros((1, cells), np.uint8), t_strain=np.zeros(1), gone=np.full(cells, np.inf, np.float32),
         car=car.digest(), told=told.plain(), origin="a toy",
     )  # fmt: skip

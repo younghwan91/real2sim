@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from ..contract import Refused
+from ..contract.geom import GRAVITY
 from ..engines.courant.deck import RUN
 from ..engines.courant.files import Histories, read_histories, read_picture
 from .compose import Composed
@@ -21,6 +22,10 @@ AIR = 101325.0  # Pa
 CAR_KG = 1100.0  # of such a car without its riders
 VOLUME, PRESSURE, HEAT, PULL, LONGER = 1, 2, 4, 1, 7  # columns of a bag's and of a spring's history
 SMOOTH = 0.0005  # s over which a slope is taken
+FIRST, STILL = (
+    0.002,
+    1.5,
+)  # s after the touch, when a rider feels nothing yet but his weight, and how many times this may hold him up at most
 ENERGIES = ("internal", "contact", "hourglass", "springs", "external", "total")
 
 
@@ -61,6 +66,26 @@ def signals(taken: Histories, went: Went, handles: Handles) -> dict[str, np.ndar
     made["energy:kinetic"] = np.stack([taken.time, whole["kinetic"] + whole["rotation"]])
     made["added_mass"] = np.stack([taken.time, whole["added_mass"] / (whole["mass"] - whole["added_mass"])])
     return {name: signal.astype(np.float32) for name, signal in made.items()}
+
+
+def held_up(taken: Histories, handles: Handles) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Per rider times, and how many times his weight everything around him holds him up with."""
+    made = {}
+    for who, mains in handles.bodies.items():
+        momentum = sum(BODIES[body].kg * _of(taken, "bodies", main)[:, 2] for body, main in mains.items())
+        clock, force = _slope(taken.time, momentum)
+        made[who] = clock, 1 + force / (GRAVITY * sum(BODIES[body].kg for body in mains))
+    return made
+
+
+def at_the_touch(taken: Histories, handles: Handles) -> dict[str, float]:
+    """The same before the crash reaches them. Refuses a run that throws a rider off his seat."""
+    made = {
+        who: round(float(share[clock < FIRST].mean()), 2) for who, (clock, share) in held_up(taken, handles).items()
+    }
+    if max(made.values()) > STILL:
+        raise Refused("thrown_off", f"at the touch the riders are pushed up with {made} times their weight")
+    return made
 
 
 def summary(taken: Histories, handles: Handles) -> dict[str, float | dict[str, float]]:

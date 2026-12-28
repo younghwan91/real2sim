@@ -8,6 +8,7 @@ import numpy as np
 
 from ..contract import Course, Impact, Refused, Structure, geom
 from . import cabin
+from .balance import RUBS, at_rest
 from .cabin import Piece, Surface
 from .crew import Member
 from .model import Handles, Model, Rider, body_solid, fires, pressed_away
@@ -16,6 +17,7 @@ from .numbers import Numbers
 ARMS_CLEAR = (
     0.030  # m before the seat back: what of an arm begins nearer, or beside the cushion, would be caught in its foam
 )
+SITS = ("pelvis", "thigh", "chest", "abdomen", "head")  # what of a rider lies in the foam of his seat
 LOOSE = 0.015  # m that a corner of the cabin may be off the big run's own node before more pieces carry it
 NAMES = ["dashboard", "wheel", "windscreen", "door right", "door left", "pillars", "floor", "rails right", "rails left"]
 
@@ -84,24 +86,30 @@ def compose(
         side = "left" if r.side > 0 else "right"
         seat = cabin.carried(car, here, f"seat {side}", np.inf)
         rails, [own] = nearest(pieces, f"rails {side}", seat.x.mean(0)), seat.pieces
-        pieces[own.name] = dataclasses.replace(own, centre=rails.centre, turn=rails.turn, way=rails.way)
-        room = pressed_away(seat.x, solids[r.name], numbers.cushion - 0.010)
-        surfaces[seat.name] = dataclasses.replace(seat, x=room, pieces=[pieces[own.name]])
+        room = pressed_away(seat.x, solids[r.name], numbers.cushion - numbers.sunk)
+        for name, faces in zip((f"seat {side}", f"back {side}"), _cushion_and_back(room, seat.faces)):
+            used, number = np.unique(faces, return_inverse=True)
+            pieces[name] = dataclasses.replace(own, name=name, centre=rails.centre, turn=rails.turn, way=rails.way)
+            surfaces[name] = Surface(name, room[used], number.reshape(-1, 4), np.zeros(len(used), int), [pieces[name]])
     model = Model(numbers, speed, fire)
     model.cabin(list(surfaces.values()), clock, end)
     for r in riders:
         model.rider(r)
     for member, rider in zip(members, riders):
-        seat = surfaces["seat left" if rider.side > 0 else "seat right"]
-        _held(model, member, rider, pieces, seat, made.turn)
+        _held(model, member, rider, pieces, made.turn)
         _bagged(model, member, rider, folded[member.name], made.turn)
     made.text, made.handles = model.finish(), model.handles
     return made
 
 
-def _held(
-    model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], seat: Surface, turned: np.ndarray
-) -> None:
+def _cushion_and_back(x: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The facets of a seat that look up or down, and those that look ahead or back."""
+    out = np.cross(x[faces[:, 2]] - x[faces[:, 0]], x[faces[:, 3]] - x[faces[:, 1]])
+    ahead = np.abs(out[:, 0]) > np.abs(out[:, 2])
+    return faces[~ahead], faces[ahead]
+
+
+def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], turned: np.ndarray) -> None:
     n, side = model.n, "left" if rider.side > 0 else "right"
     shoulder, lap = (strip.moved(turned) for strip in (member.shoulder, member.lap))
     pillar, rails = nearest(pieces, "pillars", shoulder.line[0]), nearest(pieces, f"rails {side}", shoulder.line[-1])
@@ -114,13 +122,22 @@ def _held(
     def of(*kinds: str) -> np.ndarray:
         return np.concatenate([its for body, its in nodes.items() if body.partition("_")[0] in kinds])
 
-    sat = of("pelvis", "thigh", "chest", "abdomen", "head")
-    model.against(f"{rider.name} on the seat", sat, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m, loaded=True)
+    sat = {body: its for body, its in nodes.items() if body.partition("_")[0] in SITS}
+    seat = [f"seat {side}", f"back {side}"]
+    rest = at_rest(
+        rider.at,
+        {body: model.places(its) for body, its in sat.items()},
+        *(model.shapes[part] for part in seat),
+        n.cushion,
+    )
+    model.rests[rider.name] = rest
+    for part, facet in zip(seat, (rest.cushion, rest.back)):
+        model.lies_on(f"{rider.name} on the {part}", np.concatenate(list(sat.values())), part, n.cushion, RUBS, facet)
     model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m)
     model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3)
     arms = of("arm", "forearm", "hand")
-    clear = arms[_before(model.places(arms), seat.x) > ARMS_CLEAR]
-    model.against(f"{rider.name} arms on the seat", clear, [seat.name], ARMS_CLEAR, 0.4, 20 * n.cushion_n_m)
+    clear = arms[_before(model.places(arms), np.concatenate([model.shapes[part][0] for part in seat])) > ARMS_CLEAR]
+    model.against(f"{rider.name} arms on the seat", clear, seat, ARMS_CLEAR, RUBS, n.arms_n_m)
     model.on_itself(rider)
     model.beside(f"{rider.name} arms", rider, ("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 2e4)
     model.beside(f"{rider.name} head", rider, ("head",), ["wheel", "dashboard", "windscreen"], 0.015, 3e4)
