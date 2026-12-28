@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import itertools
-import json
 import os
 import resource
 import shutil
@@ -39,6 +38,7 @@ from ...register.wall import foot_line
 from ...synth.cache import cached
 from ...synth.truth import Truth
 from .. import media as films
+from ..notes import read, write
 from . import drawn, film, recipes, things
 from .takes import LEAST
 
@@ -291,22 +291,6 @@ def _ground(seen: Film, event: Event | None) -> Found:
 
 
 # --- its files --------------------------------------------------------------------------------------
-
-
-def read(file: Path, otherwise: Any = None) -> Any:
-    try:
-        return json.loads(file.read_text())
-    except FileNotFoundError:
-        if otherwise is None:
-            raise
-        return otherwise
-
-
-def write(file: Path, value: Any) -> None:
-    """Nobody ever reads half of it."""
-    part = file.with_name(f".{uuid.uuid4().hex}.part")
-    part.write_text(json.dumps(value, ensure_ascii=False) + "\n")
-    os.replace(part, file)
 
 
 def write_picture(file: Path, picture: np.ndarray) -> None:

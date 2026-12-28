@@ -26,11 +26,9 @@ from starlette.requests import Request
 
 from ...contract import Refused, media
 from ...core import runs
-from .. import Trouble, guard
+from .. import Trouble, guard, notes
 from . import answers, common, draft, film, looking, progress, recipes, says, takes
 from .look import cut_out
-from .look import read as _read
-from .look import write as _write
 
 MOST_BYTES = 2_000_000_000
 LONGEST_NAME = 40
@@ -71,7 +69,7 @@ def _sweep() -> None:
     for folder in _folder("").glob("*"):
         with contextlib.suppress(OSError, ValueError, KeyError):
             old = now - datetime.datetime.fromtimestamp(folder.stat().st_mtime, datetime.UTC) > KEPT
-            refused = _read(folder / "found.json", {}).get("refused") or {}
+            refused = notes.read(folder / "found.json", {}).get("refused") or {}
             useless = refused.get("of") == "film" and refused["code"] not in draft.ASKS_FOR_A_PART
             if old and ID.fullmatch(folder.name) and (useless or not (folder / "about.json").exists()):
                 shutil.rmtree(folder)
@@ -92,7 +90,7 @@ def _ending(name: str) -> str:
 
 def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
     now = datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
-    _write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
+    notes.write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
     return read(folder.name)
 
 
@@ -118,7 +116,7 @@ def _made(run: Path) -> bool | None:
 
     if jobs.running(runs()) == run.name:
         return None
-    return _read(run / "run.json", {}).get("status") == "done"
+    return notes.read(run / "run.json", {}).get("status") == "done"
 
 
 @contextlib.contextmanager
@@ -135,7 +133,7 @@ def _alone(draft_id: str) -> Iterator[Path]:
 def read(draft_id: str) -> dict[str, Any]:
     folder = _open(draft_id)
     found = looking.found(folder)
-    return draft.told(folder, _read(folder / "about.json"), found, _read(folder / "said.json", {}))
+    return draft.told(folder, notes.read(folder / "about.json"), found, notes.read(folder / "said.json", {}))
 
 
 def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -185,7 +183,7 @@ def file(draft_id: str, name: str) -> Path:
     if (
         name in ("strip.jpg", "film.mp4") and not path.exists()
     ):  # most people never look at the strip, nor at a film that was refused
-        video = path.parent / _read(path.parent / "about.json")["video"]
+        video = path.parent / notes.read(path.parent / "about.json")["video"]
         with contextlib.suppress(Refused, FileNotFoundError):
             _write_strip(path, video) if name == "strip.jpg" else film.playable(video, path)
     if not SHOWN.fullmatch(name) or not path.is_file():
@@ -205,16 +203,16 @@ def _write_strip(path: Path, video: Path) -> None:
 def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """One or more answers, see `answers`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
     with _alone(draft_id) as folder:
-        found, before = looking.found(folder), _read(folder / "said.json", {})
+        found, before = looking.found(folder), notes.read(folder / "said.json", {})
         said = answers.taken(found, before, body)
         if said.get("part") != before.get("part"):
             only = {"part": said["part"]} if "part" in said else {}
-            looking.again(folder, lambda: _write(folder / "said.json", only))
+            looking.again(folder, lambda: notes.write(folder / "said.json", only))
             return read(draft_id)
         if listed := said.get("things", {}).get("list"):
             cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
             said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
-        _write(folder / "said.json", said)
+        notes.write(folder / "said.json", said)
         return read(draft_id)
 
 
@@ -244,7 +242,7 @@ def recipe(draft_id: str, folder: Path) -> Path:
 def began(draft_id: str, job_id: str) -> None:
     """A run was started with this draft."""
     with _alone(draft_id) as folder:
-        _write(folder / "about.json", _read(folder / "about.json") | {"job": job_id})
+        notes.write(folder / "about.json", notes.read(folder / "about.json") | {"job": job_id})
 
 
 def title(run_id: str) -> dict[str, str] | None:
@@ -252,13 +250,13 @@ def title(run_id: str) -> dict[str, str] | None:
     draft_id = run_id.rpartition("-")[0]
     if not ID.fullmatch(draft_id) or not (folder := _folder(draft_id)).is_dir():
         return None
-    return _answers(folder).title() or draft.named(_read(folder / "about.json"))
+    return _answers(folder).title() or draft.named(notes.read(folder / "about.json"))
 
 
 def _answers(folder: Path) -> answers.Answers:
     """While the film is looked at again, there are none."""
-    found = _read(folder / looking.FOUND, looking.WAITING)
-    return answers.Answers(found, _read(folder / "said.json", {}) if found["stage"] == "over" else {})
+    found = notes.read(folder / looking.FOUND, looking.WAITING)
+    return answers.Answers(found, notes.read(folder / "said.json", {}) if found["stage"] == "over" else {})
 
 
 def _open(draft_id: str) -> Path:

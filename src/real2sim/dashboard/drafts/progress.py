@@ -7,7 +7,6 @@ job.json, output.log, stopped.json     written by `jobs`: before the run, by the
 from __future__ import annotations
 
 import datetime
-import json
 import math
 import os
 import re
@@ -19,7 +18,7 @@ import numpy as np
 
 from ...contract import Clip, media
 from ...core import remote
-from .. import Trouble, kept
+from .. import Trouble, kept, notes
 from . import pictures, price, says
 
 STATES = {
@@ -43,8 +42,8 @@ EMPTY: dict[str, Any] = {
 
 def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dict[str, Any]:
     """Everything the page shows about the run in this folder."""
-    record, draft = _read(folder / "run.json"), (_read(folder / "job.json") or {}).get("draft")
-    stopped = _read(folder / "stopped.json")
+    record, draft = notes.found(folder / "run.json"), (notes.found(folder / "job.json") or {}).get("draft")
+    stopped = notes.found(folder / "stopped.json")
     going = "stopping" if stopped else "running"  # it ends its containers before it ends itself
     if record is None:
         trouble = None if alive else _stopped(stopped) or says.ended("never_began", _last_words(folder))
@@ -80,7 +79,7 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
 
 def picture(folder: Path, step: str) -> Path:
     """A JPEG of what the step has made, drawn at the first call."""
-    record = _read(folder / "run.json")
+    record = notes.found(folder / "run.json")
     row = record and record["steps"].get(step)
     if not row or not (kind := _pictured(row)):
         raise Trouble(404, "no_such_picture", "There is no picture of this step.", "이 단계에는 그림이 없습니다.")
@@ -185,22 +184,14 @@ def _public(text: str) -> str:
 # --- its files --------------------------------------------------------------------------------------
 
 
-def _read(file: Path) -> dict[str, Any] | None:
-    """None: it is not there, or nobody can read it."""
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        return None
-
-
 def _clip(folder: Path, record: dict[str, Any]) -> price.Clip:
     """How long the clip is and how large its pictures are: as it lies here, or as it was found before the run."""
     here = sorted((folder / "artifacts").glob("*clip/clip.json"), key=lambda file: file.parent.name != "film.clip")
     if here:
         clip = Clip.load(here[0].parent)
         return price.Clip(len(clip), clip.size)
-    draft = _read(folder / "job.json") or {}
-    found = _read(folder.parent / "drafts" / str(draft.get("draft")) / "found.json")
+    draft = notes.found(folder / "job.json") or {}
+    found = notes.found(folder.parent / "drafts" / str(draft.get("draft")) / "found.json")
     if found:
         return price.Clip(found["count"], tuple(found["size"]))
     return DRAWN if any(row["module"] == "synth.film" for row in record["steps"].values()) else UNSEEN
