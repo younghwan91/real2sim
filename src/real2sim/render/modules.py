@@ -222,13 +222,8 @@ def crash_frames(job: Job) -> None:
     """The crash as the camera of the film would have seen it."""
     camera = job.load("camera")
     numbers = computed(job, camera)
-    keep(
-        job,
-        camera,
-        numbers,
-        "plate",
-        job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)]),
-    )
+    done = job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
+    keep(job, camera, numbers, "plate", done)
 
 
 def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
@@ -264,9 +259,8 @@ def plain_frames(job: Job) -> None:
     """The film of a crash within minutes, for whoever wants to see what an engine computed. No pixel of it is real."""
     camera = job.load("camera")
     numbers = computed(job, camera)
-    keep(
-        job, camera, numbers, "full", job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
-    )
+    done = job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
+    keep(job, camera, numbers, "full", done)
 
 
 def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:

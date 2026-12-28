@@ -52,9 +52,7 @@ FEATHER = 16  # px over which the effect of the things fades to nothing at the e
 Crop = tuple[int, int, int, int]  # x0, y0, x1, y1 px
 Poses = dict[str, tuple[np.ndarray, np.ndarray]]  # body -> positions (N, 3), quaternions (N, 4)
 Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 moments, V, 3) m, world
-Moves = dict[
-    str, dict[str, np.ndarray]
-]  # part that goes straight while the shutter is open -> what `_move` in `inside.py` takes
+Moves = dict[str, dict[str, np.ndarray]]  # part that goes straight meanwhile -> what `_move` in `inside.py` takes
 
 
 @dataclass
@@ -517,7 +515,7 @@ class Studio:
             # Beyond the end of a table there is nothing whose light could change, only what the denoiser made of nothing.
             weight = _feather(crop, scene.camera.size) * np.clip(2 * bare.surface[here] - 1, 0, 1)[..., None]
             for whole, now in zip(light, _light(arrays, "with")):
-                now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here])
+                now = clean(_filled(now * seen[..., None], seen), bare.normal[here], bare.surface[here], effort.quick)
                 whole[here] += weight * (now - whole[here])
         lit, open_ = (x * bare.color + bare.rest if scene.paint else x for x in (light[0], bare.scattered.copy()))
         return Layers(color, alpha, lit, open_, bare.mirrored * bare.mirror, light[1] * bare.mirror)

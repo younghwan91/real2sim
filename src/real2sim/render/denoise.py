@@ -17,7 +17,8 @@ LIBRARY = "/opt/blender/lib/libOpenImageDenoise.so.2"
 FLOAT3 = 3  # OIDN_FORMAT_FLOAT3
 FRAME = 32  # px of mirrored picture around the picture: at its border the network makes up to a third too much or too little
 KEPT = 4  # sizes of pictures for which the filter stays ready
-_filters: dict[tuple[int, int], tuple[int, dict[str, int]]] = {}
+HIGH, FAST = 6, 4  # OIDN_QUALITY_HIGH and _FAST
+_filters: dict[tuple[int, int, int], tuple[int, dict[str, int]]] = {}
 
 
 @functools.cache
@@ -34,6 +35,7 @@ def _library() -> tuple[ctypes.CDLL, int]:
         ("oidnNewFilter", c_void_p, [c_void_p, c_char_p]),
         ("oidnSetFilterImage", None, [c_void_p, c_char_p, c_void_p, c_int, *[c_size_t] * 5]),
         ("oidnSetFilterBool", None, [c_void_p, c_char_p, c_bool]),
+        ("oidnSetFilterInt", None, [c_void_p, c_char_p, c_int]),
         ("oidnCommitFilter", None, [c_void_p]),
         ("oidnExecuteFilter", None, [c_void_p]),
         ("oidnReleaseFilter", None, [c_void_p]),
@@ -46,9 +48,9 @@ def _library() -> tuple[ctypes.CDLL, int]:
     return lib, device
 
 
-def _filter(height: int, width: int) -> tuple[int, dict[str, int]]:
-    if (height, width) in _filters:
-        return _filters[height, width]
+def _filter(height: int, width: int, quality: int) -> tuple[int, dict[str, int]]:
+    if (height, width, quality) in _filters:
+        return _filters[height, width, quality]
     lib, device = _library()
     if len(_filters) == KEPT:
         old, buffers = _filters.pop(next(iter(_filters)))
@@ -62,21 +64,22 @@ def _filter(height: int, width: int) -> tuple[int, dict[str, int]]:
         lib.oidnSetFilterImage(filter_, name.encode(), buffers[name], FLOAT3, width, height, 0, 0, 0)
     lib.oidnSetFilterBool(filter_, b"hdr", True)
     lib.oidnSetFilterBool(filter_, b"cleanAux", True)  # planes seen without lens noise: the guides carry none
+    lib.oidnSetFilterInt(filter_, b"quality", quality)
     lib.oidnCommitFilter(filter_)
-    _filters[height, width] = filter_, buffers
+    _filters[height, width, quality] = filter_, buffers
     return filter_, buffers
 
 
-def clean(light: np.ndarray, normal: np.ndarray, surface: np.ndarray) -> np.ndarray:
+def clean(light: np.ndarray, normal: np.ndarray, surface: np.ndarray, quick: bool = False) -> np.ndarray:
     """(H, W, 3) linear light without its noise. `normal` (H, W, 3) and `surface` (H, W), 1 where there is any, say where
-    edges are real."""
+    edges are real. `quick`: with a smaller network, on a computer without a graphics card."""
     lib, device = _library()
     framed = {
         name: cv2.copyMakeBorder(np.asarray(image, np.float32), *[FRAME] * 4, cv2.BORDER_REFLECT)
         for name, image in (("color", light), ("albedo", np.repeat(surface[..., None], 3, -1)), ("normal", normal))
     }
     height, width = framed["color"].shape[:2]
-    filter_, buffers = _filter(height, width)
+    filter_, buffers = _filter(height, width, FAST if quick else HIGH)
     for name, data in framed.items():
         lib.oidnWriteBuffer(buffers[name], 0, data.nbytes, data.ctypes.data)
     lib.oidnExecuteFilter(filter_)
