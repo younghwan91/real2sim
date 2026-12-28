@@ -1,0 +1,73 @@
+diff --git a/crates/ppf-cts-solver/src/kernels/energy/model/snhk.hpp b/crates/ppf-cts-solver/src/kernels/energy/model/snhk.hpp
+index 193ecf9..143e453 100644
+--- a/crates/ppf-cts-solver/src/kernels/energy/model/snhk.hpp
++++ b/crates/ppf-cts-solver/src/kernels/energy/model/snhk.hpp
+@@ -43,37 +43,41 @@ namespace SNHk {
+ // the Lame lambda and apply the shift themselves, so no caller does.
+ SM_INLINE float volume_stiffness(float mu, float lmd) { return lmd + mu; }
+ 
++// CHANGED by real2sim: the solid's law is W = mu/2 (I2 - 3) - mu ln J + lambda/2 (ln J)^2, whose pressure grows without bound when a cell
++// is squeezed flat. Below a stretch of 0.05 the logarithm goes on as its own parabola: a cell that a step turned inside out comes back.
++SM_INLINE float soft_log(float a) {
++    const float e = 0.05f;
++    if (a > e) {
++        return fmath::log(a);
++    }
++    const float d = (a - e) / e;
++    return fmath::log(e) + d - 0.5f * d * d;
++}
++SM_INLINE float soft_log_1(float a) {
++    const float e = 0.05f;
++    return a > e ? 1.0f / a : (1.0f - (a - e) / e) / e;
++}
++SM_INLINE float soft_log_2(float a) {
++    const float e = 0.05f;
++    return a > e ? -1.0f / (a * a) : -1.0f / (e * e);
++}
++
+ SM_INLINE float energy(SM_THREAD const Vec3f &S, float mu, float lmd) {
+-    float a = S[0];
+-    float b = S[1];
+-    float c = S[2];
+-    float I2 = a * a + b * b + c * c;
+-    float I3 = a * b * c;
+-    float k = volume_stiffness(mu, lmd);
+-    return 0.5f * mu * (I2 - 3.0f) - mu * (I3 - 1.0f) +
+-           0.5f * k * (I3 - 1.0f) * (I3 - 1.0f);
++    const float l = soft_log(S[0]) + soft_log(S[1]) + soft_log(S[2]);
++    return 0.5f * mu * (S[0] * S[0] + S[1] * S[1] + S[2] * S[2] - 3.0f) - mu * l + 0.5f * lmd * l * l;
+ }
+ 
+-SM_INLINE DiffTable3 make_diff_table3(SM_THREAD const Vec3f &S, float mu,
+-                                      float lmd) {
++SM_INLINE DiffTable3 make_diff_table3(SM_THREAD const Vec3f &S, float mu, float lmd) {
+     DiffTable3 table;
+-    float k = volume_stiffness(mu, lmd);
+-    float a = S[0];
+-    float b = S[1];
+-    float c = S[2];
+-    float I3 = a * b * c;
+-    table.deda[0] = k * b * c * (I3 - 1.0f) + mu * (a - b * c);
+-    table.deda[1] = k * a * c * (I3 - 1.0f) + mu * (b - a * c);
+-    table.deda[2] = k * a * b * (I3 - 1.0f) + mu * (c - a * b);
+-    table.d2ed2a(0, 0) = k * b * b * c * c + mu;
+-    table.d2ed2a(1, 1) = k * a * a * c * c + mu;
+-    table.d2ed2a(2, 2) = k * a * a * b * b + mu;
+-    table.d2ed2a(0, 1) = k * I3 * c + k * c * (I3 - 1.0f) - mu * c;
+-    table.d2ed2a(0, 2) = k * I3 * b + k * b * (I3 - 1.0f) - mu * b;
+-    table.d2ed2a(1, 2) = k * I3 * a + k * a * (I3 - 1.0f) - mu * a;
+-    table.d2ed2a(1, 0) = table.d2ed2a(0, 1);
+-    table.d2ed2a(2, 0) = table.d2ed2a(0, 2);
+-    table.d2ed2a(2, 1) = table.d2ed2a(1, 2);
++    const float l = soft_log(S[0]) + soft_log(S[1]) + soft_log(S[2]);
++    for (unsigned i = 0; i < 3; ++i) {
++        const float p = soft_log_1(S[i]);
++        table.deda[i] = mu * (S[i] - p) + lmd * l * p;
++        for (unsigned j = 0; j < 3; ++j) {
++            table.d2ed2a(i, j) = lmd * p * soft_log_1(S[j]);
++        }
++        table.d2ed2a(i, i) += mu + (lmd * l - mu) * soft_log_2(S[i]);
++    }
+     return table;
+ }
+ 

@@ -24,12 +24,24 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `synthetic-soft` | a weight let down on a drawn pillow, moved by MuJoCo | a small file: `uv run r2s fetch mock-pillow` |
 | `domino`, `domino-score` | the first clip; its scores, and take 2 predicted from its first 81 frames | a Modal account |
 | `pillow`, `pillow-score` | the second clip; its scores | the account, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
-| `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
+| `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in, and the folds of the pillow, which need one too, are left out | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
 | `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
 
 `.github/workflows/first.yml` tries this on every push to a release branch. The other recipes read results from the stage, which is not in the repository.
+
+**The pillow needs a graphics card for its three networks alone**, `masks`, `eye` and `points`; folds and pictures are only faster with one. With `--local` the other steps
+run on your computer, given Blender and SuperDex. `folds` is the exception, its solver lives in an image. Built for a processor, that image took 35 minutes on the four
+cores of a free runner for a drawn pillow of the film's size and length; another runner was half as fast. `folds.toml` has this one step and two inputs, `roll.rollout`
+and `shape.assets` among the artifacts of the run before. The next run of `pillow` finds the result in the store.
+
+```bash
+docker build --build-arg BACKEND=cpu -t zozo src/real2sim/engines/zozo
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e R2S_CACHE=/cache -v "$HOME/.cache/real2sim:/cache" \
+    -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src:/opt/ppf zozo \
+    python -c "import sys; from real2sim.cli import main; sys.exit(main())" run folds.toml --local
+```
 
 ## Areas and modules
 
@@ -50,6 +62,7 @@ repository yet. What is there has not all been proven: see "Merged, not proven".
 | `sheet` | a thin sheet that a hand lays down. `sheet.place`: `clip`, `camera`, `assets`, `poses` → the same `assets`, `poses` with the sheet and what holds it, read from the frames before it touches; `sheet.scene`: `camera`, `assets`, `poses` → `scene` of the sheet alone, with what stands still around it; `sheet.roll`: `scene`, `params` → `rollout`, with MuJoCo; `sheet.join`: `rollout`, `other` → one `rollout` of two parts of a picture that never touch |
 | `fall` | things that are let go above two pillows, for a prediction that nobody can have fitted. `fall.cut`: `clip` → `clip` up to the last frame before anything touches; all other steps read that copy. `fall.start`: `clip`, `masks` → `camera`, `assets`, `poses`, with the lengths from what falls, checked by gravity; `fall.material`: `assets`, `params` → `params`, the numbers that a fit to another clip has left open; `fall.predict`: `scene`, `params`, `camera`, `poses`, `material` → `rollout` of the best numbers, and a `report` on one run for every draw; `fall.seal`: all of these → `report` with `prediction.json` and its sha256; `fall.score`: `sealed`, `masks` of the whole film → `report`, for that very file only |
 | `engines/superdex` | `engines.superdex.rollout`: `scene`, `params` → `rollout`: fillings under a loose woven cover, the weight on them and its band, in one step on a CPU, in a container of its own. The engine of `pillow.toml` |
+| `engines/zozo` | `engines.zozo.folds`: `rollout`, `assets` → the same `rollout` but for `drawn` of a pillow under one weight: its cover as a woven cloth with edges of 3 mm, pressed along the way that the weight took. On a graphics card, in a container of its own. It reads how the cloth was cut from `<id>_panels.npz` of `softshape.build`. Public for `bench.soft`: `press.put()`, `surface.Closed` |
 | `engines/newton` | `engines.newton.rollout`: `scene`, `params`, optional `assets` → `rollout`, with one soft solid under a loose cover, on a graphics card. A second opinion, not the default |
 | `engines/bullet4` † | `engines.bullet4.rollout`: the same |
 | `sysid` | `sysid.priors`: `masks`, `assets` → `params`; `sysid.fit`: `scene`, `params`, `poses`, `camera`, `assets` → `params`, `shared` (`params.shared()`, for other takes); `sysid.soft`: `scene`, `params`, `poses`, `tracks`, `masks`, `camera`, `assets` → `params`, `shared`: one weight on a rope that sinks into one soft thing. With the optional `pull`, `sysid.priors` knows the share at which the hand stops and `sysid.soft` has a scale in newtons; `scene.build` takes the band's stretch and length from it. `fluffed` of `sysid.priors` names soft things that were shaken up before the take |
@@ -79,6 +92,7 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
   `domino-score.toml`, and `plate.regain`. The whole take appears only in the exam recipe, so by ancestry no later frame reaches the engine. The scene still lasts
   8 s: its clock is the camera of take 1.
 - **Params**: `rollout` of take 1 reads `fit.params`, of take 2 `fit.shared`.
+- **A pillow has two rollouts.** `folds` is `roll` with a finer cloth to look at. `frames` and `evaluate.cloth` read it, whatever judges the motion reads `roll`.
 - **Take 2 will be scored by a recipe of its own**, `recipes/domino-exam.toml`, which is not in the repository yet: frames, comparison, physics, look, audit
   and summary of take 2. `domino-score.toml` ends for take 2 at the rollout and `evaluate.preflight`, which refuses a broken prediction (the driver touches
   nothing, or things move before it arrives) without reading the take. Every run of the exam is counted, three at most.
@@ -132,9 +146,11 @@ track, and a look put together by a script. It was not drawn again.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
   `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps of `pillow-score.toml` that ask SuperDex
-  again, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine and 4 minutes in five containers
-  with a graphics card for the pictures; the scores take more than an hour. The fine folds of the cloth are no part of it: `bench/soft` presses them
-  afterwards, 5 minutes on a graphics card.
+  again, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 10 of a graphics card for the folds
+  and 4 of five for the pictures; the scores take more than an hour.
+- `engines.zozo.folds` has not run on a graphics card as a step; its kernels for one are compiled in its image. Without one it has pressed a drawn pillow as large and as
+  fine as the film's from end to end, 24,701 nodes of cloth and 29,055 of filling, 109 mm deep, in one start. It cuts the bodies of the last film as the scripts before it
+  did, and makes that film's cloth out of the solver's stored answer to 0.3 mm.
 - `fall.predict` made the sealed runs below with an earlier adapter of SuperDex. With the one that is here it has run on a small drawn pillow only: with even steps its loop
   gives the adapter's own run back, to 0.01 mm (`tests/engines_superdex/test_superdex_fall.py`).
 - `plate.build`, `light.fit`, `render.skin` and `render.frames` ran one after the other on the pillow, with nothing set by hand in between. Beside pictures that were
@@ -278,10 +294,10 @@ rented computer, without loading.
   tiny pillow. It refuses a `tension` other than 1. Its cloth only pulls where its edges are longer than 13.5 mm, the bound of the contract; every run so far had
   that bound at 6.2 mm, so 13.5 has not been tried. Where the contact is stiffer than about ten times a cell of the filling, things jump apart and nothing warns: look at
   `squeeze` and the force.
-- Folds come from ZOZO's solver: `bench/soft/on_zozo.py` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
+- Folds come from ZOZO's solver: `engines.zozo.folds` presses a woven cover of 3 mm edges around a loose filling, along the way that the weight took in a finished
   run. **The cover does not act back on the weight.** And the weight drags the cloth: in frame 104 the left end of the seam differs by 17 px of 1280 for the same
   pillow, depending on whether the weight slides 14 mm towards the camera or 7 mm away. So the seam tells as much about that way as about the pillow.
-- **What that cloth taught.** Start it from the lengths of the seen cloth (`sewn --slack 0`) and not from the flat cut: the flat cut is 3 to 4 % longer, this solver's
+- **What that cloth taught.** Start it from the lengths of the seen cloth and not from the flat cut: the flat cut is 3 to 4 % longer, this solver's
   cloth pushes its rim outwards with the surplus, and the seam sank by 15 to 35 px before the touch instead of 4 to 8. The second pillow has to be there as an
   obstacle: the cloth leans on it. Numbers do not travel between engines: those that were fitted with SuperDex lift the left end of the seam to 28 px here in
   frame 129, unfitted ones to 20, the film shows 18. In the best run so far six places on the seam are 2.8 px rms off from frame 96 on, and its right end

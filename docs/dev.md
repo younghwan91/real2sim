@@ -32,7 +32,8 @@ none yet.
   when you change one of these areas. On GitHub they cost nothing: `git push origin HEAD:slow/register` runs those of `tests/register` on that
   commit, and a name that is no folder of `tests/` runs all of them (`.github/workflows/slow.yml`); delete the branch afterwards. `slow/render` and
   `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
-  laws and runs the tests that need it (`.github/workflows/engine.yml`). In a container one area costs about 0.03 USD:
+  laws and runs the tests that need it (`.github/workflows/engine.yml`), `slow/zozo` does the same with ZOZO's solver, without a graphics card
+  (`.github/workflows/zozo.yml`). In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
   the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
@@ -60,6 +61,8 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers. `r2s run --local` runs such a step on
   this computer, as long as it takes.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
+  `R2S_SPEND_AT_MOST=0.5 uv run r2s run ...` cannot cost more than 0.50 USD: no step gets more time than what is left can pay for if everything it rents
+  runs until its limit. A step that would get less than 30 s is not started. The first build of an image and storage are not counted.
   When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
   same command goes on from them.
 - **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.

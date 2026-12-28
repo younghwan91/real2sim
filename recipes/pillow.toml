@@ -6,7 +6,7 @@
 # Take 1, centre camera, is the only video that anything is made from.
 #
 # The recipe has not run in one go yet; docs/build.md, "Merged, not proven", says which steps have run by themselves. By estimate it takes 25
-# minutes of 16 cores for the fit, 10 of one core for the engine and 4 in five containers with a graphics card for the pictures.
+# minutes of 16 cores for the fit, 10 of one core for the engine, 10 of a graphics card for the folds and 4 of five for the pictures.
 
 extends = "chains/soft.toml"
 

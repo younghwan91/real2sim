@@ -32,7 +32,7 @@ import modal
 ROOT = Path(__file__).resolve().parents[2]
 SPEND = ROOT / "scripts" / "research" / "spend.py"
 sys.path.insert(0, str(SPEND.parent))
-from spend import CPU_PER_CORE_SECOND, GPU_PER_SECOND, MEMORY_PER_GIB_SECOND
+from spend import per_second
 
 PACKAGES = ("numpy", "scipy", "opencv-python-headless", "mujoco==4.2.0", "trimesh", "pillow")
 CODE_FILE_LIMIT = 20 * 2**20
@@ -115,7 +115,7 @@ def main() -> int:
     script = _relative(command[0])
     command[0] = script
 
-    rate = GPU_PER_SECOND[args.gpu or "none"] + args.cpu * CPU_PER_CORE_SECOND + args.mem * MEMORY_PER_GIB_SECOND
+    rate = per_second(args.gpu or "none", args.cpu, args.mem)
     worst = args.map * args.timeout * rate
     check = [sys.executable, "-I", str(SPEND), "check", "--spike", args.spike, "--usd", f"{worst:.3f}"]
     if subprocess.run(check, check=False).returncode:

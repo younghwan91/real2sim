@@ -11,13 +11,16 @@ import superdex.physics as sdp
 
 from ...contract import Refused, Rollout, Rope, Scene, firmness, geom, mesh
 from . import DENSITY, VERSION, Settings, cloth, woven
+from .rest import CLOSE, ROUNDS, Places, search
 
 FEEL = 0.1  # s; the hand goes by the mean pull of this time
 GIVE = 5e-3  # m; what a strap that is no rubber band stretches when it carries the whole thing
-# The search for the start: s per step, steps for one correction, corrections, m that 95 % of the nodes may still be off
-STILL, SETTLE, ROUNDS, CLOSE = 0.1, 6, 5, 3e-4
-REST = 25  # steps after the last correction: a loose filling creeps for seconds
-CALM, PATIENCE = 1e-4, 300  # then steps like those of the run, until no node moves by so much in 0.25 s, or so many
+STILL = 0.1  # s per step while things settle: nothing swings
+REST, CALM = 20, 5e-5  # steps at most before a run, until 95 % of the nodes move by less than so many m in one
+RESTLESS = 5e-4  # m that they may move at most then
+FAR = 0.02  # m that half of a thing may lie beside where it is seen
+# Before a film no node at all may move by so many m, in a step while things settle and then in 0.25 s of the run, or after so many steps
+STIR, WAIT = 1e-4, (40, 300)
 # s after the first touch and m around it in which the error of the start is given back, see `run`
 BACK, NEAR = 0.4, (0.1, 0.25)
 CLOTH = 1300.0  # kg/m3 of a cover's thickness
@@ -27,7 +30,7 @@ BOX = np.array([[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)], f
 
 
 class Lost(Exception):
-    """The solver diverged."""
+    """There is no start or no end, and why."""
 
 
 def _f(x: np.ndarray) -> np.ndarray:
@@ -51,14 +54,9 @@ def _place(actor: sdp.Actor) -> tuple[np.ndarray, np.ndarray]:
 
 def _nodes(actor: sdp.Actor) -> np.ndarray:
     """In the world: the engine lets the frame of a soft thing follow it."""
+    own = np.array(actor.get_mesh().coordinates, float) + np.array(actor.get_displacements(), float)
     pos, quat = _place(actor)
-    return np.array(actor.get_node_positions_local(), float).reshape(-1, 3) @ geom.quat_to_mat(quat).T + pos
-
-
-def _nodes_at_start(actor: sdp.Actor) -> np.ndarray:
-    reference = np.array(actor.get_mesh().coordinates, float) + np.array(actor.get_displacements(), float)
-    pos, quat = _place(actor)
-    return reference.reshape(-1, 3) @ geom.quat_to_mat(quat).T + pos
+    return own.reshape(-1, 3) @ geom.quat_to_mat(quat).T + pos
 
 
 def _between(times: np.ndarray, x: np.ndarray, when: np.ndarray) -> np.ndarray:
@@ -163,8 +161,13 @@ class World:
         solver.non_linear_solver.max_iter, sleep.can_sleep = settings.iterations, False
         # It calls a step lost whose residual grows 10,000 times, and from a start at rest the first touch does that.
         solver.non_linear_solver.explosion_control = False
+        # Its own line search asks more often and brings no run nearer to a converged one.
+        solver.non_linear_solver.line_search_type = sdp.LineSearchType.ARMIJO
         if settings.threads:  # what it takes by itself runs on a single core
             solver.linear_solver.solver_type = sdp.LinearSolverType.PARALLEL_CG
+        if settings.linear:
+            solver.non_linear_solver.linear_tolerance_strategy = sdp.LinearToleranceStrategy.CONSTANT
+            solver.linear_solver.rel_tol = settings.linear
         self.world.set_solver_params(solver)
         self.world.set_sleep_params(sleep)
         self.rigid = Rigid.read(scene)
@@ -303,7 +306,6 @@ class World:
             )
         filling = sdp.experimental.create_soft_actor(self.world, p, more)
         filling.set_node_positions_local(_f(start))
-        filling.register_query(sdp.QueryType.NODE_POSITIONS)
         firm = firmness(scene, self.values, i)
         for k in np.flatnonzero(firm != 1).tolist():
             m.active_neo_hookean = solid(float(firm[k]))
@@ -340,15 +342,16 @@ class World:
         c.contact, c.collider_type = self._touch(), sdp.ColliderType.NONE
         cover = self.covers[i] = self.world.create_shell_actor(c)
         cover.set_node_positions_local(_f(places))
-        cover.register_query(sdp.QueryType.NODE_POSITIONS)
         around = ["support", *self.rigid]
         if loose:  # it is what everything else touches
             self.named[i] = [cover]
             self._ask(cover)
             for layer in around:
                 self.world.enable_layer_contact_symmetric(i, layer, False)
-            rub = sdp.ContactPairParamsOverride(coulomb_friction_coefficient=float(get("rub", 0.0)))
-            self.world.set_contact_pair_params_override(cover.get_handle(), filling.get_handle(), rub)
+            inner = sdp.ContactPairParamsOverride(
+                penalty_coefficient=s.inner, coulomb_friction_coefficient=float(get("rub", 0.0))
+            )
+            self.world.set_contact_pair_params_override(cover.get_handle(), filling.get_handle(), inner)
             return
         self._ask(filling)
         for layer in [*around, i]:
@@ -373,52 +376,71 @@ class World:
 
     # --- the start -----------------------------------------------------------------------------------
 
-    def calm(self) -> None:
+    def _everywhere(self) -> np.ndarray:
+        return np.concatenate([_nodes(a) for a in [*self.fillings.values(), *self.covers.values()]])
+
+    def settle(self, most: int, calm: float, share: float = 0.95) -> float:
+        """At most so many steps, until this share of the nodes moves by less than `calm` m in one. Returns by how much it does."""
+        before, moved = self._everywhere(), 0.0
+        for _ in range(most):
+            self.step(STILL)
+            now = self._everywhere()
+            before, moved = now, float(np.quantile(np.linalg.norm(now - before, axis=1), share))
+            if moved < calm:
+                break
+        return moved
+
+    def wait(self) -> None:
+        """Until the last fold of a cover has snapped over, which takes seconds."""
+        self.settle(WAIT[0], STIR, share=1.0)
         dt = self.settings.dt or 1 / self.scene.soft_hz
-        some = max(1, round(0.25 / dt))
-        places = lambda: np.concatenate([_nodes(a) for a in [*self.fillings.values(), *self.covers.values()]])
-        before = places()
-        for _ in range(PATIENCE // some):
+        some, before = max(1, round(0.25 / dt)), self._everywhere()
+        for _ in range(WAIT[1] // some):
             for _ in range(some):
                 self.step(dt)
-            now = places()
-            if np.linalg.norm(now - before, axis=1).max() < CALM:
+            now = self._everywhere()
+            if np.linalg.norm(now - before, axis=1).max() < STIR:
                 break
             before = now
 
+    def lie(self) -> Places:
+        """Where the nodes of every filling and, if it is loose, of its cover are. The world is closed."""
+        loose = {i for i, what in self.scene.soft.items() if what.cover == "loose"}
+        cover = lambda i: [_nodes(self.covers[i])] if i in loose & set(self.covers) else []
+        places = {i: (_nodes(a), *cover(i)) for i, a in self.fillings.items()}
+        self.close()
+        return places
+
     @staticmethod
     def start(
-        scene: Scene, values: Mapping[str, float], settings: Settings
-    ) -> tuple[dict[str, tuple[np.ndarray, ...]], float]:
-        """The shape that each soft thing would have without weight and neighbours, so that with them it lies still as it is
-        seen: what it bends in steps so long that nothing swings is taken off the unloaded shape, and what it sinks as a whole
-        off the height of the table, until it no longer moves. With it the places of nodes and cloth, and that height below 0."""
+        scene: Scene, values: Mapping[str, float], settings: Settings, rest: int | None = None
+    ) -> tuple[Places, float]:
+        """The shape that each soft thing would have without weight and neighbours, so that with them it lies still where it is seen, with the
+        places of its nodes and its loose cover then, and by how much the table is lowered. `rest`: steps at most in which it calms down.
+        Without it a scene in which something moves freely waits for the last fold as well: that is a film, and it shows each of them. Where
+        things are led somebody asks a question, often hundreds of them."""
+        # A cover creeps over its filling until no friction is left to hold it. With a tenth of it that takes a tenth of the time
+        rubs = {f"/materials/{what.material}:rub" for what in scene.soft.values()} & set(values)
+        slippery = {**values, **{name: 0.1 * values[name] for name in rubs}}
         settings = dataclasses.replace(settings, finer=0)  # the cloth is cut finer afterwards, as it lies then
-        shapes = {i: scene.soft0[i].copy() for i in scene.soft}
-        sheets: dict[str, np.ndarray] = {}
-        low = settings.gap
-        for left in reversed(range(ROUNDS)):
-            known = {i: (x, scene.soft0[i], *([sheets[i]] if i in sheets else [])) for i, x in shapes.items()}
-            world = World(scene, values, settings, known, low, alone=True)
-            for _ in range(SETTLE):
-                world.step(STILL)
-            moves = {i: _nodes(world.fillings[i]) - scene.soft0[i] for i in shapes}
-            ways = np.concatenate([np.linalg.norm(move, axis=1) for move in moves.values()])
-            done = not left or np.percentile(ways, 95) < CLOSE
-            if done:
-                for _ in range(REST):
-                    world.step(STILL)
-                world.calm()
-                moves = {i: _nodes(world.fillings[i]) - scene.soft0[i] for i in shapes}
-            sheets = {i: _nodes(a) for i, a in world.covers.items() if scene.soft[i].cover == "loose"}
-            world.close()
-            if done:
-                break
-            sinks = float(np.concatenate([move[:, 2] for move in moves.values()]).mean())
-            low += sinks
-            sheets = {i: x - [0, 0, sinks] for i, x in sheets.items()}
-            shapes = {i: x - (moves[i] - [0, 0, sinks]) for i, x in shapes.items()}
-        return {i: (shapes[i], scene.soft0[i] + moves[i], *([sheets[i]] if i in sheets else [])) for i in shapes}, low
+        roughly = dataclasses.replace(settings, linear=0.1)
+
+        def lie(shapes: Places, low: float, most: int, calm: float) -> Places:
+            world = World(scene, slippery, roughly, shapes, low, alone=True)
+            world.settle(most, calm)
+            return world.lie()
+
+        shapes, low = search(scene.soft0, scene.cells, lie, settings.gap)
+        world = World(scene, values, settings, shapes, low, alone=True)
+        if (moved := world.settle(rest or REST, CALM)) > RESTLESS:
+            raise Lost(f"no rest: 95 % of all nodes still move by up to {1e3 * moved / STILL:.0f} mm/s")
+        if rest is None and scene.pos0:
+            world.wait()
+        places = world.lie()
+        for i, (nodes, *_) in places.items():
+            if (beside := np.median(np.linalg.norm(nodes - scene.soft0[i], axis=1))) > FAR:
+                raise Lost(f"no rest where it is seen: {i} comes to lie {1e3 * beside:.0f} mm beside that")
+        return {i: (shapes[i][0], *x) for i, x in places.items()}, low
 
     # --- running -------------------------------------------------------------------------------------
 
@@ -432,8 +454,8 @@ class World:
         rest = {i: mesh.sizes(self.unloaded[i], c) for i, c in cells.items()}
         bodies = self.moving | self.driven
         states = {i: [np.concatenate(_place(a))] for i, a in bodies.items()}
-        shapes = {i: [_nodes_at_start(a)] for i, a in self.fillings.items()}
-        sheets = {i: [_nodes_at_start(a)] for i, a in self.covers.items()}
+        shapes = {i: [_nodes(a)] for i, a in self.fillings.items()}
+        sheets = {i: [_nodes(a)] for i, a in self.covers.items()}
         ends, overlap, squeeze, unsolved = [], [0.0], [1.0], 0
         first: dict[tuple[str, str], float] = {}
         pushed = {i: [np.zeros(3)] for i in self.driven}
@@ -497,6 +519,7 @@ class World:
                 table[i] = at(x - kept * beside[i + end], soft_t).astype(np.float32)
         pulls = at(np.asarray(ends).reshape(steps + 1, -1), clock).reshape(len(clock), len(hands), 7)
         edges = {i: scene.cover0[i][f[:, [1, 2, 0]]] - scene.cover0[i][f] for i, f in scene.cover_faces.items()}
+        spread = lambda x: (1e3 * np.quantile(np.linalg.norm(x, axis=1), (0.5, 0.95, 1))).round(2).tolist()
         settings = dataclasses.asdict(self.settings) | {
             "dt": dt, "integrator": "backward euler", "unsolved_share": round(unsolved / steps, 4),
             "support": "as given" if scene.support else "endless", "cells": "tetrahedra with one strain each",
@@ -504,8 +527,8 @@ class World:
             "cloth_edges_mm": {
                 i: round(1e3 * float(np.median(np.linalg.norm(e, axis=2))) / 2**self.settings.finer, 1) for i, e in edges.items()
             },
-            "start": {"corrections": ROUNDS, "rest_s": REST * STILL, "calm_m": CALM, "calm_s_at_most": PATIENCE * dt},
-            "start_beside_mm": {i: round(1e3 * float(np.linalg.norm(x, axis=1).max()), 2) for i, x in beside.items()},
+            "start": {"shapes_at_most": ROUNDS, "sag_m": CLOSE, "calm_m": CALM, "step_s": STILL},
+            "start_beside_mm": {i: spread(x) for i, x in beside.items()},  # half of the nodes, 95 % and the farthest one
         }  # fmt: skip
         return Rollout(
             clock, pos, quat, at(overlap, clock),
