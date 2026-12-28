@@ -275,6 +275,7 @@ def _press_stop(page: Page, dashboard: Dashboard) -> None:
     page.goto(f"/job/{dashboard.going}")
     page.locator(".make-open .button").click()
     page.get_by_role("dialog").get_by_role("button", name="Stop").click()
+    look.until(page, "!history.state?.layer")  # a layer closes by going back, and nothing may come in its way
 
 
 def test_a_run_that_is_stopped_says_so_until_it_has_ended(page: Page, dashboard: Dashboard) -> None:
@@ -292,13 +293,13 @@ def test_a_run_that_is_stopped_says_so_until_it_has_ended(page: Page, dashboard:
     job.write_text(json.dumps(asked))
 
 
-def test_a_stop_that_is_refused_is_said(chromium: Browser, dashboard: Dashboard) -> None:
-    words = {"en": "The dashboard was started anew. Load the page again.", "ko": "대시보드가 다시 시작되었습니다."}
-    with look.opened(chromium, dashboard.address, "en", 1440) as (page, errors):
-        page.route("**/stop", lambda route: route.fulfill(status=403, json={"code": "old_page", "say": words}))
+def test_a_stop_that_is_refused_is_said(browser: Browser, dashboard: Dashboard) -> None:
+    words = {"en": "Open the address that the dashboard printed.", "ko": "대시보드를 시작했을 때 나온 주소로 여세요."}
+    with look.opened(browser, dashboard.address, "en", 1440) as (page, errors):
+        page.route("**/stop", lambda route: route.fulfill(status=403, json={"code": "locked", "say": words}))
         _press_stop(page, dashboard)
         page.get_by_text("this could not stop it").wait_for()
-        page.get_by_text("Load the page again").wait_for()
+        page.get_by_text("Open the address").wait_for()
         page.get_by_role("button", name="Stop").wait_for()
         assert len(errors) == 1 and "403" in errors[0]
 

@@ -1,14 +1,15 @@
-"""What the page does around the views: Back, layers, the place on the page, asking again."""
+"""What the page does around the views: the key, Back, layers, the place on the page, asking again."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin
 
 import look
 import pytest
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Browser, Page
 
 WITH_LAYERS = """async () => {
   const { html, render } = await import("htm/preact");
@@ -24,6 +25,34 @@ WITH_LAYERS = """async () => {
   render(html`<${Layer} name="below" /><${Layer} name="above" />`, box);
   window.state = state;
 }"""
+
+
+def test_the_address_that_was_printed_lets_a_browser_in(browser: Browser, address: str) -> None:
+    page = browser.new_page()
+    assert page.goto(urljoin(address, "/new")).status == 403
+    assert "Open the address" in page.inner_text("main") and "key" not in page.url
+    page.goto(address)
+    page.locator(".home-card").first.wait_for()
+    assert page.url == urljoin(address, "/"), "the key is in no address that somebody copies or shows"
+    page.context.close()
+
+
+def test_who_listens_to_a_run_is_let_in_again(browser: Browser, address: str) -> None:
+    """After a new start the server refuses the page, until somebody has opened the new address in another tab."""
+    answers = [403, 200]
+    said = 'data: {"left_s": 3}\n\nevent: end\ndata: {}\n\n'
+    with look.opened(browser, address, "en", 1440) as (page, _):  # the browser itself reports a 403 as an error
+        page.route(
+            "**/api/jobs/mine/events",
+            lambda route: route.fulfill(status=answers.pop(0), content_type="text/event-stream", body=said),
+        )
+        page.goto("/")
+        heard = page.evaluate("""async () => {
+          const { listen } = await import("/web/api.js");
+          const silent = [];
+          return new Promise((done) => listen("jobs/mine/events", (event) => done([event, silent]), (is) => silent.push(is)));
+        }""")
+    assert heard == [{"left_s": 3}, [True, False]] and not answers
 
 
 def stands(page: Page, below: str, above: str, address: str) -> None:
