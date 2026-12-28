@@ -78,7 +78,7 @@ export default {
     move: "Move",
     lab: "Try out",
     terms: "This result is bound by: {terms}",
-    not_yet: "A scene with soft things can only be compared so far.",
+    not_yet: "Soft things cannot be moved here yet. You can compare them and try them out.",
   },
   both: {
     picture: "The video and its simulation. Plus and minus zoom, the arrow keys move the view.",
