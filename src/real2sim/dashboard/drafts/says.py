@@ -11,7 +11,17 @@ Say = dict[str, str]
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
 STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
 CHECKS, CHANGES, WORKS, RULES = (_TABLE[name] for name in ("checks", "changes", "works", "rules"))
-QUESTIONS = ("video", "things", "what", "size", "on", "starter", "ground", "when")  # what somebody can be asked again
+QUESTIONS = (
+    "video",
+    "things",
+    "ruler",
+    "what",
+    "size",
+    "on",
+    "starter",
+    "ground",
+    "when",
+)  # what somebody can be asked again
 
 
 def step(module: str) -> Say:

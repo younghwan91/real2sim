@@ -27,8 +27,8 @@ from starlette.requests import Request
 from ...contract import Refused, media
 from ...core import runs
 from .. import Trouble, guard, notes
-from . import answers, common, draft, film, looking, progress, recipes, says, takes
-from .look import cut_out
+from . import answers, common, draft, film, given, looking, progress, recipes, says, takes
+from .look import cut_out, on_its_edges
 
 MOST_BYTES = 2_000_000_000
 LONGEST_NAME = 40
@@ -173,7 +173,7 @@ def offers() -> dict[str, Any]:
         "works": takes.works(),
         "takes": takes.rules(),
         "several": takes.chains()[-1].several,
-        "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
+        "offers": choices | {"names": common.NAMES},
     }
 
 
@@ -201,10 +201,10 @@ def _write_strip(path: Path, video: Path) -> None:
 
 
 def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """One or more answers, see `answers`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
+    """One or more answers, see `given`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
     with _alone(draft_id) as folder:
         found, before = looking.found(folder), notes.read(folder / "said.json", {})
-        said = answers.taken(found, before, body)
+        said = given.taken(found, before, body)
         if said.get("part") != before.get("part"):
             only = {"part": said["part"]} if "part" in said else {}
             looking.again(folder, lambda: notes.write(folder / "said.json", only))
@@ -212,6 +212,8 @@ def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
         if listed := said.get("things", {}).get("list"):
             cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
             said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
+        if len(said.get("ruler", {}).get("px", ())) == 4:
+            said["ruler"] = on_its_edges(folder, found, said["ruler"], before.get("ruler"))
         notes.write(folder / "said.json", said)
         return read(draft_id)
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import names
-from . import recipes, says, takes
+from . import questions, recipes, says, takes
 from .answers import Answers
 
 Found = dict[str, Any]
@@ -40,7 +40,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         "film": _film(folder, found),
         "checks": _checks(found),
         "refused": None,
-        **{key: [] for key in ("things", "aside", "questions", "obstacles")},
+        **{key: [] for key in ("things", "aside", "questions", "obstacles", "better")},
         "open": None,
         "price": None,
     }
@@ -50,22 +50,23 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         return its | {"state": "refused", "refused": _refused(found)}
     answers = Answers(found, said)
     if answers.refused:
-        return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
-    _, obstacles = takes.choose(answers.scene())
-    asks = answers.chain.asks
-    ready = answers.open() is None and not obstacles
+        return its | {"state": "refused", "refused": _refused(found, answers) | {"may_go_on": True}}
+    chain, obstacles = takes.choose(answers.scene)
+    asked = questions.asked(answers)
+    still_open = questions.first_open(asked)
+    ready = still_open is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],
         "state": "ready" if ready else "open",
         "things": [_thing(folder, answers, thing) for thing in answers.things],
         "aside": [_piece(folder, piece) for piece in answers.aside],
-        "questions": answers.questions(),
-        "open": answers.open(),
+        "questions": asked,
+        "open": still_open,
         "obstacles": obstacles,
-        "line": said.get("line"),
+        "better": takes.better(chain, answers.scene),
         "when": answers.when,
-        "ground": {"wall": found["ground"]["wall"] if "wall" in asks else None},
-        "several": answers.chain.several,
+        "ground": {"wall": found["ground"]["wall"] if "wall" in chain.asks else None},
+        "several": chain.several,
         "price": _price(folder, answers, its, ready),
     }
 
@@ -73,7 +74,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
 def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
     """What the run would cost, without the steps that an earlier one has done with the same answers."""
     chain, found = recipes.base(answers, its["example"]), answers.found
-    asked = chain, folder / found["clip"], recipes.length(found)
+    asked = chain, folder / found["clip"], recipes.length(answers)
     whole = left = recipes.price(*asked)
     kept: frozenset[str] = frozenset()
     if ready and its["job"]:
@@ -82,7 +83,7 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
         left = recipes.price(*asked, kept)
     return {
         "usd": round(left.usd, 2),
-        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.limits else 0.0,
+        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.runtimes else 0.0,
         "minutes": round(left.seconds / 60, 1),
         "kept": len(kept),
     }
@@ -153,8 +154,9 @@ def _numbers(found: Found) -> Found:
     }
 
 
-def _refused(found: Found) -> Found:
-    return says.refusal(found["refused"]["code"], found["refused"]["detail"]) | {"may_go_on": False}
+def _refused(found: Found, answers: Answers | None = None) -> Found:
+    area = "things" if answers and answers.chain.several else ""  # what to film instead hangs on the chain
+    return says.refusal(found["refused"]["code"], found["refused"]["detail"], area) | {"may_go_on": False}
 
 
 def _thing(folder: Path, answers: Answers, thing: Found) -> Found:
