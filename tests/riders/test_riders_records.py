@@ -87,7 +87,8 @@ def test_what_leaves_a_bag_is_what_goes_through_its_holes(made):
     bag = taken.things["bags", 30]
     bag[:, 4], bag[:, 5], bag[:, 6] = 800.0, 1e-3, 400.0
     said = records.vented(taken, handles)["driver"]
-    assert said["ms"][:3] == [0.0, 1.0, 2.0] and {len(row) for row in said.values()} == {51}
+    assert said["ms"][:3] == [0.0, 1.0, 2.0] and {len(said[name]) for name in ("ms", "kg_s", "kelvin", "mps")} == {51}
+    assert said["gas_kg"] == pytest.approx(0.035, abs=0.001)  # NCAC's driver inflator
     kelvin = 800 - 400.0**2 / 2 / 1530
     assert said["kelvin"][25] == pytest.approx(kelvin, abs=1)
     assert said["kg_s"][25] == pytest.approx(101325 * 0.0247 / 8.314 / kelvin * 1e-3 * 400, rel=0.01)

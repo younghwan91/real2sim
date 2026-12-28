@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
+import numpy as np
+
 INCH = 0.0254
 
 
@@ -88,3 +90,9 @@ FLOW = (  # ms after the first gas, kg/s, K: NCAC's driver inflator, 35 g in all
 PASSENGER_GAS = 120 / 56 * 6.1 / 6.4  # times the flow
 PASSENGER_TIME = 242 / 186 * 6.4 / 6.1  # times as long
 GAS_KG_MOL, GAS_HEAT = 0.0247, 1530.0  # of 14 % CO2, 53 % steam and 32 % nitrogen; J/(kg K) at 800 K
+
+
+def gas_kg(flow: float, time: float) -> float:
+    """All the gas of a bag that gets `FLOW` times these."""
+    ms, kg_s = np.array(FLOW)[:, :2].T
+    return float(np.trapezoid(kg_s, ms)) / 1e3 * flow * time

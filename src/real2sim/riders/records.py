@@ -14,7 +14,7 @@ from ..engines.courant.files import Histories, read_histories, read_picture
 from .compose import Composed
 from .hybrid3 import BODIES
 from .model import PIECE_KG, Handles
-from .numbers import GAS_HEAT, GAS_KG_MOL
+from .numbers import GAS_HEAT, GAS_KG_MOL, PASSENGER_GAS, PASSENGER_TIME, gas_kg
 from .outcome import Went, bodies
 from .press import corners
 from .seen import SENSED
@@ -96,9 +96,9 @@ def at_the_touch(taken: Histories, handles: Handles) -> dict[str, float]:
     return made
 
 
-def vented(taken: Histories, handles: Handles) -> dict[str, dict[str, list[float]]]:
-    """Per rider what leaves his bag through vents and cloth, a row each millisecond after the touch: kg/s, and K and m/s in the hole. Whoever draws the
-    smoke of a bag starts from here."""
+def vented(taken: Histories, handles: Handles) -> dict[str, dict[str, list[float] | float]]:
+    """Per rider what leaves his bag through vents and cloth, a row each millisecond after the touch: kg/s, and K and m/s in the hole; and how much gas it
+    gets in all. Whoever draws the smoke of a bag starts from here."""
     made, ms = {}, np.arange(0, 1e3 * taken.time[-1] + 1e-6)
     for who, number in handles.volumes.items():
         inside, holes, speed = (_of(taken, "bags", number)[:, k] for k in (HEAT, HOLES, SPEED))
@@ -106,6 +106,8 @@ def vented(taken: Histories, handles: Handles) -> dict[str, dict[str, list[float
         flow = AIR * GAS_KG_MOL / 8.314 / kelvin * holes * speed
         rows = {"ms": 1e3 * taken.time, "kg_s": flow, "kelvin": kelvin, "mps": speed}
         made[who] = {name: np.interp(ms, rows["ms"], its).round(4).tolist() for name, its in rows.items()}
+        share = (1.0, 1.0) if who == "driver" else (PASSENGER_GAS, PASSENGER_TIME)
+        made[who]["gas_kg"] = round(gas_kg(*share), 4)
     return made
 
 
