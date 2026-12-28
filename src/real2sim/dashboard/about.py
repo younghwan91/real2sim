@@ -17,7 +17,7 @@ from ..core import clips
 from . import media, names
 from .tries.changes import Case
 from .tries.knobs import knobs
-from .tries.measures import IN_FILM_AND_RUN, MM, Ruler
+from .tries.measures import IN_FILM_AND_RUN, Ruler
 
 Record = dict[str, Any]
 Parts = Mapping[str, Path]
@@ -70,15 +70,12 @@ def _facts(its: Parts, case: Case, frames: Frames) -> list[Record]:
     """The first five that are known, those that say most about how near the simulation is first."""
     run = Rollout.load(its["rollout"])
     happens = {fact["id"]: fact for fact in _happens(its)}
-    far = _ruler(its, case).from_film(run, case) or {"way": None, "rest": None}
+    far = _ruler(its, case).from_film(run, case) or {}
     made = [
         happens.get("fall"),
-        _fact("way", WAY, far["way"] and far["way"] / MM, "m", IN_FILM_AND_RUN),
-        _fact("rest", REST, far["rest"] and far["rest"] / MM, "m", IN_FILM_AND_RUN),
-        happens.get("height")
-        and happens["height"]
-        | {k: happens["height"][k] and happens["height"][k] / MM for k in ("value", "real")}
-        | {"unit": "m"},
+        _fact("way", WAY, far.get("way"), "m", IN_FILM_AND_RUN),
+        _fact("rest", REST, far.get("rest"), "m", IN_FILM_AND_RUN),
+        happens.get("height"),
         happens.get("rests"),
         _fact("overlap", OVERLAP, float(run.overlap.max()), "m", BY_THE_ENGINE),
         _fact("plate", PLATE, 100 * frames.plate_share or None, "%", BY_THE_RENDERER),
