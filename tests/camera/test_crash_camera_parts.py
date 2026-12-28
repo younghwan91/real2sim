@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import crash_toys
+import cv2
 import numpy as np
 import pytest
 
@@ -261,6 +262,9 @@ def test_a_camera_that_moves_is_noticed() -> None:
     t = np.array([-0.018, -0.009, 0.0])
     assert hall_moves(Film(frames[[0, 0, 0]], t), its, body) < 0.05
     assert hall_moves(Film(frames, t), its, body) == pytest.approx(2.0, abs=0.1)
+    slightly = cv2.warpAffine(frames[0], np.float64([[1, 0, 0.35], [0, 1, 0]]), SIZE)
+    with pytest.raises(Refused, match="moving_camera"):  # px: just more than it may
+        solve.stands_still(Film(np.stack([frames[0], frames[0], slightly]), t), its, body)
     assert hall_moves(Film(np.full_like(frames, 90), t), its, body) is None
     grain = np.clip(90 + chance.normal(0, 3, frames.shape), 0, 255).astype(
         np.uint8
@@ -269,6 +273,9 @@ def test_a_camera_that_moves_is_noticed() -> None:
     few = grain.copy()
     few[:, :300, ::300], few[:, ::100, :] = 200, 200  # and a few things of the hall in it, which stand still
     assert hall_moves(Film(few, t), its, body) < 0.1
+    corner = 90 + chance.normal(0, 25, frames.shape)  # a coarse film whose hall shows something in one corner alone
+    corner[:, 40:160, 40:220] += 60.0 * ((np.indices((120, 180)) // 30).sum(0) % 2)[..., None]
+    assert hall_moves(Film(np.clip(corner, 0, 255).astype(np.uint8), t), its, body) < 0.2
 
 
 def test_a_camera_looks_at_the_same_car_from_beside_its_place() -> None:

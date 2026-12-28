@@ -211,5 +211,7 @@ def hall_moves(film: Film, view: View, body: Body) -> float | None:
     motion, alike = cv2.estimateAffinePartial2D(corners[sure], there[sure], ransacReprojThreshold=0.5)
     if motion is None or alike.sum() < max(HOLDS, sure.sum() / 5):
         return None
-    ends = np.array([[x, y, 1] for x in (0, first.shape[1]) for y in (0, first.shape[0])])
-    return float(np.linalg.norm(ends @ motion.T - ends[:, :2], axis=1).mean())
+    # Their own ways, not those of the picture's corners: far from where they are, the turn that was found is mostly noise
+    held = corners[sure][alike[:, 0] == 1][:, 0]
+    ways = held @ (motion[:, :2] - np.eye(2)).T + motion[:, 2]
+    return float(np.sqrt((ways**2).sum(1).mean()))

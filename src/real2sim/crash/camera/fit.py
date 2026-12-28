@@ -3,6 +3,10 @@
 The real car is not quite the model. Each piece of its lines may lie off by `PIECE`, all of one kind by `KIND`, because a gap has a width and its dark
 middle lies on one side of a panel's edge, the whole body may differ by a smooth `SMOOTH`, and each mark sits somewhere on the paint. These errors are
 unknowns of their own: a hundred samples on one door gap do not make that gap a better ruler.
+
+The body's lines are the ruler, not the wheels. In test 5677 the wheelbase is 2538 mm by the film, as in the model, and 2551 mm by the laboratory's tape,
+0.5 % more: that is known, and no error of the camera, for tape on the paint, the sheet on the wall and the measured speed agree with the film to 0.2,
+0.6 and 0.2 %.
 """
 
 from __future__ import annotations
