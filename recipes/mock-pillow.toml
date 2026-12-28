@@ -60,9 +60,9 @@ measured = { "/ropes/strap:let_go" = [0.35, 0.05] }
 scale = [[38, 41, 3.8, 1.0], [42, 45, 9.3, 1.0], [46, 49, 14.6, 1.0], [50, 53, 18.8, 1.0], [54, 57, 22.6, 1.0], [58, 61, 26.9, 1.0], [62, 65, 31.9, 1.0], [66, 69, 36.9, 1.0], [70, 73, 41.9, 1.0]]
 lag = 0.0
 
-[steps.truth]
+[steps.truth] # lit from so low that the weight throws its shadow on the wall: that tells `light.fit` its lamps
 use = "synth.pillow"
-params = { size = [1280, 720], look = { shutter_s = "$exposure_s", readout_s = "$readout_s" } }
+params = { size = [1280, 720], sun = [228, 22], look = { shutter_s = "$exposure_s", readout_s = "$readout_s" } }
 runtime = { where = "modal", cpu = 4 }
 
 [steps.film]

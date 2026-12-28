@@ -21,8 +21,9 @@ event = [8, 48]
 sheet = [8, 10, 12, 14, 17, 20, 30, 59]
 credit = "Not a real video: a drawn film whose truth is known"
 
-[steps.truth]
+[steps.truth] # lit from low at the side, so that the camera sees the shadows: they tell `light.fit` its lamps
 use = "synth.film"
+params = { sun = [298, 18] }
 
 [steps.film]
 inputs = { clip = "truth" }
@@ -48,7 +49,7 @@ params = { readout_s = "$readout_s" }
 
 [steps.truth2]
 use = "synth.film"
-params = { take = 6 }
+params = { take = 6, sun = [298, 18] }
 
 [steps.start2]
 inputs = { clip = "truth2" }

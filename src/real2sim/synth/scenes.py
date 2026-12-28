@@ -7,7 +7,8 @@ contract's world.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -161,26 +162,41 @@ SCENES: dict[str, Callable[[Rng, Rng], Stage]] = {
 }
 
 
-def build(name: str, seed: int = 0, take: int = 0) -> Stage:
+def build(name: str, seed: int = 0, take: int = 0, sun: Sequence[float] | None = None) -> Stage:
+    """`sun`: see `lit_from`; None leaves it to `seed`."""
     if name not in SCENES:
         raise ValueError(f"no scene {name!r}; there are {sorted(SCENES)}")
     index = list(SCENES).index(name)
-    return SCENES[name](np.random.default_rng([index, seed]), np.random.default_rng([index, seed, 1 + take])).in_world()
+    stage = SCENES[name](np.random.default_rng([index, seed]), np.random.default_rng([index, seed, 1 + take]))
+    return lit_from(stage, sun).in_world()
 
 
 # --- light, table, cameras -------------------------------------------------------------------------
 
 
-def _lights(rng: Rng, softness: float = 1.0, height: tuple[float, float] = (48, 60)) -> list[Light]:
-    """Mostly one soft key light from the camera's side, so that shadows fall away from the camera; `height` in degrees."""
-    azimuth, elevation = np.radians(rng.uniform(215, 240)), np.radians(rng.uniform(*height))
-    z = np.array([np.cos(azimuth) * np.cos(elevation), np.sin(azimuth) * np.cos(elevation), np.sin(elevation)])
-    x = np.cross([0.0, 1.0, 0.0], z) / np.linalg.norm(np.cross([0.0, 1.0, 0.0], z))
+def _lights(rng: Rng, softness: float = 1.0) -> list[Light]:
+    """Mostly one soft key light from the camera's side, so that shadows fall away from the camera."""
+    quat = _shining(rng.uniform(215, 240), rng.uniform(48, 60))
     angle = softness * rng.uniform(0.12, 0.2)
     irradiance = np.pi * rng.uniform(0.75, 0.9) * np.array([1.0, rng.uniform(0.94, 0.98), rng.uniform(0.86, 0.94)])
-    quat = geom.mat_to_quat(np.stack([x, np.cross(z, x), z], -1))
-    key = Light("sun", list(irradiance / solid_angle(angle)), quat=list(quat), size=[angle])
+    key = Light("sun", list(irradiance / solid_angle(angle)), quat=quat, size=[angle])
     return [Light("world", [rng.uniform(0.16, 0.24)] * 3), key]
+
+
+def _shining(azimuth: float, height: float) -> list[float]:
+    """Orientation of a `sun` that stands there, in degrees."""
+    around, up = np.radians([azimuth, height])
+    z = np.array([np.cos(around) * np.cos(up), np.sin(around) * np.cos(up), np.sin(up)])
+    x = np.cross([0.0, 1.0, 0.0], z) / np.linalg.norm(np.cross([0.0, 1.0, 0.0], z))
+    return geom.mat_to_quat(np.stack([x, np.cross(z, x), z], -1)).tolist()
+
+
+def lit_from(stage: Stage, sun: Sequence[float] | None) -> Stage:
+    """With the key light where `sun` has it: azimuth and height in degrees, the camera looks from 270. From low at the side it throws
+    shadows that the camera sees, and by them a real clip tells its lamps."""
+    if sun is None:
+        return stage
+    return replace(stage, lights=[replace(x, quat=_shining(*sun)) if x.kind == "sun" else x for x in stage.lights])
 
 
 def solid_angle(angle: float) -> float:

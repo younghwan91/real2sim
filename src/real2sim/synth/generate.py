@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -65,12 +65,14 @@ def make(
     dist: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0, 0.0),
     views: tuple[str, ...] = ("left", "right"),
     samples: int = 8,
+    sun: Sequence[float] | None = None,
 ) -> Truth:
     """Write every artifact of one clip under `out`, which must not exist yet.
 
     `take` 1, 2, ... film the same scene again from other start positions and are marked `holdout`, like the side
     `views`. `scene`: one of `scenes.SCENES`, or `pillow`, see `bending`. `frames`: None films until the scene is at rest. `camera` is the look: shutter, readout, blur, noise;
-    `dist` the lens distortion k1 k2 p1 p2 k3; `samples` the fewest sub-images per exposure, see `render`.
+    `dist` the lens distortion k1 k2 p1 p2 k3; `samples` the fewest sub-images per exposure, see `render`; `sun` where the key light
+    stands, see `scenes.lit_from`.
     """
     if camera.focus_m is not None:
         raise ValueError("the synthetic camera has no focus distance")
@@ -82,11 +84,11 @@ def make(
         if take or np.any(dist):
             raise ValueError("the pillow has one take, filmed with a straight lens")
         return bending.make(
-            out, seed=seed, size=size, fps=fps, frames=frames, camera=camera, views=views, samples=samples
+            out, seed=seed, size=size, fps=fps, frames=frames, camera=camera, views=views, samples=samples, sun=sun
         )
     out = Path(out)
     out.mkdir(parents=True)
-    stage = scenes.build(scene, seed, take)
+    stage = scenes.build(scene, seed, take, sun)
     count = frames or round(stage.seconds * fps)
     t = np.arange(count) / fps
 
@@ -118,7 +120,7 @@ def make(
                 _write_appearance(stage, appearance, out / "appearance")
     finally:
         renderer.close()
-    note = {**asked, "size": size, "fps": fps, "dist": dist, "samples": samples, "camera": asdict(camera),
+    note = {**asked, "size": size, "fps": fps, "dist": dist, "samples": samples, "sun": sun, "camera": asdict(camera),
             "engine": rollout.engine, "physics": rollout.settings}  # fmt: skip
     (out / "note.json").write_text(json.dumps(note, indent=1) + "\n")
     return Truth(out)

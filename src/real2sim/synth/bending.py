@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -87,12 +88,13 @@ def make(
     views: tuple[str, ...] = ("left", "right"),
     samples: int = 8,
     seed: int = 0,
+    sun: Sequence[float] | None = None,
 ) -> Truth:
     """As `generate.make("pillow", ...)`. `seed` changes the light, the table, the cloth's pattern and which places are followed."""
     out = Path(out)
     out.mkdir(parents=True)
     kept, rng = run(), np.random.default_rng([99, seed])
-    stage = _stage(kept, rng)
+    stage = _stage(kept, rng, sun)
     count = min(frames or 10**9, int(kept["soft_t"][-1] * fps + 1e-6))
     t = np.arange(count) / fps
     assets = _assets(stage, kept, out / "assets")
@@ -126,7 +128,7 @@ def make(
                 _tracks(eye.camera, seen, motion, assets, camera, rng).save(out / "tracks")
     finally:
         renderer.close()
-    note = {**asked, "size": size, "fps": fps, "samples": samples, "camera": asdict(camera), "engine": rollout.engine,
+    note = {**asked, "size": size, "fps": fps, "samples": samples, "sun": sun, "camera": asdict(camera), "engine": rollout.engine,
             "physics": rollout.settings}  # fmt: skip
     (out / "note.json").write_text(json.dumps(note, indent=1) + "\n")
     return Truth(out)
@@ -145,12 +147,13 @@ def _points(renderer: Renderer, camera: Camera, motion: generate.Motion, folder:
 
 
 def draw(
-    rollout: Rollout, camera: Camera, assets: Assets, folder: Path, *, look: CameraProfile, samples: int, seed: int
-) -> None:
-    """The film of `make("pillow", seed=seed)` with these things, moved by this rollout: `folder/frames`. A pillow with another
-    mesh than the true one has no pattern."""
+    rollout: Rollout, camera: Camera, assets: Assets, folder: Path, *, look: CameraProfile, samples: int, seed: int,
+    sun: Sequence[float] | None,
+) -> None:  # fmt: skip
+    """The film of `make("pillow", seed=seed, sun=sun)` with these things, moved by this rollout: `folder/frames`. A pillow with
+    another mesh than the true one has no pattern."""
     kept, rng = run(), np.random.default_rng([99, seed])
-    stage = _stage(kept, rng)
+    stage = _stage(kept, rng, sun)
     for n, b in enumerate(stage.bodies):
         own = mesh.read_obj(assets.visual_path(b.id))
         same = own.faces.shape == b.mesh.faces.shape and np.allclose(own.uv, b.mesh.uv, atol=1e-4)
@@ -175,7 +178,7 @@ def _motion(stage: Stage, rollout: Rollout, assets: Assets) -> generate.Motion:
 # --- what is there ----------------------------------------------------------------------------------------------------
 
 
-def _stage(kept: dict[str, Any], rng: np.random.Generator) -> Stage:
+def _stage(kept: dict[str, Any], rng: np.random.Generator, sun: Sequence[float] | None = None) -> Stage:
     solid, bar = pillow.weight()
     weight = body("kettlebell", "black kettlebell", "dynamic", [(solid, Shape("convex", mesh="kettlebell_body.obj"))],
                   surface="iron", color=RUBBER)  # fmt: skip
@@ -196,9 +199,9 @@ def _stage(kept: dict[str, Any], rng: np.random.Generator) -> Stage:
         back = np.array([np.cos(azimuth) * np.cos(up), np.sin(azimuth) * np.cos(up), np.sin(up)])
         views[name] = View(0.95, (0.0, 0.0), geom.look_at(aim + 1.25 * back, aim))
     wall = mesh.box((4.0, 0.02, 3.0)).moved((0, 0.41, 0)), scenes.GREY
-    lights = scenes._lights(rng, 0.6, height=(18, 26))  # so low that the weight throws its shadow on the wall
-    return Stage("pillow", float(kept["soft_t"][-1]), [cloth, weight, strap], {}, views, lights,
-                 scenes._wood(rng), {"wall": wall}, reach=0.55).in_world()  # fmt: skip
+    stage = Stage("pillow", float(kept["soft_t"][-1]), [cloth, weight, strap], {}, views, scenes._lights(rng, 0.6),
+                  scenes._wood(rng), {"wall": wall}, reach=0.55)  # fmt: skip
+    return scenes.lit_from(stage, sun).in_world()
 
 
 def _middled(unloaded: np.ndarray) -> np.ndarray:
