@@ -695,6 +695,12 @@ ko = "시작하지 못했습니다."
 next_en = "What the program said stands below."
 next_ko = "프로그램이 남긴 말은 아래에 있습니다."
 
+# ---- what works today, in one sentence ----
+
+[works.row]
+en = "Blocks of one size, tipped over by a stick that turns, all at rest at the end."
+ko = "크기가 같은 블록을 도는 막대가 쓰러뜨리고, 끝에는 모두 멈춰 있는 영상이면 됩니다."
+
 # ---- what a chain can take ----
 
 [takes.starter]

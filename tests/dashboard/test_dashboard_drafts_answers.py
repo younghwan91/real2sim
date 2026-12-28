@@ -181,10 +181,13 @@ def test_a_line_of_known_length_gives_a_first_size(found: dict[str, Any]) -> Non
     assert its.questions()[2]["sizes"][0]["name"]["en"] == "Jenga block"  # it fits best
 
 
-def test_the_example_brings_the_size_of_its_things_along(found: dict[str, Any]) -> None:
-    its = said(found | {"known": {"size_m": [0.015, 0.025, 0.075]}}, RIGHT, BLOCK)
-    assert its.questions()[2]["answer"]["size_m"] == [0.015, 0.025, 0.075]
-    assert its.open() == "size.purple"  # it is asked all the same: that is what somebody wants to try
+def test_the_example_knows_its_own_answers(found: dict[str, Any]) -> None:
+    drawn = found | {"known": {"size_m": [0.015, 0.025, 0.075]}}
+    its = said(drawn)
+    assert its.open() is None and its.title()["en"] == "6 wooden blocks"
+    assert its.questions()[2]["answer"]["size_m"] == [0.015, 0.025, 0.075] and not takes.choose(its.scene())[1]
+    other = said(drawn, {"size": {"of": "purple", "size_m": [0.02, 0.03, 0.08]}})  # and anybody can change them
+    assert other.size("blue")["size_m"] == [0.02, 0.03, 0.08] and other.open() is None
 
 
 def test_when_is_asked_only_if_the_film_does_not_say_it(found: dict[str, Any]) -> None:

@@ -3,12 +3,15 @@
 const CELL = 2e-3; // m
 const STEP = 2e-3; // m along the line of sight
 const FINER = 12; // halvings of the last step
+const APART = 2e-3; // m between a wall and what a hand brings there
 
 /** @typedef {{x: number, y: number, z: number}} Point */
+/** Something upright that a table ends at. `normal` looks towards the things. @typedef {{normal: Point, point: Point}} Wall */
 
 export class Ground {
-  /** @param {{corners: ArrayLike<number>, index: ArrayLike<number>}[]} solids triangles in the world, m */
-  constructor(solids) {
+  /** @param {{corners: ArrayLike<number>, index: ArrayLike<number>}[]} solids triangles in the world, m @param {Wall[]} [walls] */
+  constructor(solids, walls = []) {
+    this.walls = walls;
     const all = solids.flatMap(({ corners }) => Array.from({ length: corners.length / 3 }, (_, k) => [corners[3 * k], corners[3 * k + 1]]));
     this.left = Math.min(0, ...all.map(([x]) => x)) - CELL;
     this.front = Math.min(0, ...all.map(([, y]) => y)) - CELL;
@@ -44,6 +47,16 @@ export class Ground {
   at(x, y) {
     const [column, row] = [Math.round((x - this.left) / CELL), Math.round((y - this.front) / CELL)];
     return column < 0 || row < 0 || column >= this.columns || row >= this.rows ? 0 : this.heights[row * this.columns + column];
+  }
+
+  /** The nearest place at which a thing is in front of every wall: behind one nobody would see it. @param {number} x of its origin @param {number} y
+   * @param {number[][]} foot as in `under` @returns {[number, number]} */
+  before(x, y, foot) {
+    for (const { normal, point } of this.walls) {
+      const near = Math.min(...foot.map(([dx, dy]) => (x + dx - point.x) * normal.x + (y + dy - point.y) * normal.y));
+      if (near < APART) [x, y] = [x + (APART - near) * normal.x, y + (APART - near) * normal.y];
+    }
+    return [x, y];
   }
 
   /** The highest place below a thing. @param {number} x of its origin @param {number} y @param {number[][]} foot places of the thing around it, as `foot` gives them */
