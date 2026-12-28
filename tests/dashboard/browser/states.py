@@ -96,6 +96,7 @@ def _range(states: str, **changes: Any) -> dict[str, Any]:
     return its | changes
 
 
+HERE = {"version": "1.0", "libraries": "ready", "language": "en"}
 ELSEWHERE = {
     "scene": "", "engine": {"name": "SuperDex", "version": "1.0"}, "price": {"usd": 0.02, "at_most_usd": 0.033, "minutes": 16}, "at_once": 2,
     "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "drift": None, "engine_changed": True,
@@ -205,9 +206,9 @@ STATES = [
         LAB,
         ".lab-span",
         act=lambda page: page.locator(".spend .button.main").click(),
-        answers={"tries?scene=*": ELSEWHERE, "here": {"account": True}},
+        answers={"tries?scene=*": ELSEWHERE, "here": HERE | {"account": True}},
     ),
-    State("lab-poor", LAB, ".note", answers={"tries?scene=*": ELSEWHERE, "here": {"account": False}}),
+    State("lab-poor", LAB, ".note", answers={"tries?scene=*": ELSEWHERE, "here": HERE | {"account": False}}),
     State("lab-lost", LAB, "[role=alert]", answers={"tries?scene=*": SILENCE}),
     State("make", "/new", "h1"),
     State("nowhere", "/scene", ".nothing"),

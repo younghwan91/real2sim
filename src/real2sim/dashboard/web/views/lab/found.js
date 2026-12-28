@@ -62,7 +62,7 @@ function Progress({ its }) {
 function answer(its, { kind, values }, film) {
   const [low, high] = [values[0], values[values.length - 1]].map((value) => written(its.vary, value));
   if (kind === "flat") return t(film ? "lab.flat" : "lab.flat_scene");
-  return kind === "alike" ? t("lab.alike", { low, high }) : t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
+  return kind === "alike" && low !== high ? t("lab.alike", { low, high }) : t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
 }
 
 /** How near the nearest is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */
