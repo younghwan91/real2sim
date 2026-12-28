@@ -101,6 +101,9 @@ export default {
     difference: "Difference",
     how_close: "How close is the simulation?",
     in_video: "video {value}",
+    part: "1/{n} of {what}",
+    times: "{n} times {what}",
+    sized: "{what} ({size})",
   },
   quiz: {
     ask: "Which one is real?",

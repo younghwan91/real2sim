@@ -317,12 +317,32 @@ def test_a_fact_that_the_renderer_counted_says_so_even_where_nobody_followed_the
     assert "engine" in facts["overlap"]["measured_by"]["en"]
 
 
+def test_a_distance_stands_beside_something_one_can_see(
+    page: TestClient, runs: Path, truth_slide_bounce: Truth
+) -> None:
+    """Nobody knows whether 1.5 mm is good. The thickness of a block is in the picture."""
+    told = page.get(f"/api/scenes/{SCENE}").json()
+    thickness = min(min(thing["size_m"]) for thing in told["things"] if thing["role"] == "dynamic")
+    block = {"say": {"en": "a block's thickness", "ko": "블록 두께"}, "value": pytest.approx(thickness)}
+    yardstick = {fact["id"]: fact["yardstick"] for fact in told["facts"]}
+    assert yardstick["way"] == yardstick["rest"] == yardstick["overlap"] == block
+    assert yardstick["fall"] is None and yardstick["rests"] is None
+    other = made_up_run.make(runs.parent, truth_slide_bounce, "bounce-20261228T020000.000Z").name
+    [ball] = {
+        json.dumps(fact["yardstick"])
+        for fact in page.get(f"/api/scenes/{other}").json()["facts"]
+        if fact["unit"] == "m"
+    }
+    assert json.loads(ball)["say"]["en"] in ("the rubber ball's width", "the wooden box's thickness")
+
+
 def test_the_two_distances_say_what_they_leave_out(page: TestClient) -> None:
     """One camera: how far away a thing is counts in neither, and what has left the picture not in the one at the end."""
     facts = {fact["id"]: fact for fact in page.get(f"/api/scenes/{SCENE}").json()["facts"]}
     for name in ("way", "rest"):
         assert "sideways and up or down" in facts[name]["measured_by"]["en"]
         assert "옆과 위아래" in facts[name]["measured_by"]["ko"]
+    assert not any("real" in fact["say"]["en"] for fact in facts.values()), "this video was drawn"
     assert "still in the picture" in facts["rest"]["say"]["en"] and "화면에 남은" in facts["rest"]["say"]["ko"]
 
 

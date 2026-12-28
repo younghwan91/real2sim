@@ -101,6 +101,9 @@ export default {
     difference: "차이만 보기",
     how_close: "시뮬레이션이 얼마나 비슷한가요?",
     in_video: "영상 {value}",
+    part: "{what}의 1/{n}",
+    times: "{what}의 {n}배",
+    sized: "{what}({size})",
   },
   quiz: {
     ask: "어느 쪽이 진짜일까요?",

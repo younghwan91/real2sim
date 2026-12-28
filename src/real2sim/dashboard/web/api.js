@@ -8,7 +8,8 @@
  * @typedef {{both: string, first: string, real: string, simulated: string, fps: number, plays: number, frames: number, size: [number, number], t0: number,
  * middle: number}} Film `middle`: where across the picture things move, 0 to 1 */
 /** @typedef {{id: string, t: number, say: Say}} Moment */
-/** `real`: the same, measured in the film. @typedef {{id: string, say: Say, value: number, real: number | null, unit: string, measured_by: Say}} Fact */
+/** `real`: the same, measured in the film; `yardstick`: something in the picture to judge a length by. @typedef {{id: string, say: Say, value: number, real: number | null, unit: string,
+ * measured_by: Say, yardstick: {say: Say, value: number} | null}} Fact */
 /** @typedef {{id: string, label: Say, role: string, kind: string, size_m: number[], mass_kg: number | null, surface: string}} Thing */
 /** A number that somebody can vary. `low` to `high` is worth a look, `least` to `most` possible; `ends` are both ends in words; `band` is where the fitted
  * value lies. @typedef {{name: string, kind: string, say: Say, of: Say | null, ends: [Say, Say], unit: string, value: number, low: number, high: number,

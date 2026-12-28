@@ -25,10 +25,10 @@ Parts = Mapping[str, Path]
 MOST = 5  # facts
 AT_ONCE = 3  # pictures
 BY_THE_RENDERER = {"en": "Counted when the pictures were drawn.", "ko": "화면을 그릴 때 셌습니다."}
-WAY = {"en": "Average distance from the real ones while they move", "ko": "움직이는 동안 실제와의 평균 거리"}
+WAY = {"en": "Average distance from the video while things move", "ko": "움직이는 동안 영상과의 평균 거리"}
 REST = {
-    "en": "Average distance at the end, for those still in the picture",
-    "ko": "멈춘 자리에서 실제와의 평균 거리, 화면에 남은 것만",
+    "en": "Average distance from the video at the end, for things still in the picture",
+    "ko": "멈춘 자리에서 영상과의 평균 거리, 화면에 남은 것만",
 }
 ACROSS = {  # one camera hardly shows how far away a thing is, so `evaluate` leaves that direction out
     "en": "Measured in the same way in the video and in the simulation, sideways and up or down; how far away a thing is "
@@ -52,6 +52,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
     ruler = Ruler(case, camera, Poses.load(its["track"]) if "track" in its else None)
     happens = {fact["id"]: fact for fact in ruler.facts(run, case, run)}
     address = f"api/scenes/{scene_id}"
+    things = [_thing(case, i) for i in case.scene.roles]
     return {
         "film": {
             "both": f"{address}/both.mp4",
@@ -66,8 +67,8 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
             "middle": _middle(run, case, camera, frames.size),
         },
         "moments": _moments(happens, float(run.t[0]) + AT_ONCE / float(media.rate(frames.t))),
-        "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames),
-        "things": [_thing(case, i) for i in case.scene.roles],
+        "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames, _yardstick(things)),
+        "things": things,
         "numbers": knobs(case),
         "credit": _credit(beside, its),
     }
@@ -97,7 +98,23 @@ def _moments(happens: Mapping[str, Record], begun: float) -> list[Record]:
     return sorted(made, key=lambda moment: moment["t"])
 
 
-def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, frames: Frames) -> list[Record]:
+def _yardstick(things: list[Record]) -> Record | None:
+    """The thinnest side of what moves, to judge a distance by: nobody knows whether 2 mm is much, but a block is in the picture."""
+    moving = sorted((thing for thing in things if thing["role"] == "dynamic"), key=lambda thing: min(thing["size_m"]))
+    if not moving:
+        return None
+    thin, sides = moving[0], [min(thing["size_m"]) for thing in moving]
+    kinds = {thing["surface"] for thing in moving}
+    one_of_many = len(moving) > 1 and len(kinds) == 1 and names.is_thing(*kinds) and sides[-1] < 1.2 * sides[0]
+    en, ko = (names.surface(thin["surface"]) if one_of_many else thin["label"]).values()
+    article = ("an" if en[0] in "aeiou" else "a") if one_of_many else "the"
+    side = ("width", "지름") if thin["kind"] == "sphere" else ("thickness", "두께")
+    return {"say": {"en": f"{article} {en}'s {side[0]}", "ko": f"{ko} {side[1]}"}, "value": sides[0]}
+
+
+def _facts(
+    happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, frames: Frames, yardstick: Record | None
+) -> list[Record]:
     """The first five that are known, those that say most about how near the simulation is first."""
     made = [
         happens.get("fall"),
@@ -111,7 +128,12 @@ def _facts(happens: Mapping[str, Record], far: Mapping[str, Any], run: Rollout, 
         _fact("plate", PLATE, 100 * frames.plate_share or None, "%", BY_THE_RENDERER),
     ]
     keys = ("id", "say", "value", "real", "unit", "measured_by")
-    known = [{key: fact[key] for key in keys} for fact in made if fact and fact["value"] is not None][:MOST]
+    known = [
+        {key: fact[key] for key in keys}
+        | {"yardstick": yardstick if fact["id"] in ("way", "rest", "overlap") else None}
+        for fact in made
+        if fact and fact["value"] is not None
+    ][:MOST]
     if far:
         return known
     return [  # nobody followed the video, so the detector has only seen the run
