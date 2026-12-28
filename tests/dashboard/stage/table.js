@@ -46,7 +46,7 @@ export function cup(id, x, y) {
 export function world(things, { pairs: other = {}, ...more } = {}) {
   const engine = { dt: 1 / 960, steps: 2, hz: 480, give: 0.01, impratio: 10, iterations: 50, tolerance: 1e-10, near: 0.003, gravity: [0, 0, -9.81] };
   const pairs = { block__block: [0.15, 0, 0], block__support: [0.25, 0, 0], block__stick: [0.3, 0, 0] };
-  return { t0: 0, seconds: 2, rests: true, engine: { ...engine, pairs: { ...pairs, ...other }, guess: [0.3, 0, 0] }, room: { things: [] }, things, ...more };
+  return { t0: 0, seconds: 2, rests: true, engine: { ...engine, pairs: { ...pairs, ...other }, guess: [0.3, 0, 0], rolling: 5e-4 }, room: { things: [] }, things, ...more };
 }
 
 export const engineOf = (things, more, ways = {}) => new Engine(mujoco, world(things, more), ways);

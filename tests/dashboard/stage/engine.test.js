@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
+import { added, bodies, NOTHING } from "../../../src/real2sim/dashboard/web/stage/model.js";
 import { ball, block, cup, engineOf, missing, placeOf, upright } from "./table.js";
 
 const ROW = ["a", "b", "c"].map((id, k) => block(id, 0.035 * k, 0));
@@ -218,6 +218,32 @@ test("what is added falls, and touches as the thing that it is like", { skip: mi
   engine.advance(1);
   assert.ok(Math.abs(placeOf(engine, "ball")[2] - 0.015) < 1e-4);
   assert.ok(engine.model.pair_friction.includes(0.25));
+});
+
+test("something round that somebody puts in comes to rest, also where nothing rolls", { skip: missing }, () => {
+  const engine = engineOf([block("a", 0, 0)]);
+  engine.change({ ...NOTHING, added: [{ id: "ball_1", kind: "ball", size_m: [0.01], pos: [0.1, 0, 0.01], quat: [1, 0, 0, 0], like: "a" }] });
+  engine.data.qvel.set([0.2, 0, 0, 0, 20, 0], 6);
+  engine.play();
+  engine.advance(6);
+  const far = (0.7 * 0.2 ** 2 * 0.01) / (9.81 * 5e-4);
+  assert.ok(!engine.moves() && Math.abs(placeOf(engine, "ball_1")[0] - 0.1 - far) < 2e-3, `${placeOf(engine, "ball_1")[0]} ${far}`);
+});
+
+test("whatever one adds stands or lies on the table, as large as suits the others", { skip: missing }, () => {
+  const scene = [cup("cup", 0, 0), block("a", 0.2, 0, [0.03, 0.03, 0.05])];
+  const engine = engineOf(scene);
+  const places = [{ x: 0, y: 0 }, { x: 0.05, y: 0.25 }];
+  for (const what of ["box", "ball", "can", "plank"]) {
+    const thing = added(what, engine.world, NOTHING, [{ x: 0, y: 0, wide: 0.08 }], places);
+    assert.deepEqual([thing.id, thing.pos[0]], [`${what}_1`, 0.05]);
+    engine.change({ ...NOTHING, added: [thing] });
+    engine.advance(1);
+    const [, , z] = placeOf(engine, thing.id);
+    assert.ok(z > 0.003 && z < 0.06 && upright(engine, thing.id) > 0.99, `${what} at ${z}`);
+    const own = Math.max(...bodies(engine.world, engine.changes).find(({ id }) => id === thing.id).shapes[0].size);
+    assert.ok(own > 0.01 && own < 0.2, `${what} is ${own} m large`);
+  }
 });
 
 test("the course from a start is the one that was seen", { skip: missing }, () => {

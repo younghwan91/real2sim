@@ -19,7 +19,7 @@ export function Numbers({ scene, id, name, children }) {
   const close = () => grab.choose(null);
   const body = grab.body(id);
   if (!body) return null;
-  if (body.role !== "dynamic") return html`<${Panel} title=${name} onClose=${close}><p>${t("move.driven")}</p>${children}<//>`;
+  if (body.role !== "dynamic") return html`<${Panel} title=${name} onClose=${close}><p>${t(body.role === "driver" ? "move.driven" : "move.still")}</p>${children}<//>`;
   /** All that happens while one slides is one step for undo. @param {(before: Changes) => Changes} how @param {boolean} ends */
   const change = (how, ends) => {
     live.change(how, !sliding.current);
@@ -37,7 +37,7 @@ export function Numbers({ scene, id, name, children }) {
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), true)} />
       ${table.map((number) => html`<${Pair} key=${number.name} number=${number} change=${change} />`)}
-      <${Slider} label=${t("move.size")} unit="×" log value=${scale} was=${1} low=${SIZES.low} high=${SIZES.high}
+      <${Slider} label=${t("move.size")} unit="times" log value=${scale} was=${1} low=${SIZES.low} high=${SIZES.high}
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), true)} />
       <div class="acts">

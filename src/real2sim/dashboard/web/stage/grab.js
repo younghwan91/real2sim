@@ -11,7 +11,7 @@ import { after, back, fromVector, turned } from "./turns.js";
 
 const SURE_PX = 5; // a pointer that went less far has pressed, not pulled
 const REST_MS = 180; // a finger that stayed this long holds on
-const FAT_PX = 14; // a finger hits what is this near
+const FAT_PX = [5, 10, 15, 21]; // a finger is this wide: what it misses it still means, the nearest first
 const HOVER = 2e-3; // m; what is pushed about does not scrape on the table
 const LOOK = 0.01; // rad per px, one looks around
 const SPIN = 0.012; // rad per px, a thing is turned
@@ -87,8 +87,12 @@ export class Grab {
     const [x, y] = this.share(event);
     const right = this.picture.hit(x, y);
     if (right || event.pointerType !== "touch") return right;
-    const around = Array.from({ length: 8 }, (_, k) => [x + (FAT_PX * Math.cos((k * Math.PI) / 4)) / width, y + (FAT_PX * Math.sin((k * Math.PI) / 4)) / height]);
-    return around.map(([a, b]) => this.picture.hit(a, b)).find(Boolean) ?? null;
+    for (const far of FAT_PX) {
+      const ring = Array.from({ length: 12 }, (_, k) => [x + (far * Math.cos((k * Math.PI) / 6)) / width, y + (far * Math.sin((k * Math.PI) / 6)) / height]);
+      const near = ring.map(([a, b]) => this.picture.hit(a, b)).find((one) => one && this.free(one.id));
+      if (near) return near;
+    }
+    return null;
   }
 
   /** @param {PointerEvent} event */

@@ -5,16 +5,24 @@ import { marked } from "./contact.js";
 import { after, turned } from "./turns.js";
 
 /** @typedef {{kind: string, pos: number[], quat: number[], size: number[], rounding?: number, vertices?: number[][], faces?: number[][]}} Shape */
-/** @typedef {{id: string, role: string, surface: string, pos: number[], quat: number[], linvel: number[], angvel: number[], mass: number, density: number,
- *   inertia: number[], centre: {pos: number[], quat: number[]}, shapes: Shape[]}} Body */
+/** `round`: somebody put it in, and it can roll. @typedef {{id: string, role: string, surface: string, pos: number[], quat: number[], linvel: number[],
+ *   angvel: number[], mass: number, density: number, inertia: number[], centre: {pos: number[], quat: number[]}, shapes: Shape[], round?: boolean}} Body */
 /** @typedef {{scale?: number, mass_kg?: number, gone?: boolean}} Change */
-/** @typedef {{id: string, kind: "box" | "ball", size_m: number[], pos: number[], quat: number[], like: string}} Added `like` names a thing of the
- *   scene: this one touches others as that one does, and is as heavy for its size */
+/** `size_m` as in `contract.Shape`: three sides, a radius, or a radius and a length. `like` names a thing of the scene: this one touches others as
+ * that one does, and is as heavy for its size. @typedef {{id: string, kind: "box" | "ball" | "cylinder", size_m: number[], pos: number[], quat: number[],
+ *   like: string}} Added */
+/** What somebody can put in. @typedef {keyof typeof NEW} New */
 /** What the page changes in a scene, in the words of `POST tries`; where things are is not in it. @typedef {{numbers: Record<string, number>,
  *   things: Record<string, Change>, added: Added[]}} Changes */
 
 export const NOTHING = /** @type {Changes} */ ({ numbers: {}, things: {}, added: [] });
 const RUBS = ["friction", "restitution", "rolling"];
+const NEW = /** @type {const} */ ({
+  box: { kind: "box", size: [1.3, 1.3, 1.3] },
+  ball: { kind: "ball", size: [0.65] },
+  can: { kind: "cylinder", size: [0.6, 1.6] },
+  plank: { kind: "box", size: [5, 1.3, 0.25] },
+}); // times the thickness that is usual in the scene
 
 /** What is drawn together with what an engine is told of it: the world of a scene that somebody can move things in.
  * @param {any} world world.json @param {any} engine engine.json */
@@ -62,7 +70,13 @@ function made({ id, kind, size_m, pos, quat }, { surface, density }) {
   if (kind === "ball") {
     const [radius] = size_m;
     const mass = density * (4 / 3) * Math.PI * radius ** 3;
-    return { ...rest, mass, inertia: [1, 1, 1].map((x) => x * 0.4 * mass * radius ** 2), shapes: [{ kind: "sphere", size: [radius, 0, 0], ...here }] };
+    return { ...rest, round: true, mass, inertia: [1, 1, 1].map((x) => x * 0.4 * mass * radius ** 2), shapes: [{ kind: "sphere", size: [radius, 0, 0], ...here }] };
+  }
+  if (kind === "cylinder") {
+    const [radius, long] = size_m;
+    const mass = density * Math.PI * radius ** 2 * long;
+    const across = (mass * (3 * radius ** 2 + long ** 2)) / 12;
+    return { ...rest, round: true, mass, inertia: [across, across, (mass * radius ** 2) / 2], shapes: [{ kind: "cylinder", size: [radius, long / 2, 0], ...here }] };
   }
   const [a, b, c] = size_m;
   const mass = density * a * b * c;
@@ -70,28 +84,27 @@ function made({ id, kind, size_m, pos, quat }, { surface, density }) {
   return { ...rest, mass, inertia, shapes: [{ kind: "box", size: size_m.map((x) => x / 2), rounding: Math.min(1e-3, 0.05 * Math.min(a, b, c)), ...here }] };
 }
 
-/** Something new, of a size that suits the things of the scene, a little above a free place. @param {"box" | "ball" | "plank"} kind @param {any} world
+/** Something new, of a size that suits the things of the scene, a little above a free place. @param {New} what @param {any} world
  * @param {Changes} changes @param {{x: number, y: number, wide: number}[]} taken where things are now, and how wide they are
  * @param {{x: number, y: number}[]} places the best one first @returns {Added} */
-export function added(kind, world, changes, taken, places) {
+export function added(what, world, changes, taken, places) {
   const own = world.things.filter((/** @type {Body} */ { role }) => role === "dynamic");
-  const thick = own.map((/** @type {Body} */ { shapes }) => middling(shapes[0])).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b)[own.length >> 1];
-  const [a, b, c] = { box: [1.3, 1.3, 1.3], plank: [5, 1.3, 0.25], ball: [0.65, 0.65, 0.65] }[kind].map((share) => share * thick);
-  const wide = kind === "ball" ? a : Math.hypot(a, b) / 2;
+  const thick = own.map(thickness).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b)[own.length >> 1];
+  const { kind, size } = NEW[what];
+  const size_m = size.map((share) => share * thick);
+  const wide = kind === "box" ? Math.hypot(size_m[0], size_m[1]) / 2 : size_m[0];
+  const high = kind === "ball" ? size_m[0] : size_m[size_m.length - 1] / 2;
   const room = (/** @type {{x: number, y: number}} */ at) => Math.min(...taken.map((other) => Math.hypot(at.x - other.x, at.y - other.y) - wide - other.wide / 2));
   const { x, y } = places.find((at) => room(at) > 0) ?? places.reduce((best, at) => (room(at) > room(best) ? at : best));
-  const number = 1 + Math.max(0, ...changes.added.filter(({ id }) => id.startsWith(kind)).map(({ id }) => Number(id.split("_")[1])));
-  const size_m = kind === "ball" ? [a] : [a, b, c];
-  return { id: `${kind}_${number}`, kind: kind === "ball" ? "ball" : "box", size_m, pos: [x, y, (kind === "ball" ? a : c / 2) + thick], quat: [1, 0, 0, 0], like: own[0].id };
+  const number = 1 + Math.max(0, ...changes.added.filter(({ id }) => id.startsWith(`${what}_`)).map(({ id }) => Number(id.split("_")[1])));
+  return { id: `${what}_${number}`, kind, size_m, pos: [x, y, high + thick], quat: [1, 0, 0, 0], like: own[0].id };
 }
 
-/** Neither the longest nor the shortest side. @param {Shape} shape */
-function middling({ kind, size, vertices }) {
-  if (kind === "mesh") {
-    const sides = [0, 1, 2].map((axis) => /** @type {number[][]} */ (vertices).map((point) => point[axis])).map((all) => Math.max(...all) - Math.min(...all));
-    return sides.sort((a, b) => a - b)[1];
-  }
-  return 2 * (kind === "box" ? [...size].sort((a, b) => a - b)[1] : size[0]);
+/** Neither its longest nor its shortest side. @param {Body} thing */
+function thickness(thing) {
+  const rims = outline(thing, [1, 0, 0, 0]);
+  const end = (/** @type {number} */ axis, /** @type {1 | -1} */ way) => Math.max(...rims.flatMap(({ points, beyond }) => points.map((point) => way * point[axis] + beyond)));
+  return [0, 1, 2].map((axis) => end(axis, 1) + end(axis, -1)).sort((a, b) => a - b)[1];
 }
 
 const RING = Array.from({ length: 32 }, (_, k) => [Math.cos((k * Math.PI) / 16), Math.sin((k * Math.PI) / 16)]);
@@ -121,12 +134,13 @@ export function foot(thing, quat) {
   return rim.flatMap(([x, y]) => [[x, y], [x / 2, y / 2]]);
 }
 
-/** Friction, restitution and rolling between two surfaces. @param {any} engine @param {Changes} changes @param {string} a @param {string} b
- * @returns {[number, number, number]} */
-function rub({ pairs, guess }, { numbers }, a, b) {
-  const name = [a, b].sort().join("__");
+/** Friction, restitution and rolling between two things. Something round that was put in comes to rest, also where the things of the scene would
+ * never roll. @param {any} engine @param {Changes} changes @param {Body | null} a the table: null @param {Body} b @returns {[number, number, number]} */
+function rub({ pairs, guess, rolling: least }, { numbers }, a, b) {
+  const name = [a ? a.surface : "support", b.surface].sort().join("__");
   const its = pairs[name] ?? guess;
-  return /** @type {[number, number, number]} */ (RUBS.map((what, k) => numbers[`/pairs/${name}:${what}`] ?? its[k]));
+  const [friction, restitution, rolling] = RUBS.map((what, k) => numbers[`/pairs/${name}:${what}`] ?? its[k]);
+  return [friction, restitution, a?.round || b.round ? Math.max(rolling, least) : rolling];
 }
 
 /** What stands around and is solid. It holds things as the table does. @param {any} world @returns {Body[]} */
@@ -173,7 +187,7 @@ export function mjcf(world, changes, things, touched) {
   const meetings = /** @type {string[]} */ ([]);
   /** @param {typeof parts[0] | null} a the table: null @param {typeof parts[0]} b */
   const meet = (a, b) => {
-    const numbers = rub(engine, changes, a ? a.body.surface : "support", b.body.surface);
+    const numbers = rub(engine, changes, a && a.body, b.body);
     const margin = (a ? a.round : b.round) + b.round + engine.near;
     meetings.push(`<pair geom1="${a ? a.name : plane(b.round)}" geom2="${b.name}" condim="3" margin="${margin}" friction="${numbers[0]} ${numbers[0]}" ${marked(pairs.length, engine.give)}/>`);
     pairs.push([...numbers, a ? a.number : 0, b.number]);

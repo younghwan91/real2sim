@@ -133,3 +133,10 @@ def test_the_page_passes_on_what_the_server_says(page: Page, scene: str) -> None
     page.route("**/world.json", lambda route: route.fulfill(status=410, json=said))
     page.goto(f"/scene/{scene}/move")
     page.get_by_text("A part of this scene is missing.").wait_for()
+
+
+def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:
+    said = {"original": {"state": "done"}, "drift": 0.0081}
+    page.route("**/api/tries?scene=*", lambda route: route.fulfill(json=said))
+    page.goto(f"/scene/{scene}/move")
+    page.get_by_text("ends 8.1 mm from the pictures in Compare").wait_for()

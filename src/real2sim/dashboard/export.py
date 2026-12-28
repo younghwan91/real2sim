@@ -195,8 +195,11 @@ def _engine(parts: Parts, _: str, target: Path) -> None:
         for name in sorted(set(simulator.surfaces))
     }  # fmt: skip
     guess = [priors.guess("unknown", "unknown")[0].value, 0.0, 0.0]  # for two surfaces of which the scene knows nothing
+    # m, for something round that somebody puts in, as `tries.changes` has it
+    rolling = priors.ROLLING[0] if "rolling" in adapter.POSSIBLE else 0.0
     engine = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
-    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs, "guess": guess}
+    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs}
+    engine |= {"guess": guess, "rolling": rolling}
     target.write_text(json.dumps({"rests": _rests(scene, rollout), "engine": engine, "things": things}))
 
 
