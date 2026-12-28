@@ -5,21 +5,21 @@
 
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
-import { say, t, TABS, useAnswer } from "../state.js";
-import { Link, Lost } from "../ui/parts.js";
+import { say, t, useAnswer } from "../state.js";
+import { Lost, Tabs } from "../ui/parts.js";
 
-const MODULES = {
-  compare: () => import("./compare.js"),
-  move: () => import("./move.js"),
-  lab: () => import("./lab.js"),
-};
+const TABS = /** @type {const} */ ([
+  { tab: "compare", word: "scene.compare", load: () => import("./compare.js") },
+  { tab: "move", word: "scene.move", load: () => import("./move.js") },
+  { tab: "lab", word: "scene.lab", load: () => import("./lab.js") },
+]);
 
 /** @param {{id: string, tab: import("../state.js").Tab}} props */
 export function Scene({ id, tab }) {
   const { value: scene, trouble } = useAnswer(`scenes/${id}`);
   const [view, setView] = useState(/** @type {any} */ (null));
   useEffect(() => {
-    MODULES[tab]().then((module) => setView({ tab, module }));
+    TABS.find((one) => one.tab === tab)?.load().then((module) => setView({ tab, module }));
   }, [tab]);
   if (!scene) return trouble && html`<${Lost} trouble=${trouble} />`;
   const [width, height] = scene.film.size;
@@ -27,9 +27,7 @@ export function Scene({ id, tab }) {
   return html`
     <div class="scene-head">
       <h1>${say(scene.title)}</h1>
-      <nav class="tabs">
-        ${TABS.map((one) => html`<${Link} to=${`/scene/${id}/${one}`} aria-current=${one === tab ? "page" : null}>${t(`scene.${one}`)}<//>`)}
-      </nav>
+      <${Tabs} label=${say(scene.title)} places=${TABS.map((one) => ({ to: `/scene/${id}/${one.tab}`, say: t(one.word), here: one.tab === tab }))} />
     </div>
     <div class="scene" style=${{ "--film": `${width} / ${height}` }}>
       <div class="stage"><${Stage} key=${id} scene=${scene} /></div>

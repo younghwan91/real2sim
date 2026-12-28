@@ -3,7 +3,7 @@
 import { html, render } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { language, place, t, theme } from "./state.js";
-import { Link, Nothing } from "./ui/parts.js";
+import { Button, Link, Nothing } from "./ui/parts.js";
 
 /** Every view is loaded when it is first needed. Each module exports one component under the name of its view. */
 const VIEWS = {
@@ -24,14 +24,17 @@ function App() {
     <header class="top">
       <${Link} to="/" class="top-name">real2sim<//>
       <div class="top-choices">
-        <button class="quiet" onClick=${() => (language.value = language.value === "ko" ? "en" : "ko")}>${t("common.other_language")}</button>
-        <button class="quiet" onClick=${() => (theme.value = dark() ? "light" : "dark")}>${t(dark() ? "common.light" : "common.dark")}</button>
+        <${Button} kind="quiet" lang=${other()} onPress=${() => (language.value = other())}>${t("common.other_language")}<//>
+        <${Button} kind="quiet" icon=${dark() ? "sun" : "moon"} label=${t(dark() ? "common.light" : "common.dark")}
+          onPress=${() => (theme.value = dark() ? "light" : "dark")} />
       </div>
     </header>
     <main>${shown?.view === view && html`<${shown.View} ...${its} />`}</main>
   `;
 }
 
+/** @returns {import("./state.js").Language} */
+const other = () => (language.value === "ko" ? "en" : "ko");
 const dark = () => (theme.value === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches : theme.value === "dark");
 
 render(html`<${App} />`, /** @type {HTMLElement} */ (document.getElementById("page")));
