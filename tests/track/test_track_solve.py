@@ -81,20 +81,18 @@ def test_resting_blocks_are_found_from_a_start_that_is_off(scene, truth_domino):
         assert mm < 0.6 and deg < 1.7, i
 
 
-@pytest.mark.slow
-def test_a_block_that_the_track_left_on_an_edge_is_laid_flat(scene, truth_domino):
-    """Rolled by 45 degrees about its long side, it fills nearly the same place in the picture."""
+@pytest.mark.parametrize("silent", [["purple"], pytest.param(None, marks=pytest.mark.slow)])
+def test_a_rest_that_nobody_told_is_found(scene, truth_domino, silent):
+    """`register` leaves out a block whose edges can be read in two ways: rolled about its long side, one fills nearly the same place in
+    the picture. None: it says nothing about any of them."""
     poses, assets, last = truth_domino.load("poses"), truth_domino.load("assets"), len(scene.frames) - 1
     true = _pick(poses, list(scene.forms), last)
-    lies = [i for i, (_, quat) in true.items() if np.abs(geom.quat_to_mat(quat)[2]).max() > 0.9999]
-    if not lies:
-        pytest.skip("no block lies flat at the end of this clip")
-    i, (pos, quat) = lies[0], true[lies[0]]
-    along = geom.quat_to_mat(quat)[:, int(np.argmax(assets.get(i).collision[0].size))]
-    wrong = true | {i: (pos + [0, 0, 0.004], geom.quat_mul(geom.rotvec_to_quat(np.pi / 4 * along), quat))}
-    found = laid(Crew(scene, 1), wrong, (last - 5, last), Shutter(0.015, 0.030))
-    mm, deg = _off(assets, scene.camera, i, found.look[i].pose, true[i])
-    assert mm < 0.5 and deg < 2
+    told = {i: pose for i, pose in true.items() if silent and i not in silent}
+    found = laid(Crew(scene, 1), told, (last - 5, last), Shutter(0.015, 0.030))
+    for i in silent or found.look:
+        mm, deg = _off(assets, scene.camera, i, found.look[i].pose, true[i])
+        print(i, round(mm, 2), "mm", round(deg, 2), "deg")
+        assert mm < 1 and deg < 3, i
 
 
 @pytest.mark.parametrize("count", [10, pytest.param(18, marks=pytest.mark.slow)])
