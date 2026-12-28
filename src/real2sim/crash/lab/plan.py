@@ -25,25 +25,17 @@ KMH, KG = 1 / 3.6, 1270.6  # the car of the film as the laboratory weighed it
 SLOWEST, FILM, FASTEST = 35 * KMH, 56.3 * KMH, 80 * KMH  # m/s
 NARROWEST = 0.40  # share of the width, as in the tests of insurers
 STEEL = (0.8, 1.25)  # times the thickness of the front rails
-SPEEDS, WIDTHS = (
-    np.linspace(35, 80, 10) * KMH,
-    np.linspace(NARROWEST, 1, 13),
-)  # of the page, asked how well they are known
+SPEEDS, WIDTHS = np.linspace(35, 80, 10) * KMH, np.linspace(NARROWEST, 1, 13)  # of the page, asked how well known
 PLACES = np.linspace(0, 0.7, 6)  # of the pole, from the middle of the car to beside its left rail
-SLIDER, POLE = (
-    6,
-    3,
-)  # times as much as another setting counts one that a single slider reaches from the film's, and one with a pole
+SLIDER, POLE = 6, 3  # how much more a setting counts that one slider reaches from the film's, or one with a pole
 SAME = 0.05  # of their reach: two crashes that differ by less are one
 CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> the question that follows
 
 POLE_M, BLOCK_M = (0.254, 1.5), (0.5, 2.0, 1.5)  # diameter and height; depth, width and height
 STANDSTILL_S = 0.07, 0.105  # that all of the front hits, and the narrowest part of it
 BACK_S = 0.035  # after the standstill until the car has sprung back
-USD_PER_MS, CORE_HOURS_PER_MS = (
-    0.0062,
-    0.135,
-)  # of the crash: 0.13 s took 0.7 to 0.9 USD on 32 rented cores, or 3.5 to 5 hours of four free ones
+# Of the crash, estimated from the engine's pace: 0.13 s are 0.7 to 0.9 USD on 32 rented cores or 3.5 to 5 hours on four
+USD_PER_MS, CORE_HOURS_PER_MS = 0.0062, 0.135
 
 
 def plan(car: Structure, usd: float) -> Plan:

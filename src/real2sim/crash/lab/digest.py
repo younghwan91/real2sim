@@ -16,10 +16,7 @@ from .types import Digest, Setting
 STEP_M = 0.02  # of the cabin's way between two rows
 AFTER_S = (0.004, 0.009, 0.016, 0.026, 0.04, 0.06, 0.09, 0.13, 0.18, 0.24)  # rows after the standstill
 HZ = 2000  # of the curves
-CABIN_M = (
-    -2.9,
-    -1.9,
-)  # the part of the car's length by which its way is measured: from the front seats to the rear bench
+CABIN_M = -2.9, -1.9  # along the car, from the rear bench to the front seats: here its way is measured
 RAILS = "thickness:front rails"  # the one change of the car itself that the page offers
 
 
@@ -33,10 +30,10 @@ def setting(car: Structure, impact: Impact, course: Course) -> Setting:
         overlap = abs(float(across / car.nodes[:, 1].max()))
     else:
         overlap = obstacle.overlap(car, impact.T_world_car)
-    clock, kinetic = course.signals["energy:kinetic"]
-    kg = (
-        2 * float(np.interp(0.0, clock, kinetic)) / speed**2
-    )  # the parts of a deck do not tell all that is glued on to them
+    kg = course.settings.get("mass_kg")
+    if kg is None:  # with the turning of the wheels in it, a little too much
+        clock, kinetic = course.signals["energy:kinetic"]
+        kg = 2 * float(np.interp(0.0, clock, kinetic)) / speed**2
     return Setting(speed, round(overlap, 3), obstacle.kind, impact.change.get(RAILS, 1.0), round(kg, 1))
 
 

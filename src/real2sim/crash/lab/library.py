@@ -15,11 +15,7 @@ from .types import Digest, Library
 
 PIECES = ("outside", "inside", "cabin")  # of the page, in the order in which they come
 IN_PIECE = {0: 0, 1: 2, 2: 1, 3: 1}  # by `drawn.depths`
-WITHIN_M = (
-    1e-3,
-    2e-3,
-    3e-3,
-)  # how far the vertices of a piece may be from where the engine had them, as a root mean square over a patch
+WITHIN_M = 1e-3, 2e-3, 3e-3  # root mean square over a patch from where the engine had the vertices, by piece
 
 
 def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> Library:

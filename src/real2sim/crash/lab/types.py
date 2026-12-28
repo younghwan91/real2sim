@@ -57,13 +57,9 @@ class Digest(Artifact):
     t: np.ndarray = _array(default=None)  # (M,) s, the first is 0, the first touch
     way: np.ndarray = _array(default=None)  # (M,) m, how far the cabin has gone since then
     cabin: np.ndarray = _array(default=None)  # (M, 4, 4) from the cabin's frame to that of the car at the first touch
-    move: np.ndarray = _array(
-        default=None
-    )  # (M, V, 3) int16, the way from rest in the cabin's frame, in the contract's `STEP`
+    move: np.ndarray = _array(default=None)  # (M, V, 3) int16, from rest in the cabin's frame, in the contract's `STEP`
     strain: np.ndarray = _array(default=None)  # (M, V) uint8, 255 is 1.0
-    curves: dict[str, np.ndarray] = (
-        _arrays()
-    )  # see `measure.curves`; (T,) float32 at `digest.HZ`, from the first touch on
+    curves: dict[str, np.ndarray] = _arrays()  # see `measure.curves`; (T,) float32 at `digest.HZ` from the touch on
     gone: dict[str, np.ndarray] = _arrays()  # "face": rows of `Structure.shells`, "way": m at which each broke away
     stop: int = 0  # the row in which the cabin stands still
     setting: Setting | None = None
@@ -103,9 +99,8 @@ class Library(Artifact):
     open: np.ndarray = _array(default=None)  # (2, V) uint8, see light.py; in the order of `drawn.drawn`
     moves: dict[str, np.ndarray] = _arrays()  # run -> (M, K, 4) int16, its knots at the rows of its digest
     tables: dict[str, np.ndarray] = _arrays()  # "<run>/t", "/way", "/cabin" by its rows, and its curves
-    runs: list[dict] = field(
-        default_factory=list
-    )  # name, setting, stop, how far the patches are from the engine in m, engine, terms
+    # name, setting, stop, how far the patches are from the engine in m, engine, terms
+    runs: list[dict] = field(default_factory=list)
     errors: dict = field(default_factory=dict)  # see score.py
 
 

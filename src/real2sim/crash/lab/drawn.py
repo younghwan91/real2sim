@@ -30,9 +30,8 @@ LOOKS = {"trim": CABIN, "seat": CABIN, "engine": CORE, "plastic": CORE}  # of a 
 class Drawn:
     node: np.ndarray  # (V,) int32, rows of `Structure.nodes`; a node that two parts share is there twice
     part: np.ndarray  # (V,) int32, rows of `Structure.parts`
-    faces: (
-        np.ndarray
-    )  # (F, 4) int32, rows of the vertices, sorted by part, neighbours turned alike; a triangle repeats its last corner
+    # (F, 4) int32, rows of the vertices, sorted by part, neighbours turned alike; a triangle repeats its last corner
+    faces: np.ndarray
     face_part: np.ndarray  # (F,) int32
     shell: np.ndarray  # (F,) int32, rows of `Structure.shells`, -1 for the side of a solid
 
