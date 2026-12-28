@@ -14,7 +14,7 @@ is the picture of the empty scene. The **stage** is the folder `runs/stage/` wit
 with a clip and what the clip is are two files; `recipes/toy.toml` explains the format.
 
 - **A chain** in `recipes/chains/` holds the steps and asks in words for what they have to be told: `rigid.toml` for things on a table that a turning stick tips over,
-  `soft.toml` for a weight let down on something soft.
+  `soft.toml` for a weight let down on something soft, `crash.toml` for a car that runs into something.
 - **The recipe of a clip** extends a chain, brings the things and the video, and answers each question once.
 - **The scores** are a recipe on top of the clip's: they ask the engine up to ten times more, and nobody needs them for the film.
 
@@ -26,6 +26,8 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `pillow`, `pillow-score` | the second clip; its scores | the account, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
 | `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in, and the folds of the pillow, which need one too, are left out | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
 | `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
+| `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car: flat pictures, six minutes of a processor | nothing |
+| `crash` | that car in a real test: its film and the model. Its camera, engine and pictures are still to come | |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
 
@@ -76,7 +78,7 @@ repository yet. What is there has not all been proven: see "Merged, not proven".
 | `bench` | real trials measured by motion capture (GAUGE): `bench.gauge` → the artifacts of one event, `bench.score`: `poses`, `rollout` → `report`, `bench.compare`: all events. `python -m real2sim.bench` puts our engine beside the published simulators in seconds. `python -m real2sim.bench.soft ENGINE SCENE` does the same for soft things: MuJoCo here, SuperDex, Newton and ZOZO's solver in containers |
 | `iq` | the benchmark's own score of a film: `iq.film`: `frames` → `clip` (frames 90 to 239, as a contestant hands them in), `iq.score`: such clips of one to three views → `report`, `iq.published` → `report` with the scores of others' films beside the published ones. `python -m real2sim.iq SCENE VIEW=FRAMES` asks first whether the film is a fair entry, then scores it |
 | `car` | a car that somebody has cut into finite elements. `car.read`: `archive` (the zip of the model) → `structure`: parts with their looks and groups by their makers' names, and which of them anybody sees |
-| `crash` | a thing that crumples against an obstacle. `crash.mock`: `structure`, `impact` → `course` by a formula, for tests and for whoever waits for an engine |
+| `crash` | a thing that crumples against an obstacle. `crash.mock`: `structure`, `impact` → `course` by a formula, for tests and for whoever waits for an engine. `crash.staged`: `structure` → `camera`, `impact` as they are in the film of a real test; `crash.draw`: `structure`, `course`, `impact`, `camera` → `frames` in flat colours, a second each; `crash.filmed`: `frames` → `clip`, stored slowly as laboratories do |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
