@@ -36,6 +36,9 @@ inputs = { clip = "truth" }
 use = "synth.segment"
 inputs = { masks = "truth", clip = "film" }
 
+[steps.register] # this stick has no point, that of the first real clip has one
+params = { square_end = true }
+
 [steps.dress] # no tape holds this stick
 use = false
 

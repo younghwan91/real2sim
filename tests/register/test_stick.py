@@ -61,7 +61,7 @@ def test_a_stick_ends_where_it_is_seen_to_end(taper, light):
         there, turned = form.place(true.angle + true.rate * now)
         ends = there + np.outer([0.02, 0.095], geom.quat_to_mat(turned)[:, 0])
         seen.append(stick.Sight(float(now), int(group), Picture(picture, camera.size), camera.project(ends)[0]))
-    found = stick.turning(seen, camera, lid)
+    found = stick.turning(seen, camera, lid, taper=stick.POINT if taper > 0.002 else stick.SQUARE)
     assert found.form.tip == pytest.approx(form.tip, abs=0.0015)
     assert found.rate == pytest.approx(true.rate, abs=np.radians(0.5))
 
