@@ -8,11 +8,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from courant_toys import MASS, SHEET, STRENGTH, WIDTH, tube
+from courant_toys import MASS, SHEET, STRENGTH, WIDTH, rim, tube
 
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
-from real2sim.engines.courant import cards, deck, native, solve
+from real2sim.engines.courant import cards, deck, native, sheets, solve
+from real2sim.engines.courant.files import read_histories
 from real2sim.engines.courant.modules import run
 
 pytestmark = pytest.mark.skipif(
@@ -149,16 +150,29 @@ def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp
     assert len(second.notes["spent"]) == 2 and " and " in course.origin
 
 
+def begin(folder: Path, *blocks: str) -> None:
+    """The files of a deck in the engine's own cards alone, read by the starter."""
+    (folder / f"{deck.RUN}_0000.rad").write_text(native.file(deck.RUN, deck.MAKERS, *blocks))
+    (folder / deck.MAKERS).write_text(cards.write([cards.Card("*KEYWORD"), deck.UNITS, cards.Card("*END")]))
+    solve.start(folder, 1)
+
+
+def test_a_warped_rim_turns_without_a_brake(tmp_path):
+    begin(tmp_path, rim(15_600.0, 0.3, sheets.BELYTSCHKO_TSAY, 0.04))
+    solve.orders(tmp_path, 1, 0.02, 1.0, 1.0, 1e-4, 1e-9)
+    solve.go(tmp_path, 1, 1, 60.0)
+    energy = read_histories(tmp_path / "runT01").whole
+    moving = energy["kinetic"] + energy["rotation"]
+    print(f"{moving[0] / 1e3:.1f} J of motion, {(moving[0] - moving[-1]) / 1e3:.2f} J lost in 20 ms")
+    assert abs(moving[-1] / moving[0] - 1) < 1e-3 and energy["hourglass"].max() < 1e-3 * moving[0]
+
+
 def test_a_brake_is_read_as_one_up_and_down(tmp_path):
     """The reader says nothing when it leaves out the lines of the directions."""
     text = native.nodes([1, 2, 3, 4], [[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]]) + native.part(1, "plate", 1, 1)
     text += native.sheet(1, "plate", 1.0, 0, 1, 0.0, 1.0) + native.elastic(1, "plate", 7.89e-9, 2.1e5, 0.3)
     text += native.shells(1, [[1, 1, 2, 3, 4]]) + native.node_group(1, "plate", [1, 2, 3, 4])
-    (tmp_path / f"{deck.RUN}_0000.rad").write_text(
-        native.file(deck.RUN, deck.MAKERS, text, native.brake(1, "brake", 1, 200.0, 0.06))
-    )
-    (tmp_path / deck.MAKERS).write_text(cards.write([cards.Card("*KEYWORD"), deck.UNITS, cards.Card("*END")]))
-    solve.start(tmp_path, 1)
+    begin(tmp_path, text, native.brake(1, "brake", 1, 200.0, 0.06))
     listing = (tmp_path / f"{deck.RUN}_0000.out").read_text("latin-1")
     found = dict(re.findall(r"ALPHA IN (\w+)-DIRECTION[ .]+([\d.]+)", listing))
     assert float(found["Z"]) == 200 and float(found["X"]) == float(found["RY"]) == 0

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from real2sim.engines.courant import native
 from real2sim.engines.courant.obstacle import NUMBER
 
 PLACES = np.array([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [20, 0, 0]], np.float32)  # mm
@@ -127,3 +128,43 @@ def _part(number: int, name: str) -> str:
 
 def _element(number: int, part: int, corners: np.ndarray) -> str:
     return f"{number:8d}{part:8d}" + "".join(f"{node + 1:8d}" for node in corners) + "\n"
+
+
+# --- a wheel ----------------------------------------------------------------------------------------
+
+RADIUS, HUB, BROAD, PIECES = 300.0, 200.0, 180.0, 72  # mm, mm, mm, elements around
+
+
+def rim(speed: float, warped: float, form: int, hold: float) -> str:
+    """The engine's cards for a ring of steel with two flanges that drives along x at `speed`, mm/s, and turns as if it rolled. Its nodes stand
+    up to about `warped` mm beside their places, square to the sheet, and its hub, the inner edges of the flanges, is rigid."""
+    around = 2 * np.pi * np.arange(PIECES) / PIECES
+    flange, half = np.linspace(HUB, RADIUS, 5), BROAD / 2
+    profile = [(r, -half) for r in flange] + [(RADIUS, y) for y in np.linspace(-half, half, 7)[1:]] + [(r, half) for r in flange[-2::-1]]  # fmt: skip
+    outward = [(0, -1)] * 4 + [(1, 0)] * 8 + [(0, 1)] * 3
+    out = (
+        warped
+        * np.random.default_rng(1).standard_normal((len(profile), PIECES))
+        * (np.arange(len(profile)) % 14 > 0)[:, None]
+    )
+    places = []
+    for (r, y), (up, beside), row in zip(profile, outward, out, strict=True):
+        r, y = r + up * row, y + beside * row
+        places.append(np.stack([r * np.cos(around), y * np.ones(PIECES), RADIUS + r * np.sin(around)], 1))
+    k, i = (g.ravel() for g in np.meshgrid(np.arange(len(profile) - 1), np.arange(PIECES), indexing="ij"))
+    after, number = (i + 1) % PIECES, np.arange(1, len(profile) * PIECES + 1)
+    shells = 1 + np.stack([k * PIECES + i, k * PIECES + after, (k + 1) * PIECES + after, (k + 1) * PIECES + i], 1)
+    hub, main = np.r_[number[:PIECES], number[-PIECES:]], number[-1] + 1
+    text = native.nodes([*number, main], [*np.concatenate(places), [0, 0, RADIUS]]) + native.part(1, "rim", 1, 1)
+    text += native.sheet(1, "rim", 2.5, 0, form, hold, 1.0) + native.elastic(1, "steel", 7.89e-9, 2e5, 0.3)
+    text += native.shells(1, np.c_[np.arange(1, len(shells) + 1), shells].tolist())
+    text += (
+        native.node_group(1, "hub", hub)
+        + native.rigid_body(1, "hub", main, 1)
+        + native.frame(1, "axle", [0, 0, RADIUS])
+    )
+    return (
+        text
+        + native.node_group(2, "all of it", [*number, main])
+        + native.start(1, "rolls", 2, speed, speed / RADIUS, 1)
+    )

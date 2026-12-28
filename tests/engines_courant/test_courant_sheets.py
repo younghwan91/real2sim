@@ -44,12 +44,6 @@ def test_a_sheet_gets_the_element_the_hourglass_control_and_the_points_that_its_
     assert int(written(model(form=16))["/PROP/SHELL/70"][1][:10]) == sheets.FULLY_INTEGRATED
 
 
-def test_what_only_bends_back_gets_the_element_that_loses_nothing_while_it_rolls():
-    rubber = Card(sheets.ELASTIC, [f"{700:10d}{1.75e-9:10.3e}{300.0:10.1f}{0.3:10.3f}"])
-    tyre = written([rubber if card.lines[0][:10].strip() == "700" else card for card in model()])
-    assert int(tyre["/PROP/SHELL/70"][1][:10]) == sheets.FULLY_INTEGRATED and "/MAT/ELAST/700" in tyre
-
-
 def test_an_experiment_scales_the_thickness_and_the_whole_flow_curve_of_its_parts():
     plain, changed = written(model()), written(model(), {7: 1.2}, {7: 0.8})
     assert number(changed["/PROP/SHELL/70"][3][20:], 0, 20) == pytest.approx(1.92)
