@@ -29,7 +29,7 @@ load = [ # the tested car weighed 1270.6 kg, the model 1253.3
   { name = "passenger", kg = 1.95, place = [-1.9, -0.325, 0.636] },
   { name = "cargo", kg = 13.4, place = [-3.56, 0.0, 0.40] },
 ]
-springs = { 2000493 = 3160.0, 2000496 = 2270.0 } # N, front and rear: with these the model stands as low as the filmed car
+springs = { 2000493 = 3020.0, 2000496 = 2160.0 } # N, front and rear: from the weights and levers of the axles, the measured sink, and the measured flat of the tyres
 above_m = 0.13 # two boxes with targets on the roof
 letters = [[0, 980, 1036, 1018]]
 black = 0.0145 # the paint of the doors, fitted as mirrored light plus colour, lacks this much; tyres and black ink ask for as much or more
