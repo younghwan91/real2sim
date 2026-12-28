@@ -130,7 +130,7 @@ class Ruler:
         made = []
 
         def add(name: str, unit: str, say: Say, by: Say, value: Any, real: Any, original: Any) -> None:
-            if not (value is None and real is None and original is None):
+            if value or real or original:  # what happens nowhere is no line
                 row = {"id": name, "say": say, "unit": unit, "value": value, "real": real, "original": original}
                 made.append(row | {"measured_by": by})
 
@@ -249,7 +249,7 @@ def _height(motion: see.Motion, i: str) -> float:
 
 HAPPENS: list[tuple[str, Callable[[see.Motion], Any], Say]] = [
     ("moves", _moves, {"en": "The first thing moves", "ko": "첫 물건이 움직임"}),
-    ("fall", lambda m: len(_falls(m)) or None, {"en": "So many things fall over", "ko": "쓰러지는 물건 수"}),
+    ("fall", lambda m: len(_falls(m)), {"en": "So many things fall over", "ko": "쓰러지는 물건 수"}),
     ("first_falls", lambda m: _time(m, _falls(m).min(initial=np.inf)), {"en": "The first one falls", "ko": "처음 쓰러짐"}),
     ("last_falls", lambda m: _time(m, _falls(m).max(initial=-np.inf)), {"en": "The last one falls", "ko": "마지막으로 쓰러짐"}),
     ("rests", lambda m: _time(m, see.all_rest(m)), {"en": "All are at rest", "ko": "모두 멈춤"}),

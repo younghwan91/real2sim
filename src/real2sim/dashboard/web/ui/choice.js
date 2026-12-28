@@ -5,7 +5,7 @@ import { useId } from "preact/hooks";
 import { Icon } from "./icon.js";
 import { Link } from "./link.js";
 
-/** @template T @typedef {{value: T, say: string, icon?: import("./icon.js").IconName}} Option */
+/** `exact` is the proper name of what `say` calls plainly. @template T @typedef {{value: T, say: string, exact?: string, icon?: import("./icon.js").IconName}} Option */
 
 /** Two to four ways to look at the same thing. @template T
  * @param {{label: string, options: Option<T>[], value: T, onChange: (value: T) => void}} props */
@@ -51,4 +51,4 @@ function radios(options, value, onChange) {
 }
 
 /** @param {Option<any>} option */
-const inside = ({ say, icon }) => html`<span>${icon && html`<${Icon} name=${icon} />`}${say}</span>`;
+const inside = ({ say, exact, icon }) => html`<span>${icon && html`<${Icon} name=${icon} />`}${say}${exact && html`<small>${exact}</small>`}</span>`;
