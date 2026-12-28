@@ -17,16 +17,13 @@ SIZE, FINE, FRAMES = (256, 176), 3, 84  # working grid, pixels of the file for o
 EXPOSURE, READOUT = 0.011, 0.031  # s
 TOUCH, SLOWS = 11.5, 1.2  # the frame of the first contact, and s from there to rest
 SPEED, WAVE, BOBS = 0.095, 0.0012, 2 * np.pi * 1.15  # m/s down, m and rad/s of the bouncing
-CARRIED, CREEPS = (
-    0.36,
-    (0.05, 0.002),
-)  # share of the weight that lies on something soft then; and what it goes on to take up and
-# to sink, 1/s and m/s: so slowly that a codec holds the picture still for a while
+# Share of the weight that something soft carries by then; how much more it takes up from there on, 1/s, while the weight sinks, m/s
+CARRIED, CREEPS, SINKS = 0.36, 0.05, 0.002
 BAR, HIGH = 0.0169, 0.133  # m: radius of the handle's bar, and its middle above the centre of mass
 LEFT, SKEW = (
     -0.013,
     0.005,
-)  # m along the bar: left edge of the near layer, and how much farther right the other one lies
+)  # m along the bar: left edge of the near layer, and by how much the far one lies farther right
 LEAN = geom.rotvec_to_quat(np.radians([1.0, 4.0, 0.0]))
 WALL, FAR, LINE, SHINE, NEAR, IRON = (0.254, 0.342), 0.0045, 0.013, 0.0062, 0.0036, 0.0030  # linear light
 
@@ -71,7 +68,7 @@ def fall(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     since = np.clip(t - TOUCH / 30, 0, SLOWS)
     way = np.minimum(t, TOUCH / 30) + since / 2 + SLOWS / (2 * np.pi) * np.sin(np.pi * since / SLOWS)
     slows = SPEED * np.pi / (2 * SLOWS) * np.sin(np.pi * since / SLOWS)
-    creeps = CREEPS[1] * np.clip(t - TOUCH / 30 - SLOWS, 0, None)
+    creeps = SINKS * np.clip(t - TOUCH / 30 - SLOWS, 0, None)
     bobs = WAVE * np.exp(-3 * np.clip(t - TOUCH / 30, 0, None))
     return SPEED * way + creeps + bobs * np.sin(BOBS * t), slows + bobs * BOBS**2 * np.sin(BOBS * t)
 
@@ -79,7 +76,7 @@ def fall(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def carried(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Shares of the weight on the band and on the soft thing: together what it takes to move the weight as it moves."""
     since = np.clip(t - TOUCH / 30, 0, None)
-    rest = CARRIED * np.minimum(since / SLOWS, 1) ** 2 + CREEPS[0] * np.clip(since - SLOWS, 0, None)
+    rest = CARRIED * np.minimum(since / SLOWS, 1) ** 2 + CREEPS * np.clip(since - SLOWS, 0, None)
     return 1 + fall(t)[1] / geom.GRAVITY - rest, rest
 
 
@@ -146,8 +143,16 @@ def _picture(
     eye: Camera, rubber: Rubber, layers: int, now: float, rng: np.random.Generator
 ) -> tuple[np.ndarray, np.ndarray]:
     """uint8 as the file has it, and on the working grid what every pixel shows: 1 the weight, 2 the band, 0 the wall."""
+    edges, height, thick = _edges(eye, rubber, layers, now)
+    wall = np.interp(now, [TOUCH / 30, 1.4], WALL)
+    return _painted(edges, height, thick, wall, rng), _named(edges, height[1], thick[1], rng)
+
+
+def _edges(eye: Camera, rubber: Rubber, layers: int, now: float) -> tuple[list[np.ndarray], np.ndarray, np.ndarray]:
+    """For three moments of every row's exposure (3, rows): the columns of the file in which it shows the edges, from left to
+    right; how many working px it lies above the middle of the bar; and half the thickness of the bar in these."""
     row = (np.arange(FINE * SIZE[1]) + 0.5) / FINE
-    t = now + (row / SIZE[1] - 0.5) * READOUT + EXPOSURE * np.array([[-1.0], [0.0], [1.0]]) / 3  # (3, rows)
+    t = now + (row / SIZE[1] - 0.5) * READOUT + EXPOSURE * np.array([[-1.0], [0.0], [1.0]]) / 3
     wide = rubber.width(carried(t)[0])[..., None]
     deep = 0.2 * wide  # a layer is as thick as this
     pos, quat = way(t)
@@ -155,39 +160,44 @@ def _picture(
     along = R[..., :, 0] * [1, 1, 0]
     along /= np.linalg.norm(along, axis=-1, keepdims=True)
     away = np.cross([0.0, 0.0, 1.0], along)
-    middle = pos + HIGH * R[..., :, 2]  # of the bar
+    middle = pos + HIGH * R[..., :, 2]
 
     def upright(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Column in which each row shows a line up from the bar: x along it, y behind its middle, and nothing at the hand."""
+        """A line up from the bar: x along it, y behind its middle, and nothing at the hand."""
         low = middle + x * along + y * away
         high = low + [0.0, 0.0, 0.1] - 0.1 / (rubber.long * rubber.stretch) * y * away
         a, b = eye.project(low)[0], eye.project(high)[0]
         return FINE * (a[..., 0] + (row - a[..., 1]) / (b[..., 1] - a[..., 1]) * (b[..., 0] - a[..., 0]))
 
-    front = -(BAR + deep) if layers == 2 else 0 * deep
-    near = [upright(x, front) for x in (LEFT + 0 * wide, LEFT + 1e-3 + 0 * wide, LEFT + wide)]
-    behind = [upright(LEFT + SKEW + 0 * wide, -front), upright(LEFT + 0 * wide, front + deep)]
-    height = eye.project(middle)[0][..., 1] - row  # working px above the middle of the bar
-    thick = BAR * eye.K[1, 1] / eye.project(middle)[1]
-    wall = np.interp(now, [TOUCH / 30, 1.4], WALL)
+    left, front = LEFT + 0 * wide, -(BAR + deep) if layers == 2 else 0 * deep
+    edges = [upright(left, front), upright(left + 1e-3, front), upright(left + wide, front)]
+    if layers == 2:
+        edges = [upright(left + SKEW, -front), upright(left, front + deep), *edges]
+    centre, far = eye.project(middle)
+    return edges, centre[..., 1] - row, BAR * eye.K[1, 1] / far
+
+
+def _painted(
+    edges: list[np.ndarray], height: np.ndarray, thick: np.ndarray, wall: float, rng: np.random.Generator
+) -> np.ndarray:
+    """The wall, the bar before it, and on both the band: the far layer, the light side of the near one and its face."""
     ground = np.where(np.abs(height) < thick, IRON, wall)
-    lights = [ground, *([FAR + 0 * ground, LINE + 0 * ground] if layers == 2 else []),
-              SHINE + 0 * ground, NEAR + 0 * ground, ground]  # fmt: skip
-    edges = [*(behind if layers == 2 else []), *near]
-    light = _strips(edges, lights)
+    band = [np.full(ground.shape, light) for light in (FAR, LINE, SHINE, NEAR)[-(len(edges) - 1) :]]
+    light = _strips(edges, [ground, *band, ground])
     light[height[1] < -thick[1]] = wall
     light = cv2.GaussianBlur(light.astype(np.float32), (0, 0), 1.2)
-    shown = np.clip(np.round(255 * geom.linear_to_srgb(light) + rng.normal(0, 0.8, light.shape)), 0, 255).astype(
-        np.uint8
-    )
+    shown = np.round(255 * geom.linear_to_srgb(light) + rng.normal(0, 0.8, light.shape))
+    return np.repeat(np.clip(shown, 0, 255).astype(np.uint8)[..., None], 3, -1)
 
-    column, middle_row = np.arange(SIZE[0])[None] + 0.5, slice(FINE // 2, None, FINE)
-    names = np.where(np.abs(height[1]) < thick[1], 1, 0)[middle_row, None] + 0 * column.astype(int)
-    first, last = (
-        e[1][middle_row, None] / FINE + rng.integers(-1, 2) for e in (edges[0], edges[-1])
-    )  # ragged as masks are
-    names[(column > first) & (column < last) & (height[1][middle_row, None] > -thick[1][middle_row, None])] = 2
-    return np.repeat(shown[..., None], 3, -1), names
+
+def _named(edges: list[np.ndarray], height: np.ndarray, thick: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """What the pixels of the working grid show, with a band that is ragged by a pixel, as masks are."""
+    rows, column = slice(FINE // 2, None, FINE), np.arange(SIZE[0]) + 0.5
+    height, thick = height[rows, None], thick[rows, None]
+    first, last = (e[1][rows, None] / FINE + rng.integers(-1, 2) for e in (edges[0], edges[-1]))
+    names = np.where(np.abs(height) < thick, 1, 0).repeat(SIZE[0], 1)
+    names[(column > first) & (column < last) & (height > -thick)] = 2
+    return names
 
 
 def _strips(edges: list[np.ndarray], lights: list[np.ndarray]) -> np.ndarray:
