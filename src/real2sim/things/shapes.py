@@ -23,6 +23,7 @@ from .first import LOG_FOCAL, LOG_HEIGHT, PITCH, ROLL, Ruler, Scene, Thing, Told
 from .follow import ANYWHERE, LEAST, WORSE, Follower, Track, lying
 from .kinds import KINDS, WALL, Body, Given, usual_rounding
 from .poses import TRACKED, write
+from .table import top
 from .ways import Family
 
 SIZE_SIGMA = 0.04  # relative, of a size that somebody knows, unless the recipe says how well
@@ -300,8 +301,10 @@ def written(
             rows |= dict.fromkeys([s.frame] if role == "driver" else range(*w), (*pose, info, TRACKED))
         write(poses, i, rows)
     largest = float(max(sigma.max() for sigma in unsure.values()))
-    assets = Assets(items, folder, metric=True, size_sigma=round(largest, 4))
-    return camera, assets, poses, _notes(fitted, camera, unsure)
+    lying = np.array([s.pose[0] for s in fitted.sightings if s.floor is not None]).reshape(-1, 3)
+    support = top(clip, film.masks, camera, windows, lying)
+    assets = Assets(items, folder, metric=True, size_sigma=round(largest, 4), support=support)
+    return camera, assets, poses, _notes(fitted, camera, unsure) | {"end_of_the_table": bool(support)}
 
 
 def _sigmas(things: Sequence[Thing], fitted: Fitted) -> tuple[float, dict[str, np.ndarray]]:
