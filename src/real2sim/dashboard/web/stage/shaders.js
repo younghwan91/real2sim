@@ -178,11 +178,13 @@ precision highp float;
 precision highp int;
 in vec3 at, facing;
 uniform vec3 cameraPosition, plain, stage;
+uniform vec4 across, upward;
 uniform mat4 film;
-uniform sampler2D plate, mirror, left, before, after;
+uniform sampler2D plate, rest, mirror, left, before, after;
+uniform bool flat_;
 uniform highp sampler2D seen;
 uniform vec2 screen;
-uniform float roughness, f0, gloss, soft;
+uniform float roughness, f0, gloss, soft, apart;
 layout(location = 0) out vec4 pixel;
 ${SHOWN}
 void main() {
@@ -190,8 +192,14 @@ void main() {
   vec2 uv = there.xy / there.w * 0.5 + 0.5;
   vec2 past = max(max(-uv, uv - 1.0), 0.0);
   float beyond = there.w > 0.0 ? max(past.x, past.y) : 1.0;
-  float hidden = there.w > 0.0 && beyond == 0.0 ? step(texture(seen, uv).r + 2e-3, there.z / there.w * 0.5 + 0.5) : 1.0;
-  vec3 light = mix(texture(plate, uv).rgb, plain, hidden);
+  vec2 border = min(uv, 1.0 - uv);
+  float filmed = 0.0;
+  if (there.w > 0.0 && beyond == 0.0 && texture(seen, uv).r + 2e-3 > there.z / there.w * 0.5 + 0.5)
+    filmed = apart > 0.0 ? smoothstep(0.0, 0.04 * apart, min(border.x, border.y)) : 1.0;
+  // What the film does not show is what lies around it, without detail
+  vec4 place = vec4(at, 1.0);
+  vec3 other = flat_ ? texture(rest, clamp(vec2(dot(across, place), dot(upward, place)), 0.0, 1.0)).rgb : plain;
+  vec3 light = mix(other, texture(plate, uv).rgb, filmed);
 
   vec2 here = gl_FragCoord.xy / screen;
   vec4 lit = textureLod(left, here, soft);
@@ -205,7 +213,7 @@ void main() {
     // The things shine on the matte wood beside them as well: a coarse mirror image tells how much of them is near
     changed += light / max(lit.a, 1e-3) * textureLod(mirror, here, 5.0).rgb * NEAR;
   }
-  pixel = vec4(mix(shown(changed), stage, smoothstep(0.0, 0.3, beyond)), 1.0);
+  pixel = vec4(mix(shown(changed), stage, smoothstep(0.02, 0.5, beyond)), 1.0);
 }`,
 };
 

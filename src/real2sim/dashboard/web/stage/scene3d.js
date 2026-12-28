@@ -54,8 +54,10 @@ export class Scene3D {
     };
     const fetchMesh = async (/** @type {string} */ id) => unpack(await (await bring(`${address}/mesh/${id}.bin`, over)).arrayBuffer());
     const names = [...new Set(Object.values(this.world.materials).map((/** @type {any} */ its) => its.texture).filter(Boolean))];
-    const [plate, textures, bodies, around] = await Promise.all([
+    const flat = [{ id: "support", ...room.table }, ...room.things].filter(({ picture }) => picture);
+    const [plate, straight, textures, bodies, around] = await Promise.all([
       fetchPicture(room.plate),
+      Promise.all(flat.map(async ({ id, picture }) => [id, await fetchPicture(picture)])),
       Promise.all(names.map(async (name) => [name, await fetchPicture(name).catch(() => null)])),
       Promise.all(things.map((/** @type {any} */ { id }) => fetchMesh(id))),
       Promise.all(room.things.map((/** @type {any} */ { id }) => fetchMesh(id))),
@@ -63,7 +65,7 @@ export class Scene3D {
     this.textures = Object.fromEntries(textures);
     this.light(things);
     this.shared(plate);
-    this.furnish(around);
+    this.furnish(around, Object.fromEntries(straight));
     things.forEach((/** @type {any} */ thing, /** @type {number} */ k) => this.add(thing, bodies[k]));
   }
 
@@ -133,29 +135,43 @@ export class Scene3D {
       film: { value: this.lens.clone().multiply(this.film.clone().invert()) },
       stage: { value: new THREE.Vector3(12 / 255, 13 / 255, 15 / 255) },
       mirrored: { value: false },
+      apart: { value: 0 },
     };
   }
 
   // --- what there is ---
 
-  /** The table, and what stands around it. @param {any[]} meshes */
-  furnish(meshes) {
+  /** The table, and what stands around it. @param {any[]} meshes @param {Record<string, THREE.Texture>} straight pictures of what is flat */
+  furnish(meshes, straight) {
     const { room, materials } = this.world;
     const table = new THREE.PlaneGeometry(6, 6);
     /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */
     this.surfaces = [];
-    const surface = (/** @type {string} */ id, /** @type {THREE.BufferGeometry} */ geometry, /** @type {{gloss: number, soft: number, clear: number}} */ how) => {
-      const { roughness, ior, color } = materials[id] ?? { roughness: 1, ior: 1, color: [0.5, 0.5, 0.5] };
-      const uniforms = { ...this.tells, roughness: { value: roughness }, f0: { value: mirrored(ior) }, plain: { value: new THREE.Vector3(...color.map((/** @type {number} */ x) => x * 0.3)) }, gloss: { value: how.gloss }, soft: { value: how.soft }, clear: { value: how.clear } };
+    const stand = (/** @type {string} */ id, /** @type {THREE.BufferGeometry} */ geometry, /** @type {{gloss: number, soft: number, clear: number}} */ how) => {
+      const { roughness, ior } = materials[id] ?? { roughness: 1, ior: 1 };
+      const its = id === "support" ? room.table : room.things.find((/** @type {any} */ one) => one.id === id);
+      const uniforms = {
+        ...this.tells,
+        roughness: { value: roughness },
+        f0: { value: mirrored(ior) },
+        gloss: { value: how.gloss },
+        soft: { value: how.soft },
+        clear: { value: how.clear },
+        flat_: { value: Boolean(straight[id]) },
+        rest: { value: straight[id] ?? null },
+        across: { value: new THREE.Vector4(...(its?.chart?.[0] ?? [])) },
+        upward: { value: new THREE.Vector4(...(its?.chart?.[1] ?? [])) },
+        plain: { value: new THREE.Vector3(...(its?.plain ?? [0.1, 0.1, 0.1])) },
+      };
       // Tape on a lid lies in it as often as on it: what the room is made of gives way by half a millimetre
-      const its = { glslVersion: THREE.GLSL3, uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
-      const look = new THREE.RawShaderMaterial({ ...ROOM, ...its });
+      const surface = { glslVersion: THREE.GLSL3, uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
+      const look = new THREE.RawShaderMaterial({ ...ROOM, ...surface });
       const mesh = new THREE.Mesh(geometry, look);
-      this.surfaces?.push({ mesh, look, change: new THREE.RawShaderMaterial({ ...CHANGE, ...its }) });
+      this.surfaces?.push({ mesh, look, change: new THREE.RawShaderMaterial({ ...CHANGE, ...surface }) });
       this.room.add(mesh);
     };
-    surface("support", table, { gloss: 1, soft: 0, clear: 0 });
-    room.things.forEach((/** @type {any} */ { id }, /** @type {number} */ k) => surface(id, shape(meshes[k]), { gloss: 0, soft: 3, clear: 5e-3 }));
+    stand("support", table, { gloss: 1, soft: 0, clear: 0 });
+    room.things.forEach((/** @type {any} */ { id }, /** @type {number} */ k) => stand(id, shape(meshes[k]), { gloss: 0, soft: 3, clear: 5e-3 }));
     this.solids = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => new THREE.Mesh(shape(meshes[room.things.findIndex((/** @type {any} */ one) => one.id === id)]), HIT));
     this.room.updateMatrixWorld(true);
     // Once: how far the film's camera could see
@@ -239,6 +255,7 @@ export class Scene3D {
 
   /** Where the eye stands. @param {THREE.Matrix4} pose world from eye */
   look(pose) {
+    if (this.tells) this.tells.apart.value = pose === this.film ? 0 : 1;
     this.eye.matrix.copy(pose);
     this.eye.matrixWorld.copy(pose);
     this.eye.matrixWorldInverse.copy(pose).invert();
