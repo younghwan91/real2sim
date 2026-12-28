@@ -1,0 +1,369 @@
+# How near a computed crash has to come to the real one: NHTSA test 5677, a car against a rigid wall at 56.3 km/h, and the sealed test 6059 at 40 km/h.
+#
+# DRAFT of 28 December 2026, 15:40 KST, for review. Nothing is frozen yet. No course of this crash has been computed so far.
+#
+# WHO HAD SEEN WHAT. Whoever wrote this has followed the targets through the whole of film 9 of test 5677 and has read all channels of tests 5677
+# and 6221, slides 9 to 19 of the makers of the car model, and the paper named below. Nothing of tests 6059, 6060 and 6069 was opened, the two
+# slides that name them were left closed, and so were the films of 6221. The makers compared their model with all five tests: they are sealed for
+# us, not for them.
+#
+# HOW A LIMIT WAS CHOSEN. It lies between what a second real car scores and what a wrong crash scores: a front 20 % too stiff or too soft, an
+# undeformed car, a car that does not rise. What a published computation reaches was not asked; it stands beside the line, so that everybody sees
+# whether a broken line is the fault of our engine or of the car model. Ten per cent, the usual tolerance for the crush, would let a front pass
+# that is 20 % too stiff (-9.3 %).
+#
+#   metric     what is limited; `how` says it exactly enough to be done again. A number that was not measured passes nothing
+#   second     what test 6221 scores against 5677 by the same code: same laboratory, same wall, a hatchback of the same car, 1245 kg, 56.2 km/h.
+#              Its own zero is taken as its touch: then both cars come to rest after 585 and 587 mm. Only channels, its films stay closed
+#   makers     what the LS-DYNA run of the makers of the car model scores against 5677, read off their slides to about 1 %. Their curves end
+#              0.15 s after the start; for `back_off_share` the last speed is carried on
+#   published  what the same coarse model scores in the engine from which ours comes (CarCrashNet, arXiv 2605.07098, table 3 and figure 7)
+#   wrong      a crash that is wrong in a known way and breaks the line
+#   clock      by how much one millisecond of error in the moment of the touch changes the number
+#   expect     what we expect of our first run, said before it exists
+#
+# THE CLOCK. Zero is the first touch: the car's foremost point, going on at its speed, reaches the face of the wall. `crash.camera.solve` finds it
+# from pictures before it, in the film's clock and with a sigma; the engine has it from the gap in its deck. The caption of the film counts from
+# the laboratory's trigger, which is 3 to 4 ms earlier. Film and channels have one clock: the way of the car in the film is that of its two
+# accelerometers within 6 mm rms over 300 ms. Nothing is ever shifted to fit; the shift that would fit best is reported.
+#   A millisecond is 15.6 mm. So that an early or late clock is not taken for a wrong crash, its sigma may use up a third of a limit and no more:
+#   with a sigma above `touch_sigma_s` the lines that have a `clock` are not measured. Below it they are also worked out one sigma earlier and
+#   later, and a line on which the three do not agree is called "open": not kept, and not broken either.
+#
+# WHAT WE EXPECT TO FAIL. The published run of this model in this family of engines has a peak wall force of 655 kN, our reading of the test is
+# 526, and its wall is free after 69 ms, the real one after 86. The makers' own run stops the car after 528 mm instead of 585 and throws it back
+# at about 9 km/h instead of 5.6. So we expect to break nine lines: cabin_rms_share, crush_off_share, stop_off_ms, back_off_share, force,
+# force_peak_off_share, force_end_off_ms, energy_off_share, and one or both of the speeds. We expect to keep the rest, and do not know about
+# fender, bonnet and the six places, for which nobody has published a number.
+
+[clip]
+test = 5677
+trigger_picture = 21                    # counted from 1, the caption's "T0"; 0 s of the channels too
+kg = 1270.6
+pulse_s = [0.0, 0.1]                    # after the touch: the wall pushes until 0.093 s
+late_s = 0.29                           # when it is read how far the car has sprung back; the film ends 0.319 s after the touch
+folded_s = [0.04, 0.1]                  # from here on the fender keeps its fold
+bonnet_s = [0.03, 0.04, 0.05, 0.06, 0.07]  # later smoke and a flying mirror stand before the bonnet
+touch_sigma_s = 0.0007
+speed_class = 180                       # SAE J211: accelerations that are integrated
+force_class = 60                        # SAE J211: forces of a barrier, accelerations of a whole vehicle
+quiet_n = 20000.0                       # the wall is free when its filtered force falls below this for good
+six_y_m = [0.759, 0.4554, 0.1518, -0.1518, -0.4554, -0.759]  # C1 to C6, 1518 mm from the car's left to its right
+six_m = [0.290, 0.448, 0.509, 0.527, 0.469, 0.311]           # report, data sheet 15: how much shorter the car is there
+six_z_m = [0.35, 0.60]                  # height of the bumper
+most_m = 0.546                          # report, data sheet 10: total length at the centreline, before and after
+
+# --- in the picture: targets that the film shows, tied to the computed car before the touch -------------------------------------------------
+
+[[film]]
+metric = "film/cabin_rms_share"
+op = "<="
+limit = 0.05
+how = "round targets on doors, rear side and sill, and those of the two boxes on the roof: distance in the picture between computed and real place, in metres at the depth of the target; rms over all of them and all pictures of `pulse_s`, over the real largest way"
+second = 0.014
+makers = 0.093
+wrong = "front 20 % stiffer 0.078, 20 % softer 0.118, even braking 0.181"
+clock = 0.020
+expect = "breaks"
+source = "29 mm, or 10 pixels of 1536: a front 10 % too stiff or too soft lies on the line (0.045, 0.051)"
+
+[[film]]
+metric = "film/crush_off_share"
+op = "<="
+limit = 0.06
+how = "largest way of the cabin after the touch, mean of its targets, computed over real, off 1 either way. The film says 585 mm, the accelerometers 577"
+second = 0.002
+makers = 0.098
+wrong = "front 20 % stiffer 0.093, 20 % softer 0.151"
+clock = 0.027
+expect = "breaks"
+source = "35 mm. The usual 10 % would let a front pass that is 20 % too stiff"
+
+[[film]]
+metric = "film/stop_off_ms"
+op = "<="
+limit = 5.0
+how = "when that way is largest: the top of a parabola through 11 pictures; computed minus real, either way. Film 59.1, accelerometers 57.6 and 58.9"
+second = 2.6
+makers = 5.8
+wrong = "front 20 % stiffer 6.0, 20 % softer 13.9"
+clock = 1.0
+expect = "breaks"
+source = "twice what the second car differs by"
+
+[[film]]
+metric = "film/back_off_share"
+op = "<="
+limit = 0.15
+how = "how far the cabin has come back from its largest way at `late_s`, computed minus real, either way, over the real largest way. The film says 356 mm"
+second = 0.08
+makers = 0.36
+wrong = "a car that stays where it stops 0.61"
+clock = 0.002
+expect = "breaks"
+source = "twice what the second car differs by; 88 mm, which is 1.4 km/h of the speed at which it springs back"
+
+[[film]]
+metric = "film/rise_off_share"
+op = "<="
+limit = 0.35
+how = "how high the rearmost target of the car's side gets above its place at the touch, computed over real, off 1 either way. The film says 177 mm after 203 ms"
+second = 0.27
+wrong = "a car that does not pitch 1.0"
+clock = 0.0
+expect = "keeps"
+source = "the second car's rear comes 27 % higher on the right and 8 % on the left, by its vertical accelerometers, which are good to about 15 % here"
+
+[[film]]
+metric = "film/fender_rms_mm"
+op = "<="
+limit = 20.0
+how = "the targets on the front fender against the cabin: their places once the cabin's own movement is taken out, that of a rigid body through its targets, on both sides; rms of the distance over `folded_s`"
+wrong = "a fender that keeps its shape 39"
+clock = 0.0
+expect = "unknown"
+source = "half of what a fender without a fold scores; the film is good to 2 mm here"
+
+[[film]]
+metric = "film/bonnet_rms_mm"
+op = "<="
+limit = 45.0
+how = "the car's upper edge against the hall, column by column from the real foot of the windscreen to 0.1 m before the wall, at the five moments of `bonnet_s`: computed minus real height, in metres at the depth of the bonnet's middle, rms"
+wrong = "a bonnet that keeps its shape and rides along with the cabin 93"
+clock = 3.0
+expect = "unknown"
+source = "half of what a bonnet without a fold scores; the film is good to about 10 mm here"
+
+# --- the car afterwards, against the tape measure of the laboratory ------------------------------------------------------------------------
+
+[[crash]]
+metric = "crash/six_rms_mm"
+op = "<="
+limit = 40.0
+how = "how much shorter the car is at the six places of the report, `six_y_m`: from its rearmost point at the middle to its foremost point within 2 cm beside each place and `six_z_m` above the floor, before minus at the end of the course, without what has torn off; rms of computed minus measured"
+second = 24
+wrong = "every place 10 % more 44, 20 % more 87, the same 546 mm everywhere 152"
+expect = "unknown"
+source = "1.6 times what the second car differs by, whose six places lie closer together and were read between those of the first"
+
+[[crash]]
+metric = "crash/most_off_mm"
+op = "<="
+limit = 40.0
+how = "the same for the whole length at the car's middle, any height; computed minus the report's 546 mm, either way"
+second = 29
+wrong = "10 % more 55"
+expect = "unknown"
+source = "1.4 times what the second car differs by, 517 against 546 mm"
+
+# --- against the laboratory's channels ---------------------------------------------------------------------------------------------------------
+# Every pair goes through the same filter, SAE J211 without phase, and is rated by ISO/TS 18571 over `pulse_s`: 0.4 corridor + 0.2 phase + 0.2 magnitude +
+# 0.2 slope. The standard calls more than 0.94 excellent, more than 0.80 good and more than 0.58 fair. The engine's sensors are the nodes that the makers of the
+# model put where the laboratory had its accelerometers.
+
+[[lab]]
+metric = "lab/speed_left"
+op = ">="
+limit = 0.90
+how = "speed ahead of the rear cross-member, left: acceleration, class 180, integrated from the speed at the touch"
+second = 0.961
+makers = 0.899
+wrong = "front 20 % stiffer 0.897, 20 % softer 0.780, even braking 0.812"
+clock = 0.010
+expect = "breaks, narrowly"
+source = "a curve of speeds is a forgiving one, so good (0.80) is not enough: it would let a front pass that is 20 % too stiff"
+
+[[lab]]
+metric = "lab/speed_right"
+op = ">="
+limit = 0.90
+how = "the same on the right"
+second = 0.942
+makers = 0.891
+wrong = "front 20 % stiffer 0.897, 20 % softer 0.790, even braking 0.810"
+clock = 0.010
+expect = "breaks, narrowly"
+source = "as on the left"
+
+[[lab]]
+metric = "lab/engine_top"
+op = ">="
+limit = 0.75
+how = "speed of the top of the engine, class 180, integrated in the same way. The engine meets the wall and stops after 29 ms, in half the time that the car needs"
+second = 0.872
+wrong = "an engine that goes on with the cabin 0.406"
+clock = 0.016
+expect = "keeps"
+source = "twice as far from 1 as the second car. The channel ends 4 km/h off the speed of the car it is bolted to, so more cannot be asked"
+
+[[lab]]
+metric = "lab/force"
+op = ">="
+limit = 0.80
+how = "force on the wall, class 60: the sum of the six groups of load cells against the engine's force on the wall"
+second = 0.898
+makers = 0.808
+published = 0.723
+wrong = "front 20 % softer 0.731, constant for 70 ms 0.506"
+clock = 0.015
+expect = "breaks"
+source = "good, in the words of the standard. Half a sine wave with the right momentum gets 0.846, so this line says little without the next two"
+
+[[lab]]
+metric = "lab/force_peak_off_share"
+op = "<="
+limit = 0.20
+how = "largest force, class 60, computed over measured, off 1 either way. Measured 526 kN; the sum of the cells is 3 % more than the momentum that the car loses in the film"
+second = 0.19
+makers = 0.13
+published = 0.25
+wrong = "constant for 70 ms 0.39"
+clock = 0.0
+expect = "breaks"
+source = "what the second car differs by: its peak is 427 kN. A tighter line would ask for more than nature repeats"
+
+[[lab]]
+metric = "lab/force_end_off_ms"
+op = "<="
+limit = 10.0
+how = "when the wall is free, see `quiet_n`, computed minus measured, either way. Measured 86.1 ms after the touch"
+second = 4.6
+makers = 7.9
+published = 17.3
+wrong = "front 20 % softer 13.3"
+clock = 1.0
+expect = "breaks"
+source = "twice what the second car differs by"
+
+# --- the computation by itself, without the film -----------------------------------------------------------------------------------------------
+
+[[run]]
+metric = "run/energy_off_share"
+op = "<="
+limit = 0.05
+how = "energy that comes from nowhere or gets lost: the largest of |kinetic + internal + contact + hourglass - work from outside - all of it at the start| over the whole run, over the kinetic energy at the start (155 kJ)"
+makers = 0.01
+published = 0.102
+expect = "breaks"
+source = "half of the usual 10 %: a tenth of the energy too much or too little is a front a tenth too soft or too stiff, and that alone uses up the line on the cabin"
+
+[[run]]
+metric = "run/hourglass_share"
+op = "<="
+limit = 0.05
+how = "largest energy in deformations that the elements cannot feel, over the kinetic energy at the start. Elements that have none (QEPH) say so in the settings"
+makers = 0.01
+published = 0.0
+expect = "keeps"
+source = "the usual 5 %"
+
+[[run]]
+metric = "run/added_mass_share"
+op = "<="
+limit = 0.02
+how = "mass that the engine has added to keep its step, largest during the run, over the mass of the car"
+wrong = "a car 5 % heavier crumples 2.5 % more"
+expect = "keeps"
+source = "the usual 5 % would move the largest way by 15 mm, half of the line on it; 2.9 kg at the start are 0.002"
+
+# --- told, without a limit -------------------------------------------------------------------------------------------------------------------------
+
+[[told]]
+metrics = ["film/touch_ms"]
+how = "the touch in the film's clock and its sigma, as crash.camera.solve found it, and which clock would fit the course best, from the first 40 ms of the cabin's way"
+source = "two clocks that disagree by more than their sigma say that something is wrong with place, speed or gap"
+
+[[told]]
+metrics = ["film/cabin_x_rms_mm", "film/cabin_z_rms_mm", "film/cabin_most_mm", "film/whole_rms_mm"]
+how = "the first line of all in its parts: along the floor, upwards, the worst target in the worst picture, and up to the end of the course"
+source = "one number hides whether it is the crush or the pitching"
+
+[[told]]
+metrics = ["film/pitch_rms_deg", "film/rise_ms"]
+how = "the cabin's turn in the picture, a rigid body through its targets, computed minus real; and when the rear is highest"
+source = "the film has 177 mm after 203 ms"
+
+[[told]]
+metrics = ["film/outline_before_mm", "film/outline_rms_mm"]
+how = "the car's whole upper edge, from the rear bumper to the wall, like the bonnet's: before the touch, which is the shape of the model, and at the moments of `bonnet_s`"
+source = "a wrong shape at the start is no wrong crash; both have to be seen"
+
+[[told]]
+metrics = ["crash/change_of_speed_kmh", "crash/separation_ms"]
+how = "speed at the touch minus the lowest speed of the rear cross-member, and when its acceleration, class 60, first passes zero after the stop. The report says 65.3 km/h at 81 ms after the trigger"
+source = "by the same definition its own channels give 64.0 and 62.6 km/h at 81.1 and 81.5 ms, and the film 62.4. The report's 65.3 cannot be made from them, so it is no limit"
+
+[[told]]
+metrics = ["crash/wheelbase_left_mm", "crash/wheelbase_right_mm"]
+how = "how much nearer the front hubs have come to the rear ones at the end. The report says 50 and 36 mm"
+source = "one car, no second one to compare with"
+
+[[told]]
+metrics = ["lab/acceleration_left", "lab/acceleration_right"]
+how = "ratings of the acceleration itself, class 60"
+source = "second car 0.871 and 0.842, makers 0.817 and 0.785: the same news as the speeds, with more noise"
+
+[[told]]
+metrics = ["lab/engine_bottom", "lab/caliper_left", "lab/caliper_right"]
+how = "ratings of these speeds as far as the channels are good: the bottom of the engine until 24 ms after the touch, where it leaves the top behind and never comes back, the left brake caliper over `pulse_s`, the right one until 36 ms"
+source = "the second car has none of them beyond 30 ms, so nobody knows what is near"
+
+[[told]]
+metrics = ["lab/force_shares"]
+how = "the share of the momentum that each of the six groups of cells takes, upper and lower, left, middle and right, over `pulse_s`"
+source = "0.03 0.07 0.03 above and 0.17 0.43 0.26 below, the second car 0.03 0.07 0.03 and 0.20 0.50 0.17: where the front carries its load"
+
+[[told]]
+metrics = ["run/contact_share", "run/gone_share", "run/fastest"]
+how = "largest contact energy over the kinetic energy at the start (makers 0.06, published 0.12), the share of the elements that have torn off, and the fastest node that still belongs to the car, over the speed at the touch"
+source = "signs of a run that holds together by luck"
+
+# --- the sealed test, 6059, the same car at 40 km/h ------------------------------------------------------------------------------------------
+# Scored once, by the lead, with the car model, the engine's settings and the camera's method of 5677 unchanged. It counts as predicted when at least five of
+# these six hold. Five are lines from above in shares or milliseconds, so they mean the same at another speed; all of them come from the film alone, so
+# nothing depends on which channels that laboratory recorded. The sixth is one number of the report.
+#
+# THE RULE. Until that one score nobody opens the film, its thumbnails, its report, its channels or its record in the agency's database. Three
+# small openings are left, all of them by code:
+#   crash.exam.first   shows picture 1 of the film and nothing else. Its caption names the trigger's picture, as "T0: 21" does in 5677
+#   crash.exam.cut     copies the pictures before the trigger's, never that one or a later one, without loss into a film of their own. Camera, place,
+#                      speed and touch are found on that copy alone
+#   crash.exam.told    reads from the record the weight, the body, the speed that was measured and the kind of barrier, and nothing else
+# Every opening is written down with its time. The score refuses an impact that was not made from the copy, a course with other settings than the
+# one of 5677, and a second time.
+
+[[sealed]]
+metric = "film/cabin_rms_share"
+op = "<="
+limit = 0.05
+source = "as above"
+
+[[sealed]]
+metric = "film/crush_off_share"
+op = "<="
+limit = 0.06
+source = "as above"
+
+[[sealed]]
+metric = "film/stop_off_ms"
+op = "<="
+limit = 5.0
+source = "as above"
+
+[[sealed]]
+metric = "film/back_off_share"
+op = "<="
+limit = 0.15
+source = "as above"
+
+[[sealed]]
+metric = "film/rise_off_share"
+op = "<="
+limit = 0.35
+source = "as above"
+
+[[sealed]]
+metric = "crash/most_off_mm"
+op = "<="
+limit = 40.0
+source = "as above, against the largest crush in that test's record"
