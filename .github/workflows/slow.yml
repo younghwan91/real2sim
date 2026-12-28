@@ -7,7 +7,7 @@ permissions:
   contents: read
 on:
   push:
-    branches: ["slow/**", "!slow/engine*"] # those are engine.yml's
+    branches: ["slow/**", "!slow/engine*", "!slow/zozo*"] # those are engine.yml's and zozo.yml's
   workflow_dispatch:
 
 concurrency:
