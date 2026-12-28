@@ -103,6 +103,8 @@ track, and a look put together by a script. It was not drawn again.
 - **The camera of this clip.** The film uses a camera with a roll of +0.08 ± 0.14°, and friction of 0.108 between blocks and 0.179 on the table. As it is
   now `register.solve` gives +0.07 ± 0.15° and a focal length of 1600 ± 31 px, and with the engine's new contact rule `sysid.fit` finds 0.104 and 0.179. An
   earlier version had given +0.49 ± 0.18°, because it trusted the outline of the turntable's lid, which is rounded; now it asks the lid and leaves it out here.
+  With a trace of noise in the pictures (1 in 10,000) the answer moves inside of its own sigma: the roll comes out at 0.07 or at 0.21°, the focal length at 1599 or
+  1582 px, and the stick stays the same.
 - **The wall of this clip stands 50 ± 5 mm behind the line that `register.solve` takes for its foot.** That line is the end of the table. The shadow of the stick on
   the wall says so, in frames 227 to 239, with the lamps that the shadows on the table told. In the drawing it falls beside its place: 0.029 of
   the 0.046 that `driver_off_share` has in frame 239 (0.025 allowed). The repair has to let the table end there, in the look only, or the shadow falls on a table
