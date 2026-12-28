@@ -10,7 +10,8 @@ import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
-/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null, why?: Say}} Begun `why` it cannot be used */
+/** @typedef {{id: string, title: Say, state: string, made: string, picture: string | null, why?: Say, job?: string, ended?: string}} Begun `why` it cannot be used; `job`: a run
+ * of it that came to nothing, and how it `ended` */
 
 const isPhone = matchMedia("(pointer: coarse)");
 
@@ -102,7 +103,7 @@ function Films({ title, films, ask }) {
       <ul>
         ${films.map((film) => html`
           <li key=${film.id}>
-            <${Link} to=${`/new/${film.id}`}>
+            <${Link} to=${film.ended && film.ended !== "stopped" ? `/job/${film.job}` : `/new/${film.id}`}>
               <span class="stage">${film.picture && html`<img src=${film.picture} alt="" />`}</span>
               <span><strong>${say(film.title)}</strong>${film.why && html`<small>${say(film.why)}</small>`}</span>
             <//>

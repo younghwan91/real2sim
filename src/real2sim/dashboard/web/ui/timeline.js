@@ -7,6 +7,9 @@ import { Rail } from "./rail.js";
 const GAP_PX = 10;
 const LEAD_PX = 14;
 
+/** Seconds, with as many digits as tell one picture from the next. @param {number} t @param {number} fps */
+export const exactly = (t, fps) => t.toFixed(fps > 100 ? 3 : 2);
+
 /** One line of time with the moments that matter named below it; a press on a name goes there. `at` is a signal in seconds, so that the
  * line moves without drawing the page anew. Arrow keys go picture by picture. `onHold` says when the thumb is taken and let go; `note` stands
  * where the names would be when there are none.
@@ -15,7 +18,7 @@ const LEAD_PX = 14;
 export function Timeline({ at, seconds, fps, moments = [], note, onSeek, onHold }) {
   const steps = Math.max(1, Math.round(seconds * fps));
   const step = useMemo(() => computed(() => Math.min(steps, Math.round(at.value * fps))), [at, fps, steps]);
-  const says = useMemo(() => computed(() => t("unit.s", { n: (step.value / fps).toFixed(2) })), [step, fps]);
+  const says = useMemo(() => computed(() => t("unit.s", { n: exactly(step.value / fps, fps) })), [step, fps]);
   return html`
     <div class="timeline">
       <${Rail} label=${t("ui.time")} steps=${steps} at=${step} says=${says} onMove=${(/** @type {number} */ to) => onSeek(to / fps)} onHold=${onHold} />
