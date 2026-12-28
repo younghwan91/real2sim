@@ -4,28 +4,35 @@
 
 from __future__ import annotations
 
-from ..contract import Assets, Camera, Job, Masks, Params, Poses, Runtime, Scene, Tracks, module
+from typing import Any
+
+import numpy as np
+
+from ..contract import Assets, Camera, Job, Masks, Params, Poses, Pull, Runtime, Scene, Tracks, geom, module
 
 
 @module(
     "sysid.priors",
-    inputs={"masks": Masks, "assets": Assets, "known": Params},
+    inputs={"masks": Masks, "assets": Assets, "known": Params, "pull": Pull},
     outputs={"params": Params},
-    optional=("known",),
+    optional=("known", "pull"),
     params={
         "materials": {},
         "objects": [],  # the recipe's list; `mass_kg` where somebody knows it
-        "measured": {},  # {name: [value, sigma]} of this take, sigma of the logarithm where the number is known to a factor
         "fluffed": [],  # soft things that were shaken up before the take, so that their top is loose
     },
 )
 def priors(job: Job) -> None:
     """`materials` = { support = "laminate" } says what no label says. `known`: numbers fitted on another clip of the same
-    things."""
+    things. `pull`: the hand has come to a stop when the clip ends, so it stops at what its rope carries then."""
     from .priors import better, table
 
     guess = table(job.load("masks"), job.load("assets"), *(job.params[k] for k in ("materials", "objects", "fluffed")))
-    job.save("params", better(guess, job.load("known"), job.params["measured"]))
+    made = better(guess, job.load("known"))
+    if pull := job.load("pull"):
+        hand = {f"/ropes/{pull.rope}:let_go": (pull.share[-1], pull.whole_sigma[-1])}
+        made = better(made, measured=hand, source="track.band, frames {} to {}".format(*pull.frames[-1]))
+    job.save("params", made)
 
 
 @module(
@@ -64,13 +71,13 @@ def fit(job: Job) -> None:
         "masks": Masks,
         "camera": Camera,
         "assets": Assets,
+        "pull": Pull,
     },
+    optional=("pull",),
     outputs={"params": Params, "shared": Params},
     params={
         "engine": "superdex",
         "settings": {},  # of that engine
-        "scale": [],  # rows of [first frame, last frame, N, sigma]: what a scale in the video reads as force on the weight
-        "lag": 0.0,  # N, the most that this scale keeps to itself: a rubber band pulls less when it shortens
         "touch": 0.0,  # the frame of the first contact
         "last": 0,  # no frame after this one is looked at
         "held": [],  # ends of names that are not looked for
@@ -86,8 +93,23 @@ def soft(job: Job) -> None:
     """`params` holds for the take that was fitted, `shared` for every take of the scene."""
     from .soft import fit as fitted
 
-    made = fitted(*(job.load(name) for name in job.module.inputs), **job.params, seed=job.seed)
+    parts = {name: job.load(name) for name in job.module.inputs}
+    pull = parts.pop("pull")
+    read = scale(pull, parts["params"], parts["assets"], job.params["last"]) if pull else {"scale": [], "lag": 0.0}
+    made = fitted(*parts.values(), **job.params, **read, seed=job.seed)
     job.save("params", made)
     job.save("shared", made.shared())
     told = {k: [round(q.value, 4), round(q.sigma, 3)] for k, q in made.values.items() if q.provenance == "identified"}
     job.note(identified=told, **{k: v for k, v in made.fit.items() if k != "draws"})
+
+
+def scale(pull: Pull, params: Params, assets: Assets, last: int) -> dict[str, Any]:
+    """`scale` and `lag` of `sysid.soft`, in newtons by the mass of what hangs on the rope; no reading that ends after the frame
+    `last`. A shift of all readings that is wider than the one the fit reckons with goes into every row."""
+    from .soft import SHIFT
+
+    weight = params.get(f"/objects/{pull.body}:density") * assets.get(pull.body).volume * geom.GRAVITY
+    left = np.sqrt(max((weight * pull.shift) ** 2 - SHIFT**2, 0))
+    table = np.c_[weight * pull.rest, np.hypot(weight * pull.sigma, left)].tolist()
+    rows = [[*span, *row] for span, row in zip(pull.frames.tolist(), table) if span[1] <= last]
+    return {"scale": rows, "lag": weight * pull.lag}

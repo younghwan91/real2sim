@@ -9,10 +9,15 @@
 use = "synth.pillow"
 params = { size = [640, 360] }
 
+[steps.band]
+use = "track.band"
+inputs = { clip = "film", masks = "film", camera = "film", assets = "film", poses = "film" }
+params = { touch = 32.25, width_m = [0.0456, 0.0005], length_m = [0.538, 0.01], stiffer = [1.0, 0.01], layers = 1 }
+
 [steps.scene]
 use = "scene.build"
-inputs = { camera = "film", assets = "film", poses = "film" }
-params = { rope_frames = [18, 30], rope_m = 0.7, rope_stretch = 1.3 } # the hand moves evenly from frame 15 on, the weight touches in frame 32
+inputs = { camera = "film", assets = "film", poses = "film", pull = "band" }
+params = { rope_frames = [18, 30] } # the hand moves evenly from frame 15 on, the weight touches in frame 32
 
 [steps.roll]
 use = "engines.mujoco.rollout"
