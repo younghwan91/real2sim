@@ -15,11 +15,12 @@ from typing import Any
 from starlette.requests import Request
 
 from .. import Trouble, guard, kept
+from ..notes import read, write
 from . import away, orders, take
 from . import desk as line
 from .asked import plain
 from .knobs import knobs
-from .lab import NAME, Lab, lab, name_of, parts_of, read, write
+from .lab import NAME, Lab, lab, name_of, parts_of
 from .measures import MEASURES, farthest, nearest
 from .turned import spread, told, value_of, varied
 from .words import impossible, named, out_of_range
@@ -205,7 +206,7 @@ def _price(its: Lab) -> dict[str, float]:
 
 
 def _luck(its: Lab) -> dict[str, float] | None:
-    return read(orders.luck_file(its))
+    return read(orders.luck_file(its), None)
 
 
 def _has_own_things(changes: Mapping[str, Any]) -> bool:
@@ -261,7 +262,7 @@ def _kept(its: Lab) -> list[dict[str, Any]]:
     made = []
     for name, called in _names(its).items():
         alone = its.folder / name / "asked.json"
-        asked = read(alone if alone.exists() else its.folder / f"{name}.json")
+        asked = read(alone if alone.exists() else its.folder / f"{name}.json", None)
         if asked:
             made.append(
                 {

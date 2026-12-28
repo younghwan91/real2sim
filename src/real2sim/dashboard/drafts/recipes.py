@@ -13,15 +13,15 @@ import numpy as np
 
 from ...contract import media
 from ...core import discover
-from ...core.recipe import load
+from ...core.recipe import load, read
 from ...core.store import Store, digest, step_key
 from . import price as prices
-from . import takes
 from .answers import Answers
 
 HEAD = "# Made in the dashboard: a chain, and what somebody has said about the film. Change it there."
 EXAMPLE = Path(__file__).with_name("example.toml")
 BESIDE_S = 0.2  # before and after the event, shown slowly as well
+RULED = 0.02  # how exactly somebody draws along something of known length, as a share of it
 # A fact of the right kind for everything that a chain asks, to know its price before anybody has answered.
 ANY = {
     "exposure_s": 0.01,
@@ -37,13 +37,13 @@ ANY |= {"event": [9, 20]}
 
 def base(answers: Answers, example: bool) -> Path:
     """What the recipe extends: the chain that takes the scene, or the stand-ins of the example."""
-    return EXAMPLE if example else Path(takes.path(takes.choose(answers.scene())[0]))
+    return EXAMPLE if example else answers.chain.path
 
 
 @functools.lru_cache(maxsize=256)
 def price(chain: Path, clip: Path, its: prices.Clip, kept: frozenset[str] = frozenset()) -> prices.Price:
     discover.discover()
-    facts = [f"facts.{name}={json.dumps(value)}" for name, value in ANY.items()]
+    facts = [f"facts.{name}={json.dumps(value)}" for name, value in ANY.items() if name in read(chain)["asks"]]
     return prices.of(load(chain, clip, facts), its, kept)
 
 
@@ -82,7 +82,9 @@ def write(folder: Path, drafted: Path, answers: Answers, example: bool) -> Path:
     lines = [HEAD, "", f"extends = {_toml(os.path.relpath(chain, folder))}", ""]
     for thing in sorted(answers.things, key=lambda thing: thing["role"] != "driver"):
         lines += ["[[objects]]", *_rows(_object(answers, thing)), ""]
-    lines += ["[inputs]", *_rows({"clip": os.path.relpath(clip, folder)}), "", "[facts]", *_rows(_facts(answers))]
+    lines += ["[inputs]", *_rows({"clip": os.path.relpath(clip, folder)}), "", "[facts]"]
+    asks = read(chain)["asks"]
+    lines += _rows({name: value for name, value in _facts(answers).items() if name in asks})
     if not example:
         lines += ["", "[steps.film.params]", *_rows(_part(clip, found))]
         lines += ["", "[steps.prior.params.materials]", *_rows(_materials(answers))]
@@ -102,9 +104,14 @@ def _object(answers: Answers, thing: dict[str, Any]) -> dict[str, Any]:
         "role": thing["role"],
         "surface": _surfaces(answers)[name],
     }
-    if not driver:
-        size = answers.size(name)
-        its |= {"kind": answers.what(name)["shape"], "size_m": size["size_m"], "size_sigma": size["sigma"]}
+    if (
+        not driver or answers.chain.several
+    ):  # a stick on a turntable is found by its motion, and nobody needs to know its size
+        its["kind"] = answers.what(name)["shape"]
+        if (size := answers.size(name)) and not answers.measured(name):
+            its |= {"size_m": size["size_m"], "size_sigma": size["sigma"]}
+    if below := answers.on.get(name) if answers.chain.several else None:
+        its["on"] = below
     if not driver or not thing["pieces"]:
         its["prompt"] = {"frame": thing["frame"], "box": thing["box"]}
     return its
@@ -137,8 +144,12 @@ def _facts(answers: Answers) -> dict[str, Any]:
     found, when, last = answers.found, answers.when, answers.found["count"] - 1
     begin, end = found["event"] or (when["still"], when["rest"])
     beside = round(BESIDE_S * found["fps"])
+    line = answers.said.get("line")
     return {
         **found["shutter"],
+        "focal_px": found.get("focal_px") or [],
+        "known": {"px": [line["from"], line["to"]], "m": line["length_m"], "sigma": RULED} if line else {},
+        "start": round(when["start"] / found["fps"], 4),
         "still": [0, when["still"]],
         "driver": [0, when["still"] - 1],
         "rest": [when["rest"], found["count"]],
@@ -162,4 +173,6 @@ def _rows(table: dict[str, Any]) -> list[str]:
 
 def _toml(value: Any) -> str:
     """What JSON writes is TOML as well, but for tables."""
-    return "{ " + ", ".join(_rows(value)) + " }" if isinstance(value, dict) else json.dumps(value, ensure_ascii=False)
+    if isinstance(value, dict) and value:
+        return "{ " + ", ".join(_rows(value)) + " }"
+    return json.dumps(value, ensure_ascii=False)

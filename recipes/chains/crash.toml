@@ -17,6 +17,7 @@ wall = "the sheet on the face of the wall, m: { width, height, above the floor, 
 load = "what the car carried beyond its model: { name, kg, place, in m and the car's own frame }"
 source = "what is said about the model of the car wherever it is shown: { version, address, credit }"
 springs = "N that a spring of the suspension bears as the model draws it, by the number of its curve, so that the car stands as it was filmed"
+parameters = "what the makers of the model left open in their files, by its name there, such as the switches of their dummies"
 left_out = "parts of the model that the filmed car does not show, by name, such as windows that were let down"
 above_m = "how high over the car's roof something is fixed on it that the model does not have"
 black = "scene light up to which the film is black: things of known colours tell it, such as rubber, black ink, or the paint in the shade"
@@ -40,6 +41,7 @@ still_in = []
 letters = []
 load = []
 springs = {}
+parameters = {}
 black = 0.0
 left_out = []
 sprayed = []
@@ -74,7 +76,7 @@ params = { free = "$free", letters = "$letters", stands = "$stands", wall = "$wa
 [steps.engine] # one run from the first touch to the end; hours on four cores
 use = "engines.courant.run"
 inputs = { deck = "model", structure = "car", impact = "camera" }
-params = { springs = "$springs" }
+params = { springs = "$springs", parameters = "$parameters" }
 
 # ---- how it looks ----
 

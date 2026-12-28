@@ -27,6 +27,7 @@ LOOKS = {
     "sysid": "priors fit distances motion",
     "plate": "background grain modules",
     "light": "fit modules search solve",
+    "things": "*",  # recipes/chains/things.toml
 }
 # What comes after them. When it refuses, something was handed on that does not fit, so none of its refusals has to be named here.
 LATER = {"engines/mujoco": "__init__ modules", "render": "modules layers", "evaluate": "show video"}
@@ -38,6 +39,11 @@ INSIDE = {
     "other_camera", "out_of_range", "sizes_differ", "soft_thing_moves", "soft_things", "still_unknown", "unknown_colors",
 }  # fmt: skip
 OURS = {"look_broke"}  # of the first look at a video, see drafts
+# Of the chain for any things, whose words are here before it is.
+AWAITED = {
+    "things_no_start", "things_too_few_frames", "on_a_slope", "no_kind", "outline_off", "no_scale", "nothing_there", "never_at_rest",
+    "comes_in_later",
+}  # fmt: skip
 
 
 def refused(areas: dict[str, str]) -> Iterator[str]:
@@ -45,17 +51,28 @@ def refused(areas: dict[str, str]) -> Iterator[str]:
     for folder, files in areas.items():
         for file in (file for name in files.split() for file in (SOURCE / folder).glob(f"{name}.py")):
             for node in ast.walk(ast.parse(file.read_text())):
-                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Refused":
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("Refused", "refused"):
                     words = (part.value for part in ast.walk(node.args[0]) if isinstance(part, ast.Constant))
                     yield from (word for word in words if re.fullmatch("[a-z_]+", word))
 
 
 def test_every_refusal_of_what_looks_at_a_film_has_words_or_is_named_as_one_from_inside() -> None:
-    assert set(refused(LOOKS)) - set(says.REFUSED) == INSIDE
+    assert set(refused(LOOKS)) - set(says.REFUSED) - {"no_model", "bad_size"} == INSIDE  # the two are of `things`
 
 
 def test_there_are_no_words_for_a_refusal_that_is_gone() -> None:
-    assert set(says.REFUSED) - OURS <= set(refused(LOOKS | LATER))
+    codes = {
+        word
+        for area, files in (LOOKS | LATER).items()
+        for code in refused({area: files})
+        for word in (code, f"{area}_{code}")
+    }
+    assert set(says.REFUSED) - OURS - AWAITED <= codes
+
+
+def test_a_code_can_say_something_else_in_another_area() -> None:
+    assert says.refusal("no_start", "")["ask"] == "size" and says.refusal("no_start", "", "things")["ask"] == "video"
+    assert says.refusal("no_lock", "", "things") == says.refusal("no_lock", "")
 
 
 @pytest.mark.parametrize("recipe", ["chains/rigid", "chains/soft", "offline"])
