@@ -33,6 +33,7 @@ class Member:
     bag_piece: str  # what of the cabin holds it
     cell: np.ndarray  # (2, 3) m, both ends of the load cell that sits on the shoulder belt
     roof: np.ndarray  # (3,) m, where the tape that holds it up sticks to the roof
+    holds: dict[str, np.ndarray]  # hand -> (3,) m, the middle of the rim that lies in it
 
     def ends(self) -> np.ndarray:
         """(2,) the corners of the shoulder belt nearest to both ends of its load cell."""
@@ -52,6 +53,7 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
     members = []
     for name, side, outfit in (("driver", 1, DRIVER), ("passenger", -1, PASSENGER)):
         hands = tuple(wheel.on_rim(side_ * RIM) for side_ in (-1, 1)) if name == "driver" else None
+        holds = {} if hands is None else dict(zip(("hand_r", "hand_l"), hands))
         its = seated[name]
         at = posture(Seated(**{k: v for k, v in its.items() if k not in ("cell", "axis", "roof")}, hands=hands))
         hip = np.array(its["hip"])
@@ -73,7 +75,7 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
         cell = (
             middles[row] + model.CELL_RADIUS * _up(belts[0], row, chest) + np.outer([0.5, -0.5], model.CELL_LONG * axis)
         )
-        members.append(Member(name, side, at, outfit, *belts, *bag, place, cell, np.array(its["roof"], float)))
+        members.append(Member(name, side, at, outfit, *belts, *bag, place, cell, np.array(its["roof"], float), holds))
     return members
 
 

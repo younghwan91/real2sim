@@ -23,6 +23,8 @@ from .solid import Solid, bone, melt, placed, skin, slope
 SPARE = " " * 20
 LIES = 0.003  # m from the shirt to the belt
 TAPE_CELLS = 12
+HAND_TAPE = 5e4  # N/m
+KNUCKLES = -0.045  # m, own frame of a hand: below it the fingers begin
 PIECE_KG = 1.0  # of the cabin
 CELL_RADIUS, CELL_LONG = 0.0135, 0.050  # m, of the load cell of a belt
 TRUNK = ("chest", "abdomen", "pelvis")
@@ -59,6 +61,9 @@ class Rider:
     side: int  # +1 left, -1 right
     at: Placed
     curl: float
+    holds: dict[str, tuple[np.ndarray, str]] = field(
+        default_factory=dict
+    )  # hand -> the middle of the rim in it, and the piece of the cabin that this is
 
 
 class Model:
@@ -133,7 +138,14 @@ class Model:
             if name not in TRUNK:
                 x, faces = surface_of(name, who.curl)
                 nodes_of[name] = d.nodes(x @ R.T + p)
-                surfaces[name] = d.part(f"{who.name} {name}", self.thin, self.stiff, nodes_of[name][faces])
+                kinds = {name: faces}
+                if name.startswith("hand"):  # the fingers are soft: they meet the bag, and do not hang on to the wheel
+                    palm = x[faces][:, :, 2].min(1) > KNUCKLES
+                    kinds = {name: faces[palm], name.replace("hand", "fingers"): faces[~palm]}
+                for kind, its in kinds.items():
+                    surfaces[kind] = d.part(f"{who.name} {kind}", self.thin, self.stiff, nodes_of[name][its])
+            if name in who.holds:
+                extra[name].append(self._taped(name, R, *who.holds[name]))
             own = np.concatenate([nodes_of[name], *(np.atleast_1d(e) for e in extra[name])])
             kg = body.kg - self.n.ribs_kg if name == "chest" else body.kg
             main = d.rigid(f"{who.name} {name}", own, p, kg, R @ body.inertia @ R.T)
@@ -141,6 +153,16 @@ class Model:
             self.moving.append(np.r_[own, main])
         self.handles.axes[who.name] = frame
         self.skins[who.name] = surfaces, nodes_of
+
+    def _taped(self, hand: str, turned: np.ndarray, rim: np.ndarray, piece: str) -> np.ndarray:
+        """A tape around a hand and the rim that lies in it. It holds until it tears. The node at the hand's end."""
+        d, n = self.deck, self.n
+        ends = d.nodes(np.stack([rim, rim - 0.015 * turned[:, 0]]))
+        spring = _pull_only(d, HAND_TAPE, n.hand_tape, 1.0, tears=n.hand_tape / HAND_TAPE)
+        d.part(f"tape {hand}", d.add("/PROP/TYPE4", f"tape {hand}", *spring), 0, ends[None])
+        self.hold(piece, ends[:1])
+        self.handles.cloth[f"tape {hand}"] = ends
+        return ends[1:]
 
     def _trunk(self, who: Rider, surfaces: dict[str, int]) -> tuple[dict[str, np.ndarray], np.ndarray]:
         """One closed surface over chest, belly and pelvis, as the shirt lies on them, and another one inside, on which the belts press. Each corner

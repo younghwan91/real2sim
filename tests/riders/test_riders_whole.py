@@ -136,6 +136,28 @@ def test_of_an_arm_only_what_is_clear_of_the_seat_touches_it(all_of_it):
         assert len(its) > 100 and (start[its - 1, 0] > back + 0.029).all()
 
 
+def test_the_hands_can_leave_the_wheel(all_of_it):
+    """Fingers of soft vinyl do not hang on to the rim: only the palms touch it, and a tape holds each hand until it tears."""
+    made = all_of_it[-1]
+    text, start = made.text, geom.transform(geom.invert(made.turn), _start(made.text))
+    part = lambda name: {
+        int(n) for line in text.split(f"\ndriver {name}\n")[1].split("\n/")[1].split("\n")[1:] for n in line.split()[1:]
+    }
+    touches = [
+        title for title in re.findall(r"^/INTER/TYPE23/\d+\n(.*)\n", text, re.MULTILINE) if title == "driver arms"
+    ]
+    assert touches
+    for side in "rl":
+        palm, fingers = part(f"hand_{side}"), part(f"fingers_{side}")
+        ahead = [start[np.array(sorted(its)) - 1, 0].max() for its in (palm, fingers)]
+        assert ahead[1] > ahead[0] + 0.03  # they reach around the rim, the palm does not
+        ids = made.handles.cloth[f"tape hand_{side}"]
+        assert 0.005 < np.linalg.norm(np.diff(start[ids - 1], axis=0)) < 0.03
+    held = [surface for surface in re.findall(r"^/SURF/PART/\d+\ndriver arms\n(.*)\n", text, re.MULTILINE)]
+    names = {int(number): name for number, name in re.findall(r"^/PART/(\d+)\n(.*)\n", text, re.MULTILINE)}
+    assert {names[int(n)].split("_")[0] for line in held for n in line.split()} == {"driver hand", "driver forearm"}
+
+
 def test_nobody_guesses_how_they_sat(all_of_it):
     with pytest.raises(Refused, match="not_seated"):
         crew(all_of_it[0], {"driver": toys.SEATED["driver"]}, Numbers())

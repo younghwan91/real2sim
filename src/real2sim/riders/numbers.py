@@ -55,6 +55,9 @@ class Numbers:
     tape_tears: float = 0.10
     tape_kg_per_m: float = 0.002
 
+    # The tape around each of the driver's hands and the rim, two layers 2 cm wide of the same kind
+    hand_tape: float = 140.0  # N at which it tears
+
     # The ribs of a Hybrid III: a plate on a spring and a damper before the spine. These pass the test that 49 CFR 572.34 asks of the chest
     ribs_kg: float = 1.6
     ribs_n_m: float = 6.0e4

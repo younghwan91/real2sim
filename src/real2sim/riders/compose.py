@@ -74,7 +74,11 @@ def compose(
     if not np.isfinite(fire):
         raise Refused("too_soft", "in this crash a rider never flies 7 inches ahead of the car: no bag would fire")
     made = Composed("", Handles(), fire, fire + numbers.gas_after, pieces, loose, stands)
-    riders = [Rider(m.name, m.side, _placed(m, made.turn), m.outfit.curl) for m in members]
+    riders = []
+    for m in members:
+        rims = {hand: geom.transform(made.turn, rim) for hand, rim in m.holds.items()}
+        holds = {hand: (rim, nearest(pieces, "wheel", rim).name) for hand, rim in rims.items()}
+        riders.append(Rider(m.name, m.side, _placed(m, made.turn), m.outfit.curl, holds))
     solids = {r.name: body_solid(r.at) for r in riders}
     for r in riders:  # a seat goes with its rails, and has made room for who sits on it
         side = "left" if r.side > 0 else "right"
