@@ -127,9 +127,13 @@ def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
     np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
-def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
-    softer = call(run, told(inputs, tmp_path, change={"yield:steel": 0.8}), tmp_path, RANKS)
-    np.testing.assert_allclose(force(softer) / force(whole), 0.8, atol=0.05)
+@pytest.mark.parametrize(
+    ("change", "harder", "within"), [({"yield:steel": 0.8}, 0.8, 0.05), ({"thickness:steel": 1.2}, 1.2 ** (5 / 3), 0.1)]
+)
+def test_an_experiment_folds_as_much_harder_as_the_formula_says(whole, inputs, tmp_path, change, harder, within):
+    ratio = force(call(run, told(inputs, tmp_path, change=change), tmp_path, RANKS)) / force(whole)
+    print(f"{change}: {ratio:.3f} times the force, by the formula {harder:.3f}")
+    np.testing.assert_allclose(ratio, harder, atol=within)
 
 
 def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
