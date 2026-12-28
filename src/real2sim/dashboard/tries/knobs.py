@@ -23,15 +23,15 @@ from ..scenes import WORDS as KNOWN
 from .changes import LIMITS, Case, mass_of, places, settled
 from .words import Say, impossible, named, with_particle
 
-KINDS: dict[str, tuple[Say, Say, Say]] = {  # in words: what it is, its low end, its high end
-    "friction": ({"en": "Slipperiness", "ko": "미끄러움"}, {"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}),
-    "stiffness": ({"en": "Stiffness", "ko": "단단함"}, {"en": "soft", "ko": "물렁함"}, {"en": "stiff", "ko": "단단함"}),
-    "weight": ({"en": "Weight", "ko": "무게"}, {"en": "light", "ko": "가벼움"}, {"en": "heavy", "ko": "무거움"}),
-    "gap": ({"en": "Gap", "ko": "간격"}, {"en": "close", "ko": "촘촘함"}, {"en": "far apart", "ko": "듬성함"}),
-    "speed": ({"en": "Speed", "ko": "빠르기"}, {"en": "slow", "ko": "느림"}, {"en": "fast", "ko": "빠름"}),
-    "hand": ({"en": "Hand", "ko": "손"}, {"en": "lets go", "ko": "놓음"}, {"en": "keeps holding", "ko": "계속 받침"}),
-    "bounce": ({"en": "Bounce", "ko": "튀는 정도"}, {"en": "dead", "ko": "튀지 않음"}, {"en": "bouncy", "ko": "잘 튐"}),
-    "gravity": ({"en": "Gravity", "ko": "중력"}, {"en": "weak", "ko": "약함"}, {"en": "strong", "ko": "강함"}),
+KINDS: dict[str, tuple[Say, Say, Say, Say]] = {  # in words: what it is, its exact name, its low end, its high end
+    "friction": ({"en": "Slipperiness", "ko": "미끄러움"}, {"en": "friction", "ko": "마찰계수"}, {"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}),
+    "stiffness": ({"en": "Stiffness", "ko": "단단함"}, {"en": "Young's modulus", "ko": "영률"}, {"en": "soft", "ko": "물렁함"}, {"en": "stiff", "ko": "단단함"}),
+    "weight": ({"en": "Weight", "ko": "무게"}, {"en": "mass", "ko": "질량"}, {"en": "light", "ko": "가벼움"}, {"en": "heavy", "ko": "무거움"}),
+    "gap": ({"en": "Gap", "ko": "간격"}, {"en": "middle to middle", "ko": "중심 사이 거리"}, {"en": "close", "ko": "촘촘함"}, {"en": "far apart", "ko": "듬성함"}),
+    "speed": ({"en": "Speed", "ko": "빠르기"}, {"en": "against the film", "ko": "영상 대비"}, {"en": "slow", "ko": "느림"}, {"en": "fast", "ko": "빠름"}),
+    "hand": ({"en": "Hand", "ko": "손"}, {"en": "share of the weight it keeps", "ko": "끝까지 받치는 무게의 몫"}, {"en": "lets go", "ko": "놓음"}, {"en": "keeps holding", "ko": "계속 받침"}),
+    "bounce": ({"en": "Bounce", "ko": "튀는 정도"}, {"en": "restitution", "ko": "반발계수"}, {"en": "dead", "ko": "튀지 않음"}, {"en": "bouncy", "ko": "잘 튐"}),
+    "gravity": ({"en": "Gravity", "ko": "중력"}, {"en": "acceleration", "ko": "가속도"}, {"en": "weak", "ko": "약함"}, {"en": "strong", "ko": "강함"}),
 }  # fmt: skip
 SURE = 2  # sigmas on either side: the band in which the fitted value lies in 95 of 100 cases
 WIDE = 3.0, 6.0  # a range goes at least this many times below and above the value, and at most
@@ -54,10 +54,10 @@ def _knob(
     factors: bool = True, fitted: Quantity | None = None, times: float = 1.0,
 ) -> Knob:  # fmt: skip
     """`low` to `high` is the range that is offered, `least` to `most` what is possible. `fitted` times `times` is the value."""
-    say, *ends = KINDS[kind]
+    say, exact, *ends = KINDS[kind]
     band = _band(fitted) if fitted else None
     return {
-        "name": name, "kind": kind, "say": say, "of": of, "ends": ends, "unit": unit, "value": value,
+        "name": name, "kind": kind, "say": say, "exact": exact, "of": of, "ends": ends, "unit": unit, "value": value,
         "low": max(least, _digits(low)), "high": min(most, _digits(high)), "least": least, "most": most, "factors": factors,
         "band": band and [x * times for x in band],
         "provenance": fitted.provenance if fitted else None, "tells": fitted.identifiable if fitted else None,
@@ -143,9 +143,9 @@ def _gaps(case: Case) -> Iterator[Knob]:
 def _speeds(case: Case) -> Iterator[Knob]:
     low, high, *_ = LIMITS["speed"]
     for i in case.scene.driver_t:
-        yield _knob(f"/things/{i}:speed", "speed", named(case.names, i), 1.0, "×", 0.5, 2.0, low, high)
+        yield _knob(f"/things/{i}:speed", "speed", named(case.names, i), 1.0, "times", 0.5, 2.0, low, high)
     for rope in case.scene.ropes:
-        yield _knob(f"/things/{rope.id}:speed", "speed", {"en": "hand", "ko": "손"}, 1.0, "×", 0.5, 2.0, low, high)
+        yield _knob(f"/things/{rope.id}:speed", "speed", {"en": "hand", "ko": "손"}, 1.0, "times", 0.5, 2.0, low, high)
 
 
 def _bounces(case: Case) -> Iterator[Knob]:
