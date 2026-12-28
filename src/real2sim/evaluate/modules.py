@@ -100,6 +100,7 @@ def compare(job: Job) -> None:
         "about": [],  # sentences for the last page, beside those that came with the pictures
     },
     runtime=Runtime(cpu=4),
+    uses=("crash", "render"),  # what is made up says so in their words, and the strain has their colours
 )
 def views(job: Job) -> None:
     """`show.mp4`, the film for people of a crash that several cameras saw. `steel` is the drawing of the camera `right` with the outer panels
