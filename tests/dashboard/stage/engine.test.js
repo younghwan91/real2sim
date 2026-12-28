@@ -188,6 +188,23 @@ test("back at the start one can put several things in their places before the cl
   assert.ok(Math.abs(placeOf(engine, "a")[0] - 0.1) < 1e-3 && Math.abs(placeOf(engine, "b")[2] - 0.038) < 1e-4);
 });
 
+test("what moves from the first moment on waits at the start, also when one comes back to it", { skip: missing }, () => {
+  const rolls = { ...ball("ball", 0, 0, 0.02), linvel: [0.4, 0, 0], angvel: [0, 20, 0] };
+  const box = { id: "box_1", kind: "box", size_m: [0.03, 0.03, 0.03], pos: [0, 0.2, 0.016], quat: [1, 0, 0, 0], like: "ball" };
+  const engine = engineOf([rolls], { rests: false, pairs: { ball__support: [0.5, 0, 1e-3] } });
+  engine.change({ ...NOTHING, added: [box] });
+  engine.play();
+  engine.advance(1);
+  assert.ok(placeOf(engine, "ball")[0] > 0.1);
+  engine.seek(0);
+  engine.advance(1);
+  assert.equal(engine.sample, 0);
+  assert.equal(placeOf(engine, "ball")[0], 0);
+  engine.play();
+  engine.advance(1);
+  assert.ok(placeOf(engine, "ball")[0] > 0.1, "and sets out with its speed when the clock does");
+});
+
 test("undo comes back to the place, the time and the changes", { skip: missing }, () => {
   const engine = engineOf([...ROW, STICK], {}, WAY);
   engine.seek(0.4);

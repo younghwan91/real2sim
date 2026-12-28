@@ -266,8 +266,9 @@ export class Engine {
     this.wake();
   }
 
+  /** At the start only a scene that is at rest there goes on living. */
   pause() {
-    this.stopped = this.running;
+    this.stopped = this.running || !this.world.rests;
     this.paused = true;
   }
 
