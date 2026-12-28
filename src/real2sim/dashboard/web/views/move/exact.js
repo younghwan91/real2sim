@@ -34,10 +34,10 @@ async function compute(scene) {
     asking.value = { id };
     const done = await until(id);
     if (!done || open.peek() !== its) return;
-    const { head, arrays } = unpack(await (await bring(`/api/tries/${id}/motion.bin`)).arrayBuffer());
+    const { head, arrays } = unpack(await (await bring(`api/tries/${id}/motion.bin`)).arrayBuffer());
     const exact = { ids: head.things, poses: arrays.poses, step: head.step, count: arrays.poses.length / 7 / head.things.length };
     const same = await live.ask("course", taken(done.changes, start, world), head.step, exact.count);
-    show(its, same, exact, scene.film.fps);
+    show(its, same, exact, scene.film);
   } catch (error) {
     if (!(error instanceof Trouble)) console.warn(error);
     trouble.value = error instanceof Trouble ? error.say : { en: t("move.exact_failed"), ko: t("move.exact_failed") };
@@ -59,10 +59,10 @@ async function until(id) {
 }
 
 /** First the live course, then the exact one. @param {import("./open.js").Open} its @param {import("../../stage/exact.js").Course} live
- * @param {import("../../stage/exact.js").Course} exact @param {number} fps */
-function show({ live: scene, picture, grab }, live, exact, fps) {
-  const film = (/** @type {import("../../stage/exact.js").Course} */ course) => new Shown(course, fps, (now) => picture.show(now));
-  const its = { live: film(live), exact: film(exact), far: apart(live, exact)[0]?.far ?? 0 };
+ * @param {import("../../stage/exact.js").Course} exact @param {import("../../api.js").Film} film */
+function show({ live: scene, picture, grab }, live, exact, film) {
+  const shown = (/** @type {import("../../stage/exact.js").Course} */ course) => new Shown(course, film, (now) => picture.show(now));
+  const its = { live: shown(live), exact: shown(exact), far: apart(live, exact)[0]?.far ?? 0 };
   scene.pause();
   grab.rest(true);
   which.value = "live";

@@ -168,7 +168,7 @@ async def receive_film(runs: Path, name: str, request: Request) -> dict[str, str
         await asyncio.to_thread(take.film, _of(runs, name), pictures, target)
     finally:
         pictures.unlink(missing_ok=True)
-    return {"film": f"/api/tries/{name}/{target.name}"}
+    return {"film": f"api/tries/{name}/{target.name}"}
 
 
 def film(runs: Path, name: str) -> Path:

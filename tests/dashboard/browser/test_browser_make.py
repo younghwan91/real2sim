@@ -83,7 +83,7 @@ def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> 
         thread.start()
         while not server.started:
             thread.join(0.02)
-        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/?key=key"
+        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/key/"
         yield Dashboard(address, runs, going.name, refused.name, done.name)
         server.should_exit = True
         thread.join(5)

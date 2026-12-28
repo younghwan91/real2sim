@@ -17,7 +17,7 @@ let last = 0;
 
 /** @type {import("./transport.js").Player} */
 const player = {
-  at, playing, speed, seconds: SECONDS, fps: 30,
+  at, playing, speed, slower: 1, seconds: SECONDS, fps: 30,
   play: () => {
     playing.value = true;
     last = performance.now();
