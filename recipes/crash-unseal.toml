@@ -36,7 +36,7 @@ inputs = { clip = "whole", impact = "admitted" }
 [steps.score]
 use = "crash.exam.unseal"
 inputs = { clip = "whole", camera = "camera", structure = "car", impact = "admitted", course = "engine", tracks = "targets", before = "before" }
-params = { sha256 = "d089d7186386b4e101c5fef23581b0a00c770b6961e4699e04eaec0123eab9bc", course = "A", trigger_picture = "$trigger_picture", most_m = "$most_m" }
+params = { sha256 = "9955728b69b5d6a1e82fb9ea63b74d81a38a1152fc3d474687a1accc736706c2", course = "A", trigger_picture = "$trigger_picture", most_m = "$most_m" }
 
 [results]
 score = "score"
