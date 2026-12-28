@@ -46,15 +46,22 @@ class _Front:
         whole = seen.car.nodes_of(range(len(seen.car.parts)))
         ahead = whole[(x[whole] > x.max() - 1.2) & (np.abs(y[whole]) < STRIPS[-1])]
         self.rows, self.strip = ahead, np.digitize(y[ahead], STRIPS) - 1
-        self.before = self._ends(x[ahead])
+        until = np.full(len(x), -np.inf)  # s, when the last element at a node breaks away
+        np.maximum.at(until, seen.car.shells, seen.course.gone[:, None])
+        until[seen.car.solids] = np.inf
+        self.until = until[ahead]
+        self.before = self._ends(x[ahead], 0.0)
 
-    def _ends(self, x: np.ndarray) -> np.ndarray:
-        ends = np.full(len(STRIPS) - 1, -np.inf)
-        np.maximum.at(ends, self.strip, x)
+    def _ends(self, x: np.ndarray, t: float) -> np.ndarray:
+        """Of each strip the foremost place that still hangs on the car."""
+        ends, held = np.full(len(STRIPS) - 1, -np.inf), self.until > t
+        np.maximum.at(ends, self.strip[held], x[held])
         return ends
 
     def __call__(self, seen: Seen, t: float) -> float:
-        return float((self.before - self._ends(seen.nodes(t, self.rows)[:, 0])).max())
+        ends = self._ends(seen.nodes(t, self.rows)[:, 0], t)
+        there = np.isfinite(ends)
+        return float((self.before - ends)[there].max())
 
 
 class _Feet:

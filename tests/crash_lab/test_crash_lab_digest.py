@@ -56,6 +56,18 @@ def test_the_numbers_are_those_of_the_laboratory(digested):
     assert felt.max() == pytest.approx(120 + 500 * crush, rel=0.05)
 
 
+def test_a_part_that_was_torn_off_does_not_make_the_car_longer(car, crash, digested):
+    """The hood ends where the bumper does, so the bumper's loss alone changes nothing."""
+    impact, course = crash(15.0)
+    bumper = car.rows("bumperplastic")
+    gone, move = course.gone.copy(), course.move.copy()
+    gone[np.isin(car.shell_part, bumper)] = 0.02
+    late = course.t > 0.02
+    move[np.ix_(late, car.nodes_of(bumper), [0])] += 5000  # half a metre ahead
+    pushed = digest(car, replace(course, gone=gone, move=move), impact).curves["pushed"]
+    assert np.abs(pushed - digested(15.0).curves["pushed"]).max() < 0.005
+
+
 def test_shaking_too_fast_for_the_filter_is_not_taken_for_braking(car, crash, digested):
     impact, course = crash(15.0)
     shaken = dict(course.signals)
