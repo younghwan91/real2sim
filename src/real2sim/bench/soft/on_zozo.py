@@ -3,6 +3,9 @@ Runs in the image of that area only (`__main__`).
 
 The solver gives out places and no contact forces. What presses on a piece is still in them: it is what the cells push the nodes that touch
 it with, and the weight of these nodes.
+
+Between plates without friction its cube turns by 18 degrees while it is squeezed by the first fifth, and stays so, whatever the step, the
+tolerance and the damping. A friction of 0.1 holds it.
 """
 
 from __future__ import annotations
