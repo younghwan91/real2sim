@@ -75,3 +75,13 @@ def test_gravity_is_the_decks():
     pull = Card("*LOAD_BODY_Z", [f"{1000001:10d}{9806.0:10.1f}"])
     curve = Card("*DEFINE_CURVE", [f"{1000001:10d}", f"{0.0:20.4f}{1.0:20.4f}", f"{5.0:20.4f}{1.0:20.4f}"])
     assert Car([], [pull, curve]).gravity == 9806.0 and Car([], []).gravity == 0.0
+
+
+def test_welds_are_pairs_of_nodes_with_or_without_a_number_of_their_own():
+    pair, number_line = "   2253328   2253050", "   2100108"
+    assert (
+        Car([Card("*CONSTRAINED_SPOTWELD_ID", [number_line, pair, number_line, pair])], []).welds
+        == [[2253328, 2253050]] * 2
+    )
+    assert Car([Card("*CONSTRAINED_SPOTWELD", [pair, pair])], []).welds == [[2253328, 2253050]] * 2
+    assert Car([], []).welds == []

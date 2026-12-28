@@ -37,7 +37,7 @@ AROUND = (
 )  # fmt: skip
 # Of the model, what the main file holds
 NATIVELY = (
-    "*CONSTRAINED_NODAL_RIGID_BODY", "*CONSTRAINED_EXTRA_NODES_SET", "*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_SPOTWELD_ID",
+    "*CONSTRAINED_NODAL_RIGID_BODY", "*CONSTRAINED_EXTRA_NODES_SET", "*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_SPOTWELD",
     "*ELEMENT_SEATBELT_ACCELEROMETER", "*DATABASE", "*SET_NODE_GENERAL",
 )  # fmt: skip
 
@@ -209,6 +209,13 @@ class Car:
         lines = [line for card in self.of("*ELEMENT_MASS_PART") for line in card.lines if line.strip()]
         return {int(line[:8]): lsdyna.number(line[8:], 0, 16) for line in lines}
 
+    @cached_property
+    def welds(self) -> list[list[int]]:
+        """Pairs of nodes; in one form of the card a line with the number of the weld stands before each."""
+        lines = [line for card in self.of("*CONSTRAINED_SPOTWELD") for line in card.lines]
+        lines += [line for card in self.of("*CONSTRAINED_SPOTWELD_ID") for line in card.lines[1::2]]
+        return [lsdyna.ints(line[:20]) for line in lines]
+
     @property
     def gravity(self) -> float:
         """mm/s^2, downwards: what the makers let pull at all times."""
@@ -309,9 +316,7 @@ def _start(car: Car, going: Going) -> str:
 
 def _welds(car: Car) -> str:
     """`*CONSTRAINED_SPOTWELD` holds two nodes together like a rigid bar without a mass. The engine's reader makes a spring of 1 g of each."""
-    lines = [line for card in car.of("*CONSTRAINED_SPOTWELD_ID") for line in card.lines[1::2]]
-    pairs = [lsdyna.ints(line[:20]) for line in lines]
-    return native.welds(WELDS, "spot welds", pairs, 1e5, 1e6, 1e-10) if pairs else ""
+    return native.welds(WELDS, "spot welds", car.welds, 1e5, 1e6, 1e-10) if car.welds else ""
 
 
 def floor(car: Car, going: Going) -> str:
