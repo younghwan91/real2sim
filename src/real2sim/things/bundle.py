@@ -1,7 +1,8 @@
 """One least-squares fit of the camera, the sizes of all things and their places in some frames, to the edges that the frames show.
 
 What one frame says about the place of one thing is eliminated at once, so that the equations stay as small as the camera and the sizes however many
-frames there are. What lies on the table, or on another thing, touches it with its lowest places. Only a known length tells how large all of it is.
+frames there are. What lies on the table, or on another thing, touches it with its lowest places. A known length tells how large all of it is, and
+so does a fall.
 
 All edges of a thing may be seen a little too far out, or too far in, however many of them there are: light, blur and the file do that. So each
 thing has a halo, one more unknown.
@@ -17,6 +18,7 @@ import numpy as np
 from ..contract import geom
 from ..register.fit import LINE_SIGMA, moved, pose_rows, slopes
 from ..track.outline import MASK_SIGMA, By, Film, Sight, look
+from ..track.rim import Look
 from .first import Pose, Thing, Told, view
 from .kinds import Body
 
@@ -28,23 +30,30 @@ HALO = 0.2  # px, sigma of what the outline of a thing is seen too large by on a
 FAR_OFF = 2.0  # px, what a place of an outline counts at most, and when nothing is found there
 TOGETHER = 5  # samples of an outline
 LOOSE = 1 / np.repeat([1.0, 3.0], 3) ** 2  # 1/m^2, 1/rad^2: a direction that no edge shows stays as it is
-HASTY = (
-    1 / np.repeat([0.5, 6.0], 3) ** 2
-)  # the same of m/s and rad/s, for a speed that the frames before and after tell
+HASTY = 1 / np.repeat([0.5, 6.0], 3) ** 2  # the same of m/s and rad/s, for a speed that the frames around it tell
 
 
 @dataclass
 class Sighting:
-    """A thing in a frame."""
+    """A thing in a frame, or in a stretch of frames through which it falls: gravity pulls everything down by as many metres, so a fall tells how
+    large all of it is and which way the camera looks."""
 
     thing: str
     frame: int
     pose: Pose
     floor: float | None = None  # m, the height of the level place on which it lies; None: nobody says that it lies
     speed: np.ndarray | None = None  # (6,) m/s and rad/s, about; None: it lies still
+    falls: tuple[int, ...] = ()  # the frames after this one in which nothing holds it
     info: np.ndarray | None = None  # (6, 6) what the frame says when camera and sizes are right
     touch: np.ndarray = field(default_factory=lambda: np.zeros((6, 6)))  # and what lying at the height `floor` says
-    seen: Sight | None = field(default=None, repr=False)
+    seen: list[Sight] = field(default_factory=list, repr=False)  # in each of its frames
+
+    def after(self, tau: float) -> tuple[Pose, np.ndarray]:
+        """Pose and speed so many s after its frame."""
+        if not tau:
+            return self.pose, np.zeros(6) if self.speed is None else self.speed
+        sinks = np.array([0, 0, -geom.GRAVITY * tau, 0, 0, 0])
+        return moved(*self.pose, tau * (self.speed + sinks / 2)), self.speed + sinks
 
 
 @dataclass
@@ -63,6 +72,12 @@ class Fitted:
                 return slice(at, at + len(body.size))
             at += len(body.size)
         raise KeyError(thing)
+
+    def halo(self, thing: str | None) -> int:
+        """Its number among all unknowns, after the camera and the sizes; None: how many there are."""
+        order = list(self.bodies)
+        at = 6 + sum(len(body.size) for body in self.bodies.values())
+        return at + (len(order) if thing is None else order.index(thing))
 
 
 def fit(
@@ -95,9 +110,8 @@ def fit(
 
 def _equations(film: Film, things: Sequence[Thing], told: Told, state: Fitted, reach: float, by: By):
     """(information, pull) of camera and sizes with every place eliminated, and what gives the places back."""
-    camera = film.camera = view(state.eye, film.clip.size, film.clip.t)
-    halo = {i: 6 + sum(len(body.size) for body in state.bodies.values()) + k for k, i in enumerate(state.bodies)}
-    count = max(halo.values()) + 1
+    film.camera = view(state.eye, film.clip.size, film.clip.t)
+    count = state.halo(None)
     H, g, back = np.zeros((count, count)), np.zeros(count), []
     sure = told.sigma > 0
     H[range(6), range(6)] = np.where(sure, 1 / np.where(sure, told.sigma, 1) ** 2, 1e12)
@@ -106,8 +120,8 @@ def _equations(film: Film, things: Sequence[Thing], told: Told, state: Fitted, r
         at, (weights, expected) = state.sizes(thing.id), thing.belief()
         H[at, at] += weights.T @ weights
         g[at] += weights.T @ (expected - weights @ np.log(state.bodies[thing.id].size))
-        H[halo[thing.id], halo[thing.id]] = 1 / HALO**2
-        g[halo[thing.id]] = -state.halos[thing.id] / HALO**2
+        halo = state.halo(thing.id)
+        H[halo, halo], g[halo] = 1 / HALO**2, -state.halos[thing.id] / HALO**2
     if told.ruler:
         off = lambda e: np.log(told.ruler.reads(view(e, film.clip.size)) / told.ruler.m) / told.ruler.sigma
         slope = np.array([(off(state.eye + d) - off(state.eye - d)) / (2 * d.max()) for d in np.diag(STEP)])
@@ -116,37 +130,54 @@ def _equations(film: Film, things: Sequence[Thing], told: Told, state: Fitted, r
     by_camera = _by_camera(state.eye, film.clip.size)
     looks = {i: body.look() for i, body in state.bodies.items()}
     for s in state.sightings:
-        body, (pos, quat), R = state.bodies[s.thing], s.pose, geom.quat_to_mat(s.pose[1])
-        speed = np.zeros(6) if s.speed is None else s.speed
-        s.seen = look(film, s.thing, looks[s.thing], s.frame, s.pose, speed, reach, by=by)
-        lines, weight = s.seen.lines, s.seen.weight * ((LINE_SIGMA / MASK_SIGMA) ** 2 if by == "mask" else 1)
-        world = lines.local @ R.T + pos
-        rows = np.zeros((len(lines), count))
-        rows[:, :6] = by_camera(world, lines.normal)
-        across = slopes(camera, world, lines.normal) @ R if len(lines) else np.zeros((0, 3))
-        rows[:, state.sizes(s.thing)] = np.einsum("nx,nxp->np", across, body.grows(lines.local)) * body.size
-        rows[:, halo[s.thing]] = ~lines.crease
-        own = pose_rows(camera, lines, pos, quat) if len(lines) else np.zeros((0, 6))
-        pull = np.nan_to_num(s.seen.found.offset) - state.halos[s.thing] * ~lines.crease
-        s.info = own.T @ (own * weight[:, None])
+        body, s.seen = state.bodies[s.thing], []
+        parts = [_edges_of(film, s, f, looks[s.thing], body, state, by_camera, reach, by) for f in (s.frame, *s.falls)]
+        rows, own, pull, weight = (np.concatenate(table) for table in zip(*parts))
+        s.info = own[:, :6].T @ (own[:, :6] * weight[:, None])
         if s.floor is not None:
             more, more_own, low, firm = touching(body, s.pose, s.floor, TOUCH)
             wide = np.zeros((len(low), count))
             wide[:, state.sizes(s.thing)] = more
-            rows, own = np.concatenate([rows, wide]), np.concatenate([own, more_own])
+            rows, own = np.concatenate([rows, wide]), np.concatenate([own, np.pad(more_own, ((0, 0), (0, 6)))])
             pull, weight = np.r_[pull, -low], np.r_[weight, firm]
             s.touch = more_own.T @ (more_own * firm[:, None])
-        loose = LOOSE
-        if s.speed is not None:  # a row is read the later the lower it is, and shows where the thing is by then
-            late = np.pad(film.late(lines.pixel), (0, len(own) - len(lines)))
-            own, loose = np.concatenate([own, own * late[:, None]], 1), np.r_[LOOSE, HASTY]
-        pp = own.T @ (own * weight[:, None]) + np.diag(loose)
+        open_ = 6 if s.speed is None else 12
+        own = own[:, :open_]
+        pp = own.T @ (own * weight[:, None]) + np.diag(np.r_[LOOSE, HASTY][:open_])
         cp, p = rows.T @ (own * weight[:, None]), own.T @ (weight * pull)
         solved = np.linalg.solve(pp, np.c_[cp.T, p])
         H += rows.T @ (rows * weight[:, None]) - cp @ solved[:, :-1]
         g += rows.T @ (weight * pull) - cp @ solved[:, -1]
         back.append(solved)
     return H, g, back
+
+
+def _edges_of(film: Film, s: Sighting, f: int, shape: Look, body: Body, state: Fitted, by_camera, reach: float, by: By):
+    """What the edges in one frame of a sighting say: how they move with camera, sizes and halos (N, C), and with the pose and the speed in its
+    first frame (N, 12); how far they are off, and their weights."""
+    tau = float(film.clip.t[f] - film.clip.t[s.frame])
+    (pos, quat), speed = s.after(tau)
+    change = np.array([0, 0, -geom.GRAVITY, 0, 0, 0]) if s.falls else None
+    seen = look(film, s.thing, shape, f, (pos, quat), speed, reach, by=by, change=change)
+    s.seen.append(seen)
+    lines, weight = seen.lines, seen.weight * ((LINE_SIGMA / MASK_SIGMA) ** 2 if by == "mask" else 1)
+    rows = np.zeros((len(lines), state.halo(None)))
+    if not len(lines):
+        return rows, np.zeros((0, 12)), np.zeros(0), np.zeros(0)
+    R = geom.quat_to_mat(quat)
+    world = lines.local @ R.T + pos
+    rows[:, :6] = by_camera(world, lines.normal)
+    across = slopes(film.camera, world, lines.normal) @ R
+    rows[:, state.sizes(s.thing)] = np.einsum("nx,nxp->np", across, body.grows(lines.local)) * body.size
+    rows[:, state.halo(s.thing)] = ~lines.crease
+    place, turn = np.split(pose_rows(film.camera, lines, pos, quat), 2, axis=1)
+    turned = lambda share: geom.quat_to_mat(geom.rotvec_to_quat(share * tau * speed[3:]))
+    late = (tau + film.late(lines.pixel))[
+        :, None
+    ]  # a row is read the later the lower it is, and shows where the thing is by then
+    own = np.concatenate([place, turn @ turned(1), place * late, turn @ turned(0.5) * late], 1)
+    pull = np.nan_to_num(seen.found.offset) - state.halos[s.thing] * ~lines.crease
+    return rows, own, pull, weight
 
 
 def _by_camera(eye: np.ndarray, size: tuple[int, int]):
@@ -190,7 +221,7 @@ def _move(state: Fitted, step: np.ndarray, back: list[np.ndarray]) -> None:
 
 def misfit(sightings: Sequence[Sighting]) -> float:
     """Mean over all sightings."""
-    return float(np.mean([apart(s.seen) for s in sightings]))
+    return float(np.mean([np.mean([apart(seen) for seen in s.seen]) for s in sightings]))
 
 
 def apart(seen: Sight) -> float:

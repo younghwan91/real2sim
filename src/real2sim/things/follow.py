@@ -50,6 +50,8 @@ QUICK = np.repeat([0.05, 1.0], 3)  # m/s, rad/s: how well a speed is known that 
 TURNED = np.radians(10)  # two poses that are turned by less lead to the same answer
 SLIDES = 1e-3  # m, how well a moving thing touches the table
 SUNK = 0.003  # m, how far above or below the table a thing seems to lie when its size or the camera are a little wrong
+FEWEST = 4  # frames of a free way that tell a speed
+BENT = 0.004  # m, by which the height of a falling thing may differ from its parabola
 LONG = 7  # frames for which a thing has to be at the height of the table
 LEVELLY = 0.08  # m/s by which it may rise meanwhile
 
@@ -251,7 +253,8 @@ class Follower:
         """Every frame once more, with what the frames around it say. `sure`: what is known of the thing in other frames. `floors`: m, the height
         of the level place that it touches in a frame."""
         beliefs = dict(sure) | {f: place.belief for f, place in places.items()}
-        falling = self.falls(places) | {f for f, one in sure.items() if one.motion.speed.any()}
+        falling = self.falls({f: place.pose for f, place in places.items()})
+        falling |= {f for f, one in sure.items() if one.motion.speed.any()}
         found, floors = {}, floors or {}
         poor = max(POOR, WORSE[0] * float(np.median([place.misfit for place in places.values()] or [0.0])) + WORSE[1])
         for f in sorted(places):
@@ -270,21 +273,37 @@ class Follower:
             beliefs[f] = best.belief
         return found
 
-    def falls(self, places: Mapping[int, Place]) -> set[int]:
+    def falls(self, poses: Mapping[int, Pose]) -> set[int]:
         """The frames in which nothing holds it: its height over five frames bends down as gravity wants it, or at least half as much."""
         found: set[int] = set()
-        for f in places:
+        for f in poses:
             for some in (range(f - 2, f + 3), range(f, f + 5), range(f - 4, f + 1)):
-                if all(k in places for k in some):
-                    bends = 2 * np.polyfit(np.array(some) * self.film.dt, self.heights(places, some), 2)[0]
+                if all(k in poses for k in some):
+                    bends = 2 * np.polyfit(np.array(some) * self.film.dt, self.heights(poses, some), 2)[0]
                     found |= {f} if bends < -geom.GRAVITY / 2 else set()
                     break
         return found
 
-    def heights(self, places: Mapping[int, Place], some: Sequence[int]) -> np.ndarray:
+    def flights(self, poses: Mapping[int, Pose], unsure: float = 0.0) -> list[list[int]]:
+        """Stretches of frames in which it falls. Those next to a blow do not lie on the parabola of the others. `unsure`: by which share the camera
+        may put things too near or too far, so that they seem to fall faster or slower than they do."""
+        falling, out = sorted(self.falls(poses)), []
+        for _, some in itertools.groupby(enumerate(falling), key=lambda one: one[1] - one[0]):
+            frames = [f for _, f in some]
+            while len(frames) >= FEWEST:
+                t = np.array(frames) * self.film.dt
+                high = self.heights(poses, frames) + geom.GRAVITY * t**2 / 2
+                off = np.abs(high - np.polyval(np.polyfit(t, high, 1), t))
+                if off.max() < BENT + unsure * geom.GRAVITY * np.ptp(t) ** 2 / 12:
+                    out.append(frames)
+                    break
+                frames = frames[1:] if off[0] > off[-1] else frames[:-1]
+        return out
+
+    def heights(self, poses: Mapping[int, Pose], some: Sequence[int]) -> np.ndarray:
         """m, how high the middle of its outline is in these frames, if it is as far away in all of them: a turn that was mistaken for another
         one makes a thing seem nearer or further than it is."""
-        eye, far = self.film.camera.T()[:3, 3], np.median([places[f].pose[0][1] for f in some])
+        eye, far = self.film.camera.T()[:3, 3], np.median([poses[f][0][1] for f in some])
         ways = np.array([self._way_to(f) for f in some])
         return eye[2] + ways[:, 2] / ways[:, 1] * (far - eye[1])
 

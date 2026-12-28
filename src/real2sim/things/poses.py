@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from ..contract import POSE_STATES, Assets, Camera, Clip, Masks, Poses, geom
+from ..contract import POSE_STATES, Assets, Camera, Clip, Masks, Poses
 from ..track.chain import certain
 from ..track.outline import SIZE, Film, Pose, known
 from ..track.rim import look_of
@@ -25,11 +25,10 @@ from .bundle import HALO
 from .conditions import refused
 from .follow import LEAST, SWEEPS, Follower, Place, Track, alike, lying
 from .kinds import body_of
-from .ways import FEWEST, Family
+from .ways import Family
 
 TRACKED, HIDDEN, OUT, LOST = range(len(POSE_STATES))
 SEEN = 0.3  # share of the outline that has to be found for a frame to count as measured
-BENT = 0.004  # m, by which the height of a falling thing may differ from its parabola
 
 
 def tracked(
@@ -143,7 +142,7 @@ def _through_the_air(follower: Follower, found: Mapping[int, Place]) -> dict[int
     each frame does."""
     out: dict[int, Place] = {}
     clock = follower.film.clip.t
-    for frames in _flights(follower, found):
+    for frames in follower.flights({f: place.pose for f, place in found.items()}):
         track = _track(follower, found, frames)
         ways = Family.of("flies", track.at(0), track, 1.0)
         x, covariance, misfit = ways.seen(follower, frames, track.t, ways.through(track))
@@ -174,19 +173,3 @@ def _track(follower: Follower, found: Mapping[int, Place], frames: list[int]) ->
     pos, quat = (np.array([found[f].pose[k] for f in frames]).reshape(-1, 3 + k) for k in (0, 1))
     info = np.array([found[f].known for f in frames]).reshape(-1, 6, 6)
     return Track(np.array(frames, int), follower.film.clip.t[frames], pos, quat, info)
-
-
-def _flights(follower: Follower, found: Mapping[int, Place]) -> list[list[int]]:
-    """Stretches of frames in which it falls. Those next to a blow do not lie on the parabola of the others."""
-    falling, out = sorted(follower.falls(found)), []
-    for _, some in itertools.groupby(enumerate(falling), key=lambda one: one[1] - one[0]):
-        frames = [f for _, f in some]
-        while len(frames) >= FEWEST:
-            t = np.array(frames) * follower.film.dt
-            high = follower.heights(found, frames) + geom.GRAVITY * t**2 / 2
-            off = np.abs(high - np.polyval(np.polyfit(t, high, 1), t))
-            if off.max() < BENT:
-                out.append(frames)
-                break
-            frames = frames[1:] if off[0] > off[-1] else frames[:-1]
-    return out

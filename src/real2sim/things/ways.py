@@ -20,7 +20,6 @@ from .bundle import apart
 from .first import WITNESSES, reach
 from .follow import SINKS, Follower, Place, Track
 
-FEWEST = 4  # frames of a free way that tell a speed
 # m/s^2 and sigma, before anybody has looked
 SLOWS = {"slides": (3.0, 2.0), "rolls": (0.2, 0.2), "flies": (0.0, 1.0), "pushes": (0.0, 1.0)}
 # Which numbers are open: place, speed, what slows it, spin, turn

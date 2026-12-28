@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Assets, Camera, Poses, Refused, call, geom, mesh
-from real2sim.things.modules import shapes
+from real2sim.things.modules import shapes, track
 
 BOX = {"id": "box", "kind": "box", "size_m": [0.050, 0.042, 0.029], "size_sigma": 0.02}  # true: 50.1, 41.8 and 28.9 mm
 BALL = {"id": "ball", "kind": "sphere"}
@@ -59,6 +59,20 @@ def test_a_can_stands_on_a_bracket_that_somebody_gives(truth_stack_push, tmp_pat
     assert poses.pos["can"][4, 2] - length / 2 == pytest.approx(plate, abs=5e-4)
     assert max(_beside(truth_stack_push, i, 4, camera, assets, poses) for i in ("bracket", "can")) < 1
     assert np.isfinite(poses.pos["pusher"][:, 0]).sum() == 1, "a driver moves in the still frames"
+
+
+def test_a_fall_tells_how_large_everything_is(truth_slide_bounce, tmp_path):
+    """The box is said to be 10 % larger than it is, and hardly believed. Gravity pulls the ball down by as many metres as ever."""
+    told = [BOX | {"size_m": [0.0551, 0.0460, 0.0318], "size_sigma": 0.15}, BALL]
+    camera, assets, poses, first = _found(truth_slide_bounce, tmp_path / "first", told, rest=[37, 42])
+    given = {"camera": camera, "assets": assets, "poses": poses}
+    given = {name: artifact.save(tmp_path / name) for name, artifact in given.items()}
+    inputs = {name: truth_slide_bounce.dir(name) for name in ("clip", "masks")}
+    way = call(track, inputs | given, tmp_path / "way").outputs["poses"]
+    second = call(shapes, inputs | {"seen": way}, tmp_path / "second", {"objects": told, "rest": [37, 42]})
+    size = lambda job: job.notes["box_size_m"][0][0]
+    assert size(first) > 1.09 * 0.0501 and size(second) == pytest.approx(0.0501, rel=0.05)
+    assert second.notes["scale_sigma"] < 0.6 * first.notes["scale_sigma"]
 
 
 @pytest.mark.parametrize(

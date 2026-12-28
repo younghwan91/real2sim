@@ -23,16 +23,19 @@ from .first import LOG_FOCAL, LOG_HEIGHT, PITCH, ROLL, Ruler, Scene, Thing, Told
 from .follow import ANYWHERE, LEAST, WORSE, Follower, Track, lying
 from .kinds import KINDS, WALL, Body, Given, usual_rounding
 from .poses import TRACKED, write
+from .ways import Family
 
 SIZE_SIGMA = 0.04  # relative, of a size that somebody knows, unless the recipe says how well
 USUAL = np.log(0.95), 0.35  # logarithm of a focal length in picture widths, and how far real lenses lie from it
 LEVEL = np.radians(2.0)  # sigma of the roll: people hold a camera level
+LOWEST = np.radians(3.0)  # a camera that looks down by less sees no place on the table
 AXIS = 0.01  # of the picture's width: how far the lens looks past the middle of the picture
 OFF = 1.0  # px^2, mean over an outline: a thing whose edges lie further off is not what the recipe says it is
 NEAR = 0.01  # m, so near to the table a thing at rest lies on it
 GUESSED = 0.15  # sigma of the logarithm of a size above which it is a guess more than a measurement
 CLEAR = 0.3  # px^2: in a frame in which a thing moves its edges have to be as near as this, or the frame is left out
 TELLING = 6  # frames in which a thing moves that have a say in the camera and the sizes
+UNSURE = 0.25  # by which share the first camera may put things too near or too far
 APART = 0.05, 0.35  # widths of the picture, rad: two frames tell something new when a thing lies so far apart in them
 ASKEW = 0.02  # m: so much too high or too low a thing on the table may seem to lie while the lens is hardly known
 
@@ -109,8 +112,8 @@ class Solver:
             say = f"no thing that lies on the table in frame {frame} has a size_m, and no length on the table is known"
             raise refused("no_scale", say)
         outlines, size = self._outlines(shown, frame), self.film.clip.size
-        likely = scenes(lies, outlines, self.told, size)
-        fitted, scene = min((self._settled(lies, one, frame) for one in likely), key=lambda one: one[0].misfit)
+        likely = [self._settled(lies, one, frame) for one in scenes(lies, outlines, self.told, size)]
+        fitted, scene = min(likely, key=lambda one: (one[0].eye[PITCH] < LOWEST, one[0].misfit))
         for thing in lies:
             scene = _rim_wide(thing, self._lies_better(thing, outlines, fitted, scene, frame))
         scene = self._settled(lies, scene, frame)[1]
@@ -171,7 +174,14 @@ class Solver:
         through the picture on a level table tells the lens, and what turns shows its other sides. A frame in which a thing is too smeared to
         agree with the others has no say."""
         self.film.camera = view(fitted.eye, self.film.clip.size, self.film.clip.t)
-        still, more = fitted.sightings, [s for t in self.things for s in self._telling(t, fitted, seen)]
+        still, tracks = fitted.sightings, {thing.id: Track.of(seen, thing.id) for thing in self.things}
+        more = [
+            fall for thing in self.things for fall in self._falls(fitted.bodies[thing.id], thing.id, tracks[thing.id])
+        ]
+        falling = {(fall.thing, f) for fall in more for f in (fall.frame, *fall.falls)}
+        more += [
+            s for t in self.things for s in self._telling(t, fitted, tracks[t.id]) if (t.id, s.frame) not in falling
+        ]
         while True:
             made = fit(
                 self.film, self.things, self.told, fitted.eye, fitted.bodies, [*still, *more], (6.0, 4.0, 2.5, 2.5)
@@ -181,9 +191,23 @@ class Solver:
                 return made
             more.pop(int(np.argmax(off)))  # the worst alone: it pulls the others away as well
 
-    def _telling(self, thing: Thing, fitted: Fitted, seen: Poses) -> list[Sighting]:
+    def _falls(self, body: Body, thing: str, track: Track) -> list[Sighting]:
+        """Every stretch of frames through which it falls, from the way that comes nearest to its poses."""
+        if thing in self.free:
+            return []
+        found, places = [], {int(f): track.at(k) for k, f in enumerate(track.rows)}
+        for frames in Follower(self.film, thing, body, None).flights(places, UNSURE):
+            some = track[slice(*np.searchsorted(track.rows, [frames[0], frames[-1] + 1]))]
+            ways = Family.of("flies", some.at(0), some, 1.0)
+            way = ways.way(ways.through(some))
+            found.append(
+                Sighting(thing, frames[0], (way.pos, way.quat), None, np.r_[way.vel, way.spin], tuple(frames[1:]))
+            )
+        return found
+
+    def _telling(self, thing: Thing, fitted: Fitted, track: Track) -> list[Sighting]:
         """The frames in which it is seen at places and in turns that lie furthest apart, up to `TELLING`."""
-        track, body = Track.of(seen, thing.id), fitted.bodies[thing.id]
+        body = fitted.bodies[thing.id]
         touches = thing.on is None and thing.id not in self.free
         lies = lying(Follower(self.film, thing.id, body, None), track, ASKEW) if touches else set()
         place = self.film.camera.project(track.pos)[0] / self.film.clip.size[0] / APART[0]
@@ -244,6 +268,8 @@ def solve(film: Film, things: Sequence[Thing], told: Told, moments: Sequence[int
         raise refused("never_at_rest", f"{', '.join(lost)} cannot be seen in any frame in which everything lies still")
     if seen is not None:
         fitted = solver.moving(fitted, seen)
+    if fitted.eye[PITCH] < LOWEST:
+        raise refused("no_start", "the camera seems to look at the edge of the table, or up")
     off = {f"{s.thing}, frame {s.frame}": round(misfit([s]), 2) for s in fitted.sightings if misfit([s]) > OFF}
     if off:
         raise refused("outline_off", f"px^2 between the edges of a thing and of the shape it is said to have: {off}")
@@ -279,11 +305,11 @@ def written(
 
 
 def _sigmas(things: Sequence[Thing], fitted: Fitted) -> tuple[float, dict[str, np.ndarray]]:
-    """Of the logarithms of the scale of everything, and of the sizes of each thing beside the others: at best 0.2 %."""
-    lengths = [thing.unsure for thing in things if thing.known]
-    scale = float(np.sum([1 / x**2 for x in lengths]) ** -0.5) if lengths else SIZE_SIGMA
-    spread = np.diag(fitted.covariance)
-    return scale, {t.id: np.sqrt(np.maximum(spread[fitted.sizes(t.id)] - scale**2, 0.002**2)) for t in things}
+    """Of the logarithms of the scale of everything, which is known as well as the best known size, and of the sizes of each thing beside the
+    others: at best 0.2 %."""
+    spread = {t.id: np.diag(fitted.covariance)[fitted.sizes(t.id)] for t in things}
+    scale = min(float(one.min()) for one in spread.values())
+    return float(np.sqrt(scale)), {i: np.sqrt(np.maximum(one - scale, 0.002**2)) for i, one in spread.items()}
 
 
 def _notes(fitted: Fitted, camera: Camera, unsure: Mapping[str, np.ndarray]) -> dict[str, Any]:
