@@ -24,6 +24,7 @@ export default {
     step_back: "한 화면 뒤로",
     step_on: "한 화면 앞으로",
     speed: "빠르기",
+    slower: "{n}배 느리게",
     time: "시간",
     typed: "{what}, 숫자로",
     between: "{low}에서 {high} 사이",
@@ -43,7 +44,7 @@ export default {
     price: "{usd}, {time}",
     free: "무료, {time}",
     question: "약 {usd:이} 듭니다. 시작할까요?",
-    most: "{usd:을} 넘기 전에 멈춥니다.",
+    most: "{usd:을} 넘기 전에 멈춥니다. Modal이 스스로 끊은 단계를 다시 할 때만 더 들 수 있습니다.",
     yes: "{usd} 쓰고 시작",
   },
   stage: {

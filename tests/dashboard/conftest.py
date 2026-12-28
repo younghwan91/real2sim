@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import made_up_draft
@@ -10,10 +11,17 @@ import made_up_run
 import pytest
 from starlette.testclient import TestClient
 
+from real2sim.contract import CameraProfile
 from real2sim.core.store import digest
 from real2sim.dashboard import app
 from real2sim.dashboard.drafts import look, looking
 from real2sim.synth.truth import Truth
+
+
+@pytest.fixture(scope="session")
+def truth_slow(synth: Callable[..., Truth]) -> Truth:
+    """The domino again, until just after the stick has touched it, recorded with 1000 pictures a second."""
+    return synth("domino", fps=1000.0, frames=400, size=(256, 144), views=(), camera=CameraProfile())
 
 
 @pytest.fixture
@@ -27,9 +35,7 @@ def runs(tmp_path: Path, truth_domino: Truth, monkeypatch: pytest.MonkeyPatch) -
 
 @pytest.fixture
 def page(runs: Path) -> TestClient:
-    client = TestClient(app.build("key"), base_url="http://127.0.0.1:8800", raise_server_exceptions=False)
-    client.headers["cookie"] = "real2sim-8800=key"  # whatever other name a test gives to this computer
-    return client
+    return TestClient(app.build("key"), base_url="http://127.0.0.1:8800/key", raise_server_exceptions=False)
 
 
 _LOOKS: dict[tuple, Path] = {}

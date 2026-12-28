@@ -9,6 +9,17 @@ import ko from "./words/ko.js";
 
 // --- where one is: the address says it, so reload, Back and a copied link lead to the same place ---
 
+/** All of the page lies below it. It holds the key of this start of the server: after another start a page that is still open goes along, as soon as
+ * somebody has opened the new address beside it. */
+const BASE = new URL(document.baseURI).pathname;
+localStorage.setItem("base", BASE);
+addEventListener("storage", ({ key, newValue }) => {
+  if (key === "base" && newValue && newValue !== BASE) location.replace(newValue + location.href.slice(document.baseURI.length));
+});
+/** The whole address of a place that begins with a slash. @param {string} to */
+export const at = (to) => BASE + to.slice(1);
+const within = () => location.pathname.slice(BASE.length - 1);
+
 /** @typedef {{view: "home"} | {view: "scene", id: string, tab: Tab} | {view: "make", id: string | null} | {view: "job", id: string} | {view: "nowhere"}} Place */
 /** @typedef {"compare" | "move" | "lab"} Tab */
 const TABS = /** @type {Tab[]} */ (["compare", "move", "lab"]);
@@ -23,7 +34,7 @@ export function read(path) {
   return { view: "nowhere" };
 }
 
-export const place = signal(read(location.pathname));
+export const place = signal(read(within()));
 /** What a view keeps in the address, such as `?t=1.25`. */
 export const query = signal(new URLSearchParams(location.search));
 
@@ -35,7 +46,7 @@ export function go(to, { replace = false } = {}) {
   const over = layers.splice(0);
   over.forEach((layer) => layer.close());
   leftAt.set(location.pathname, scrollY);
-  history[replace || over.length ? "replaceState" : "pushState"](null, "", to);
+  history[replace || over.length ? "replaceState" : "pushState"](null, "", at(to));
   arrive(0);
 }
 
@@ -56,7 +67,7 @@ export function keep(values) {
 
 /** @param {number} to where on the page */
 function arrive(to) {
-  const [before, now] = [place.peek(), read(location.pathname)];
+  const [before, now] = [place.peek(), read(within())];
   address = location.href;
   if (JSON.stringify(now) !== JSON.stringify(before)) place.value = now;
   if (location.search !== `?${query.peek()}`) query.value = new URLSearchParams(location.search);

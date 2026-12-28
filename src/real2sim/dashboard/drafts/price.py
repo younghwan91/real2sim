@@ -1,7 +1,7 @@
 """What a run costs and how long it takes, before anything is paid for: the seconds of `measured.toml` at the prices of `core.remote`.
 
 `limits` make the highest price true: with them as the time limits of its containers a recipe costs no more, also when one of them hangs. What is
-not counted stands at `remote.at_most`: the first build of an image above all, and the page says so.
+not counted stands at `remote.at_most`: the first build of an image and what Modal interrupts and repeats, and the page says both.
 """
 
 from __future__ import annotations

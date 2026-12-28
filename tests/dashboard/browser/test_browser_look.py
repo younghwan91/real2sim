@@ -23,6 +23,7 @@ BAD = {
     "<p style='font-size: 11px'>small</p>": "text of 11 px",
     "<p>장면</p>": "Korean on the English page",
     "<h1>Another</h1>": "2 headings of the first order",
+    "<div style='display: flex; width: 90px'><p style='flex: none'>Too long for it</p><p style='margin: 1em 0 1em -2em'>more</p></div>": "stand on each other",
 }
 
 

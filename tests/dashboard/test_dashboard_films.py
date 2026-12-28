@@ -108,7 +108,7 @@ def test_a_drawing_of_every_second_picture_keeps_the_time(tmp_path: Path, pair: 
     clip = pair[0]
     every_second = coded.drawing(tmp_path / "half", range(0, 40, 2))
     film = films.file(clip, every_second, "both.mp4")
-    assert films.rate(every_second) == 15 and media.probe(film)["fps"] == 15
+    assert films.rate(every_second.t) == 15 and media.probe(film)["fps"] == 15
     assert [coded.read(halves(both)[0])[0] for both in media.read_video(film)] == list(range(0, 40, 2))
 
 

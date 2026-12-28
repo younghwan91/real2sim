@@ -23,6 +23,7 @@ CHECKED_BY = {  # which check a refusal of the film belongs to
     "repeated_frames": "take",
     "slow_motion": "take",
 }
+ASKS_FOR_A_PART = {"too_long"}  # refusals after which somebody can go on with a part of the same film
 KNOWN_AT = {"reading": 1, "looking": 4, "over": 5}  # so many checks are done when the first look is there
 EXAMPLE = {"en": "Example", "ko": "예제"}
 LEAST_CHOICE_S = 3.0  # of a shorter film there is no part to choose
@@ -92,7 +93,7 @@ def named(about: Found) -> says.Say:
 
 def _at(folder: Path, name: str) -> str:
     """The address of a file. Another part of the film gives other pictures under the same names, and a browser asks for none of them twice."""
-    return f"/api/drafts/{folder.name}/{name}?{(folder / name).stat().st_mtime_ns // 10**6}"
+    return f"api/drafts/{folder.name}/{name}?{(folder / name).stat().st_mtime_ns // 10**6}"
 
 
 def _film(folder: Path, found: Found) -> Found:
@@ -104,7 +105,7 @@ def _film(folder: Path, found: Found) -> Found:
         "size": found.get("size"),
         "count": found.get("count"),
         "part": found.get("part"),
-        "strip": f"/api/drafts/{folder.name}/strip.jpg" if chosen else None,
+        "strip": f"api/drafts/{folder.name}/strip.jpg" if chosen else None,
         "first": first and _at(folder, first),
         "film": _at(folder, "film.mp4") if found.get("preview") else None,
     }
