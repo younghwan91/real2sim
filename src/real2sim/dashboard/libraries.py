@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..contract import media
+from . import kept
 
 TABLE = Path(__file__).with_name("libraries.toml")
 PATIENCE_S = 30
@@ -41,7 +41,7 @@ def files() -> tuple[File, ...]:
 
 
 def folder() -> Path:
-    return media.cache_dir() / "dashboard" / "lib"
+    return kept("lib")
 
 
 def missing() -> list[File]:

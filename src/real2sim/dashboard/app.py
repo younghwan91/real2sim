@@ -12,7 +12,7 @@ from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp
@@ -20,6 +20,7 @@ from starlette.types import ASGIApp
 from .. import __version__
 from ..core import runs
 from . import Trouble, drafts, export, guard, jobs, libraries, media, scenes, tries
+from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
@@ -32,9 +33,10 @@ def build() -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        fetching = asyncio.create_task(_fetch_libraries(app))
+        beside = [asyncio.create_task(work) for work in (_fetch_libraries(app), _hold_to_the_cap())]
         yield
-        fetching.cancel()
+        for task in beside:
+            task.cancel()
 
     routes = [
         *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
@@ -84,6 +86,12 @@ async def _fetch_libraries(app: Starlette) -> None:
             await asyncio.sleep(AGAIN_S)
 
 
+async def _hold_to_the_cap() -> None:
+    while True:
+        await asyncio.to_thread(jobs.hold_to_the_cap, runs())
+        await asyncio.sleep(jobs.LOOK_S)
+
+
 # --- /api -------------------------------------------------------------------------------------------
 
 
@@ -93,7 +101,7 @@ def here(request: Request) -> Response:
         {
             "version": __version__,
             "libraries": "ready" if ready else "failed" if request.app.state.lost else "fetching",
-            "account": (Path.home() / ".modal.toml").exists(),
+            "account": jobs.account(),
             "language": "ko" if request.headers.get("accept-language", "").lower().startswith("ko") else "en",
         }
     )
@@ -139,15 +147,30 @@ def read_draft(request: Request) -> Response:
 
 
 async def start_job(request: Request) -> Response:
-    return answer(jobs.start(await _body(request)), 201)
-
-
-def read_job(request: Request) -> Response:
-    return answer(jobs.read(request.path_params["id"]))
+    body = await _body(request)
+    return answer(await asyncio.to_thread(jobs.start, runs(), body), 201)
 
 
 def stop_job(request: Request) -> Response:
-    return answer(jobs.stop(request.path_params["id"]))
+    return answer(jobs.stop(runs(), request.path_params["id"], "person"))
+
+
+def job_events(request: Request) -> Response:
+    job = request.path_params["id"]
+    jobs.read(runs(), job)
+
+    async def lines() -> AsyncIterator[str]:
+        async for state in jobs.told(runs(), job):
+            yield f"data: {guard.text(state)}\n\n"
+        yield "event: end\ndata: {}\n\n"
+
+    return StreamingResponse(lines(), media_type="text/event-stream", headers={"cache-control": "no-store"})
+
+
+def job_picture(request: Request) -> Response:
+    job = request.path_params["id"]
+    jobs.read(runs(), job)
+    return guard.file(progress.picture(runs() / job, request.path_params["step"]))
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -176,7 +199,8 @@ API = [
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
     Route("/drafts/{id}", read_draft),
     Route("/jobs", start_job, methods=["POST"]),
-    Route("/jobs/{id}/events", read_job),
+    Route("/jobs/{id}/events", job_events),
+    Route("/jobs/{id}/{step}.jpg", job_picture),
     Route("/jobs/{id}/stop", stop_job, methods=["POST"]),
     Route("/{rest:path}", unknown),
 ]
