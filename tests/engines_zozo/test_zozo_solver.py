@@ -13,7 +13,7 @@ import pytest
 import zozo_small as small
 
 from real2sim.contract import Assets, Rollout, call
-from real2sim.engines.zozo import Numbers, press, surface
+from real2sim.engines.zozo import Numbers, bodies, press, surface
 from real2sim.engines.zozo.modules import folds
 
 pytestmark = pytest.mark.skipif(
@@ -99,3 +99,19 @@ def test_a_weight_presses_a_small_pillow(scene: tuple[Assets, Rollout], tmp_path
     assert after[:, 2].min() > -0.003, "and not under the table"
     faces = np.load(assets.meshes / "cushion_panels.npz")["drawn_faces"]
     assert len(surface.crossings(after[: faces.max() + 1].astype(float), faces)) == 0
+
+
+def test_it_goes_on_from_a_sample_of_its_own(scene: tuple[Assets, Rollout]) -> None:
+    """As after a stop: a new scene, half the step, and the speed that things had is lost. It ends where the run in one piece does."""
+    assets, run = scene
+    made = bodies.cut(assets, run, "cushion", "stone", small.TOUCH, Numbers())
+    pos, quat = run.at("stone", np.arange(round(0.3 * small.HZ), round(small.END * small.HZ) + 1) / small.HZ)
+    pos = pos - made.origin
+    whole, _ = press._go_on(made, (made.cloth.start, made.filling.start), 0, pos, quat, small.HZ, Numbers())
+    assert len(whole) == len(pos) - 1
+    cut = len(whole) - 8  # in the middle of the press
+    rest, why = press._go_on(made, whole[cut - 1], 1, pos[cut:], quat[cut:], small.HZ, Numbers())
+    assert len(rest) == 8, why
+    apart = np.linalg.norm(rest[-1][0] - whole[-1][0], axis=1)
+    print("mm apart at the end: median", 1e3 * np.median(apart), "at most", 1e3 * apart.max())
+    assert np.median(apart) < 2e-4 and apart.max() < 3e-3
