@@ -253,13 +253,16 @@ def _start(car: Car, speed: float) -> str:
 def _welds(car: Car) -> str:
     """`*CONSTRAINED_SPOTWELD` holds two nodes together like a rigid bar without a mass. The engine's reader makes a spring of 1 g of each."""
     lines = [line for card in car.of("*CONSTRAINED_SPOTWELD_ID") for line in card.lines[1::2]]
-    return native.welds(WELDS, "spot welds", [lsdyna.ints(line[:20]) for line in lines], 1e5, 1e6, 1e-10)
+    pairs = [lsdyna.ints(line[:20]) for line in lines]
+    return native.welds(WELDS, "spot welds", pairs, 1e5, 1e6, 1e-10) if pairs else ""
 
 
 def _floor(car: Car) -> str:
     """One plane for each wheel, as the makers have it, so that the load on each is known."""
-    [friction] = {lsdyna.number(card.lines[1], 6) for card in car.around if card.keyword == "*RIGIDWALL_PLANAR"}
     text, wheels = "", car.of("*SET_NODE_GENERAL")
+    if not wheels:
+        return text
+    [friction] = {lsdyna.number(card.lines[1], 6) for card in car.around if card.keyword == "*RIGIDWALL_PLANAR"}
     for k, card in enumerate(wheels, 1):
         parts = [part for line in card.lines[1:] if line[:10].strip() == "PART" for part in lsdyna.ints(line[10:])]
         text += native.node_group(FLOOR + k, f"tyre {k}", car.nodes_of(parts)) + native.floor(
@@ -269,12 +272,10 @@ def _floor(car: Car) -> str:
 
 
 def _accelerometers(car: Car) -> str:
-    text = ""
-    for number, nodes in car.accelerometers.items():
-        text += native.accelerometer(SENSORS + number, f"accelerometer {number}", *nodes)
-    return text + native.history(
-        "ACCEL", SENSORS, "accelerometers", "W", [SENSORS + number for number in car.accelerometers]
-    )
+    text, numbers = "", [SENSORS + number for number in car.accelerometers]
+    for number, nodes in zip(numbers, car.accelerometers.values(), strict=True):
+        text += native.accelerometer(number, f"accelerometer {number - SENSORS}", *nodes)
+    return text + native.history("ACCEL", SENSORS, "accelerometers", "W", numbers) if numbers else ""
 
 
 # --- what stays in the makers' format --------------------------------------------------------------
