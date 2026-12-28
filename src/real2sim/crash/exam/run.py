@@ -53,11 +53,11 @@ def _sensor_off(car: Structure, course: Course, made: Record) -> float | None:
     name = SEATS[0]
     if name not in made.speed or name not in car.sensors:
         return None
-    x = course.nodes(np.append(course.t, 0.0), np.array([car.sensors[name]]))[:, 0].astype(float)
-    ahead = (x[-1] - x[0]) / np.linalg.norm(x[-1] - x[0])
+    x = course.nodes(np.append(course.t, (0.0, 0.01)), np.array([car.sensors[name]]))[:, 0].astype(float)
+    ahead = (x[-1] - x[-2]) / np.linalg.norm(x[-1] - x[-2])  # an engine may begin at the touch
     after = (course.t >= 0) & (course.t <= made.t[-1])
-    way = np.interp(course.t[after], made.t, np.cumsum(made.speed[name]) * DT)
-    return float(np.abs(way - way[0] - ((x[:-1] - x[-1]) @ ahead)[after]).max()) * 1e3
+    way = lambda t: np.interp(t, made.t, np.cumsum(made.speed[name]) * DT)
+    return float(np.abs(way(course.t[after]) - way(0.0) - ((x[:-2] - x[-2]) @ ahead)[after]).max()) * 1e3
 
 
 def _makers_off(made: Record) -> float | None:
