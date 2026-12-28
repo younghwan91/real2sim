@@ -80,9 +80,11 @@ def test_tracks_sit_on_the_nodes(truth_pillow) -> None:
 
 
 def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
-    """A tracker that knows nothing of the scene finds the same movement between two pictures."""
+    """A tracker that knows nothing of the scene finds the same movement between two pictures. It takes a place to stay as bright as it
+    is, and the shade of the cloth changes as it turns, so it gets the pattern without the light: every pixel over the mean around it."""
     film, tracks = truth_pillow.load("frames").read(), truth_pillow.load("tracks")
-    grey = [cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY) for f in (70, 74)]
+    grey = [cv2.cvtColor(np.asarray(film[f]), cv2.COLOR_RGB2GRAY).astype(np.float32) for f in (70, 74)]
+    grey = [np.clip(128 * g / cv2.GaussianBlur(g, (0, 0), 6), 0, 255).astype(np.uint8) for g in grey]
     use = (tracks.object == 0) & tracks.visible[70] & tracks.visible[74]
     start, end = (tracks.uv[f, use].astype(np.float32) - 0.5 for f in (70, 74))  # OpenCV has pixel centres at 0
     found, ok, _ = cv2.calcOpticalFlowPyrLK(*grey, start[:, None], None, winSize=(15, 15), maxLevel=2)
