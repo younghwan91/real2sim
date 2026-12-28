@@ -79,7 +79,10 @@ def staged(job: Job) -> None:
     "crash.draw",
     inputs={"structure": Structure, "course": Course, "impact": Impact, "camera": Camera},
     outputs={"frames": Frames},
-    params={"pick": None},  # only these pictures of the clip, [0, 95, 150]; None: all
+    params={
+        "pick": None,  # only these pictures of the clip, [0, 95, 150]; None: all
+        "fine": 2,  # places in a pixel, across and down; 5 for a film that is measured, which takes three times as long
+    },
     runtime=Runtime(cpu=2.0, memory_gb=8.0, timeout_s=1800),
 )
 def draw(job: Job) -> None:
@@ -100,7 +103,7 @@ def draw(job: Job) -> None:
         )
     images, began = job.scratch / "images", time.perf_counter()
     images.mkdir()
-    drawing = Drawing(job.load("structure"), course, impact, camera)
+    drawing = Drawing(job.load("structure"), course, impact, camera, job.params["fine"])
     for k, t in enumerate(times):
         media.write_image(images / f"{k:06d}.png", drawing.at(float(impact.since(t))))
     drawing.canvas.close()
