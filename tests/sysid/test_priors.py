@@ -33,6 +33,13 @@ def test_the_true_values_lie_within_two_sigmas(truth_domino: Truth, tmp_path: Pa
         assert abs(np.log(true[name].value / q.value)) < 2 * q.sigma and q.lo < true[name].value < q.hi, name
 
 
+def test_only_round_things_get_a_rolling_resistance(truth_slide_bounce: Truth, tmp_path: Path) -> None:
+    values = made(truth_slide_bounce, tmp_path).values
+    rolling = {name: q for name, q in values.items() if name.endswith(":rolling")}
+    assert set(rolling) == {"/pairs/ball__box:rolling", "/pairs/ball__support:rolling"}
+    assert all(q.unit == "m" and q.lo < 1e-4 and q.hi > 2e-3 and not q.check() for q in rolling.values())
+
+
 def test_the_engine_takes_the_guesses(truth_domino: Truth, tmp_path: Path) -> None:
     params = made(truth_domino, tmp_path)
     assert load_engine("mujoco", truth_domino.load("scene"), params).run([{}])[0] is not None

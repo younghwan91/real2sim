@@ -8,11 +8,12 @@ What `scene.xml` leaves open and this adapter decides:
   gives to everything that slides. As the step shrinks, a row of dominoes converges to a solver with hard contacts.
 - A box with rounded edges is the box inside it with the radius as contact margin: everything within that distance of
   the inner box, which is the same solid. One shape per block, three times as fast as two boxes and four capsules.
+- What rolls is held back by `rolling`, see `rolling.py`.
 - A driver is a free body too heavy for anything to move. Every sample sets its pose and the velocity that takes it to
   the next one, so that it pushes and drags like the real thing; a mocap body would count as standing still.
 
 Known limits: one friction number per pair, so nothing holds better at rest than while it slides; nothing resists
-rolling or turning on the spot; a blow is not handed on through bodies that touch. `settings["unsettled_share"]` says
+turning on the spot; a blow is not handed on through bodies that touch. `settings["unsettled_share"]` says
 how many steps missed their goals: none in the domino, below 2 % with a friction of 3, and beyond 5 % a run counts as
 broken. A single run of a row of dominoes is luck to some millimetres, with an exact solver too, because a hair
 decides which block hits which first: compare means over scattered starts.
@@ -38,6 +39,7 @@ import numpy as np
 from ...contract import Params, Refused, Rollout, Scene, geom, only_simulated, placed
 from ...contract.artifacts import PARAM_NAME
 from . import contact, helpers
+from .rolling import Brake
 
 NAME = "mujoco"
 DENSITY = 1000.0  # what the masses in scene.xml stand for
@@ -46,7 +48,7 @@ SHARE = 8  # fewer candidates than this are not worth a process of their own
 UNSETTLED = 0.05  # of the steps of a run: with more that miss their goals it counts as broken
 # By the end of a name. With a restitution of 1 a block that lands flat would gain speed at every bounce.
 POSSIBLE = {
-    "friction": (0.0, math.inf), "restitution": (0.0, 0.95), "density": (1e-3, math.inf),
+    "friction": (0.0, math.inf), "restitution": (0.0, 0.95), "rolling": (0.0, math.inf), "density": (1e-3, math.inf),
     "young": (1e-3, math.inf), "poisson": (0.0, 0.45), "exponent": (0.0, 10.0), "loss": (0.0, 1.0),
     "cover": (0.0, math.inf), "bending": (0.0, math.inf), "let_go": (0.0, 0.99), "tension": (0.0, 1.0),
     "slack": (0.0, 1.0), "stretch": (1.0, 5.0), "leads": (0.0, math.inf),
@@ -67,7 +69,7 @@ class Settings:
 class Simulator:
     engine = f"{NAME}@{mujoco.__version__}"
     # What it computes with, see `contract.only_simulated`.
-    reads: tuple[str, ...] = ("friction", "restitution", "density")
+    reads: tuple[str, ...] = ("friction", "restitution", "rolling", "density")
 
     def __init__(self, scene: Scene, params: Params, settings: Settings, threads: int | None) -> None:
         for name, q in params.values.items():
@@ -178,7 +180,8 @@ class Simulator:
     def _with(self, values: Mapping[str, float]) -> mujoco.MjModel:
         model = copy.copy(self.model)
         for k, name in enumerate(self.surfaces):
-            model.pair_friction[k] = contact.surface(values[f"{name}:friction"], values.get(f"{name}:restitution", 0.0))
+            others = (values.get(f"{name}:{kind}", 0.0) for kind in ("restitution", "rolling"))
+            model.pair_friction[k] = contact.surface(values[f"{name}:friction"], *others)
         model.pair_solimp[:, :2] = 1 - self.settings.give
         for i in self.dynamic:
             share = values.get(f"/objects/{i}:density", DENSITY) / DENSITY
@@ -225,13 +228,14 @@ class Simulator:
             data.qvel[self._dofs(i)] = _velocity(scene.linvel0[i], scene.angvel0[i], scene.quat0[i])
         drivers = [(self._places(i), self._dofs(i), *_schedule(scene, i, clock)) for i in scene.driver_t]
         states, overlap = np.empty((len(clock), model.nq)), np.zeros(len(clock))
+        brake = Brake(model) if model.pair_friction[:, 3].any() else None
         first, seen, unsettled = {}, set(), 0
         for k, t in enumerate(clock):
             for places, dofs, pose, speed in drivers:
                 data.qpos[places], data.qvel[dofs] = pose[k], speed[k]
             states[k] = data.qpos
             for n in range(self.steps):
-                gap, force, settled = contact.step(model, data)
+                gap, force, settled = contact.step(model, data, brake)
                 unsettled += not settled
                 if not len(gap):
                     continue
