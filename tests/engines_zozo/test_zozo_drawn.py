@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import zozo_small as small
-from test_zozo_bodies import flat_cloth, lump
+from test_zozo_bodies import flat_cloth
 
 from real2sim.contract import Assets, Rollout, geom, mesh
 from real2sim.engines.zozo import Numbers, bodies, drawn
@@ -42,17 +42,16 @@ def test_a_torn_spot_takes_the_computed_places() -> None:
 
 
 def test_cloth_is_put_back_onto_the_weight() -> None:
-    x, cells = lump(9, (0.05, 0.05, 0.05))
-    used, faces = np.unique(mesh.surface(cells), return_inverse=True)
-    ball, quat, pos = (
-        drawn.Weight(mesh.Mesh(x[used], faces.reshape(-1, 3))),
-        np.array([0.94, 0, 0.34, 0]),
-        np.array([0.1, 0.2, 0.3]),
-    )
-    points = np.array([[0, 0, -0.045], [0.2, 0, 0]]) @ geom.quat_to_mat(quat).T + pos
-    back, deep = ball.off(points, pos, quat / np.linalg.norm(quat))
-    assert np.linalg.norm(back[0] - pos) == pytest.approx(0.05, abs=0.002) and deep == pytest.approx(0.005, abs=0.002)
-    assert (back[1] == points[1]).all()
+    """Onto the nearest of its sides, however few and large they are. What lies beside the weight stays, also close under its edges."""
+    half, rng = np.array([0.05, 0.04, 0.03]), np.random.default_rng(0)
+    turn, quat, pos = geom.quat_to_mat([0.94, 0, 0.34, 0]), np.array([0.94, 0, 0.34, 0]), np.array([0.1, 0.2, 0.3])
+    points = rng.uniform(-1.1, 1.1, (4000, 3)) * half
+    depth = (half - np.abs(points)).min(1)
+    put, deep = drawn.Weight(mesh.box(2 * half)).off(points @ turn.T + pos, pos, quat / np.linalg.norm(quat))
+    moved, inside = np.linalg.norm((put - pos) @ turn - points, axis=1), depth > 0
+    assert deep == pytest.approx(depth.max())
+    assert moved[inside] == pytest.approx(depth[inside] + drawn.AIR)
+    assert moved[depth < -drawn.AIR].max() < 1e-12
 
 
 def test_what_the_picture_gets_of_the_pressed_cloth(scene: tuple[Assets, Rollout]) -> None:
@@ -69,10 +68,13 @@ def test_what_the_picture_gets_of_the_pressed_cloth(scene: tuple[Assets, Rollout
     now, was, computed, upper = now[cloth.vertex], was[cloth.vertex], pressed[-1], cloth.side > 0
     far, ahead = np.linalg.norm(computed[:, :2] - foot[:2], axis=1), foot[1] - computed[:, 1]
     deep_enough = np.linalg.norm(computed - pressed[0], axis=1) > 0.02
-    shown = upper & deep_enough & (far > 0.035) & (far < drawn.AROUND[0]) & (ahead < drawn.AHEAD[0])
+    edge = 0.03  # m, the radius of the stone
+    shown = upper & deep_enough & (far > 0.035) & (far < edge + drawn.AROUND[0]) & (ahead < edge + drawn.AHEAD[0])
     assert shown.sum() > 20 and now[shown] == pytest.approx(computed[shown], abs=1e-6), "where it was computed"
+    apart = upper & (far > edge + drawn.AROUND[1]) & (ahead < edge + drawn.AHEAD[0])
+    assert apart.sum() > 20 and (now - was)[apart] == pytest.approx((computed - pressed[0])[apart], abs=1e-6)
     assert (now[upper & (far < 0.025), 2] < foot[2] - 0.025).all() and deep >= 0, "under the foot"
-    assert now[cloth.side < 0] == pytest.approx(was[cloth.side < 0], abs=1e-4), "the sheet on the table lies still"
+    assert now[cloth.side < 0] == pytest.approx(was[cloth.side < 0], abs=3e-4), "the sheet on the table lies still"
 
 
 def test_the_cord_goes_with_the_seam_and_turns_with_it(scene: tuple[Assets, Rollout]) -> None:

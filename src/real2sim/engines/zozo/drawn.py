@@ -13,16 +13,19 @@ from __future__ import annotations
 import numpy as np
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import splu
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 
 from ...contract import geom, mesh
 from .bodies import Bodies
 from .cover import Cloth
 
 BROAD = 0.025  # m: the Gaussian that takes the folds out in front of the weight; 7 cm wide ones keep a fifth of their height
-# m from the middle of a weight that is 15 cm wide:
-AHEAD = (0.09, 0.16)  # towards the camera, along -y, over which the full motion passes into the broad one
-AROUND = (0.09, 0.17)  # over which the computed place passes into the seen one
+AHEAD = (
+    0.015,
+    0.085,
+)  # m from the weight's edge towards the camera, along -y: there the full motion passes into the broad one
+AROUND = (0.015, 0.095)  # m from its edge, to all sides: there the computed place passes into the seen one
+AIR = 0.0003  # m between the weight and cloth that was put back on it
 TORN = 0.04  # m on the panel, over which the computed places of a torn spot pass into the seen ones
 HIDDEN = 1 / 3  # s after the touch in which they take over
 
@@ -31,6 +34,7 @@ def draw(bodies: Bodies, cloth: np.ndarray, pos: np.ndarray, quat: np.ndarray, h
     """(S, V, 3) m, world: the drawn mesh at the samples of `cloth` (S, M, 3), `hz` per second, the first of which is the last one before
     the touch; `pos` (S, 3) and `quat` (S, 4) of the weight. And m, how deep cloth lay in the weight before it was put back."""
     skin, weight, own = Skin(bodies), Weight(bodies.weight), bodies.cloth
+    edge = np.linalg.norm(bodies.weight.moved(np.zeros(3), quat[0]).vertices[:, :2], axis=1).max()  # m from its middle
     beside, since = own.seen - cloth[0], cloth - cloth[0]
     broad = broadened(own, since)
     spoilt, upper = torn(own), own.side >= 0
@@ -38,9 +42,9 @@ def draw(bodies: Bodies, cloth: np.ndarray, pos: np.ndarray, quat: np.ndarray, h
     out, deepest = np.empty((len(cloth), len(bodies.drawn), 3), np.float32), 0.0
     out[0] = bodies.drawn + bodies.origin
     for s in range(1, len(cloth)):
-        ahead = step(pos[s, 1] - cloth[s, :, 1], *AHEAD)[:, None]
+        ahead = step(pos[s, 1] - cloth[s, :, 1] - edge, *AHEAD)[:, None]
         move = since[s] * (1 - ahead) + broad[s] * ahead
-        near = 1 - step(np.linalg.norm(cloth[s, :, :2] - pos[s, :2], axis=1), *AROUND)
+        near = 1 - step(np.linalg.norm(cloth[s, :, :2] - pos[s, :2], axis=1) - edge, *AROUND)
         computed = upper * near * step(np.linalg.norm(move, axis=1), 0, 0.02)
         computed = np.maximum(computed, spoilt * step(s / hz, 0, HIDDEN))
         place = skin(move - beside * computed[:, None])
@@ -121,23 +125,24 @@ class Skin:
 
 
 class Weight:
-    """Puts cloth that lies in the weight back on its surface."""
+    """Puts cloth that lies in the weight, a convex body, back on the nearest of its sides."""
 
-    def __init__(self, body: mesh.Mesh, air: float = 0.0003) -> None:
-        self.corners, self.air, self.reach = body.vertices[body.faces], air, np.abs(body.vertices).max()
-        normal = np.cross(self.corners[:, 1] - self.corners[:, 0], self.corners[:, 2] - self.corners[:, 0])
-        self.normal = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-        self.tree = cKDTree(self.corners.mean(1))
+    def __init__(self, body: mesh.Mesh) -> None:
+        self.low, self.high = body.vertices.min(0) - AIR, body.vertices.max(0) + AIR
+        planes = ConvexHull(body.vertices).equations
+        self.normal, self.back = planes[:, :3], planes[:, 3]
 
     def off(self, points: np.ndarray, pos: np.ndarray, quat: np.ndarray) -> tuple[np.ndarray, float]:
+        """The points, and m, how deep the deepest of them lay."""
         turn = geom.quat_to_mat(quat)
-        own = (points - pos) @ turn
-        near = np.flatnonzero(np.abs(own).max(1) < self.reach)
-        if not len(near):
-            return points, 0.0
-        face = self.tree.query(own[near])[1]
-        far = ((own[near] - self.corners[face, 0]) * self.normal[face]).sum(1)
-        hit = far < self.air
+        own, deepest = (points - pos) @ turn, 0.0
+        near = np.flatnonzero(((own > self.low) & (own < self.high)).all(1))
+        near = near[(own[near] @ self.normal[::50].T + self.back[::50]).max(1) < AIR]  # beyond one side is outside
         points = points.copy()
-        points[near[hit]] = (own[near[hit]] + self.normal[face[hit]] * (self.air - far[hit])[:, None]) @ turn.T + pos
-        return points, max(0.0, -float(far.min()))
+        for some in np.array_split(near, len(near) // 200 + 1):
+            far = own[some] @ self.normal.T + self.back
+            side = far.argmax(1)
+            out = np.maximum(AIR - far[np.arange(len(some)), side], 0)
+            points[some] += out[:, None] * self.normal[side] @ turn.T
+            deepest = max(deepest, float(out.max(initial=0)) - AIR)
+        return points, deepest
