@@ -83,7 +83,7 @@ def look(folder: Path) -> None:
     write(folder / "found.json", found | {"stage": "looking"})
     event = late = None
     try:
-        event = drawn.event(truth, seen) if truth else _rolled_in(seen, find_event(seen.small, seen.fps))
+        event = drawn.event(truth, seen) if truth else _event(seen)
         late = _begun_late(seen, event)
     except Refused as refusal:
         if refusal.code in SET_GOING and takes.chains()[-1].several:  # which does not mind who has set it all going
@@ -179,6 +179,16 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
     return None
 
 
+def _event(seen: Film) -> Event:
+    """What the finder says. It goes by the last picture, and what has come in may have been taken away by then; that it was seen lying still before
+    is enough."""
+    event = _rolled_in(seen, find_event(seen.small, seen.fps))
+    came = [thing for thing in event.things if thing.hidden]
+    if all(thing.fate != "gone" for thing in came) or not takes.chains()[-1].several:
+        return event
+    return ends.by_both_ends(seen, len(came)) or event
+
+
 def _rolled_in(seen: Film, event: Event) -> Event:
     """What moves from the first picture on and has a place of its own in the last one was moved by no motor: it is a thing like the others, only that
     there is no moment before it in which all is still."""
@@ -232,6 +242,8 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
     for (name, mask, frame), thing in zip(moving + small, [*(event.things if event else ()), *(None for _ in small)]):
         bare = seen.frames[0] if thing and (thing.hidden or thing.role == "driver") and frame else None
         fine = things.refined(seen.frames[frame], mask, bare)
+        if things.shape(mask) == "sphere" != things.shape(fine):
+            fine = mask  # a fast ball is pale on one side, and there the picture says that it ends
         made = things.cut(seen.frames[frame], fine)
         write_picture(folder / f"{name}.png", made.picture)
         colour = thing.color if thing else np.median(seen.small[0][mask], 0)

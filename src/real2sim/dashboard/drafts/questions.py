@@ -31,22 +31,23 @@ HAPPENS = {  # by the moments that are known
 
 
 def asked(its: Answers) -> list[Question]:
-    """All of them. One that is `quiet` need not be shown: it is answered, and there is nothing to say about it. `free`: from when on nothing is held or
-    touched is a moment of its own, because something comes in, is let go, or was pushed by a hand."""
+    """All of them, and first those whose answer may be the end of it. One that is `quiet` need not be shown: it is answered, and there is nothing
+    to say about it. `free`: from when on nothing is held or touched is a moment of its own, because something comes in, is let go, or was pushed
+    by a hand."""
     if its.refused:
         return []
     several, pushed = its.chain.several, [thing["id"] for thing in its.things if thing["role"] == "driver"]
-    made = [_things(its), _ruler(its), *_kinds(its)]
+    free, seen, ground = several and its.free_from != 0, _is_seen(its), _ground(its)
+    when = _question("when", "when" in its.said, _in_seconds(its), answer=its.when, free=free, by_hand=its.by_hand)
+    doubts = [ground] if several and its.is_gone else []  # it may have fallen off the table
+    doubts += [when] if not seen else []
+    made = [_things(its), *doubts, _ruler(its), *_kinds(its)]
     if several and its.on:
         made.append(_on(its))
     if pushed:
         made += [_starter(its), *(_size(its, name, None) for name in pushed if several)]
-    made.append(_ground(its))
-    free = several and its.free_from != 0
-    if free or not _is_seen(its):
-        made.append(
-            _question("when", "when" in its.said, _in_seconds(its), answer=its.when, free=free, by_hand=its.by_hand)
-        )
+    made += [ground] if ground not in doubts else []
+    made += [when] if free and seen else []
     return made
 
 

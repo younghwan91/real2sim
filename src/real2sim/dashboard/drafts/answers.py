@@ -198,9 +198,18 @@ class Answers:
     @property
     def ground(self) -> dict[str, Any]:
         """`falls` is None when something is gone at the end: it may have fallen off the table, or have gone out of the picture."""
-        guess, gone = self.found["ground"], any(thing["gone"] for thing in self.things)
-        its = {"material": guess["material"], "wall": guess["wall"] is not None, "falls": None if gone else False}
+        guess = self.found["ground"]
+        its = {
+            "material": guess["material"],
+            "wall": guess["wall"] is not None,
+            "falls": None if self.is_gone else False,
+        }
         return its | self.said.get("ground", {})
+
+    @property
+    def is_gone(self) -> bool:
+        """Something is not in the last picture any more."""
+        return any(thing["gone"] for thing in self.things)
 
     @property
     def on(self) -> dict[str, str | None]:
