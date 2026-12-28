@@ -10,7 +10,7 @@ An answer about a kind of thing is kept for each of its things, so that it stays
     ruler    {"of": id under `common.LENGTHS`, "px": [[x, y], ...]}: something of known size, for a sheet of paper its four corners, else its two ends;
              without "of" a "length_m"; with "px": [] nothing like it lies there
     what     {"of": thing, "name", "material", "shape"}, and where somebody has to say it "hollow", and "mass_kg" if it is known
-    size     {"of": thing, "size_m": [...]}
+    size     {"of": thing, "size_m": [...]}, or with "usual": true for somebody who cannot measure it
     on       {thing: the thing on which it stands, or null when it stands on the table}
     starter  {"kind", "material"}, and the "shape" of the part that pushes, where the chain asks for it
     ground   {"material", "wall"}, and "falls": whether something falls off its edge, where the chain cannot have that
@@ -27,7 +27,7 @@ from typing import Any, get_args
 from ...contract.artifacts import OBJECT_ID, Role
 from .. import Trouble
 from . import common
-from .answers import MEASURED_M, PUSHER, Answers, Found, Said, as_answer
+from .answers import MEASURED_M, PUSHER, USUAL, Answers, Found, Said, as_answer
 
 LONGEST_M, SHORTEST_M = 3.0, 0.0005  # what can be a thing on a table
 LIGHTEST_KG, HEAVIEST_KG = 1e-4, 100.0
@@ -84,8 +84,10 @@ def _what(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
     text = given["name"].strip()
     _need(0 < len(text) <= 60 and text.isprintable(), "its name")
     known = common.named(text)
-    its = as_answer(known) if known else {"name": text}
-    its |= {key: given[key] for key in ("material", "shape") if key in given or not known}
+    its = (
+        as_answer(known) if known else {"name": text, "shape": given["shape"]}
+    )  # a ball is round, whatever else somebody says of it
+    its |= {"material": given["material"]} if "material" in given or not known else {}
     if type(given.get("hollow")) is bool:
         its["hollow"] = given["hollow"]
     if given.get("mass_kg") is not None:
@@ -99,14 +101,19 @@ def _what(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
 
 
 def _size(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    answers, size = Answers(found, said), [float(edge) for edge in given["size_m"]]
+    answers = Answers(found, said)
     _need(given["of"] in {thing["id"] for thing in answers.things}, "a thing")
+    group = answers.group(given["of"])
+    if given.get("usual"):
+        its = {"size_m": answers.usual(given["of"])[0], "sigma": USUAL, "by": "usual"}
+        return said.get("size", {}) | dict.fromkeys(group, its)
+    size = [float(edge) for edge in given["size_m"]]
     right = len(size) == common.EDGES[answers.what(given["of"])["shape"]]
     _need(right and all(SHORTEST_M <= edge <= LONGEST_M for edge in size), "its size")
     known = next((name for name in common.NAMES if name["size_m"] == size), None)
     sigma = known["sigma"] if known else min(max(MEASURED_M / min(size), 0.01), 0.05)
     its = {"size_m": size, "sigma": round(sigma, 4), "by": "said"}
-    return said.get("size", {}) | dict.fromkeys(answers.group(given["of"]), its)
+    return said.get("size", {}) | dict.fromkeys(group, its)
 
 
 def _like(found: Found, said: Said, given: dict[str, str]) -> dict[str, str]:

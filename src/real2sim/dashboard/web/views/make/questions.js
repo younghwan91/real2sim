@@ -1,8 +1,9 @@
 // The questions about a film, one component each. Every one comes with its guess filled in, shows on the stage what it is about, and gives its answer to
-// the server when somebody goes on. How they are called and what was said in one line stands beside them.
+// the server when somebody goes on. How they are called and what was said in one line stands beside them. What a question sets by itself when it is
+// opened it sets before the first picture: later it would undo what somebody has already typed or chosen.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { capital, keep, say, t, useAnswer } from "../../state.js";
 import { Button, Chips, Icon, Note, NumberField, Segmented, TextField, Timeline, toast } from "../../ui/parts.js";
 import { clock, Picture } from "./picture.js";
@@ -25,7 +26,7 @@ const MANY = 12;
 /** What the page can offer, the same for every film. */
 const useOffers = () => useAnswer("drafts").value?.offers;
 
-/** @param {{off?: boolean, onNext: () => void, say?: string}} props */
+/** @param {{off?: boolean, onNext: (event: MouseEvent) => void, say?: string}} props */
 const Next = ({ off = false, onNext, say: word }) => html`<${Button} kind="main" off=${off} onPress=${onNext}>${word ?? t("make.next")}<//>`;
 
 /** The first few of many choices, with the chosen one, until somebody asks for the others.
@@ -43,14 +44,31 @@ function Few({ label, options, value, onChange }) {
 
 /** What is asked, how to answer it, and what stands in the way with the answer so far. @param {{its: Draft, question?: Question, ask: string, children?: any}} props */
 function Head({ its, question, ask, children }) {
-  const [kind] = question?.id.split(".") ?? [];
-  const ways = its.obstacles.filter((one) => one.ask === kind && (!question?.things || !one.things.length || one.things.some((id) => question.things?.includes(id))));
   return html`
     <h2>${ask}</h2>
     ${children && html`<p>${children}</p>`}
-    ${ways.map((one) => html`<${Note} key=${one.code} kind="warn"><p><strong>${say(one.say)}</strong></p><p>${say(one.next)}</p><//>`)}
+    <${Ways} ways=${question ? waysOf(its, question) : []} />
   `;
 }
+
+/** What stands in the way of a scene and can be changed here. @param {Draft} its @param {Question} question */
+function waysOf(its, question) {
+  const [kind] = question.id.split(".");
+  return its.obstacles.filter((one) => one.ask === kind && (!question.things || !one.things.length || one.things.some((id) => question.things?.includes(id))));
+}
+
+/** It comes when an answer was given, so it is read out as well. @param {{ways: import("./draft.js").Obstacle[]}} props */
+export const Ways = ({ ways }) => html`
+  <div class="make-ways" aria-live="polite">
+    ${ways.map((one) => html`
+      <${Note} key=${one.code} kind="warn">
+        <p><strong>${say(one.say)}</strong></p>
+        <p>${say(one.next)}</p>
+        ${one.final && html`<${Button} kind="quiet" icon="film" to="/new">${t("make.another_video")}<//>`}
+      <//>
+    `)}
+  </div>
+`;
 
 /** Many things are easier to go through by their kinds. @param {Thing[]} things */
 const alikeTogether = (things) => (things.length > MANY ? [...Map.groupBy(things, (thing) => thing.like).values()].flat() : things);
@@ -103,7 +121,7 @@ function Things({ its, question, tell, onward, mode, setMode }) {
   /** @param {string} id */
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((/** @type {string} */ other) => other !== id) : [...chosen, id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!its.things.length) begin(); // there is nothing else to do
   }, []);
 
@@ -154,7 +172,7 @@ function Things({ its, question, tell, onward, mode, setMode }) {
       </div>
     `}
     ${its.things.length > 0 && !chosen.length && html`
-      <div class="acts"><${Next} say=${t("make.yes_these", { n: its.things.length })} onNext=${async () => { const now = await tell({ things: { right: true } }); if (now) onward(now); }} /></div>
+      <div class="acts"><${Next} off=${waysOf(its, question).length > 0} say=${t("make.yes_these", { n: its.things.length })} onNext=${async () => { const now = await tell({ things: { right: true } }); if (now) onward(now); }} /></div>
     `}
   `;
 }
@@ -171,7 +189,7 @@ function Ruler({ its, question, tell, onward, mode, setMode }) {
   const known = lengths.find((one) => one.id === of);
   const points = of === NONE ? 0 : known?.m.length === 2 ? 4 : 2;
   const drawing = /** @type {Drawing | undefined} */ (mode?.drawing);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const px = given?.px.length === points ? given.px : inShares(its.film.size, FIRST_PLACE[points] ?? []);
     setMode(points ? { drawing: { kind: points === 4 ? "sheet" : "line", px } } : null);
   }, [points]);
@@ -240,9 +258,11 @@ function What({ its, question, tell, onward }) {
     ${own && html`
       <${TextField} label=${t("make.its_name")} value=${answer.name} most=${40} suggest=${offers?.names.map((/** @type {any} */ name) => say(name.name))}
         onChange=${typed} />
-      <h3>${t("make.shape")}</h3>
-      <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })}
-        options=${(offers?.shapes ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+      ${!known && html`
+        <h3>${t("make.shape")}</h3>
+        <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })}
+          options=${(offers?.shapes ?? []).map((/** @type {any} */ one) => ({ value: one.id, say: say(one.say) }))} />
+      `}
     `}
     ${!itself && html`
       <h3>${t("make.made_of")}</h3>
@@ -276,15 +296,28 @@ function Size({ its, question, tell, onward }) {
   const shape = question.shape ?? "box";
   const pushes = its.things.some((thing) => thing.id === question.things?.[0] && thing.role === "driver");
   const words = EDGES[shape];
-  const [edges, setEdges] = useState(/** @returns {(number | null)[]} */ () => (question.answer ? asAsked(shape, question.answer.size_m) : words.map(() => null)));
+  const usual = question.usual ? asAsked(shape, question.usual.size_m) : null;
+  const inVain = its.questions.some((one) => one.id === "ruler" && one.answer?.px.length === 0); // somebody has looked for something of known size
+  const [guessing, guess] = useState(question.answer ? question.answer.by === "usual" : inVain && !question.answered);
+  const [edges, setEdges] = useState(/** @returns {(number | null)[]} */ () =>
+    question.answer ? asAsked(shape, question.answer.size_m) : ((guessing && usual) || words.map(() => null)));
+  /** Somebody says it. @param {(number | null)[]} size */
+  const give = (size) => {
+    guess(false);
+    setEdges(size);
+  };
   const [lit, light] = useState(-1); // the edge whose field has the focus
   const whole = edges.length === words.length && edges.every((edge) => edge !== null);
-  useEffect(() => {
+  const begun = edges.some((edge) => edge !== null);
+  useLayoutEffect(() => {
     if (question.answer) setEdges(asAsked(shape, question.answer.size_m)); // the line has given a first size
   }, [JSON.stringify(question.answer)]);
   const measured = question.answered && !question.answer; // by the run
-  const next = async () => {
-    const now = whole ? await tell({ size: { of: question.things?.[0], size_m: asGiven(shape, edges) } }) : its;
+  /** @param {any} event */
+  const next = async ({ currentTarget }) => {
+    if (begun && !whole) return currentTarget.closest("section").querySelectorAll(".make-edge input")[edges.indexOf(null)].focus(); // half a size is none
+    const size = guessing ? { usual: true } : { size_m: asGiven(shape, edges) };
+    const now = whole ? await tell({ size: { of: question.things?.[0], ...size } }) : its;
     if (now) onward(now);
   };
   return html`
@@ -294,22 +327,29 @@ function Size({ its, question, tell, onward }) {
       <p class="make-edge" key=${word} onFocusCapture=${() => light(i)} onBlurCapture=${() => light(-1)}>
         <span>${t(word)}</span>
         <${NumberField} label=${t(word)} value=${edges[i] && edges[i] * CM} low=${0.1} high=${LONGEST_CM} unit="cm" by=${0.1}
-          onChange=${(/** @type {number} */ cm) => setEdges(edges.map((edge, k) => (k === i ? Number((cm / CM).toPrecision(4)) : edge)))} />
+          onChange=${(/** @type {number} */ cm) => give(edges.map((edge, k) => (k === i ? Number((cm / CM).toPrecision(4)) : edge)))} />
       </p>
     `)}
     ${question.answer?.by === "known" && html`<p><small>${t("make.size_known")}</small></p>`}
     ${question.answer?.by === "same" && html`<p><small>${t("make.size_same")}</small></p>`}
     ${question.answer?.by === "example" && html`<p><small>${t("make.size_example")}</small></p>`}
     ${question.answer?.by === "line" && html`<${Note} kind="warn">${t("make.size_guessed")}<//>`}
+    ${guessing && html`
+      <${Note}>
+        <p>${question.usual?.like ? t("make.size_like", { name: say(question.usual.like) }) : t("make.size_usual")}</p>
+        <p>${t("make.size_wrong")}</p>
+      <//>
+    `}
     ${(question.sizes?.length ?? 0) > 0 && html`
       <h3>${t("make.as_large_as")}</h3>
-      <${Chips} label=${t("make.as_large_as")} value=${JSON.stringify(edges)} onChange=${(/** @type {string} */ size) => setEdges(JSON.parse(size))}
+      <${Chips} label=${t("make.as_large_as")} value=${JSON.stringify(edges)} onChange=${(/** @type {string} */ size) => give(JSON.parse(size))}
         options=${question.sizes?.slice(0, 4).map((one) => ({ value: JSON.stringify(asAsked(shape, one.size_m)), say: say(one.name) }))} />
     `}
     ${its.several && !question.answered && !pushes && html`<${Others} its=${its} question=${question} />`}
     <div class="acts">
-      <${Next} off=${!whole && !measured} onNext=${next} />
-      ${!pushes && html`<${Button} kind="quiet" icon="ruler" onPress=${() => keep({ ask: "ruler" })}>${t("make.no_ruler")}<//>`}
+      <${Next} off=${!begun && !measured} onNext=${next} />
+      ${usual && !guessing && !question.answer && !measured && html`<${Button} kind="quiet" onPress=${() => (setEdges(usual), guess(true))}>${t("make.no_ruler")}<//>`}
+      ${guessing && html`<${Button} kind="quiet" icon="ruler" onPress=${() => keep({ ask: "ruler" })}>${t("make.has_ruler")}<//>`}
     </div>
   `;
 }
@@ -445,7 +485,7 @@ function When({ its, question, tell, onward }) {
   const { still, rest, start } = marks;
   const ordered = (still ?? 0) < (rest ?? count) && (!free || (start !== null && start < (rest ?? count)));
   const right = ordered && (its.several ? still !== null || rest !== null : still !== null && rest !== null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (free && start !== null) clock.value = start / fps; // one look at it tells whether anybody still holds something
   }, []);
   const next = async () => {

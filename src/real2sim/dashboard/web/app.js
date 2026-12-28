@@ -1,7 +1,7 @@
 // The frame around every view: the way home, language and theme, and the view that the address names.
 
 import { html, render } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { arrived, head, language, place, t, theme } from "./state.js";
 import { Button, Link, Tabs } from "./ui/parts.js";
 
@@ -28,7 +28,7 @@ function App() {
   useEffect(() => {
     document.title = "real2sim"; // until the view has a name of its own
   }, [view, id]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!arrived.value.times) return;
     main.current?.focus({ preventScroll: true });
     return scrollWhenThere(arrived.value.to);

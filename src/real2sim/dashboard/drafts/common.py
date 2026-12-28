@@ -30,7 +30,7 @@ def _name(row: dict[str, Any]) -> Name:
     size, hollow = KNOWN[row["known"]] if "known" in row else {}, row.get("hollow", False)
     its = {"name": _say(row), "shape": row["shape"], "material": row["material"], "many": row.get("many")}
     its |= {"size_m": size.get("size_m"), "sigma": size.get("size_sigma"), "hollow": None if hollow == "?" else hollow}
-    return its | {key: row.get(key) for key in ("mass_kg", "empty_kg", "wall_m")}
+    return its | {key: row.get(key) for key in ("mass_kg", "empty_kg", "wall_m", "usual_m")}
 
 
 NAMES: list[Name] = [_name(row) for row in _TABLE["name"]]
@@ -77,6 +77,16 @@ def sizes(shape: str, high: float, wide: float, scale: float | None) -> list[Nam
     """Those of this shape whose size is known, the one that fits best first."""
     known = [name for name in NAMES if name["shape"] == shape and name["size_m"]]
     return sorted(known, key=lambda name: round(off(name, high, wide, scale), 1 if scale is None else 3))
+
+
+def usual(name: Name | None, shape: str, high: float, wide: float) -> tuple[list[float], Name | None]:
+    """How large a thing probably is that nobody can measure: as things of its name mostly are, or as large as that known thing which looks most like it.
+    The second is that thing, if it was one."""
+    if name and (size := name["size_m"] or name["usual_m"]):
+        return size, None
+    if known := sizes(shape, high, wide, None):
+        return known[0]["size_m"], known[0]
+    return next(other["usual_m"] for other in NAMES if other["shape"] == shape and other["usual_m"]), None
 
 
 def off(name: Name, high: float, wide: float, scale: float | None) -> float:

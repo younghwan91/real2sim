@@ -62,7 +62,7 @@ export function Under({ scene }) {
   const add = (kind) => {
     const { picture } = /** @type {import("./move/open.js").Open} */ (open.peek());
     const taken = Object.values(picture.its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ x: thing.position.x, y: thing.position.y, wide }));
-    const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces());
+    const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces(), (at, wide, high) => picture.clear(at, wide, high));
     live.change((before) => ({ ...before, added: [...before.added, thing] })).then(() => (grab.chosen.value = thing.id));
   };
   const things = [

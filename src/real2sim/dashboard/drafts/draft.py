@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import names
+from . import price as prices
 from . import questions, recipes, says, takes
 from .answers import Answers
 
@@ -26,6 +27,7 @@ CHECKED_BY = {  # which check a refusal of the film belongs to
 ASKS_FOR_A_PART = {"too_long"}  # refusals after which somebody can go on with a part of the same film
 KNOWN_AT = {"reading": 1, "looking": 4, "over": 5}  # so many checks are done when the first look is there
 EXAMPLE = {"en": "Example", "ko": "예제"}
+SHORT = 24  # letters of a file's name behind what is in the video
 LEAST_CHOICE_S = 3.0  # of a shorter film there is no part to choose
 
 
@@ -51,12 +53,15 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     answers = Answers(found, said)
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found, answers) | {"may_go_on": True}}
+    if not set(said) - {"part"} and (why := takes.hopeless(answers.seeming)):
+        meant = [_thing(folder, answers, thing) for thing in answers.things if thing["id"] in why["things"]]
+        return its | {"state": "refused", "refused": why | {"detail": "", "may_go_on": True}, "things": meant}
     chain, obstacles = takes.choose(answers.scene)
     asked = questions.asked(answers)
-    still_open = questions.first_open(asked)
+    still_open = questions.first_open(asked, obstacles)
     ready = still_open is None and not obstacles
     return its | {
-        "title": answers.title() or its["title"],
+        "title": named(about, answers.title()),
         "state": "ready" if ready else "open",
         "things": [_thing(folder, answers, thing) for thing in answers.things],
         "aside": [_piece(folder, piece) for piece in answers.aside],
@@ -86,12 +91,19 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
         "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.runtimes else 0.0,
         "minutes": round(left.seconds / 60, 1),
         "kept": len(kept),
+        "first": prices.FIRST,
     }
 
 
-def named(about: Found) -> says.Say:
-    """What a draft is called before anybody has said what is in it: as its file."""
-    return {"en": about["name"], "ko": about["name"]} if about["name"] else EXAMPLE
+def named(about: Found, shows: says.Say | None = None) -> says.Say:
+    """What a draft is called: as its file, and before that what is in it as soon as somebody has said so. Many a video shows six wooden blocks, and so
+    does the example."""
+    number = f" {about['number']}" if about.get("number", 1) > 1 else ""
+    if about["name"] is None:
+        return {way: f"{word}{number}" + (f": {shows[way]}" if shows else "") for way, word in EXAMPLE.items()}
+    file = f"{about['name']}{number}"
+    short = file if len(file) <= SHORT else f"{file[:SHORT].rstrip()}…"
+    return {way: f"{shows[way]} ({short})" if shows else file for way in ("en", "ko")}
 
 
 def _at(folder: Path, name: str) -> str:

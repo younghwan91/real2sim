@@ -373,6 +373,33 @@ export class Engine {
     this.hand = { id, pos, quat };
   }
 
+  /** Puts a thing into the first of these poses in which it is in no other thing, and lets go of it there. Undo comes back to before.
+   * @param {string} id @param {number[][]} poses @returns {boolean} whether there was one */
+  place(id, poses) {
+    while (this.falling) this.step(); // one thing after the other
+    const pose = poses.find((one) => this.fits(id, one));
+    if (!pose) return false;
+    this.remember();
+    this.hold(id, pose.slice(0, 3), pose.slice(3));
+    this.put(id, pose, [0, 0, 0, 0, 0, 0]);
+    this.release();
+    return true;
+  }
+
+  /** @param {string} id @param {number[]} pose */
+  fits(id, pose) {
+    const { model, data, mujoco } = this;
+    const k = this.at[id];
+    const now = data.qpos.slice(7 * k, 7 * k + 7);
+    data.qpos.set(pose, 7 * k);
+    mujoco.mj_fwdPosition(model, data);
+    const isIt = (/** @type {number} */ geom) => model.geom_bodyid[geom] === k + 1;
+    const contacts = Array.from({ length: data.ncon }, (_, i) => data.contact.get(i));
+    const free = contacts.every(({ geom1, geom2, dist }) => dist >= 0 || !(isIt(geom1) || isIt(geom2)));
+    data.qpos.set(now, 7 * k);
+    return free;
+  }
+
   /** Let go: it falls from where it is, or flies on with `speed` (m/s), and time goes on; in time that somebody has stopped it only falls to its
    * place. @param {number[]} [speed] */
   release(speed = [0, 0, 0]) {

@@ -6,6 +6,7 @@ Which of them are asked hangs on the chain that takes the scene, see `takes`; so
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import Any
 
 from . import common
@@ -17,6 +18,7 @@ SUGGESTED = 8  # names and sizes that are offered at once
 NOTHING = {"en": "", "ko": ""}
 MEASURED = {"en": "Its size is measured", "ko": "크기는 영상에서 잽니다"}
 HOLLOW = {"en": "hollow", "ko": "속이 빔"}
+A_GUESS = {"en": "a guess", "ko": "어림"}
 ON_THE_TABLE = {"en": "Each on the table", "ko": "모두 바닥에 놓임"}
 WALLED = {"en": "with a wall behind", "ko": "뒤에 벽 있음"}
 NO_SHEET = {"en": "No sheet of paper", "ko": "종이 없음"}
@@ -48,9 +50,20 @@ def asked(its: Answers) -> list[Question]:
     return made
 
 
-def first_open(questions: list[Question]) -> str | None:
-    """The first one that nobody has settled."""
-    return next((question["id"] for question in questions if not question["answered"]), None)
+def first_open(questions: list[Question], obstacles: Sequence[dict[str, Any]] = ()) -> str | None:
+    """The first one that nobody has settled, or whose answer stands in the way: nobody shall answer all the others first. "video" when the video
+    itself does."""
+    if any(one["ask"] == "video" for one in obstacles):
+        return "video"
+    blocked = (one["id"] for one in questions if not one["answered"] or any(_is_asked(one, way) for way in obstacles))
+    return next(blocked, None)
+
+
+def _is_asked(question: Question, obstacle: dict[str, Any]) -> bool:
+    """Whether this question can take the obstacle away."""
+    about = question.get("things")
+    same = not about or not obstacle["things"] or bool(set(about) & set(obstacle["things"]))
+    return question["id"].partition(".")[0] == obstacle["ask"] and same
 
 
 def _question(name: str, answered: Any, said: dict[str, str], **its: Any) -> Question:
@@ -127,12 +140,16 @@ def _size(its: Answers, name: str, wanted: str | None) -> Question:
         "sizes": [] if pushes else common.sizes(shape, *its.seen(name), its.scale)[:SUGGESTED],
         "tells": name in its.telling,
     }
-    known = its.is_named(name) and its.is_sure(name)
+    if not pushes:
+        size_m, like = its.usual(name)
+        more["usual"] = {"size_m": size_m, "like": like and like["name"]}
+    known = its.is_named(name) and its.is_settled(name)
     if not known and not pushes and its.chain.several and (its.measured(name) or name != wanted):
         # nobody is asked for a second one, but anybody may give it
         return _question(f"size.{name}", True, MEASURED, answer=None, quiet=True, **more)
     long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
-    return _question(f"size.{name}", known, {"en": long, "ko": long}, answer=size, quiet=False, **more)
+    line = [{"en": long, "ko": long}, *([A_GUESS] if size and size["by"] == "usual" else [])]
+    return _question(f"size.{name}", known, _line_of(*line), answer=size, quiet=False, **more)
 
 
 def _on(its: Answers) -> Question:

@@ -97,7 +97,7 @@ export function Beside({ scene }) {
       </section>
       ${asked && html`<${Quiz} scene=${scene} onClose=${() => ask(false)} onShow=${show} />`}
     `}
-    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts} drift=${scene.drift} />`}
+    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts} drift=${scene.drift} guessed=${scene.guessed} />`}
   `;
 }
 
@@ -119,8 +119,8 @@ function beside({ value, real, unit, yardstick }, sized) {
 }
 
 /** How close the two are. What was measured the same way stands together, and how is said once; and why it is not what somebody may have read here
- * before. @param {{facts: import("../api.js").Fact[], drift: number | null}} props */
-function Facts({ facts, drift }) {
+ * before. `guessed`: nobody has measured a thing. @param {{facts: import("../api.js").Fact[], drift: number | null, guessed: boolean}} props */
+function Facts({ facts, drift, guessed }) {
   const first = facts.find((fact) => fact.yardstick); // there it says how large the thing is
   const ways = [...new Set(facts.map((fact) => fact.measured_by.en))];
   return html`
@@ -140,6 +140,7 @@ function Facts({ facts, drift }) {
           <small>${say(its[0].measured_by)}</small>
         `;
       })}
+      ${guessed && html`<small>${t("compare.guessed")}</small>`}
       ${drift !== null && drift > TELLS_M && html`<small>${t("compare.anew", { far: about(drift, "m") })}</small>`}
     </section>
   `;

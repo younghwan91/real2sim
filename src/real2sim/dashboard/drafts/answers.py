@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, TypeVar
 
 from .. import names
@@ -19,12 +20,13 @@ Said = dict[str, Any]
 
 MEASURED_M = 0.0007  # how exactly somebody measures with a ruler
 BY_LINE = 0.15  # sigma of a size that comes from a line in the picture, as a share of it
+USUAL = 0.1  # and of one that is guessed: the widest with which `register.solve` still finds the camera, though it may be further off
 RULED = 0.02  # the same of a length in the picture at whose ends somebody has pointed
 ON_EDGES = 0.004  # and of the sides of a sheet of paper whose edges were found
 THIN = 0.05  # of its shortest side: the wall of a hollow thing, a tenth of its half width, when nobody knows it
 LIKELIEST = 3  # so many names for things of the shape that something seems to have come before one of every other shape
 PUSHER = "box"  # the shape of what comes from outside, until somebody says another: a stick, a blade
-GUESSED = "line", "same"  # where a size comes from that a run can measure better
+GUESSED = "line", "same", "usual"  # where a size comes from that a run can measure better
 T = TypeVar("T")
 
 
@@ -97,34 +99,45 @@ class Answers:
 
     @_once
     def size(self, name: str) -> dict[str, Any] | None:
-        """What was said; else what the example knows of its things; else what was said of others of this name; else what is known of such a thing; else
-        what something of known size in the picture gives."""
+        """What was measured; else what the example knows of its things; else what was said of others of this name; else what is known of such a thing;
+        else what something of known size in the picture gives; else the guess with which somebody has gone on."""
         called, shape = self.what(name)["name"], self.what(name)["shape"]
         said = self._kept("size", name)
-        if said and _fits(said, shape):  # else it was said while this was another shape
+        said = said if said and _fits(said, shape) else None  # else it was said while this was another shape
+        if said and said["by"] != "usual":
             return said
         if known := self.found.get("known"):
             return {"size_m": known["size_m"], "sigma": MEASURED_M / min(known["size_m"]), "by": "example"}
         named_so = [other for other in self.heads if self.what(other)["name"] == called]
         for other in named_so if self._kept("what", name) else ():
-            if other != self.like.get(name) and (said := self._kept("size", other)) and _fits(said, shape):
-                return said | {"by": "same"}
+            if other != self.like.get(name) and (its := self._kept("size", other)) and _fits(its, shape):
+                return its | {"by": "same"}
         what = common.named(called)
         if what and what["size_m"] and what["shape"] == shape:
             return {"size_m": what["size_m"], "sigma": what["sigma"], "by": "known"}
         if (scale := self.scale) is None or not common.EDGES[shape]:
-            return None
+            return said
         return {"size_m": common.size_from(shape, *self.seen(name), scale), "sigma": BY_LINE, "by": "line"}
 
+    def usual(self, name: str) -> tuple[list[float], common.Name | None]:
+        """A size for somebody who cannot measure it, and the common thing after which it is guessed, if it was one."""
+        what = self.what(name)
+        return common.usual(common.named(what["name"]), what["shape"], *self.seen(name))
+
     def measured(self, name: str) -> bool:
-        """Whether the run finds out how large it is: the chain can, and it knows something else to measure by."""
+        """Whether the run finds out how large it is: the chain can, and it knows something else to measure by, best something that is no guess itself."""
         if name not in self.like or not self.chain.several or self.is_sure(name):
             return False  # what pushes lies nowhere, so only its own size tells how far away it is
-        others = (other for other in self.telling if self._kept("what", other))
-        return self.ruler is not None or any(map(self.is_sure, others))
+        others = [other for other in self.telling if other != self.like[name] and self._kept("what", other)]
+        enough = self.is_sure if self.is_settled(name) else self.is_settled
+        return self.ruler is not None or any(map(enough, others))
 
     def is_sure(self, name: str) -> bool:
         return (its := self.size(name)) is not None and its["by"] not in GUESSED
+
+    def is_settled(self, name: str) -> bool:
+        """Somebody knows its size, or goes on with a guess."""
+        return self.is_sure(name) or (self.size(name) or {}).get("by") == "usual"
 
     @functools.cached_property
     def telling(self) -> set[str]:
@@ -263,9 +276,10 @@ class Answers:
     def names(self, name: str) -> list[common.Name]:
         """What it may be called, the likeliest first. Where many shapes can be made one of each comes early, because a look tells few of them apart."""
         thing = next(thing for thing in self.things if thing["id"] == name)
-        shape = things.look(thing["box"], thing["outline"], thing["shape"]).kind
+        shape, most = things.look(thing["box"], thing["outline"], thing["shape"]).kind, takes.chains()[-1]
         fitting = common.fitting(shape, *self.seen(name), self.scale)
-        if not takes.chains()[-1].several:
+        fitting.sort(key=lambda its: its["shape"] not in most.shapes)  # what cannot be made can only be typed
+        if not most.several:
             return fitting
         first = {its["shape"]: its for its in reversed(fitting)}  # of each shape the one that fits best
         early = [its for its in fitting if its["shape"] == shape][:LIKELIEST]
@@ -286,6 +300,15 @@ class Answers:
 
     def is_named(self, name: str) -> bool:
         return self.example or name not in self.like or self._kept("what", name) is not None
+
+    @functools.cached_property
+    def seeming(self) -> Scene:
+        """The scene as it looks before anybody has said anything. Only a ball is sure enough by its look: the outline of a stick can have a rim."""
+        round_ones = {thing["id"] for thing in self.things if thing["shape"] == "sphere"}
+        seen = [
+            replace(its, shape=its.shape or ("sphere" if its.id in round_ones else None)) for its in self.scene.things
+        ]
+        return replace(self.scene, things=seen)
 
     @functools.cached_property
     def scene(self) -> Scene:
@@ -315,7 +338,9 @@ class Answers:
         rest = None if when["rest"] is None else (when["rest"], count)
         start = count if when["start"] is None else when["start"]
         lens = bool(self.found.get("focal_px")) or (ruler is not None and len(ruler["px"]) == 4)
-        return Scene(made, (0, when["still"] or 0), rest, start, bool(self.ground["falls"]), lens)
+        sizes = {(self.size(head) or {}).get("by") for head in self.heads}
+        guessed = "usual" in sizes and ruler is None and not sizes & {"said", "known", "example"}
+        return Scene(made, (0, when["still"] or 0), rest, start, bool(self.ground["falls"]), lens, not guessed)
 
 
 def _fits(size: dict[str, Any], shape: str) -> bool:
