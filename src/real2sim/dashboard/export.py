@@ -1,6 +1,7 @@
 """A finished run as the live stage needs it. Nothing is computed anew: it is the run's own scene, numbers and look in other files.
 
-    world.json         camera, room, lamps, things, and what the engine is told, as `Simulator._with` tells it for a run
+    world.json         what is drawn: camera, room, lamps, look, and every thing where it stands at the start
+    engine.json        what MuJoCo is told besides, as `Simulator._with` tells it for a run; there is none of a scene that it cannot compute
     plate.png          the empty room, as the camera saw it; where a thing never left its place, what is around goes on
     room/<thing>.jpg   a flat part of the room seen straight on, and beyond the borders of the film: there it goes on as in a mirror
     mesh/<thing>.bin   a drawn mesh, see `pack`: position, normal, uv, index; its groups in the head
@@ -25,11 +26,12 @@ from typing import Any
 
 import numpy as np
 
-from ..contract import Appearance, Assets, Camera, Params, Rollout, Scene, geom, media, mesh, placed
+from ..contract import Appearance, Assets, Camera, Frames, Params, Rollout, Scene, geom, media, mesh, placed
 from ..contract.artifacts import Material
 from . import Trouble, kept
+from .media import slower
 
-MOTION_HZ = 120  # samples per second of `motion.bin`, at most: twice as many as a screen shows
+MOTION_HZ = 120  # samples of `motion.bin` in a second as the film is played, at most: twice as many as a screen shows
 STILL_M, STILL_RAD = 5e-4, 4e-3  # what moves less than this before a driver touches anything stands still at the start
 AROUND = 0.12  # m
 BESIDE = 0.016  # picture widths: so near to a thing that never left its place the table has its shade
@@ -99,15 +101,17 @@ def pack(target: Path, head: dict[str, Any], **arrays: np.ndarray) -> None:
 
 
 def _world(parts: Parts, _: str, target: Path) -> None:
-    camera, scene, params = Camera.load(parts["camera"]), Scene.load(parts["scene"]), Params.load(parts["params"])
-    look, rollout = Appearance.load(parts["appearance"]), Rollout.load(parts["rollout"])
-    engine, things = _engine(scene, params)
+    import mujoco
+
+    camera, look = Camera.load(parts["camera"]), Appearance.load(parts["appearance"])
+    numbers = {name: q.value for name, q in Params.load(parts["params"]).values.items()}
+    scene = placed(Scene.load(parts["scene"]), numbers)
+    spec = mujoco.MjSpec.from_file(str(scene.xml))
     target.write_text(
         json.dumps(
             {
                 "t0": scene.t0,
                 "seconds": scene.duration,
-                "rests": _rests(scene, rollout),
                 "camera": {
                     "size": list(camera.size),
                     "K": camera.K.tolist(),
@@ -124,11 +128,21 @@ def _world(parts: Parts, _: str, target: Path) -> None:
                 },
                 "lights": [asdict(light) for light in look.lights],
                 "materials": {name: _paint(material) for name, material in look.materials.items()},
-                "engine": engine,
-                "things": things,
+                "things": [_thing(scene, spec, i) for i in scene.roles],
             }
         )
     )
+
+
+def _thing(scene: Scene, spec: Any, i: str) -> dict[str, Any]:
+    """Its place at the start and its shapes as in `scene.xml`, which cast its shade. What bends has neither: its mesh says all."""
+    its = {"id": i, "role": scene.roles[i], "surface": scene.surfaces[i], "bends": i in scene.soft0}
+    if its["bends"]:
+        return its | {"pos": [0.0, 0.0, 0.0], "quat": [1.0, 0.0, 0.0, 0.0], "shapes": []}
+    body = spec.body(i)
+    pos, quat = (scene.pos0[i], scene.quat0[i]) if i in scene.pos0 else (body.pos, body.quat)
+    shapes = [_shape(spec, scene.xml.parent, geometry) for geometry in body.geoms]
+    return its | {"pos": pos.tolist(), "quat": quat.tolist(), "shapes": shapes}
 
 
 def _glow(camera: Camera, look: Appearance, scene: Scene) -> list[float]:
@@ -152,44 +166,34 @@ def _paint(material: Material) -> dict[str, Any]:
     }
 
 
-def _engine(scene: Scene, params: Params) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """What MuJoCo is told: the settings and the numbers of every pair of surfaces, and every body with its shapes as in `scene.xml`.
-    How the adapter makes a model of that, `web/stage/model.js` does as well."""
-    import mujoco
-
+def _engine(parts: Parts, _: str, target: Path) -> None:
+    """The settings, the numbers of every pair of surfaces, and of every body its weight and how it moves at first. How the adapter makes a
+    model of that, `web/stage/model.js` does as well."""
     from ..engines import mujoco as adapter
 
+    scene, rollout = Scene.load(parts["scene"]), Rollout.load(parts["rollout"])
     if scene.soft or scene.ropes:
         raise Trouble(501, "bends", "Soft things cannot be moved yet.", "부드러운 물건은 아직 움직일 수 없습니다.")
-    simulator = adapter.Simulator(scene, params, adapter.Settings(), 1)
+    simulator = adapter.Simulator(scene, Params.load(parts["params"]), adapter.Settings(), 1)
     values, start = simulator.values, placed(scene, simulator.values)
-    model, spec = simulator._with(values), mujoco.MjSpec.from_file(str(scene.xml))
-    things = []
-    for i, role in scene.roles.items():
-        body, moves = model.body(i), role == "dynamic"
-        things.append(
-            {
-                "id": i,
-                "role": role,
-                "surface": scene.surfaces[i],
-                "pos": (start.pos0[i] if moves else body.pos).tolist(),
-                "quat": (start.quat0[i] if moves else body.quat).tolist(),
-                "linvel": (start.linvel0[i] if moves else np.zeros(3)).tolist(),
-                "angvel": (start.angvel0[i] if moves else np.zeros(3)).tolist(),
-                "density": values.get(f"/objects/{i}:density", adapter.DENSITY),
-                "mass": float(body.mass[0]),
-                "inertia": body.inertia.tolist(),
-                "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
-                "shapes": [_shape(spec, scene.xml.parent, geometry) for geometry in spec.body(i).geoms],
-            }
-        )
-    numbers = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
+    model, things = simulator._with(values), {}
+    for i in scene.roles:
+        body, moves = model.body(i), i in start.pos0
+        things[i] = {
+            "linvel": (start.linvel0[i] if moves else np.zeros(3)).tolist(),
+            "angvel": (start.angvel0[i] if moves else np.zeros(3)).tolist(),
+            "density": values.get(f"/objects/{i}:density", adapter.DENSITY),
+            "mass": float(body.mass[0]),
+            "inertia": body.inertia.tolist(),
+            "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
+        }
     pairs = {
         name.removeprefix("/pairs/"): [values[f"{name}:friction"], values.get(f"{name}:restitution", 0.0)]
         for name in sorted(set(simulator.surfaces))
     }
-    gravity = model.opt.gravity.tolist()
-    return numbers | {"near": adapter.contact.NEAR, "gravity": gravity, "pairs": pairs}, things
+    engine = asdict(simulator.settings) | {"dt": simulator.dt, "steps": simulator.steps, "hz": scene.record_hz}
+    engine |= {"near": adapter.contact.NEAR, "gravity": model.opt.gravity.tolist(), "pairs": pairs}
+    target.write_text(json.dumps({"rests": _rests(scene, rollout), "engine": engine, "things": things}))
 
 
 def _shape(spec: Any, folder: Path, geometry: Any) -> dict[str, Any]:
@@ -199,7 +203,7 @@ def _shape(spec: Any, folder: Path, geometry: Any) -> dict[str, Any]:
     if kind == "box":
         made["rounding"] = float(geometry.userdata[0]) if len(geometry.userdata) else 0.0
     if kind == "mesh":
-        shape = mesh.read_obj(folder / spec.mesh(geometry.meshname).file)
+        shape = mesh.read_obj(folder / spec.meshdir / spec.mesh(geometry.meshname).file)
         made |= {"vertices": shape.vertices.tolist(), "faces": shape.faces.tolist()}
     return made
 
@@ -446,8 +450,8 @@ def _texture(parts: Parts, name: str, target: Path) -> None:
 
 
 def _motion(parts: Parts, _: str, target: Path) -> None:
-    rollout = Rollout.load(parts["rollout"])
-    every = max(1, round(1 / (rollout.t[1] - rollout.t[0]) / MOTION_HZ))
+    rollout, film = Rollout.load(parts["rollout"]), Frames.load(parts["frames"])
+    every = max(1, round(1 / (rollout.t[1] - rollout.t[0]) / (MOTION_HZ * slower(film.t))))
     poses = np.stack([np.concatenate([rollout.pos[i], rollout.quat[i]], 1)[::every] for i in rollout.pos], 1)
     head = {"things": list(rollout.pos), "t0": float(rollout.t[0]), "step": float(rollout.t[every] - rollout.t[0])}
     pack(target, head, poses=poses.astype(np.float32))
@@ -505,6 +509,7 @@ def _drivers(parts: Parts, _: str, target: Path) -> None:
 Maker = Callable[[Parts, str, Path], None]
 MAKERS: dict[str, Maker] = {
     "world.json": _world,
+    "engine.json": _engine,
     "plate.png": _plate,
     "room/which.png": _which,
     "motion.bin": _motion,

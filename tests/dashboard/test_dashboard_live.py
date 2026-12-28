@@ -9,6 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
+import made_up_run
 import mujoco
 import numpy as np
 import pytest
@@ -28,7 +29,7 @@ def test_the_browser_ends_where_our_engine_ends(page: TestClient, truth_domino: 
     """Six blocks fall over in 2 s. A hair decides how, so this also says that not a hair is different."""
     if not shutil.which("node") or not list((CACHE / "dashboard" / "lib").glob("mujoco-*/mujoco.js")):
         pytest.skip("needs node, and the libraries of the page in the cache")
-    for name in ("world.json", "model/drivers.json"):
+    for name in ("world.json", "engine.json", "model/drivers.json"):
         (tmp_path / Path(name).name).write_bytes(page.get(f"{FILES}/{name}").content)
     env = os.environ | {"R2S_CACHE": str(CACHE)}
     ran = subprocess.run(["node", STAGE / "course.js", tmp_path], capture_output=True, text=True, check=True, env=env)
@@ -52,7 +53,19 @@ def test_every_file_that_the_world_names_is_there(page: TestClient) -> None:
     ]
     names += [f"mesh/{its['id']}.bin" for its in [*things, *around]] + ["motion.bin", "model/model.xml"]
     assert {name: page.get(f"{FILES}/{name}").status_code for name in names} == dict.fromkeys(names, 200)
-    assert world["rests"] and {its["id"] for its in around} == {"disc", "wall"}
+    assert {its["id"] for its in around} == {"disc", "wall"} and page.get(f"{FILES}/engine.json").json()["rests"]
+
+
+def test_a_scene_that_no_browser_can_compute_is_drawn_all_the_same(
+    page: TestClient, runs: Path, truth_pillow: Truth
+) -> None:
+    files = f"/api/scenes/{made_up_run.make(runs.parent, truth_pillow, 'cushion-20261228T020000.000Z').name}"
+    world = page.get(f"{files}/world.json").json()
+    things = {thing["id"]: thing for thing in world["things"]}
+    assert {i for i, thing in things.items() if thing["bends"]} == {"pillow"} and world["camera"]["size"] == [384, 216]
+    assert all(page.get(f"{files}/{name}").status_code == 200 for name in ("plate.png", "mesh/pillow.bin"))
+    refused = page.get(f"{files}/engine.json")
+    assert refused.status_code == 501 and refused.json()["code"] == "bends"
 
 
 @pytest.mark.parametrize("name", ["mesh/nobody.bin", "room/nobody.jpg", "model/../../../run.json", "world.xml"])

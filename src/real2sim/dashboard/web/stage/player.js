@@ -10,7 +10,7 @@
 
 import { effect, signal } from "@preact/signals";
 
-/** @typedef {{address: string, fps: number, frames: number}} Film */
+/** `fps` is the clock of the recording, in which every time here is said, `plays` that of the file. @typedef {{address: string, fps: number, plays: number, frames: number}} Film */
 /** @typedef {import("../ui/transport.js").Player & {end: () => void}} FilmPlayer `end` stops it and gives everything back */
 
 const BITS = 16; // black and white cells beside each other, the lowest bit first
@@ -23,9 +23,9 @@ const cells = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCan
  * browser is believed. */
 let agreed = 0;
 
-/** @param {VideoFrame} picture @param {number} fps */
-function numberOf(picture, fps) {
-  const said = Math.floor((picture.timestamp * fps) / 1e6 + NEAR);
+/** @param {VideoFrame} picture @param {number} plays */
+function numberOf(picture, plays) {
+  const said = Math.floor((picture.timestamp * plays) / 1e6 + NEAR);
   if (agreed >= SURE) return said;
   cells.drawImage(picture, 0, picture.displayHeight / 2 - ROWS / 2, picture.displayWidth, ROWS, 0, 0, BITS, 1);
   const { data } = cells.getImageData(0, 0, BITS, 1);
@@ -37,15 +37,15 @@ function numberOf(picture, fps) {
 }
 
 /** What the controls show before there is a film to play, so that they stand in their place from the start.
- * @param {{fps: number, frames: number}} film @returns {import("../ui/transport.js").Player} */
-export const noPlayer = ({ fps, frames }) => ({
-  at: signal(0), playing: signal(false), speed: signal(1), fps, seconds: (frames - 1) / fps, play: () => {}, pause: () => {}, seek: () => {},
+ * @param {{fps: number, plays: number, frames: number}} film @returns {import("../ui/transport.js").Player} */
+export const noPlayer = ({ fps, plays, frames }) => ({
+  at: signal(0), playing: signal(false), speed: signal(1), fps, slower: fps / plays, seconds: (frames - 1) / fps, play: () => {}, pause: () => {}, seek: () => {},
 });
 
 /** @param {HTMLVideoElement} video what decodes the film; it need not be seen @param {Film} film
  * @param {(picture: OffscreenCanvas) => void} show is called for every picture as it comes; it stands there until the next one
  * @returns {FilmPlayer} */
-export function filmPlayer(video, { address, fps, frames }, show) {
+export function filmPlayer(video, { address, fps, plays, frames }, show) {
   const at = signal(0);
   const playing = signal(false);
   const speed = signal(1);
@@ -65,7 +65,7 @@ export function filmPlayer(video, { address, fps, frames }, show) {
     const { displayWidth: width, displayHeight: height } = frame;
     if (picture.width !== width || picture.height !== height) Object.assign(picture, { width, height });
     pen.drawImage(frame, 0, 0);
-    const number = numberOf(frame, fps);
+    const number = numberOf(frame, plays);
     frame.close();
     if (wanted === null) at.value = number / fps;
     show(picture);
@@ -76,9 +76,9 @@ export function filmPlayer(video, { address, fps, frames }, show) {
   };
 
   /** The middle of a picture's time: no rounding leads to its neighbour. @param {number} number */
-  const go = (number) => (video.currentTime = (number + 0.5) / fps);
+  const go = (number) => (video.currentTime = (number + 0.5) / plays);
   const arrived = () => {
-    if (wanted !== null && Math.floor(video.currentTime * fps) !== wanted) return go(wanted);
+    if (wanted !== null && Math.floor(video.currentTime * plays) !== wanted) return go(wanted);
     wanted = null;
     take(); // by now it is there in every browser, whether one was called or not
   };
@@ -95,6 +95,7 @@ export function filmPlayer(video, { address, fps, frames }, show) {
 
   return {
     at, playing, speed, fps,
+    slower: fps / plays,
     seconds: (frames - 1) / fps,
     play: () => void video.play().catch(() => (playing.value = false)), // a browser may want a press first
     pause: () => video.pause(),

@@ -24,6 +24,7 @@ export default {
     step_back: "One picture back",
     step_on: "One picture on",
     speed: "Speed",
+    slower: "{n}× slower",
     time: "Time",
     typed: "{what} as a number",
     between: "From {low} to {high}",
@@ -43,7 +44,7 @@ export default {
     price: "{usd}, {time}",
     free: "Free, {time}",
     question: "This costs about {usd}. Start?",
-    most: "It stops before {usd}.",
+    most: "It stops before {usd}, unless Modal itself interrupts a step and has to repeat it.",
     yes: "Spend {usd} and start",
   },
   stage: {

@@ -3,6 +3,7 @@
 import { bring } from "../../stage/bring.js";
 import { unpack } from "../../stage/pack.js";
 import { Scene3D } from "../../stage/scene3d.js";
+import { t } from "../../state.js";
 
 /** Where everything is at any moment of a run. */
 export class Motion {
@@ -43,6 +44,8 @@ export class Painter {
   /** @param {string} address of the scene, or of a try with things of its own @param {[number, number]} size px @param {AbortSignal} over */
   static async open(address, size, over) {
     const world = await (await bring(`${address}/world.json`, over)).json();
+    // `motion.bin` has one pose for each thing, which says nothing about the shape of what bends
+    if (world.things.some((/** @type {{bends: boolean}} */ { bends }) => bends)) throw Object.assign(new Error("it bends"), { say: { en: t("lab.bends"), ko: t("lab.bends") } });
     const canvas = document.createElement("canvas");
     const made = new Painter(canvas, await Scene3D.open(canvas, address, world, over));
     made.resize(size);

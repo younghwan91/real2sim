@@ -11,6 +11,7 @@ import contextlib
 import json
 import math
 import subprocess
+import uuid
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -74,8 +75,8 @@ class Usable:
 
 
 def usable(video: Path, folder: Path, part: Part | None = None) -> Usable:
-    """The film to go on with. New files lie in `folder`, and nobody writes over them afterwards: the run reads the clip."""
-    its, made = about(video), folder / "clip.mp4"
+    """The film to go on with. New files lie in `folder` under names of their own, and nobody ever writes over one: a run may read it."""
+    its, made = about(video), folder / f"clip-{uuid.uuid4().hex[:8]}.mp4"
     every = math.ceil(its.fps / FASTEST)
     anew = [name for name, needed in (("hdr", its.hdr), ("fps", every > 1)) if needed]
     changes = ["part", *anew] if part else anew
@@ -116,22 +117,28 @@ def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
     )
 
 
-def glance(video: Path, keys: bool = False) -> np.ndarray:
-    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second. `keys`: only of its key frames, which takes a tenth of the time."""
-    its = about(video)
-    size = GLANCE_PX, 2 * round(GLANCE_PX * its.height / its.width / 2)
-    small = f"fps={GLANCES_PER_S},scale={size[0]}:{size[1]}:flags=area"
-    given = [*(("-skip_frame", "nokey") if keys else ()), "-i", str(video), "-map", "0:v:0"]
-    most = str(math.ceil(its.seconds * GLANCES_PER_S) + 1)  # some files go on longer than they say
-    raw = _run("ffmpeg", *given, "-vf", small, "-frames:v", most, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
-    return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
+def glance(video: Path) -> np.ndarray:
+    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second."""
+    return _small(video, GLANCES_PER_S, math.ceil(about(video).seconds * GLANCES_PER_S) + 1)
 
 
 def strip(video: Path) -> np.ndarray:
-    """(h, w, 3) uint8: the whole film in small pictures beside each other."""
-    glances = glance(video, keys=True) if about(video).seconds > LONG_S else ()
-    glances = glances if len(glances) else glance(video)
-    return np.concatenate(list(glances[np.linspace(0, len(glances) - 1, STRIP).astype(int)]), axis=1)
+    """(h, w, 3) uint8: the whole film in small pictures beside each other. Of a long one only the key frames are read."""
+    seconds, few = about(video).seconds, ()
+    if seconds > LONG_S:
+        few = _small(video, STRIP / seconds, STRIP, "-skip_frame", "nokey")
+    pictures = few if len(few) else _small(video, STRIP / seconds, STRIP)
+    return np.concatenate(list(pictures[np.linspace(0, len(pictures) - 1, STRIP).astype(int)]), axis=1)
+
+
+def _small(video: Path, per_second: float, most: int, *how: str) -> np.ndarray:
+    """(T, h, w, 3) uint8, never more than `most`: some files go on longer than they say, others say more than they hold."""
+    its = about(video)
+    width, height = GLANCE_PX, 2 * round(GLANCE_PX * its.height / its.width / 2)
+    small = f"fps={per_second:.6f},scale={width}:{height}:flags=area"
+    given = [*how, "-i", str(video), "-map", "0:v:0", "-vf", small, "-frames:v", str(most)]
+    raw = _run("ffmpeg", *given, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
 
 
 def busiest(glances: np.ndarray) -> Part:

@@ -9,7 +9,7 @@ from typing import Any
 
 from real2sim.synth.truth import Truth
 
-SCENE = "drawn-20261228T010203.456Z"
+SCENE, SLOW = "drawn-20261228T010203.456Z", "slow-20261228T000000.000Z"
 STEPS = {  # step -> module, what it makes, what from
     "film": ("ingest.clip", ["clip"], []),
     "masks": ("synth.segment", ["masks"], ["film.clip"]),

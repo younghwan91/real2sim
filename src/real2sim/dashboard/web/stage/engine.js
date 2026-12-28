@@ -25,7 +25,7 @@ const MOST_UNDONE = 50;
  *   things: Record<string, {pos: number[], quat: number[], linvel: number[], angvel: number[]}>}} Start */
 
 export class Engine {
-  /** @param {any} mujoco @param {any} world world.json @param {Record<string, import("./drivers.js").Way>} ways model/drivers.json */
+  /** @param {any} mujoco @param {any} world as `withEngine` makes it @param {Record<string, import("./drivers.js").Way>} ways model/drivers.json */
   constructor(mujoco, world, ways) {
     this.mujoco = mujoco;
     this.world = world;

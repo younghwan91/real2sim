@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,12 +44,16 @@ def test_however_many_ask_one_looks(tmp_path: Path, begun: list) -> None:
 
 def test_one_that_ends_without_a_word_is_begun_once_more_and_then_given_up(tmp_path: Path, begun: list) -> None:
     (tmp_path / "does").write_text(ENDS)
-    end = time.monotonic() + 20
-    while looking.found(tmp_path)["stage"] != "over":
+    _until(lambda: looking.found(tmp_path)["stage"] == "over")
+    assert len(begun) == looking.MOST and looking.found(tmp_path)["refused"]["code"] == "look_broke"
+    _until(lambda: not any(Path(f"/proc/{process.pid}").exists() for process in begun))  # nor is there a zombie
+
+
+def _until(true: Callable[[], bool]) -> None:
+    end = time.monotonic() + 30
+    while not true():
         assert time.monotonic() < end
         time.sleep(0.02)
-    assert len(begun) == looking.MOST and looking.found(tmp_path)["refused"]["code"] == "look_broke"
-    assert not any(Path(f"/proc/{process.pid}").exists() for process in begun)  # nor is there a zombie
 
 
 def test_another_part_ends_the_look_at_the_first_one(tmp_path: Path, begun: list) -> None:
@@ -58,6 +62,24 @@ def test_another_part_ends_the_look_at_the_first_one(tmp_path: Path, begun: list
     first, second = begun
     assert first.wait(5) == -9 and second.poll() is None
     assert (tmp_path / "said.json").exists() and json.loads((tmp_path / "found.json").read_text()) == looking.WAITING
+
+
+def test_a_look_ends_with_all_that_it_has_started(tmp_path: Path, begun: list) -> None:
+    """An ffmpeg that went on would write into the clip of the next look."""
+    child, told = "['sleep', '60']", str(tmp_path / "child")
+    (tmp_path / "does").write_text(
+        f"import subprocess, time; print(subprocess.Popen({child}).pid, file=open({told!r}, 'w'), flush=True); time.sleep(60)"
+    )
+    looking.found(tmp_path)
+    _until(lambda: (tmp_path / "child").exists() and (tmp_path / "child").read_text().strip())
+    looking.again(tmp_path, lambda: None)
+    child = Path(f"/proc/{(tmp_path / 'child').read_text().strip()}/stat")
+    _until(lambda: not child.exists() or child.read_text().split()[2] == "Z")
+
+
+def test_ctrl_c_is_not_meant_for_the_look(tmp_path: Path, begun: list) -> None:
+    looking.found(tmp_path)
+    assert os.getsid(begun[0].pid) == begun[0].pid != os.getsid(0)
 
 
 def test_nobody_kills_a_process_that_only_has_the_number_of_an_old_look(tmp_path: Path, begun: list) -> None:
