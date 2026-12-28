@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -20,11 +21,12 @@ HEAD = f"""\
 #   kind     box, sphere or cylinder
 #   size_m   metres, of one thing at least: the three edges of a box, diameter and length of a cylinder, diameter of a sphere
 """
-NEEDED = "# needed: label, surface", "# needed: label, surface, kind, size_m"
+NEEDED = "label", "surface", "kind", "size_m"  # of a driver the first two
 
 
 def recipe_text(video: Path, folder: Path, facts: dict[str, Any]) -> str:
-    """The file, to be written into `folder`."""
+    """The file, to be written into `folder`. What somebody has already said stands in it as well: about a thing in its row of
+    `facts["things"]`, under the names of the recipe, and what the chain asks for in `facts["said"]`."""
     lines = [
         *HEAD.splitlines(),
         *(f"# Careful: {warning}." for warning in facts["warnings"]),
@@ -74,24 +76,27 @@ def _path(video: Path, folder: Path) -> str:
 
 
 def _thing(thing: dict[str, Any]) -> list[str]:
-    prompt = f"prompt = {_toml({'frame': thing['frame'], 'box': thing['box']})}"
-    lines = [f"[[objects]] # {thing['story']}", f"id = {_toml(thing['id'])}", f"role = {_toml(thing['role'])}"]
+    prompt, needed = f"prompt = {_toml({'frame': thing['frame'], 'box': thing['box']})}", NEEDED
     if thing["role"] == "driver":  # a box around a stick gives its bare wood without the tape on it
-        return [*lines, f"# `segment.track` finds it by its motion; only if that goes wrong: {prompt}", NEEDED[0], ""]
-    return [*lines, prompt, NEEDED[1], ""]
+        prompt, needed = f"# `segment.track` finds it by its motion; only if that goes wrong: {prompt}", NEEDED[:2]
+    lines = [f"[[objects]] # {thing['story']}", f"id = {_toml(thing['id'])}", f"role = {_toml(thing['role'])}", prompt]
+    lines += [f"{key} = {_toml(thing[key])}" for key in (*NEEDED, "size_sigma", "mass_kg") if key in thing]
+    if open_ones := [key for key in needed if key not in thing]:
+        lines.append(f"# needed: {', '.join(open_ones)}")
+    return [*lines, ""]
 
 
-def _answers(facts: dict[str, Any]) -> dict[str, list[int]]:
-    """What the pictures alone say of what the chain asks for."""
+def _answers(facts: dict[str, Any]) -> dict[str, Any]:
+    """What the pictures alone say of what the chain asks for, and what somebody has said, which counts more."""
     (first, stop), (begin, end), last = facts["still"], facts["event"], facts["frames"] - 1
     beside = round(BESIDE_S * facts["video"]["fps"])
-    answers = {
+    found = {
         "still": facts["still"],
         "driver": [first, stop - 1],
         "rest": facts["rest"],  # None: something moves until the end, and somebody has to decide
         "event": [max(begin - beside, 0), min(end + beside, last)],
     }
-    return {name: value for name, value in answers.items() if value}
+    return {name: value for name, value in found.items() if value} | facts.get("said", {})
 
 
 def _part(facts: dict[str, Any]) -> dict[str, float]:
@@ -106,6 +111,4 @@ def _toml(value: Any) -> str:
         return "{ " + ", ".join(f"{key} = {_toml(v)}" for key, v in value.items()) + " }"
     if isinstance(value, list):
         return "[" + ", ".join(map(_toml, value)) + "]"
-    if isinstance(value, str):
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return repr(value)
+    return json.dumps(value, ensure_ascii=False)  # texts, numbers and truth values are written alike in both

@@ -78,8 +78,8 @@ KNOWN = {
 }  # another take, in which the thing was found before
 HANGING = {
     # where paint is seen that sits on the hanging thing: {"frame": f, "box": [x0, y0, x1, y1]}, a frame of `known_clip` when
-    # there is one. None: the turn about the upright axis comes from the outline alone, which says little of it
-    "print": None,
+    # there is one. {}: the turn about the upright axis comes from the outline alone, which says little of it
+    "print": {},
     "exposure_s": None,  # as for `track.poses`
     "readout_s": None,
 }

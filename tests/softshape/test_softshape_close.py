@@ -13,7 +13,7 @@ TOLD = method.Cut((0.508, 0.66), 0.08)
 
 def closed(true, touched=None):
     seen = look(camera(), {"pillow": true})
-    return method.close(camera(), {"pillow": TOLD}, seen.masks, seen.lines, seen.points, np.inf, touched)["pillow"]
+    return method.close(camera(), {"pillow": TOLD}, seen.masks, seen.lines, seen.points, touched)["pillow"]
 
 
 def test_a_contact_that_cannot_be_is_refused():
@@ -26,9 +26,7 @@ def test_nothing_in_sight_is_refused():
     true = pillow((0.508, 0.66), 36, (-0.12, 0.9), 0.03)
     seen = look(camera(), {"pillow": true})
     with pytest.raises(Refused, match="not_seen"):
-        method.evidence(
-            camera(), "pillow", {"pillow": 0 * seen.masks["pillow"]}, seen.lines["pillow"], seen.points, np.inf
-        )
+        method.evidence(camera(), "pillow", {"pillow": 0 * seen.masks["pillow"]}, seen.lines["pillow"], seen.points)
 
 
 def test_a_lower_top_leaves_the_seam_and_the_place_under_the_weight():
