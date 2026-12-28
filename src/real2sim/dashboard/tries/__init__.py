@@ -80,10 +80,11 @@ def find(runs: Path, name: str) -> dict[str, Any]:
     """One try."""
     its = _of(runs, name)
     changes = read(its.folder / name / "asked.json")["changes"]
+    state = orders.state(its, name)  # before the results, or it is done and they are not there
     done = read(its.folder / name / "done.json", {})
     return {
         "id": name, "scene": its.id, "changes": changes, "say": told(changes, its.case), "name": _names(its).get(name),
-        "state": orders.state(its, name), "seconds": done.get("seconds"), "why": orders.why(its, name),
+        "state": state, "seconds": done.get("seconds"), "why": orders.why(its, name),
         "facts": done.get("facts", []), "against": done.get("against"), "own_world": _has_own_things(changes),
     }  # fmt: skip
 
@@ -211,11 +212,11 @@ def _values(knob: Mapping[str, Any], vary: Mapping[str, Any]) -> list[float]:
 
 def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
     """What a point on the chart needs. `far` is measured from the film, or from the scene as it was when nobody followed the film."""
-    done = read(its.folder / name / "done.json", {})
-    against = done.get("against") or {}
+    state = orders.state(its, name)  # before the results, as in `find`
+    against = read(its.folder / name / "done.json", {}).get("against") or {}
     far = against.get("real") or against.get("original")
     far = far and {measure: far[measure] for measure in MEASURES}
-    return {"id": name, "value": value, "state": orders.state(its, name), "far": far, "why": orders.why(its, name)}
+    return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)}
 
 
 def _names(its: Lab) -> dict[str, str]:

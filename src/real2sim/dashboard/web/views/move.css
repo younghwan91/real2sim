@@ -67,7 +67,11 @@
   right: var(--s-3);
 }
 
-/* One line high with or without its button, so that nothing jumps when the first thing is touched */
+.move-held {
+  top: auto;
+  bottom: var(--s-3);
+}
+
 .move-foot {
   display: flex;
   align-items: center;
@@ -80,6 +84,7 @@
 
 .move-note {
   color: var(--ink-quiet);
+  font-size: var(--fs-small);
 }
 
 .move-things {

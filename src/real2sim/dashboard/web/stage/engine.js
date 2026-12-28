@@ -1,8 +1,9 @@
 // The live scene: MuJoCo in the browser, stepped as our adapter steps it, and a hand that can hold one thing.
 //
 // Two things decide whether time goes on. `running`: the film's clock, which moves the drivers. `stopped`: nothing moves but what the hand
-// holds; the rest stands like rock. Before the clock is started the drivers wait and everything else lives; once it is at rest nothing is
-// computed. From the start of the clock on the way is remembered, so that one can go back in time and on from there.
+// holds, or has let go of; the rest stands like rock. Before the clock is started the drivers wait and everything else lives; once it is at
+// rest nothing is computed. Letting go starts the clock, unless the person has `paused` it. From its start on the way is remembered, so that
+// one can go back in time and on from there.
 
 import { stepper } from "./contact.js";
 import { schedule } from "./drivers.js";
@@ -18,7 +19,8 @@ const MOST_UNDONE = 50;
 
 /** @typedef {import("./model.js").Changes} Changes */
 /** Everything that decides what happens next; `places`: pose (7), velocity (6) and last acceleration (6) of every thing.
- * @typedef {{changes: Changes, places: Record<string, number[]>, running: boolean, stopped: boolean, sample: number, part: number, asleep: boolean, touched: boolean}} Moment */
+ * @typedef {{changes: Changes, places: Record<string, number[]>, running: boolean, stopped: boolean, paused: boolean, sample: number, part: number,
+ *   asleep: boolean, touched: boolean}} Moment */
 /** Where the course that one sees began: the state after the last act of a person. @typedef {{changes: Changes, touched: boolean, at: number,
  *   things: Record<string, {pos: number[], quat: number[], linvel: number[], angvel: number[]}>}} Start */
 
@@ -37,12 +39,13 @@ export class Engine {
     this.things = /** @type {import("./model.js").Body[]} */ ([]);
     this.at = /** @type {Record<string, number>} */ ({}); // number of a thing: every one has six freedoms, in this order
     this.weights = { mass: new Float64Array(0), inertia: new Float64Array(0) };
-    this.running = this.stopped = this.asleep = this.touched = false;
+    this.running = this.stopped = this.paused = this.asleep = this.touched = false;
     this.sample = this.part = 0; // of the clock, and the steps made since
     this.left = 0; // s that were asked for and are shorter than a step
     this.calm = 0; // s for which everything has been at rest
     this.hand = /** @type {{id: string, pos: number[], quat: number[]} | null} */ (null);
-    this.rock = ""; // while time is stopped: the thing that the hand holds, or "nothing"
+    this.falling = /** @type {string | null} */ (null); // what was let go while time is stopped, on its way to its place
+    this.rock = ""; // while time is stopped: the one thing that is none, or "nothing"
     this.still = { qpos: new Float64Array(0), qvel: new Float64Array(0) }; // where the rest stands meanwhile, and how fast it was
     this.way = /** @type {Moment[]} */ ([]);
     this.free = /** @type {Moment | null} */ (null); // where the course that one sees began
@@ -58,11 +61,11 @@ export class Engine {
     for (const thing of this.things) this.put(thing.id, [...thing.pos, ...thing.quat], ownSpeed(thing));
     this.way = [];
     this.free = null;
-    this.running = false;
+    this.running = this.paused = false;
     this.stopped = !this.world.rests;
     this.sample = this.part = this.left = this.calm = 0;
     this.asleep = true;
-    this.hand = null;
+    this.hand = this.falling = null;
   }
 
   /** Other numbers, sizes or things from now on. What was there before keeps its speed and stands on what it stood on. @param {Changes} changes */
@@ -113,13 +116,14 @@ export class Engine {
   /** @returns {Record<string, number[]>} */
   places() {
     const { qpos, qvel, qacc_warmstart: hint } = this.data;
-    return Object.fromEntries(this.things.map(({ id }, k) => [id, [...qpos.slice(7 * k, 7 * k + 7), ...qvel.slice(6 * k, 6 * k + 6), ...hint.slice(6 * k, 6 * k + 6)]]));
+    const speeds = (/** @type {string} */ id) => (this.rock && this.rock !== id ? this.still.qvel : qvel); // a rock had a speed before time was stopped
+    return Object.fromEntries(this.things.map(({ id }, k) => [id, [...qpos.slice(7 * k, 7 * k + 7), ...speeds(id).slice(6 * k, 6 * k + 6), ...hint.slice(6 * k, 6 * k + 6)]]));
   }
 
   /** @returns {Moment} */
   save() {
-    const { changes, running, stopped, sample, part, asleep, touched } = this;
-    return { changes, places: this.places(), running, stopped, sample, part, asleep, touched };
+    const { changes, running, stopped, paused, sample, part, asleep, touched } = this;
+    return { changes, places: this.places(), running, stopped, paused, sample, part, asleep, touched };
   }
 
   /** @param {Moment} moment */
@@ -127,7 +131,7 @@ export class Engine {
     if (this.rock) this.harden(false);
     if (changes !== this.changes || touched !== this.touched) this.build(changes, touched);
     for (const [id, place] of Object.entries(places)) this.put(id, ...split(place));
-    Object.assign(this, rest, { left: 0, calm: 0, hand: null });
+    Object.assign(this, rest, { left: 0, calm: 0, hand: null, falling: null });
   }
 
   /** A person did something: what was remembered of the time after now no longer counts, and the course begins anew from here. */
@@ -162,11 +166,17 @@ export class Engine {
   }
 
   moves() {
-    return this.hand !== null || (!this.stopped && (this.running || !this.asleep));
+    return this.hand !== null || this.falling !== null || (!this.stopped && (this.driven() || !this.asleep));
+  }
+
+  /** The clock runs, and there is still something to see. */
+  plays() {
+    return this.running && this.moves() && !this.stopped;
   }
 
   /** The clock runs from here on. */
   play() {
+    this.paused = false;
     if (!this.running) {
       this.way = [this.save()];
       this.running = true;
@@ -176,8 +186,9 @@ export class Engine {
     this.wake();
   }
 
-  stop() {
-    this.stopped = true;
+  pause() {
+    this.stopped = this.running;
+    this.paused = true;
   }
 
   /** To a time of the clock, and stop there: back along the way that is remembered, or on as fast as it goes. @param {number} seconds since the start */
@@ -185,11 +196,11 @@ export class Engine {
     const sample = Math.max(0, Math.round(seconds * this.world.engine.hz));
     const from = this.way.findLast((moment) => moment.sample <= sample);
     if (from && (sample < this.sample || from.sample > this.sample)) this.restore(from);
-    if (sample === 0) return;
-    if (!this.running) this.play();
-    this.stopped = false;
-    while (this.sample < sample) this.step();
-    this.stopped = true;
+    if (sample > 0) {
+      this.play();
+      while (this.sample < sample) this.step();
+    }
+    this.pause();
   }
 
   wake() {
@@ -208,7 +219,8 @@ export class Engine {
       this.sample++;
       if (this.sample % Math.round(KEPT_S * this.world.engine.hz) === 0 && !this.hand) this.way.push(this.save());
     }
-    if (!this.hand && !this.stopped && !this.driven()) this.rest();
+    if (this.falling) this.settle();
+    else if (!this.hand && !this.stopped && !this.driven()) this.rest();
   }
 
   /** Whether a driver still moves. */
@@ -228,15 +240,29 @@ export class Engine {
     }
   }
 
-  rest() {
+  /** Whether these things have hardly moved for a while. @param {number[]} numbers */
+  calmed(numbers) {
     const { qvel } = this.data;
     const fast = (/** @type {number} */ k) => Math.hypot(qvel[k], qvel[k + 1], qvel[k + 2]);
-    const calm = this.things.every((_, k) => fast(6 * k) < CALM.m_s && fast(6 * k + 3) < CALM.rad_s);
+    const calm = numbers.every((k) => fast(6 * k) < CALM.m_s && fast(6 * k + 3) < CALM.rad_s);
     this.calm = calm ? this.calm + this.world.engine.dt : 0;
-    if (this.calm > CALM.for_s) {
-      qvel.fill(0);
-      this.asleep = true;
-    }
+    return this.calm > CALM.for_s;
+  }
+
+  rest() {
+    if (!this.calmed(this.things.map((_, k) => k))) return;
+    this.data.qvel.fill(0);
+    this.asleep = true;
+  }
+
+  /** While time is stopped: what was let go has come to its place, and is a rock from then on. */
+  settle() {
+    const k = this.at[this.falling ?? ""];
+    if (!this.calmed([k])) return;
+    this.data.qvel.fill(0, 6 * k, 6 * k + 6);
+    this.falling = null;
+    this.harden(false);
+    this.act();
   }
 
   // --- stopped time: everything but what is held is as heavy as a rock and is put back after every step ---
@@ -244,24 +270,26 @@ export class Engine {
   /** @param {boolean} hard */
   harden(hard) {
     const { body_mass, body_inertia } = this.model;
+    const { qpos, qvel } = this.data;
     body_mass.set(this.weights.mass);
     body_inertia.set(this.weights.inertia);
-    const held = this.hand?.id;
     if (hard) {
-      this.still = { qpos: this.data.qpos.slice(), qvel: this.data.qvel.slice() };
-      this.rock = held ?? "nothing";
-      for (const { id } of this.things) {
-        if (id === held) continue;
-        const body = this.at[id] + 1;
-        body_mass[body] *= ROCK;
-        for (let axis = 0; axis < 3; axis++) body_inertia[3 * body + axis] *= ROCK;
-      }
-      this.holdStill();
+      this.rock = this.hand?.id ?? this.falling ?? "nothing";
+      this.things.forEach(({ id }, k) => {
+        if (id === this.rock) return;
+        body_mass[k + 1] *= ROCK;
+        for (let axis = 0; axis < 3; axis++) body_inertia[3 * k + 3 + axis] *= ROCK;
+      });
+      this.still = { qpos: qpos.slice(), qvel: qvel.slice() };
     } else {
-      this.things.forEach(({ id }, k) => id !== this.rock && this.data.qvel.set(this.still.qvel.subarray(6 * k, 6 * k + 6), 6 * k));
+      this.things.forEach(({ id }, k) => id !== this.rock && qvel.set(this.still.qvel.subarray(6 * k, 6 * k + 6), 6 * k));
       this.rock = "";
     }
-    this.mujoco.mj_setConst(this.model, this.data);
+    const now = { qpos: qpos.slice(), qvel: qvel.slice() };
+    this.mujoco.mj_setConst(this.model, this.data); // puts everything where the model has it
+    qpos.set(now.qpos);
+    qvel.set(now.qvel);
+    if (hard) this.holdStill();
   }
 
   holdStill() {
@@ -277,20 +305,28 @@ export class Engine {
 
   /** Take a thing and bring it there. @param {string} id @param {number[]} pos @param {number[]} quat */
   hold(id, pos, quat) {
+    while (this.falling) this.step(); // one thing after the other
     if (this.hand?.id !== id) this.act();
     this.hand = { id, pos, quat };
   }
 
-  /** Let go: it stays where it is and falls from there, or flies on with `speed` (m/s). Time goes on. @param {number[]} [speed] */
+  /** Let go: it falls from where it is, or flies on with `speed` (m/s), and time goes on; in time that somebody has stopped it only falls to its
+   * place. @param {number[]} [speed] */
   release(speed = [0, 0, 0]) {
     if (!this.hand) return;
-    const k = this.at[this.hand.id];
-    if (this.rock) this.harden(false);
+    const { id } = this.hand;
     this.data.xfrc_applied.fill(0);
-    this.data.qvel.set([...speed, 0, 0, 0], 6 * k);
     this.hand = null;
-    this.stopped = false;
+    this.calm = 0;
+    if (this.stopped && this.paused) {
+      this.data.qvel.fill(0, 6 * this.at[id], 6 * this.at[id] + 6);
+      this.falling = id;
+      return;
+    }
+    if (this.rock) this.harden(false);
+    this.data.qvel.set([...speed, 0, 0, 0], 6 * this.at[id]);
     this.act();
+    if (!this.paused) this.play();
   }
 
   /** The force and the moment of the hand for one step. @param {{id: string, pos: number[], quat: number[]}} hand */
