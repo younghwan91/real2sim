@@ -220,9 +220,8 @@ def optics_of(camera: Camera) -> dict[str, Any]:
         raise Refused("lens_distortion", f"{camera.dist}: a lens that does not bend alike all around cannot be drawn")
     came = np.linspace(0, FARTHEST, 5001)
     lands = geom.distort(np.stack([came, 0 * came], -1), camera.dist)[:, 0]
-    over = (lands >= _corner(camera)) | (
-        np.gradient(lands) <= 0
-    )  # beyond the picture the numbers of a lens may even turn back
+    # Beyond the picture the numbers of a lens may even turn back
+    over = (lands >= _corner(camera)) | (np.gradient(lands) <= 0)
     return {"size": list(camera.size), "K": camera.K.tolist(), "T": camera.T_world_cam.tolist(),
             "dist": camera.dist[[0, 1, 4]].tolist(), "reach": float(came[over.argmax()] if over.any() else FARTHEST)}  # fmt: skip
 
