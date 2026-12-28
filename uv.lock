@@ -1442,7 +1442,13 @@ dependencies = [
 
 [package.optional-dependencies]
 dashboard = [
+    { name = "modal" },
+    { name = "mujoco" },
+    { name = "opencv-python-headless" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "starlette" },
+    { name = "trimesh" },
     { name = "uvicorn" },
 ]
 host = [
@@ -1472,6 +1478,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "opencv-python-headless", marker = "extra == 'host'" },
     { name = "pillow" },
+    { name = "real2sim", extras = ["host"], marker = "extra == 'dashboard'" },
     { name = "scipy", marker = "extra == 'host'" },
     { name = "starlette", marker = "extra == 'dashboard'", specifier = ">=1.11,<2" },
     { name = "trimesh", marker = "extra == 'host'" },

@@ -8,8 +8,8 @@ dependencies = ["numpy", "pillow"]
 [project.optional-dependencies]
 # What the host needs to run the pipeline. Third-party images install only the core package plus their own stack.
 host = ["modal>=1.6", "mujoco==4.2.0", "opencv-python-headless", "scipy", "trimesh"]
-# `python -m real2sim.dashboard`; what its page needs is named in src/real2sim/dashboard/libraries.toml
-dashboard = ["starlette>=1.11,<2", "uvicorn>=0.58"]
+# `r2s dashboard`; what its page needs is named in src/real2sim/dashboard/libraries.toml
+dashboard = ["real2sim[host]", "starlette>=1.11,<2", "uvicorn>=0.58"]
 
 [project.scripts]
 r2s = "real2sim.cli:main"

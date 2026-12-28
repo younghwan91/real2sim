@@ -70,6 +70,19 @@ def film(runs: Path, scene_id: str, name: str) -> Path:
     return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
 
 
+def prepare(runs: Path, made: set[str]) -> None:
+    """Make the films of the scenes that people know, so that nobody waits for one; first what the list shows. `made` are the scenes for
+    which that is done, or did not work."""
+    new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
+    for name in ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4"):
+        for scene_id in new:
+            try:
+                film(runs, scene_id, name)
+            except Exception as error:  # noqa: BLE001 - one that cannot be read holds up no other
+                LOG.warning("no %s of %s: %r", name, scene_id, error)
+    made.update(new)
+
+
 def _open(runs: Path, scene_id: str) -> tuple[Path, Record]:
     folder = runs / scene_id
     if not ID.fullmatch(scene_id) or _card(folder, *_stamps(folder)) is None:
