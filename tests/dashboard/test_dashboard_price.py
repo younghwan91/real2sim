@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import tomllib
 
 import pytest
 
-from real2sim.core import PROJECT, discover
+from real2sim.core import PROJECT, discover, remote
 from real2sim.core.recipe import load
 from real2sim.dashboard.drafts import price
 
@@ -32,22 +33,45 @@ def test_the_real_domino_costs_what_its_steps_have_cost() -> None:
 
 def test_a_run_on_this_computer_costs_nothing() -> None:
     said = price.of(load(RECIPES / "offline.toml"), price.Clip(60, (384, 216)))
-    assert said.usd == said.at_most_usd == 0 and not said.limits
+    assert said.usd == said.at_most_usd == 0 and not said.runtimes
     assert 15 < said.seconds < 40  # 17 to 25 on several computers
 
 
 def test_no_container_can_run_longer_than_the_price_allows() -> None:
     recipe = load(RECIPES / "domino.toml")
     said = price.of(recipe, DOMINO)
-    assert set(said.limits) == {name for name, step in recipe.steps.items() if step.runtime.where == "modal"}
-    for name, limit in said.limits.items():
-        assert said.steps[name].seconds < limit <= recipe.steps[name].runtime.timeout_s, name
+    assert set(said.runtimes) == {name for name, step in recipe.steps.items() if step.runtime.where == "modal"}
+    for name, its in said.runtimes.items():
+        assert set(its) == {"timeout_s"} and said.steps[name].seconds < its["timeout_s"], name
+        assert said.steps[name].at_most_usd > its["timeout_s"] * remote.price(vars(recipe.steps[name].runtime)), name
 
 
 def test_a_longer_film_costs_more_and_a_smaller_one_less() -> None:
     recipe = load(RECIPES / "domino.toml")
     long, small = (price.of(recipe, price.Clip(*clip)).usd for clip in ((480, (1280, 720)), (240, (640, 480))))
     assert long > 1.5 * price.of(recipe, DOMINO).usd > 1.5 * small
+
+
+def test_a_crowd_of_things_gets_more_cores_and_a_long_clip_more_memory() -> None:
+    """Each of them is followed by a process of its own, and all of them share the pictures."""
+    few, many, crowd = (price.Clip(240, (1280, 720), things) for things in (2, 12, 60))
+    assert price.room("things.track", few) == price.room("things.track", many) == {"cpu": 4, "memory_gb": 6}
+    assert price.room("things.track", crowd) == {"cpu": 16, "memory_gb": 6}
+    assert price.room("things.track", price.Clip(1440, (1280, 720), 2))["memory_gb"] == 9
+    assert price.took("things.track", few) < price.took("things.track", many) < price.took("things.track", crowd) < 300
+    assert price.took("segment.track", few) < price.took("segment.track", many)
+    assert price.room("track.poses", many) == {}
+
+
+def test_a_recipe_says_what_the_price_counts_on() -> None:
+    recipe = load(RECIPES / "domino.toml")
+    follows = dataclasses.replace(recipe.steps["track"].module, name="things.track")
+    recipe.steps["track"] = dataclasses.replace(recipe.steps["track"], module=follows)
+    said = price.of(recipe, price.Clip(240, (1280, 720), 40))
+    room = {"cpu": 14, "memory_gb": 6}
+    assert said.runtimes["track"] == room | {"timeout_s": said.steps["track"].limit_s}
+    seconds = 5 + 0.2 * 240 * 40 / 14
+    assert said.steps["track"].usd == pytest.approx(seconds * remote.price({"gpu": ""} | room))
 
 
 def test_what_is_done_already_costs_nothing_again() -> None:

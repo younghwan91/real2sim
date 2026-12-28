@@ -75,6 +75,14 @@ def test_the_time_left_runs_down(run: Path) -> None:
     assert left[0] > left[1] > left[2] > 0
 
 
+def test_many_things_take_longer_to_find(run: Path) -> None:
+    leave(run, "running", masks={"module": "segment.track", "status": "running"})  # not the stand-in of a drawn film
+    usual = told(run, alive=True)["steps"][1]["expected_s"]
+    (run / "job.json").write_text(json.dumps({"draft": "many-0001"}))
+    (run / "many-0001.toml").write_text("\n".join('[[objects]]\nid = "one"' for _ in range(40)))
+    assert told(run, alive=True)["steps"][1]["expected_s"] > 2 * usual
+
+
 def test_what_was_kept_from_before_took_no_time_and_cost_nothing(run: Path) -> None:
     leave(run, "running", masks={"status": "cached", "seconds": 170.0}, register={"status": "running"})
     said = told(run, alive=True, after_s=3)

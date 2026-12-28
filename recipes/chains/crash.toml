@@ -17,8 +17,10 @@ wall = "the sheet on the face of the wall, m: { width, height, above the floor, 
 load = "what the car carried beyond its model: { name, kg, place, in m and the car's own frame }"
 source = "what is said about the model of the car wherever it is shown: { version, address, credit }"
 springs = "N that a spring of the suspension bears as the model draws it, by the number of its curve, so that the car stands as it was filmed"
+parameters = "what the makers of the model left open in their files, by its name there, such as the switches of their dummies"
 left_out = "parts of the model that the filmed car does not show, by name, such as windows that were let down"
-above_m = "how high over the car's outline something is fixed on it that the model does not have"
+above_m = "how high over the car's roof something is fixed on it that the model does not have"
+black = "scene light up to which the film is black: things of known colours tell it, such as rubber, black ink, or the paint in the shade"
 letters = "boxes [x0, y0, x1, y1] in the picture with lines that a player burnt into the film"
 empty_points = "places of the hall in `empty`: [px, py, x, y, z], the hall's numbers from the wall towards the car, to its right, up; nan for one that nobody knows"
 empty_aspect = "the width of a pixel of `empty` over its height"
@@ -30,12 +32,17 @@ pieces = "what the model leaves out: mirrors, handles, the blade of a wiper"
 event = "[first, last] pictures that the film for people shows more slowly"
 sheet = "pictures that sheet.png shows, real above simulated"
 credit = "whose film and whose car it is, for the footer of the film"
+crops = "x, y, width and height of what the film for people shows of a camera, by its name: { right = [4, 292, 1500, 568] }, without what is written into the film"
+clear = "the same for all that may be shown of it, where one picture has a page for itself"
+about = "sentences for the last page of the film for people"
 
 [facts]
 still_in = []
 letters = []
 load = []
 springs = {}
+parameters = {}
+black = 0.0
 left_out = []
 sprayed = []
 wheels = []
@@ -43,6 +50,9 @@ areas = []
 stickers = []
 pieces = []
 sheet = []
+crops = {}
+clear = {}
+about = []
 
 # ---- what is there ----
 
@@ -66,7 +76,7 @@ params = { free = "$free", letters = "$letters", stands = "$stands", wall = "$wa
 [steps.engine] # one run from the first touch to the end; hours on four cores
 use = "engines.courant.run"
 inputs = { deck = "model", structure = "car", impact = "camera" }
-params = { springs = "$springs" }
+params = { springs = "$springs", parameters = "$parameters" }
 
 # ---- how it looks ----
 
@@ -78,7 +88,7 @@ params = { duration_s = 0.8, height = 480 }
 [steps.hall] # the hall without the car, its lamps, and what the camera makes of light
 use = "crash.hall.build"
 inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera", empty = "other" }
-params = { gone = "$left_out", above_m = "$above_m", letters = "$letters", empty_frames = [0, 24], empty_points = "$empty_points", empty_aspect = "$empty_aspect" }
+params = { gone = "$left_out", above_m = "$above_m", letters = "$letters", black = "$black", empty_frames = [0, 24], empty_points = "$empty_points", empty_aspect = "$empty_aspect" }
 
 [steps.dress] # the whole car as one sees it, for the paint alone; `skin` is the same with the breaks of the course
 use = "car.look.skin"
@@ -98,10 +108,15 @@ params = { left_out = "$left_out", sprayed = "$sprayed", wheels = "$wheels", are
 use = "render.crash"
 inputs = { skin = "skin", course = "engine", impact = "camera", camera = "camera", appearance = "paint" }
 
-[steps.compare] # show.mp4: the film for people. compare.mp4: the plain pair. sheet.png: single pictures
-use = "evaluate.compare"
-inputs = { clip = "film", frames = "frames" }
-params = { event = "$event", sheet = "$sheet", credit = "$credit" }
+[steps.steel] # the same once more, with the outer panels faded out and every sheet in the colour of its plastic strain
+use = "render.plain"
+inputs = { structure = "car", course = "engine", impact = "camera", camera = "camera" }
+params = { dress = "strain", exposure_s = 0.001 }
+
+[steps.compare] # show.mp4: the film for people. right.png: single pictures, real above computed
+use = "evaluate.views"
+inputs = { impact = "camera", course = "engine", right = "film", right_drawn = "frames", steel = "steel" }
+params = { crops = "$crops", clear = "$clear", event = "$event", sheet = "$sheet", credit = "$credit", about = "$about" }
 
 [results]
 compare = "compare"

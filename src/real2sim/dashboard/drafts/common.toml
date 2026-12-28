@@ -1,9 +1,13 @@
 # What the page offers when it asks what a thing is, in the order in which it is offered.
 #
 #   known     its name in intake/known_sizes.toml, which has its size; without it somebody has to measure
-#   shape     box, sphere or cylinder
+#   shape     box, sphere, cylinder or cup
 #   material  a name of `sysid.priors.DENSITY`: friction and weight are guessed from it
 #   many      the English plural, when it is no plain one
+#   hollow    true, or "?" when some are and some are not, and somebody has to say it. The density of a material is that of a solid thing
+#   mass_kg   how heavy it is, where that is the same for all of them and no solid piece of the material weighs as much; of a can, when it is full
+#   empty_kg  the same of an empty one
+#   wall_m    how thick its wall is; without it a guess is made from its size
 
 [[name]]
 en = "wooden block"
@@ -37,6 +41,7 @@ en = "cardboard box"
 ko = "종이 상자"
 shape = "box"
 material = "paper"
+hollow = "?"
 
 [[name]]
 en = "book"
@@ -98,6 +103,7 @@ en = "ball"
 ko = "공"
 shape = "sphere"
 material = "rubber"
+hollow = "?"
 
 [[name]]
 known = "table tennis ball"
@@ -105,6 +111,9 @@ en = "table tennis ball"
 ko = "탁구공"
 shape = "sphere"
 material = "plastic"
+hollow = true
+mass_kg = 0.0027 # en.wikipedia.org/wiki/Table_tennis
+wall_m = 0.0004 # so thick a shell of plastic weighs that
 
 [[name]]
 known = "tennis ball"
@@ -112,6 +121,8 @@ en = "tennis ball"
 ko = "테니스공"
 shape = "sphere"
 material = "tennis ball"
+hollow = true
+wall_m = 0.0065 # as in recipes/chains/things.toml; its material is that of a whole ball
 
 [[name]]
 known = "golf ball"
@@ -126,6 +137,9 @@ en = "squash ball"
 ko = "스쿼시공"
 shape = "sphere"
 material = "rubber"
+hollow = true
+mass_kg = 0.024 # en.wikipedia.org/wiki/Squash_(sport): 23 to 25 g
+wall_m = 0.0055 # so thick a shell of rubber weighs that
 
 [[name]]
 known = "baseball"
@@ -133,6 +147,7 @@ en = "baseball"
 ko = "야구공"
 shape = "sphere"
 material = "rubber"
+mass_kg = 0.145 # en.wikipedia.org/wiki/Baseball_(ball): 142 to 149 g
 
 [[name]]
 known = "pool ball"
@@ -140,6 +155,7 @@ en = "pool ball"
 ko = "포켓볼 공"
 shape = "sphere"
 material = "plastic"
+mass_kg = 0.165 # en.wikipedia.org/wiki/Billiard_ball: 160 to 170 g
 
 [[name]]
 known = "carom billiard ball"
@@ -147,6 +163,7 @@ en = "carom ball"
 ko = "당구공"
 shape = "sphere"
 material = "plastic"
+mass_kg = 0.210 # en.wikipedia.org/wiki/Billiard_ball: 205 to 220 g
 
 [[name]]
 known = "snooker ball"
@@ -161,6 +178,9 @@ en = "basketball"
 ko = "농구공(7호)"
 shape = "sphere"
 material = "rubber"
+hollow = true
+mass_kg = 0.600 # en.wikipedia.org/wiki/Basketball_(ball): 580 to 620 g
+wall_m = 0.003 # so thick a shell of rubber weighs that
 
 [[name]]
 known = "football, size 5"
@@ -168,13 +188,41 @@ en = "football"
 ko = "축구공(5호)"
 shape = "sphere"
 material = "plastic"
+hollow = true
+mass_kg = 0.430 # en.wikipedia.org/wiki/Ball_(association_football): 410 to 450 g
+wall_m = 0.003 # guess, as a basketball
 
+[[name]]
+en = "plastic cup"
+ko = "플라스틱 컵"
+shape = "cup"
+material = "plastic"
+
+[[name]]
+en = "disposable plastic cup"
+ko = "일회용 플라스틱 컵"
+shape = "cup"
+material = "plastic"
+mass_kg = 0.008 # guess, as a paper cup
+
+[[name]]
+en = "paper cup"
+ko = "종이컵"
+shape = "cup"
+material = "paper"
+mass_kg = 0.008 # guess: 250 g/m^2 of board, 5 to 12 g
+
+# The other cans are guessed to be as heavy for their surface as this one
 [[name]]
 known = "drink can, 330 ml, the thick kind"
 en = "330 ml drink can"
 ko = "음료 캔 330mL"
 shape = "cylinder"
 material = "metal"
+hollow = "?"
+mass_kg = 0.356 # alustory.international-aluminium.org: 13 g; and 330 ml of 1.04 kg/l
+empty_kg = 0.013
+wall_m = 0.0002
 
 [[name]]
 known = "drink can, 355 ml, the thick kind"
@@ -182,6 +230,10 @@ en = "355 ml drink can"
 ko = "음료 캔 355mL"
 shape = "cylinder"
 material = "metal"
+hollow = "?"
+mass_kg = 0.383
+empty_kg = 0.014
+wall_m = 0.0002
 
 [[name]]
 known = "drink can, 355 ml, the slim kind"
@@ -189,6 +241,10 @@ en = "355 ml slim can"
 ko = "날씬한 캔 355mL"
 shape = "cylinder"
 material = "metal"
+hollow = "?"
+mass_kg = 0.384
+empty_kg = 0.014
+wall_m = 0.0002
 
 [[name]]
 known = "drink can, 250 ml, the slim kind"
@@ -196,6 +252,10 @@ en = "250 ml slim can"
 ko = "날씬한 캔 250mL"
 shape = "cylinder"
 material = "metal"
+hollow = "?"
+mass_kg = 0.271
+empty_kg = 0.011
+wall_m = 0.0002
 
 [[name]]
 known = "drink can, 500 ml"
@@ -203,6 +263,10 @@ en = "500 ml drink can"
 ko = "음료 캔 500mL"
 shape = "cylinder"
 material = "metal"
+hollow = "?"
+mass_kg = 0.538
+empty_kg = 0.018
+wall_m = 0.0002
 
 [[name]]
 known = "AA cell"
@@ -291,6 +355,33 @@ en = "compact disc"
 ko = "CD"
 shape = "cylinder"
 material = "plastic"
+
+# ---- what shape it has ----
+
+[[shape]]
+id = "box"
+en = "Box"
+ko = "상자"
+
+[[shape]]
+id = "sphere"
+en = "Ball"
+ko = "공"
+
+[[shape]]
+id = "cylinder"
+en = "Can"
+ko = "캔"
+
+[[shape]]
+id = "cup"
+en = "Cup"
+ko = "컵"
+
+[[shape]]
+id = "other"
+en = "None of these"
+ko = "모두 아님"
 
 # ---- what a thing is made of ----
 
@@ -400,22 +491,26 @@ en = "Something else"
 ko = "다른 것"
 label = { en = "pusher", ko = "미는 물건" }
 
-# ---- things that lie beside others and whose length everybody can look up, for the ruler ----
+# ---- what may lie beside the things and is as large everywhere ----
+#
+# Of a sheet of paper all four corners are looked for, of anything else its long side.
+
+[[length]]
+known = "A4 paper"
+en = "A4 paper"
+ko = "A4 용지"
+sheet = true
+
+[[length]]
+known = "US Letter paper"
+en = "US Letter paper"
+ko = "레터 용지"
+sheet = true
 
 [[length]]
 known = "bank card, identity card (ISO 7810 ID-1)"
 en = "Bank card, long side"
 ko = "신용카드 긴 변"
-
-[[length]]
-known = "A4 paper"
-en = "A4 paper, long side"
-ko = "A4 종이 긴 변"
-
-[[length]]
-known = "US Letter paper"
-en = "US Letter paper, long side"
-ko = "레터 용지 긴 변"
 
 [[length]]
 known = "poker card"

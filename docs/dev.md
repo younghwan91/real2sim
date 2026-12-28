@@ -33,7 +33,8 @@ none yet.
   commit, and a name that is no folder of `tests/` runs all of them (`.github/workflows/slow.yml`); delete the branch afterwards. `slow/render` and
   `slow/light` also fetch Blender and run every test of their folder. Nowhere else but in the `render` container are those run that draw. `slow/engine` builds SuperDex with our two
   laws and runs the tests that need it (`.github/workflows/engine.yml`), `slow/zozo` does the same with ZOZO's solver, without a graphics card
-  (`.github/workflows/zozo.yml`). In a container one area costs about 0.03 USD:
+  (`.github/workflows/zozo.yml`), and `slow/courant` fetches OpenCourant and runs the tests that need it (`.github/workflows/courant.yml`).
+  In a container one area costs about 0.03 USD:
   `uv run python scripts/dev/test_remote.py --timeout 600 -- tests/register -m slow`
 - **Whole recipes.** `git push origin HEAD:whole/all` runs both drawn clips and the first real one from the video to the film and its scores
   (`.github/workflows/whole.yml`), with Blender and SuperDex on the processor and stand-ins for what needs a graphics card; `whole/synthetic`, `whole/pillow` or

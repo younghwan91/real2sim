@@ -15,7 +15,6 @@ import asyncio
 import contextlib
 import datetime
 import fcntl
-import json
 import math
 import os
 import re
@@ -30,7 +29,7 @@ from typing import Any, TextIO
 
 from ..core import PROJECT, discover
 from ..core.recipe import Recipe, RecipeError, load
-from . import Trouble, drafts
+from . import Trouble, drafts, notes
 from .drafts import progress
 
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*Z")  # of any run: the name of its folder
@@ -87,7 +86,7 @@ def _begin(runs: Path, name: str, wanted: Wanted, draft: str | None = None, more
         except BaseException:
             shutil.rmtree(runs / job)
             raise
-        _write(runs / job / "job.json", about | {"at_most_usd": most, "pid": process.pid})
+        notes.write(runs / job / "job.json", about | {"at_most_usd": most, "pid": process.pid})
         lock.write(job)
     threading.Thread(target=process.wait, daemon=True).start()  # so that it does not stay behind as a zombie
     return job
@@ -137,7 +136,7 @@ def stop(runs: Path, job: str) -> dict[str, Any]:
     if running(runs) != job:
         raise Trouble(409, "not_running", "It is not running any more.", "이미 끝났습니다.")
     if not (runs / job / "stopped.json").exists():
-        _write(runs / job / "stopped.json", {"why": "person"})
+        notes.write(runs / job / "stopped.json", {"why": "person"})
         with contextlib.suppress(ProcessLookupError):  # it has just come to its end
             os.kill(about["pid"], signal.SIGTERM)
     return {"id": job, "stopping": True}
@@ -147,7 +146,7 @@ def read(runs: Path, job: str) -> dict[str, Any]:
     """What was asked for."""
     if not ID.fullmatch(job) or not (runs / job / "job.json").is_file():
         raise Trouble(404, "no_such_job", "There is no such run.", "그런 실행이 없습니다.")
-    return json.loads((runs / job / "job.json").read_text())
+    return notes.read(runs / job / "job.json")
 
 
 async def told(runs: Path, job: str) -> AsyncIterator[dict[str, Any]]:
@@ -206,9 +205,3 @@ def agreed(most: Any) -> float:
         )
         raise Trouble(409, "no_account", en, ko)
     return most
-
-
-def _write(path: Path, value: dict[str, Any]) -> None:
-    part = path.with_name(f".{path.name}.part")
-    part.write_text(json.dumps(value) + "\n")
-    os.replace(part, path)

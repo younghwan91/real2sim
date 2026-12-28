@@ -20,7 +20,8 @@ from ...core import discover
 from ...core.store import step_key
 from .. import Trouble, jobs
 from ..drafts.price import Cost, rented
-from .lab import Lab, parts_of, read, write
+from ..notes import read, write
+from .lab import Lab, parts_of
 
 STATES = {"done": "done", "cached": "done", "failed": "failed", "refused": "failed", "running": "running"}
 TINY = 1e-6  # USD
@@ -94,7 +95,7 @@ def _step(name: str) -> str:
 
 def _record(its: Lab) -> dict[str, Any]:
     """How the run that is shown was made, as the store has it."""
-    if made := read(its.parts["rollout"].resolve().parent / "step.json"):
+    if made := read(its.parts["rollout"].resolve().parent / "step.json", None):
         return made
     raise Trouble(
         409, "not_repeatable", "How this scene was computed is not known here, so nothing can be tried out in it.",
