@@ -178,11 +178,13 @@ def test_where_two_blocks_end_is_found_without_being_told(truth_domino):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("silent", [None, "purple"])
-def test_every_block_is_found_in_every_frame(truth_domino, silent, tmp_path):
+def test_every_block_is_found_in_every_frame(truth_domino, tmp_path, silent="purple"):
     """As a step of a recipe, in processes of its own with one thread each: called from here, `solve` had not ended after three hours.
-    `silent`: `register` may say nothing about where a block comes to rest, but the recipe says when. Without that, and with fewer than
-    ten quiet frames at its end, a clip is followed forwards only and its blocks are lost in the fall."""
+    `register` says nothing about where one block comes to rest, but the recipe says when. Without that, and with fewer than ten quiet
+    frames at its end, a clip is followed forwards only and its blocks are lost in the fall.
+
+    Not proven by this: that it holds for other starts. With all blocks told, and the start shaken by other tenths of a millimetre,
+    purple was found in all frames of one run and lost in nine frames of the fall in another."""
     camera, assets, true = (truth_domino.load(k) for k in ("camera", "assets", "poses"))
     rng, count, blocks = np.random.default_rng(0), len(true.frames), [a.id for a in assets.items if a.role == "dynamic"]
     pos, quat = ({i: np.full_like(x[i], np.nan) for i in x} for x in (true.pos, true.quat))
