@@ -1,4 +1,10 @@
-"""`light.fit` on a clip whose lamps, paints and plate are known. Needs the image `render`; elsewhere it skips itself."""
+"""`light.fit` on a clip whose lamps, paints and plate are known. Needs the image `render`; elsewhere it skips itself.
+
+Two things are taken off before anything is compared. The colours of a found look are numbers of the scene, those of the true one of an sRGB
+file (`CameraProfile.colors`). And no picture tells bright light on pale paint from dim light on strong paint: `search.LEVEL` says how
+bright the table is. So one factor stands between all light and all paint of the two looks. It is read off the table alone, and lamps, paint
+and photograph are all compared with that same one.
+"""
 
 from __future__ import annotations
 
@@ -45,6 +51,10 @@ class Made:
         seen = [rays.look(self.camera, truth.SIZE, rays.placed(self.assets, self.poses, float(self.camera.t[f])),
                           [a.id for a in self.assets.items]) for f in (4, 20)]  # fmt: skip
         self.table = np.logical_and.reduce([(s.owner == rays.SUPPORT) & s.inside(3) for s in seen])
+        true, found = (np.median(np.asarray(self.drawn[n][0].open)[self.table].mean(-1)) for n in ("true", "found"))
+        # Found light times this should be the true light, and found paint over this the true paint
+        self.dimmer = float(true / found)
+        print(f"light on the open table {true:.3f}, found {found:.3f}")
 
 
 def test_the_table_changes_as_it_did(made):
@@ -67,23 +77,42 @@ def test_the_table_mirrors_as_much(made):
     np.testing.assert_allclose(mirrored[1], mirrored[0], rtol=0.10)
 
 
-def test_the_lamps_stand_where_they_stood_and_are_as_strong(made):
+def test_the_table_is_about_as_bright_as_was_assumed(made):
+    """The one factor may be far from 1, but a fit that drifts away is noticed."""
+    print(f"true light over found light, on the open table: {made.dimmer:.3f}")
+    assert 0.67 < made.dimmer < 1.5
+
+
+def lamps(made) -> list[tuple]:
+    """[(lamp, the nearest one that was found, degrees between them)]"""
+    found, out = [x for x in made.found.lights if x.kind == "area"], []
+    for light in (x for x in made.true.lights if x.kind == "area"):
+        ways = [np.asarray(x.pos) - truth.TARGET for x in (light, *found)]
+        angles = [np.degrees(np.arccos(w @ ways[0] / np.linalg.norm(w) / np.linalg.norm(ways[0]))) for w in ways[1:]]
+        out.append((light, found[int(np.argmin(angles))], min(angles)))
+    return out
+
+
+def test_the_lamps_stand_where_they_stood(made):
+    off = [round(float(angle), 1) for *_, angle in lamps(made)]
+    print("lamps off by", off, "degrees")
+    assert max(off) < 4
+
+
+@pytest.mark.parametrize("which", range(len(truth.LAMPS)))
+def test_a_lamp_is_as_strong_as_it_was(made, which):
     def power(light) -> float:
         points = np.array([[0.0, 0.4, 0.0]])
         return float(rays.from_lamp(points, np.array([[0.0, 0, 1]]), light, [], 200)[0] * np.mean(light.radiance))
 
-    lamps = [x for x in made.found.lights if x.kind == "area"]
-    for light in (x for x in made.true.lights if x.kind == "area"):
-        ways = [np.asarray(x.pos) - truth.TARGET for x in (light, *lamps)]
-        angles = [np.degrees(np.arccos(w @ ways[0] / np.linalg.norm(w) / np.linalg.norm(ways[0]))) for w in ways[1:]]
-        nearest = lamps[int(np.argmin(angles))]
-        print(f"lamp off by {min(angles):.1f} degrees, light {power(light):.3f}, found {power(nearest):.3f}")
-        assert min(angles) < 4
-        assert power(nearest) == pytest.approx(power(light), rel=0.10)
+    light, nearest, _ = lamps(made)[which]
+    true, found = power(light), power(nearest) * made.dimmer
+    print(f"light of the lamp on the table {true:.3f}, found {found:.3f}: {100 * (found / true - 1):+.1f} %")
+    assert found == pytest.approx(true, rel=0.10)
 
 
 def test_the_plate_is_free_of_shadows_and_reflections(made):
-    levels = [np.clip(geom.linear_to_srgb(x.plate), 0, 1) * 255 for x in (made.true, made.found)]
+    levels = [x.camera.to_display(x.plate) * 255 for x in (made.true, made.found)]
     error = np.abs(levels[0] - levels[1]).max(-1)
     print("plate off by", np.median(error).round(2), "levels, 95 %:", np.percentile(error, 95).round(2),
           "| the two halves:", made.notes["plate_halves_differ_levels"])  # fmt: skip
@@ -94,18 +123,18 @@ def test_the_paint_is_on_the_blocks(made):
     """Fine lines included, on what one of the two pictures showed squarely."""
     for name in truth.PAINTS:
         images = [media.read_image(x.textures / x.materials[name].base_color_texture) for x in (made.true, made.found)]
-        true, found = (geom.srgb_to_linear(x / 255) for x in images)
+        true, found = (x.camera.recorded(geom.srgb_to_linear(i / 255)) for x, i in zip((made.true, made.found), images))
         skin = paint.skin(truth.mesh.box(truth.BLOCK, 0.001), len(found))
         small = paint.skin(truth.mesh.box(truth.BLOCK, 0.001), len(true))
         side = 2  # +y looks away from the camera, -y (3) towards it
         front = [(s.side == side + 1) & s.flat for s in (small, skin)]
-        a, b = np.median(true[front[0]], 0), np.median(found[front[1]], 0)
+        a, b = np.median(true[front[0]], 0), np.median(found[front[1]], 0) / made.dimmer
         print(name, "paint of the front", a.round(4), "found", b.round(4))
         np.testing.assert_allclose(b, a, atol=0.02, rtol=0.12)
 
 
 def test_the_photograph_loses_its_light(made):
-    light = made.notes["photographs"]["rod"]
+    light = {part: np.array(x) * made.dimmer for part, x in made.notes["photographs"]["rod"].items()}
     print("light in the photograph", truth.IN_THE_PHOTOGRAPH, "found", light)
     for part in truth.PARTS:
         assert (made.found.textures / made.found.materials[f"rod/{part}"].base_color_texture).exists()
