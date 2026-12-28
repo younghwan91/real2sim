@@ -19,17 +19,39 @@ runs:
         uv sync --all-extras
         uv run r2s fetch mock-soft mock-pillow
     - if: inputs.blender == 'true'
+      id: image
       shell: bash
       run: |
         read -r release sum place libraries < <(uv run python -c "
         from real2sim.render import image as i
         print(i.RELEASE, i.SHA256, i.BLENDER, *i.LIBRARIES)")
         sudo apt-get update -q && sudo apt-get install -qy xz-utils libxext6 $libraries
-        mirror=${release/download.blender.org/mirrors.ocf.berkeley.edu/blender} # for when blender.org turns a runner away
-        curl -fsSL -o /tmp/blender.tar.xz "$release" || curl -fsSL -o /tmp/blender.tar.xz "$mirror"
-        echo "$sum  /tmp/blender.tar.xz" | sha256sum -c -
-        sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
-        rm /tmp/blender.tar.xz && "$place/blender" --version
+        sudo install -d -o "$USER" "$place"
+        printf 'release=%s\nsum=%s\nplace=%s\n' "$release" "$sum" "$place" >> "$GITHUB_OUTPUT"
+    - if: inputs.blender == 'true'
+      id: blender
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.image.outputs.place }}
+        key: blender-${{ steps.image.outputs.sum }}
+    - if: inputs.blender == 'true' && steps.blender.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        RELEASE: ${{ steps.image.outputs.release }}
+      run: |
+        mirror=${RELEASE/download.blender.org/mirrors.ocf.berkeley.edu/blender} # for when blender.org turns a runner away
+        curl -fsSL -o /tmp/blender.tar.xz "$RELEASE" || curl -fsSL -o /tmp/blender.tar.xz "$mirror"
+        echo "${{ steps.image.outputs.sum }}  /tmp/blender.tar.xz" | sha256sum -c -
+        tar -xJf /tmp/blender.tar.xz -C "${{ steps.image.outputs.place }}" --strip-components=1
+        rm /tmp/blender.tar.xz
+    - if: inputs.blender == 'true' && steps.blender.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.image.outputs.place }}
+        key: blender-${{ steps.image.outputs.sum }}
+    - if: inputs.blender == 'true'
+      shell: bash
+      run: ${{ steps.image.outputs.place }}/blender --version
     - if: inputs.superdex == 'true'
       id: kept
       uses: actions/cache/restore@v4
