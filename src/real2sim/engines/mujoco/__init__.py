@@ -69,7 +69,7 @@ class Settings:
 class Simulator:
     engine = f"{NAME}@{mujoco.__version__}"
     # What it computes with, see `contract.only_simulated`.
-    reads: tuple[str, ...] = ("friction", "restitution", "rolling", "density")
+    reads: tuple[str, ...] = ("friction", "restitution", "rolling", "density", "lean_x", "lean_y")
 
     def __init__(self, scene: Scene, params: Params, settings: Settings, threads: int | None) -> None:
         for name, q in params.values.items():
@@ -160,6 +160,7 @@ class Simulator:
             "objects": set(self.scene.roles),
             "drivers": set(self.scene.driver_t),
             "pairs": set(self.scene.surfaces.values()) | {"support"},
+            "tables": {"support"},
             "materials": {what.material for what in self.scene.soft.values()},
             "ropes": {rope.id for rope in self.scene.ropes},
         }
@@ -183,6 +184,8 @@ class Simulator:
             others = (values.get(f"{name}:{kind}", 0.0) for kind in ("restitution", "rolling"))
             model.pair_friction[k] = contact.surface(values[f"{name}:friction"], *others)
         model.pair_solimp[:, :2] = 1 - self.settings.give
+        lean = [values.get(f"/tables/support:lean_{axis}", 0.0) for axis in "xy"]
+        model.opt.gravity = self.model.opt.gravity - self.model.opt.gravity[2] * np.array([*lean, 0.0])
         for i in self.dynamic:
             share = values.get(f"/objects/{i}:density", DENSITY) / DENSITY
             body = self.model.body(i).id

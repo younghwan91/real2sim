@@ -179,6 +179,19 @@ def test_what_rolls_comes_to_rest(dt: float) -> None:
     assert np.ptp(made.pos["still"][:, :2], 0).max() < 1e-9
 
 
+def test_a_ball_rolls_down_a_table_that_leans() -> None:
+    """With g times the lean over 1 + k, k being 2/5, in the direction in which it goes down. Friction holds a block."""
+    r, (east, north) = 0.03, (0.006, -0.004)
+    things = {
+        "ball": checks.Thing(Shape("sphere", [r]), (0, 0, r), surface="felt"),
+        "block": checks.Thing(checks.box((0.04, 0.04, 0.04)), (0, 0.5, 0.02), surface="felt"),
+    }
+    values = {"felt__support:friction": 0.4, "felt__felt:friction": 0.4}
+    made = checks.run("mujoco", things, values, 1.5, lean=(east, north))
+    assert made.pos["ball"][-1, :2] == pytest.approx(np.array([east, north]) * checks.G * 1.5**2 / 2 / 1.4, rel=0.01)
+    assert np.ptp(made.pos["block"][:, :2], 0).max() < 1e-4
+
+
 def test_a_ball_stops_on_what_carries_it() -> None:
     """On a board that slides freely the ball comes to rest against the board, and both share its momentum."""
     r, speed, ball = 0.03, 0.3, Shape("sphere", [0.03])
