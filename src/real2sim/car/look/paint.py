@@ -198,65 +198,57 @@ def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str,
 def underneath(
     studio: Studio, folder: Path, when: Iterable[int]
 ) -> tuple[dict[str, Material], dict[str, object], float]:
-    """What a camera below the car tells, as `beside`: a picture for every material that one sees from there. All sheets are read as one map, as the camera
-    sees them, and the map is divided among the materials; where one hides another, the hidden one goes on as it is beside that place."""
-    skin, camera, p, look = studio.worn.skin, studio.camera, studio.look.camera, studio.look
-    height, width = (round(m / SPRAY) for m in (BELOW[3] - BELOW[2], BELOW[1] - BELOW[0]))
-    groups = [
-        g
-        for g in skin.groups
-        if not g.startswith("sticker_") and g not in ("rim", "tyre") and not look.materials[f"car/{g}"].clear
-    ]
-    shown = film.chart(skin, groups, (height, width), toward=(0.0, 0.0, -1.0))
-    on = shown.triangle >= 0
-    corners = skin.faces[shown.triangle[on]]
-    faces = (_normals(studio.places[0][corners]) * (camera.T()[:3, 3] - studio.places[0][corners[:, 0]])).sum(1) > 0
-    before = None if look.front is None else look.front[..., 3:].astype(np.float32)
-    light, count = np.zeros((height, width, 3), np.float32), np.zeros((height, width), np.float32)
-    for places, picture in zip(studio.places, studio.pictures, strict=True):
-        at, depth = camera.project(shown.places(places[skin.faces].astype(np.float64)))
-        free = faces & (depth > 0.1) & (at > 3).all(1) & (at < np.array(camera.size) - 3).all(1)
-        if before is not None:
-            free &= film.read(before, at)[:, 0] < VEIL
-        light[on] += np.where(free[:, None], film.read(picture, at), 0)
-        count[on] += free
-    known = count > 0
+    """What a camera below the car tells, as `beside`: a picture for every material that one sees from there. All sheets are read as one map,
+    as the camera sees them, and the map is divided among the materials; where one hides another, the hidden one goes on as it is beside
+    that place."""
+    skin, look = studio.worn.skin, studio.look
+    shape = tuple(round(m / SPRAY) for m in (BELOW[3] - BELOW[2], BELOW[1] - BELOW[0]))
+    plain = lambda g: not g.startswith("sticker_") and g not in ("rim", "tyre") and not look.materials[f"car/{g}"].clear
+    groups = [g for g in skin.groups if plain(g)]
+    shown = film.chart(skin, groups, shape, toward=(0.0, 0.0, -1.0))
+    light, known = _joined_below(studio, shown)
     white = np.zeros_like(light)
-    white[on] = (
-        np.median(
-            [
-                film.seen(shown, skin, studio.places[n], camera, studio.trial("chalk", float(studio.times[n])))
-                for n in when
-            ],
-            0,
-        )
-        / TRIALS["chalk"].base_color[0]
-    )
+    chalk = [
+        film.seen(shown, skin, studio.places[n], studio.camera, studio.trial("chalk", float(studio.times[n])))
+        for n in when
+    ]
+    white[shown.triangle >= 0] = np.median(chalk, 0) / TRIALS["chalk"].base_color[0]
     usual = np.median(white[known].mean(-1))
-    lit = white.mean(-1) > DIM * usual
-    whole = _filled(light / np.maximum(count, 1)[..., None], known)
-    texel, pixel = SPRAY, float(np.median(depth) / camera.K[0, 0])
-    kernels = film.blur_of(studio.impact.speed.value * p.shutter_s / texel, p.psf_px * pixel / texel, pixel / texel)
-    share = _paper(
-        film.sharpened(whole, *kernels, most=1.15 * whole.max((0, 1))),
-        np.maximum(_filled(white, known), FAINT * usual),
-        _held(look),
-    )
-    brighter = _brighter(share[known & lit])
+    its = known & (white.mean(-1) > DIM * usual)
+    share = _paper(light, np.maximum(_filled(white, known), FAINT * usual), _held(look))
+    brighter = _brighter(share[its])
     share /= brighter
-    owner = np.full((height, width), -1)
-    owner[on] = skin.group[shown.triangle[on]]
     found = {}
     for group in groups:
-        its = known & lit & (owner == skin.groups.index(group))
-        if its.sum() * SPRAY**2 > SMALL:
-            _save(folder / f"below_{group}.png", _possible(_filled(share, its)))
+        own = its & (np.append(skin.group, -1)[shown.triangle] == skin.groups.index(group))
+        if own.sum() * SPRAY**2 > SMALL:
+            _save(folder / f"below_{group}.png", _possible(_filled(share, own)))
             # What it mirrors is in the picture already
             found[f"car/{group}"] = replace(look.materials[f"car/{group}"], base_color_texture=f"below_{group}.png",
-                                            base_color=share[its].mean(0).tolist(), ior=1.0, metallic=0.0, coat=0.0)  # fmt: skip
+                                            base_color=share[own].mean(0).tolist(), ior=1.0, metallic=0.0, coat=0.0)  # fmt: skip
     notes = {"seen_from_below_m2": round(float(known.sum() * SPRAY**2), 2), "brighter": round(brighter, 2),
              "painted": sorted(k.removeprefix("car/") for k in found)}  # fmt: skip
     return found, notes, brighter
+
+
+def _joined_below(studio: Studio, shown: film.Chart) -> tuple[np.ndarray, np.ndarray]:
+    """(H, W, 3) the light of all that the film shows of these texels, joined, the blur undone; and (H, W) bool, which it shows."""
+    skin, camera, p = studio.worn.skin, studio.camera, studio.look.camera
+    on, front = shown.triangle >= 0, studio.look.front
+    corners = studio.places[0][skin.faces[shown.triangle[on]]]
+    faces = (_normals(corners) * (camera.T()[:3, 3] - corners[:, 0])).sum(1) > 0
+    light, count = np.zeros((*on.shape, 3), np.float32), np.zeros(on.shape, np.float32)
+    for places, picture in zip(studio.places, studio.pictures, strict=True):
+        at, depth = camera.project(shown.places(places[skin.faces].astype(np.float64)))
+        free = faces & (depth > 0.1) & (at > 3).all(1) & (at < np.array(camera.size) - 3).all(1)
+        if front is not None:
+            free &= film.read(front[..., 3:].astype(np.float32), at)[:, 0] < VEIL
+        light[on] += np.where(free[:, None], film.read(picture, at), 0)
+        count[on] += free
+    whole = _filled(light / np.maximum(count, 1)[..., None], count > 0)
+    pixel = float(np.median(depth) / camera.K[0, 0])
+    kernels = film.blur_of(studio.impact.speed.value * p.shutter_s / SPRAY, p.psf_px * pixel / SPRAY, pixel / SPRAY)
+    return film.sharpened(whole, *kernels, most=1.15 * whole.max((0, 1))), count > 0
 
 
 def _filled(picture: np.ndarray, known: np.ndarray) -> np.ndarray:
