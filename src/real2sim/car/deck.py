@@ -30,6 +30,7 @@ class Model:
     parts: dict[int, tuple[str, int, int]] = field(default_factory=dict)  # name, section, material
     thickness: dict[int, float] = field(default_factory=dict)  # of a section of shells
     density: dict[int, float] = field(default_factory=dict)  # of a material
+    modulus: dict[int, float] = field(default_factory=dict)  # Young's, of a material that has one
     strength: dict[int, float] = field(default_factory=dict)  # stress at which a material begins to yield
     part_sets: dict[int, list[int]] = field(default_factory=dict)
     turning: list[tuple[int, list[float]]] = field(
@@ -95,6 +96,8 @@ def _take(model: Model, keyword: str, lines: list[str]) -> None:
     elif keyword.startswith("*MAT_") and not keyword.startswith(SPRINGS):
         number = int(lines[0][:10])
         model.density[number] = _float(lines[0][10:20])
+        if keyword in (*YIELDS, "*MAT_ELASTIC", "*MAT_RIGID"):
+            model.modulus[number] = _float(lines[0][20:30])
         if keyword in YIELDS:
             model.strength[number] = _float(lines[0][40:50])
     elif keyword == "*SET_PART_LIST_TITLE":

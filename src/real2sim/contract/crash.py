@@ -29,6 +29,7 @@ from .artifacts import (
     _file,
     _finite,
     _increasing,
+    _motion,
     _shape,
 )
 
@@ -44,10 +45,11 @@ SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_I
 
 
 @dataclass
-class Deck(Artifact):
-    """A finite element model as its makers published it: one zip, which nobody changes. An engine computes with it, `car.read` reads it."""
+class Archive(Artifact):
+    """A zip as somebody published it, such as a finite element model or the channels of a test. Nobody changes it, and the repository
+    holds no copy. What is in it is for the module to say that reads it."""
 
-    TYPE: ClassVar[str] = "deck"
+    TYPE: ClassVar[str] = "archive"
     file: Path = _file()
     source: dict = field(default_factory=dict)  # sha256
 
@@ -316,7 +318,7 @@ class Course(Artifact):
     TYPE: ClassVar[str] = "course"
     t: np.ndarray = _array(default=None)  # (K,) s, 0 is the first touch; a row for every picture of the film, or fewer
     x0: np.ndarray = _array(default=None)  # (N, 3) float32, m, world, at t[0]
-    move: np.ndarray = _array(default=None)  # (K, N, 3) int16, the way since then in units of `STEP`, see `Course.way`
+    move: np.ndarray = _motion(default=None)  # (K, N, 3) int16, the way since then in units of `STEP`, see `Course.way`
     strain: np.ndarray = _array(default=None)  # (J, F) uint8, plastic strain, 255 is 1.0 or more
     t_strain: np.ndarray = _array(default=None)  # (J,) s, the clock of `strain`
     gone: np.ndarray = _array(default=None)  # (F,) float32, s, when an element tore or broke away; inf: it holds
@@ -473,4 +475,4 @@ def _last_repeated(sides: np.ndarray) -> np.ndarray:
     return made
 
 
-TYPES |= {kind.TYPE: kind for kind in (Deck, Structure, Impact, Course, Skin)}
+TYPES |= {kind.TYPE: kind for kind in (Archive, Structure, Impact, Course, Skin)}

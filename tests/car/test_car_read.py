@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from real2sim.car.modules import read
-from real2sim.contract import Deck, Refused, Structure, call
+from real2sim.contract import Archive, Refused, Structure, call
 
 PART = """\
 *PART
@@ -98,7 +98,7 @@ def zipped(folder: Path, **files: str) -> Path:
 
 
 def structure(folder: Path, **files: str) -> Structure:
-    Deck(zipped(folder, **files), {"sha256": "abc"}).save(folder / "deck")
+    Archive(zipped(folder, **files), {"sha256": "abc"}).save(folder / "deck")
     call(read, {"deck": folder / "deck"}, folder / "out", {"source": {"credit": "somebody"}})
     return Structure.load(folder / "out" / "structure")
 
@@ -113,7 +113,7 @@ def test_a_car_is_read_from_its_zip(tmp_path: Path) -> None:
     np.testing.assert_allclose([part.density for part in car.parts], [7890, 1000, 7890, 7890])
     assert [part.yield_pa for part in car.parts] == [270e6, None, 350e6, 10e6]
     np.testing.assert_allclose([part.mass_kg for part in car.parts], [6.312, 400, 3.945, 7.101], rtol=1e-3)
-    assert car.groups == {"outer panels": [0], "engine and gearbox": [1], "wheels": [3]}
+    assert car.groups == {"steel": [0, 2, 3], "outer panels": [0], "engine and gearbox": [1], "wheels": [3]}
     assert car.source == {"title": "A SMALL CAR", "sha256": "abc", "credit": "somebody"}
 
 
@@ -147,6 +147,6 @@ def test_what_it_cannot_read_is_refused(tmp_path: Path, files: dict[str, str], c
 def test_a_zip_without_a_deck_is_refused(tmp_path: Path) -> None:
     with zipfile.ZipFile(tmp_path / "car.zip", "w") as pack:
         pack.writestr("README.md", "nothing")
-    Deck(tmp_path / "car.zip").save(tmp_path / "deck")
+    Archive(tmp_path / "car.zip").save(tmp_path / "deck")
     with pytest.raises(Refused, match="no_deck"):
         call(read, {"deck": tmp_path / "deck"}, tmp_path / "out")
