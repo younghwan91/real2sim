@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Refused, geom
-from real2sim.crash.camera import ground, solve
+from real2sim.crash.camera import ground, solve, start
 from real2sim.crash.camera.film import Film, Marks, hall_moves, pieces, seek
 from real2sim.crash.camera.fit import KIND, PIECE, Evidence, Fit
 from real2sim.crash.camera.fit import solve as bundle
@@ -269,6 +269,14 @@ def test_a_camera_that_moves_is_noticed() -> None:
     few = grain.copy()
     few[:, :300, ::300], few[:, ::100, :] = 200, 200  # and a few things of the hall in it, which stand still
     assert hall_moves(Film(few, t), its, body) < 0.1
+
+
+def test_a_camera_looks_at_the_same_car_from_beside_its_place() -> None:
+    body, its, step = body_of(crash_toys.car()), view(), np.array([0.3, 0.0, -0.3])
+    beside, middle = start._from(its, body, step), body.nodes.mean(0)[None]
+    np.testing.assert_allclose(beside.values[8:11], its.values[8:11] + step)
+    np.testing.assert_allclose(beside.pixels(middle, 0.0), its.pixels(middle, 0.0), atol=1e-6)
+    np.testing.assert_allclose(start._from(its, body, 0 * step).pixels(body.nodes, 0.0), its.pixels(body.nodes, 0.0))
 
 
 def test_a_piece_is_the_same_one_in_every_picture() -> None:

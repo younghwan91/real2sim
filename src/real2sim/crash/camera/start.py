@@ -4,11 +4,13 @@ until they agree, and the car is pushed back until it agrees with the first pict
 from __future__ import annotations
 
 import itertools
+from collections.abc import Iterator
+from dataclasses import replace
 
 import cv2
 import numpy as np
 
-from ...contract import Refused
+from ...contract import Refused, geom
 from .film import Film, seek
 from .fit import Evidence, Known, solve
 from .outside import Body, Lines, lines
@@ -23,7 +25,12 @@ CLOSE = 0.08  # places that cost only this share more than the best one are trie
 RIVALS = 4  # at most so many
 TRIED = 24  # places of the grid from which it goes downhill
 HIT = 0.08  # share of the drawn lines that a right place has within 2 px, at the least; from below most are hidden or not there
-CLEAR = 1.2  # how much more of the lines the right place has to hit than any other
+CLEAR = 1.1  # how much more of the lines the right place has to hit than any other; from two starts it hits by 6 % more or less itself
+ELSEWHERE = 24.0  # px; the car has to be so far away for a place to be another one
+NEAR, FAR = (
+    0.2,
+    0.3,
+)  # m; a camera whose place is known better is looked for from there alone, else also from places so far beside it, at the most
 
 
 class Edges:
@@ -66,12 +73,10 @@ def _slope(picture: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def first(film: Film, body: Body, view: View, known: Known) -> View:
-    """`view` is a guess. Its aim may be wrong by a tenth of the picture, its focal length by a sixth."""
-    drawn = _few(lines(body, view.camera()))
+    """`view` is a guess. Its aim may be wrong by a tenth of the picture, its focal length by a sixth, its place by the sigma that `known` gives."""
     still = {name: (view[name], 0.0) for name in ("speed", "aside", "down", "roll", "pitch", "yaw")}
     tried = []
-    for place in _places(Edges(film, -1), drawn, np.array(film.frames.shape[2:0:-1]) / 2):
-        now = _aimed(view, *place)
+    for now in _guesses(film, body, view, known):
         try:
             for reach in (16.0, 10.0, 7.0, 5.0, 5.0):
                 now = solve(one(film, body, now, reach), known | still).view
@@ -79,17 +84,36 @@ def first(film: Film, body: Body, view: View, known: Known) -> View:
         except Refused:  # it ran away from there: not the place
             continue
     tried.sort(key=lambda one: -one[0])
-    others = [
-        hit
-        for hit, now in tried[1:]
-        if abs(now["f"] / tried[0][1]["f"] - 1) > 0.02 or apart(body, now, tried[0][1]) > 5
-    ]
-    if not tried or tried[0][0] < HIT or (others and tried[0][0] < CLEAR * others[0]):
+    rivals = [hit for hit, now in tried[1:] if apart(body, now, tried[0][1]) > ELSEWHERE]
+    if not tried or tried[0][0] < HIT or (rivals and tried[0][0] < CLEAR * rivals[0]):
         raise Refused(
             "lost",
             "the car's lines fit the picture nowhere, or in several places; a better guess of the camera would help",
         )
     return _pushed(film, body, tried[0][1]) if known["speed"][1] else tried[0][1]
+
+
+def _guesses(film: Film, body: Body, view: View, known: Known) -> Iterator[View]:
+    """Views that have the car's lines on edges of the last picture. When the camera's place is only guessed, also as they look from beside that
+    place: lines that are seen from a wrong height settle where they are almost right, and stay there."""
+    edges, middle = Edges(film, -1), np.array(film.frames.shape[2:0:-1]) / 2
+    wide = min(known["z"][1], FAR)
+    steps = wide * np.arange(-1, 2) if wide > NEAR else np.zeros(1)
+    for step in sorted(itertools.product(steps, [0.0], steps), key=np.linalg.norm):  # the guess itself comes first
+        there = _from(view, body, np.array(step))
+        places = _places(edges, _few(lines(body, there.camera())), middle)
+        yield from (_aimed(there, *place) for place in (places if not any(step) else places[:1]))
+
+
+def _from(view: View, body: Body, step: np.ndarray) -> View:
+    """A camera that stands `step` metres away and still has the middle of the car where it was in the picture."""
+    way = body.nodes.mean(0) - view.values[8:11]
+    a, b = (w / np.linalg.norm(w) for w in (way, way - step))
+    axis = np.cross(a, b)
+    size = np.linalg.norm(axis)
+    turn = geom.quat_to_mat(geom.rotvec_to_quat(axis / max(size, 1e-12) * np.arcsin(size)))
+    x, y, z = view.values[8:11] + step
+    return replace(view, facing=turn @ view.facing).but(x=x, y=y, z=z)
 
 
 def _hit(film: Film, body: Body, view: View) -> float:
