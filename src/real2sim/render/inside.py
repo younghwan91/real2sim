@@ -28,6 +28,7 @@ FRAME = 10  # the shutter opens half a Blender frame before this one and closes 
 FLAKE = 0.0025  # m, of paint that comes off a bent sheet
 RATE = 24  # Blender frames a second, in which Cycles counts the attribute `velocity`
 LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Diffuse Color", "Glossy Direct", "Glossy Indirect", "Glossy Color")
+BRIGHTEST = 10.0  # the most that one ray may bring by way of two surfaces when it has to be quick; white paper is 1
 NEAR = 1e-3  # m before the projector: of what is nearer or behind it, a place would have a number too large to look up
 projector: dict = {}  # the camera through which pictures are thrown onto the surfaces, see `_picture`
 
@@ -478,6 +479,7 @@ def draw(
     began = time.perf_counter()
     scene = bpy.context.scene
     scene.cycles.samples, scene.cycles.seed = max(samples.values()), seed
+    scene.cycles.sample_clamp_indirect = BRIGHTEST if quick else 0.0  # Blender by itself has a limit
     scene.cycles.denoising_quality, scene.cycles.denoising_prefilter = (
         ("FAST", "FAST") if quick else ("HIGH", "ACCURATE")
     )

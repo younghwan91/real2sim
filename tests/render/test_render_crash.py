@@ -178,6 +178,17 @@ def test_a_pane_lets_light_through_and_mirrors_on_both_faces(tmp_path: Path) -> 
 
 
 @blender
+def test_a_lamp_seen_in_two_mirrors_is_as_bright_as_it_is() -> None:
+    """Blender by itself cuts such light at ten."""
+    side, up = np.array([0.6, 0, 0]), np.array([0, 0.6, 0.6])
+    mirrors = [np.array([0, 2, z]) + a * side + b * up for z in (0.0, 2.0) for a, b in SQUARE]
+    shape = panes(np.array(mirrors[:4]), np.array(mirrors[4:]), upright(0.0, 2.0, 3.0, 3.0, 5.0))
+    mirror = made(Material([1.0] * 3, roughness=0.0, metallic=1.0))
+    seen = shown(shape, [mirror, mirror, glowing(100.0)], eye(), samples=16)[74, 131, :3]
+    np.testing.assert_allclose(seen, 100, rtol=0.05)
+
+
+@blender
 def test_as_much_paint_is_off_as_the_sheet_is_worn() -> None:
     shape = panes(upright(0, 0, 0.4, 0.3, 1.0))
     material = made(Material([0.0] * 3, roughness=1.0, ior=1.0), worn=glowing())
