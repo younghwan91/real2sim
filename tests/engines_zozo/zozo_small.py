@@ -54,7 +54,7 @@ def _pillow(folder: Path, name: str, bent: Sewn) -> dict[str, np.ndarray]:
     nodes, cells = _filling(bent)
     middle = mesh.middle(nodes, cells)
     cord, _ = skin._tube(drawn.cord, 0.002)
-    which, shares = drawn.ties(cord.vertices)
+    which, shares, cord.vertices = drawn.ties(cord.vertices)
     parts = {"cloth": mesh.Mesh(drawn.shape.vertices, drawn.shape.faces), "piping": cord}
     for part in parts.values():
         part.vertices, part.uv = part.vertices - middle, np.zeros((len(part.faces), 3, 2))
