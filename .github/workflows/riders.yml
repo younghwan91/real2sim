@@ -1,5 +1,7 @@
 name: riders
-# The two dummies with belts and airbags in a made-up cabin, on a free computer.
+# Two test dummies with belts and airbags in a cabin of plates, by the engine in its image: src/real2sim/engines/courant/Dockerfile, and the tests
+# that need it. Elsewhere those are skipped. By hand, or:
+#   git push origin HEAD:riders/test && gh run watch -i 60
 permissions:
   contents: read
 on:
@@ -11,31 +13,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  ENGINE: ghcr.io/opencourant/opencourant@sha256:31f53aab37da92e77831e6d276280cac34dfa9b415d3e3f7d495c3b07b2b8093
-  MODEL: https://media.ccsa.gmu.edu/model/2010-toyota-yaris-coarse-v1l.zip
-  MODEL_SHA384: 4f2b837ba0c85c2ef123a75201ac341c5de6763fb2768b818d41ec4c027af921aabea83f0069bfa8b457a56c44c34ed0
-
 jobs:
-  mock:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 350
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: |
-          pip install -q numpy==2.5.5 scipy==1.18.1 pillow==13.0.0
-          docker pull -q $ENGINE
-          mkdir -p work out && curl -sSfL -o car.zip $MODEL && echo "$MODEL_SHA384  car.zip" | sha384sum -c
-      - run: PYTHONPATH=src python -u scripts/riders_first/run.py car.zip work out ${END:-0.322} 4
-      - if: always()
-        run: sudo chown -R $USER work out; tail -30 work/main/engine.log; for f in starter.log engine.log run_0000.out; do cp -n work/main/$f out/ || true; done; ls -la out
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: riders
-          path: out
-          retention-days: 3
-          compression-level: 6
+      - run: docker build -q -t courant src/real2sim/engines/courant
+      - name: The tests that need the engine
+        run: |
+          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src courant sh -c "
+            python -m pip install -q --disable-pip-version-check --root-user-action ignore pytest &&
+            python -m pytest -q -rP --durations=15 -p no:cacheprovider -m 'not modal and not gpu' tests/riders"

@@ -41,6 +41,11 @@ class Composed:
         """Piece of the cabin -> m, the farthest that one of the car's own nodes gets from it."""
         return {name: float(piece.off.max()) for name, piece in self.pieces.items()}
 
+    def stands_off(self, impact: Impact) -> float:
+        """m between where the cabin has a head at the touch and where the film has it."""
+        head = np.array([-2.0, 0.0, 1.2])
+        return float(np.linalg.norm(geom.transform(self.stands, head) - geom.transform(impact.T_world_car, head)))
+
     def carried(self, name: str, near: np.ndarray, row: int) -> np.ndarray:
         """(4, 4) from the own frame of the car to where the piece of this name, or its half that is nearest to a place, has gone. `near`: (3,) m,
         own frame; `row`: of the course."""

@@ -3,6 +3,7 @@ this run, not drawn by anybody."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -19,10 +20,11 @@ SECONDS = 0.080
 REST = 0.012  # s for the cloth to come to rest between the closed walls
 STEP = 4e-6  # s
 PATIENCE = 1200.0  # s of real time
+LATE = (0.0, 0.0, 0.15)
 
 
-def deck(bag: Sewn, numbers: Numbers) -> str:
-    """Corner k of the bag is node k + 1."""
+def deck(bag: Sewn, numbers: Numbers, late: Sequence[float] = LATE) -> str:
+    """Corner k of the bag is node k + 1. `late`: for the walls along x, y and z the share of the time after which they begin to close."""
     d = Deck("press")
     ids = d.nodes(bag.x)
     law, prop = fabric(d, numbers)
@@ -43,10 +45,9 @@ def deck(bag: Sewn, numbers: Numbers) -> str:
         )
     low, high = bag.x.min(0) - 0.004, bag.x.max(0) + 0.004
     for axis, (left, right) in enumerate(bag.box):
-        late = 0.15 if axis == 2 else 0.0
         for begin, end, side in ((low[axis], left, 1.0), (high[axis], right, -1.0)):
             normal = side * np.eye(3)[axis]
-            way = np.r_[_ease(np.clip((s - late) / (1 - late), 0, 1)), 1] * (end - begin)
+            way = np.r_[_ease(np.clip((s - late[axis]) / (1 - late[axis]), 0, 1)), 1] * (end - begin)
             d.wall("xyz"[axis] + " wall", np.eye(3)[axis] * begin, normal, d.curve("wall", clock, way), free)
     d.add(
         "/INTER/TYPE7", "cloth on cloth", whole(everything, surface, 4, 0, 1) + BLANK + whole(0, 0, 0, 0),
@@ -57,10 +58,10 @@ def deck(bag: Sewn, numbers: Numbers) -> str:
     return d.write()
 
 
-def fold(bag: Sewn, numbers: Numbers, folder: Path, ranks: int) -> np.ndarray:
+def fold(bag: Sewn, numbers: Numbers, folder: Path, ranks: int, late: Sequence[float] = LATE) -> np.ndarray:
     """(V, 3) m, the corners of the bag as it comes out of the press, in its own frame. Takes the engine about a minute."""
     folder.mkdir(parents=True)
-    (folder / f"{RUN}_0000.rad").write_text(deck(bag, numbers))
+    (folder / f"{RUN}_0000.rad").write_text(deck(bag, numbers, late))
     solve.start(folder, ranks)
     end = SECONDS + REST
     solve.orders(folder, 1, end, 0.0, end / 2, 1e-3, STEP)

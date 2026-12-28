@@ -14,6 +14,11 @@ STEP, EVERY, SAMPLE = 3e-6, 1e-3, 1e-4  # s: of the engine, between two pictures
     outputs={"riders": Structure, "folded": Archive},
     params={
         "seated": {},  # for "driver" and "passenger" what `seating.Seated` asks, but for the hands: measured before the test
+        "late": [
+            0.0,
+            0.0,
+            0.15,
+        ],  # share of the time after which each pair of walls of the press closes: other ones, another folding of the same bag
         "ranks": 4,  # processes
     },
     uses=("engines.courant",),
@@ -31,7 +36,8 @@ def build(job: Job) -> None:
 
     car, numbers, seated = job.load("structure"), Numbers(), job.params["seated"]
     members = crew(car, seated, numbers)
-    folded = {m.name: fold(m.bag, numbers, job.scratch / m.name, job.params["ranks"]) for m in members}
+    ranks, late = job.params["ranks"], job.params["late"]
+    folded = {m.name: fold(m.bag, numbers, job.scratch / m.name, ranks, late) for m in members}
     parts = seen.parts(members, steering_wheel(car))
     places = outcome.at_rest(parts, members, folded)
     job.save("riders", seen.structure(parts, places, members, {"title": "Two test dummies", "credit": CREDIT}))
@@ -59,7 +65,7 @@ def run(job: Job) -> None:
 
     from ..engines.courant import RELEASE, solve
     from ..engines.courant.deck import RUN
-    from . import CREDIT, outcome, records, seen
+    from . import outcome, records, seen
     from .compose import compose
     from .crew import crew, steering_wheel
     from .numbers import Numbers
@@ -80,11 +86,12 @@ def run(job: Job) -> None:
         numbers.tape_tears,
     )  # fmt: skip
     ride.engine, ride.settings = f"opencourant@{RELEASE}", numbers.plain() | {"fires_s": round(made.fire, 5)}
-    ride.signals = records.signals(taken, made.handles, went)
-    ride.car, ride.told, ride.terms = riders.digest(), impact.plain(), CREDIT
+    ride.signals = records.signals(taken, went, made.handles)
+    ride.car, ride.told, ride.terms = riders.digest(), impact.plain(), course.terms
     ride.origin = f"computed in the cabin of: {course.origin or course.engine}"
     job.save("course", ride)
     job.note(
-        fires_ms=round(1e3 * made.fire, 1), cabin_off_mm={name: round(1e3 * off, 1) for name, off in made.off.items()},
-        **records.summary(taken, made.handles),
+        terms=ride.terms, fires_ms=round(1e3 * made.fire, 1), stands_off_mm=round(1e3 * made.stands_off(impact), 1),
+        cabin_off_mm={name: round(1e3 * off, 1) for name, off in made.off.items()},
+        **records.summary(taken, made.handles), **records.on_the_car(taken, made, course.t),
     )  # fmt: skip
