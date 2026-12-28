@@ -40,6 +40,7 @@ def scene(folder: Path, beside: Path, its: Parts) -> Record:
     return {
         "film": {
             "both": f"{address}/both.mp4",
+            "first": f"{address}/both.jpg",
             "real": f"{address}/real.mp4",
             "simulated": f"{address}/simulated.mp4",
             "fps": float(media.rate(frames)),
