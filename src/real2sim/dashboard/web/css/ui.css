@@ -256,7 +256,7 @@ main {
 
 .button {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
@@ -398,6 +398,7 @@ main {
 
 @media (width < 900px) {
   .segmented {
+    flex-wrap: wrap; /* with large letters */
     max-width: 100%;
   }
 
@@ -742,6 +743,7 @@ main {
 
 .transport-own {
   display: flex;
+  flex: 1 1 auto; /* a child with margin-left: auto stands at the right edge of the stage */
   grid-area: own;
   flex-wrap: wrap;
   align-items: center;

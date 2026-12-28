@@ -22,6 +22,11 @@ LOOKS = {  # language -> opened as -> looked at as: every width, theme and langu
     "en": {1440: [(1440, "light"), (1024, "dark")], 390: [(390, "dark")]},
 }
 SMALLEST = 360
+LARGE_LETTERS = """() => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("html { font-size: 150% }");
+  document.adoptedStyleSheets.push(sheet);
+}"""
 SHIFT = 0.05
 DRAWN_ANEW = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 SETTLED_MS = 350  # what comes with a short delay on purpose, such as the word that something is loading
@@ -43,9 +48,10 @@ def test_view(state: State, language: str, chromium: Browser, address: str, scen
             if (shift := page.evaluate("counted.shift")) > SHIFT:
                 wrong.append(f"{opened_as}: the page moved by {shift:.3f} while it loaded")
             if opened_as == 390:
-                _become(page, SMALLEST, looks[-1][1])
-                beyond = page.evaluate("document.documentElement.scrollWidth") - SMALLEST
-                wrong += [f"{SMALLEST}: scrolls sideways by {beyond} px"] if beyond > 0 else []
+                wrong += _sticks_out(page, "with letters half as large again", opened_as, LARGE_LETTERS)
+                wrong += _sticks_out(
+                    page, "on the smallest phone", SMALLEST, "() => void document.adoptedStyleSheets.pop()"
+                )
             elif language == "en":
                 _become(page, opened_as, "light")
                 wrong += _lost_focus(page)
@@ -58,6 +64,14 @@ def _become(page: Page, width: int, theme: str) -> None:
     page.set_viewport_size({"width": width, "height": look.HEIGHTS[width]})
     page.emulate_media(color_scheme=theme)
     page.evaluate(DRAWN_ANEW)
+
+
+def _sticks_out(page: Page, when: str, width: int, change: str) -> list[str]:
+    page.evaluate(change)
+    page.set_viewport_size({"width": width, "height": look.HEIGHTS[width]})
+    page.evaluate(DRAWN_ANEW)
+    beyond = page.evaluate(f"({look.PROBE}).beyond()")
+    return [f"{width}, {when}: {what}" for what in beyond]
 
 
 def _lost_focus(page: Page) -> list[str]:
