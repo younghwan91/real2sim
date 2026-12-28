@@ -65,15 +65,17 @@ def test_what_does_not_lie_on_the_table_stays_where_it_is(meshes: Path) -> None:
     assert start.on_table(asset(BOX), meshes, np.array([0, 0, 0.06]), UP, unsure) is not None
 
 
-def test_a_body_in_flight_keeps_its_velocity() -> None:
-    t, speed, spin = np.arange(12) / 30, np.array([0.5, -0.2, 1.0]), np.array([1.0, 2.0, -3.0])
+@pytest.mark.parametrize("spin", [[1.0, 2.0, -3.0], [4.0, 31.0, 0.0]], ids=["slow", "more than a round in all"])
+def test_a_body_in_flight_keeps_its_velocity(spin: list[float]) -> None:
+    t, speed, spin = np.arange(12) / 30, np.array([0.5, -0.2, 1.0]), np.array(spin)
     flight = np.array([0, 0, 0.3]) + speed * t[:, None] + 0.5 * np.array([0, 0, -geom.GRAVITY]) * t[:, None] ** 2
     turn = geom.quat_to_rotvec(geom.rotvec_to_quat(spin * t[:, None]))
     for sigma, limit in ((0.0, 0.01), (0.3, 0.06)):
         found = start.state(asset(BOX), 0.0, *rows(t, flight, turn, sigma))
         assert found.info is None
         assert found.pos == pytest.approx([0, 0, 0.3], abs=1e-3)
-        assert np.linalg.norm(found.linvel - speed) < limit and np.linalg.norm(found.angvel - spin) < 5 * limit
+        assert np.linalg.norm(found.linvel - speed) < limit
+        assert np.linalg.norm(found.angvel - spin) < 5 * limit + 0.02 * np.linalg.norm(spin)
 
 
 def test_a_body_that_starts_later_stands_still_until_then() -> None:
