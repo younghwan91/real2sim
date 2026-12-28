@@ -28,7 +28,8 @@ RATE, SLOWER = 60, 50  # pages a second. A film of 1000 pictures a second then s
 FIRST, LAST = 0.5, 1.0  # s for which the first and the last picture of a part stay
 CROSSING = 3.0  # s in which the line crosses the picture
 READING = 5.0  # s for the last page, if there is something to say about the drawing
-REAL, COMPUTED, MADE_UP = "Real crash test", "Computed", "Made up by a formula, not computed"
+REAL, DRAWN = "Real crash test", "Drawn film, not a real one"  # left; and right:
+COMPUTED, MADE_UP = "Computed", "Made up by a formula, not computed"
 Box = tuple[int, int, int, int]  # x, y, width and height, px
 
 
@@ -69,7 +70,8 @@ class Film:
     alone: View  # the first of them, cut for a page of its own
     steel: Frames | video.Cut | None  # and once more, with the outer panels faded out
     touch_s: float  # on the clock of the clips
-    computed: str  # the title of what was drawn
+    filmed: str  # the title of what the cameras saw
+    computed: str  # and of what was drawn beside it
     credit: str
     scale: tuple[tuple[float, list[float]], ...]  # of the plastic strain in `steel`: share and colour, linear
     about: list[str]  # sentences for the last page
@@ -99,7 +101,7 @@ class Film:
             sheet, clock = self._column(scene, above)
         else:
             sheet, clock = self._sheet(scene), BELOW
-            for k, title in enumerate((REAL, self.computed)):
+            for k, title in enumerate((self.filmed, self.computed)):
                 page.centred(sheet, title, TITLE, (k + 0.5) * page.WIDTH / 2)
         for row, count in self._paced(views[0].t[rows], rows, slower):
             made = sheet.copy()
@@ -112,7 +114,10 @@ class Film:
     def _with_a_line(self, view: View) -> Iterator[np.ndarray]:
         sheet = self._sheet(f"{view.name}, one picture, {SLOWER} times slower")
         page.centred(
-            sheet, f"Left of the line: {REAL.lower()}. Right of it: {self.computed.lower()}", TITLE, page.WIDTH / 2
+            sheet,
+            f"Left of the line: {self.filmed.lower()}. Right of it: {self.computed.lower()}",
+            TITLE,
+            page.WIDTH / 2,
         )
         x, y, wide, high = page.box(view.clip.size[::-1], page.WIDTH, HIGH)
         k, pace = 0, CROSSING * RATE
@@ -155,7 +160,7 @@ class Film:
         """A page whose words all stand left of two pictures that are as high as it."""
         made, wide = page.blank(PAGE), boxes[0][0] - 2 * EDGE
         _beside_pictures(made, page.sentence(scene), SCENE, wide, EDGE, 0.0)
-        for title, (_, y, _, high) in zip((REAL, self.computed), boxes):
+        for title, (_, y, _, high) in zip((self.filmed, self.computed), boxes):
             _beside_pictures(made, title, TITLE, wide, y + high / 2, 0.5)
         _beside_pictures(made, self.credit, SMALL, wide, PAGE - EDGE, 1.0)
         number = EDGE + page.width("888 ms", NUMBER)

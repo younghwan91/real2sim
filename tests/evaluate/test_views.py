@@ -129,6 +129,17 @@ def test_what_no_engine_computed_is_called_that(given: dict[str, Path], tmp_path
     assert np.abs(computed - made_up).max() > 100
 
 
+def test_a_film_that_was_drawn_is_never_called_real(given: dict[str, Path], tmp_path: Path, pages) -> None:
+    """The synthetic truth goes through the same steps as the recording of a test."""
+    recording = Clip.load(given["right"])
+    drawn = replace(recording, source={"drawn_by": "crash.filmed"}).save(tmp_path / "drawn")
+    with_a_line = round((9 / 1000 * shown.SLOWER + shown.FIRST + shown.LAST) * shown.RATE) + 5
+    for page in (0, with_a_line):
+        real, other = (pages(some)[page, :HEAD].astype(int) for some in (given, given | {"right": drawn}))
+        assert np.abs(real - other)[:, :HALF].max() > 100
+    assert "real" not in shown.DRAWN.lower().replace("not a real one", "")
+
+
 def test_there_is_a_part_for_each_camera_that_is_there(given: dict[str, Path], pages) -> None:
     alone = {k: given[k] for k in ("impact", "course", "right", "right_drawn")}
     both = alone | {k: given[k] for k in ("below", "below_drawn")}

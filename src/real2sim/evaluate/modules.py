@@ -119,7 +119,7 @@ def views(job: Job) -> None:
         raise Refused("bad_credit", f"the font that comes with OpenCV has no {' '.join(letters)}")
     if (wide := width(credit, shown.SMALL)) > WIDTH - 40:
         raise Refused("bad_credit", f"it is {wide} px long and a page has {WIDTH - 40}: shorten it")
-    seen = {}
+    seen, filmed = {}, shown.REAL
     for name, words in (("right", "seen from the right"), ("below", "seen from below, through the glass floor")):
         clip, drawn = job.load(name), job.load(f"{name}_drawn")
         if (clip is None) != (drawn is None):
@@ -128,6 +128,7 @@ def views(job: Job) -> None:
             )
         if clip is not None:
             seen[name] = shown.view(words, clip, drawn, want["crops"].get(name, []), want["event"])
+            filmed = shown.DRAWN if "drawn_by" in clip.source else filmed
     first, clear = want["crops"].get("right", []), want["clear"].get("right", [])
     alone = shown.view("seen from the right", job.load("right"), job.load("right_drawn"),
                        shown.grown(first, clear, WIDTH / shown.HIGH), want["event"])  # fmt: skip
@@ -137,11 +138,11 @@ def views(job: Job) -> None:
     title = shown.MADE_UP if course.made_up or MADE_UP in about else shown.COMPUTED
     if letters := unknown("".join(about)):
         raise Refused("bad_words", f"the font that comes with OpenCV has no {' '.join(letters)}")
-    film = shown.Film(list(seen.values()), alone, steel, impact.touch_s.value, title, credit, SCALE, about)
+    film = shown.Film(list(seen.values()), alone, steel, impact.touch_s.value, filmed, title, credit, SCALE, about)
     path = job.scratch / "show.mp4"
     media.write_video(path, film.pages(), shown.RATE, 17)
     metrics = {f"{name}/frames": len(one.t) for name, one in seen.items()}
-    notes = [f"show.mp4: the film of the test beside {course.engine}", *about]
+    notes = [f"show.mp4: left {filmed.lower()}, right {course.engine}", *about]
     job.save("report", Report(metrics, compare=path, notes=notes))
     for name, one in seen.items():
         last = video.same_moments(one.clip, one.frames)[-1]
