@@ -48,6 +48,15 @@ def test_a_file_that_drowns_the_dark():
     assert response.curve(0.0) == []
 
 
+def test_noise_is_counted_from_black():
+    """The same noise in the file, whether its levels are taken for light as they are or through the curve."""
+    black, noise = 0.0145, [2e-4, 1e-7]
+    light = np.linspace(0.001, 0.8, 50)
+    a, b = response.from_black(noise, black)
+    np.testing.assert_allclose(a * (black + (1 - black) * light) + b, (1 - black) ** 2 * (noise[0] * light + noise[1]))
+    assert response.from_black(noise, 0.0) == noise
+
+
 def test_without_a_ramp_nothing_is_guessed():
     light, greys = ramps()
     with pytest.raises(Refused, match="no_grey_ramp"):

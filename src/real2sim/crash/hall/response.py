@@ -31,6 +31,12 @@ def curve(black: float) -> list[float]:
     return (black + (1 - black) * geom.srgb_to_linear(np.arange(256) / 255)).tolist() if black else []
 
 
+def from_black(noise: Sequence[float], black: float) -> list[float]:
+    """`CameraProfile.noise` for a file with this `curve`, from the variance a * x + b that its own light has where level 0 is taken for 0."""
+    a, b = noise
+    return [float((1 - black) * a), float((1 - black) ** 2 * b - (1 - black) * a * black)]
+
+
 def response(
     light: np.ndarray, greys: Sequence[np.ndarray], full: np.ndarray
 ) -> tuple[list[float], list[list[float]], float]:

@@ -13,14 +13,16 @@ import numpy as np
 from ...contract import Appearance, Camera, CameraProfile, Impact, Light, Material, Refused, Structure, geom
 from ...plate.edges import colour_blur, edges
 from ...plate.fill import grow
-from ...plate.grain import grain
-from . import cover, facing, lamps, paint, plate, response, room, shade
+from ...plate.grain import LUMA, grain
+from . import before, cover, facing, lamps, paint, plate, response, room, shade
 
 WINDOW = 8  # pictures of a state of the hall
 GRID = 16  # px of the picture per place at which the car's shade is asked for
 FLOOR, WALL = 1, 2  # surfaces of the hall, as `facing.places` counts them
 DIM = 0.004  # scene light of the black curtains, from wherever nothing else is known
-PATCHES = 4  # places at which the noise is measured
+TILE = 64  # px, side of the squares on which noise is measured
+CALM = 0.8  # levels rms from picture to picture: so little changes there
+FLAT = 3.0  # levels per pixel: and so little beside each other
 CLEAN = 0.11  # share of its height by which the edge of a colour may miss the fit
 
 
@@ -118,9 +120,9 @@ class Hall:
         made.psf_px = response.softness(first, self._lines()) or 0.0
         made.chroma_px = self._colour_softness()
         self.usable = self._never_touched(file, made)
-        made.noise, made.noise_corr_px, made.noise_frozen = self._noise(first)
         self.gain = plate.flicker(self.film, self.usable, range(WINDOW), made)
         made.gain_t = [[round(float(g), 5)] * 3 for g in self.gain]
+        made.noise, made.noise_corr_px, made.noise_frozen = self._noise()
         self.note["camera"] = {
             "greys_missed_by_levels": round(miss, 2), "shutter_s_spread": round(spread * float(np.diff(self.camera.t).mean()), 6),
             "flicker_rms": round(float(self.gain.std()), 4),
@@ -158,24 +160,23 @@ class Hall:
             printed[y0:y1, x0:x1] = 1
         return (car == 0) & (printed == 0) & (self.surface == 0) & (light < 0.9 * np.asarray(camera.limit)).all(-1)
 
-    def _noise(self, first: np.ndarray) -> tuple[list[float], float, bool]:
-        """On the most even patches of the hall that are neither dark nor cut at white, side by side: a codec may hold one of them still."""
-        level = cv2.cvtColor(first, cv2.COLOR_RGB2GRAY)
-        high, wide = 80, 112
-        mean = lambda x: cv2.boxFilter(np.asarray(x, np.float32), -1, (wide, high), borderType=cv2.BORDER_CONSTANT)
-        rough = np.where((mean(self.usable) > 0.999) & (mean(level) > 60), mean(level**2) - mean(level) ** 2, np.inf)
-        found = []
-        while len(found) < PATCHES and np.isfinite(rough).any():
-            y, x = np.unravel_index(int(np.argmin(rough)), rough.shape)
-            found.append(self.film[: self.touch, y - high // 2 : y + high // 2, x - wide // 2 : x + wide // 2])
-            rough[max(y - high, 0) : y + high, max(x - wide, 0) : x + wide] = np.inf
-        if not found:
+    def _noise(self) -> tuple[list[float], float, bool]:
+        """On everything that has no edges and stays as it is until the first touch, from black to white."""
+        lamps = self.gain[: self.touch] ** 0.45  # what their flicker makes of levels
+        soft = [cv2.GaussianBlur(p @ LUMA, (0, 0), 4) for p in self.film[: self.touch].astype(np.float32)] / lamps[
+            :, None, None
+        ]
+        usual = np.median(soft, 0).astype(np.float32)
+        slope = np.hypot(*(cv2.Sobel(usual, cv2.CV_32F, *way, scale=1 / 8) for way in ((1, 0), (0, 1))))
+        still = (np.std(soft, 0) < CALM) & (slope < FLAT) & ~before.inside(self.facts.letters, usual.shape)
+        places = _of_every_brightness(usual, still)
+        if not places:
             return [0.0, 0.0], 0.0, False
-        beside = np.concatenate(found, 2)
-        still = np.ones(beside.shape[1:3], bool)
-        still[:, ::wide] = still[:, wide - 1 :: wide] = False
-        grains = grain(beside, still, range(self.touch), {0: still})
-        return [float(n) for n in grains.noise], grains.corr_px, grains.frozen
+        beside = np.concatenate([self.film[: self.touch][:, *place] for place in places], 2)
+        still = np.concatenate([still[place] for place in places], 1)
+        still[:, ::TILE] = still[:, TILE - 1 :: TILE] = False
+        found = grain(beside, still, range(self.touch), {0: still})
+        return response.from_black(found.noise, self.facts.black), found.corr_px, found.frozen
 
     # ---- the lamps ----
 
@@ -321,3 +322,17 @@ def _spread(values: np.ndarray, where: np.ndarray, rest: float) -> np.ndarray:
     near = np.zeros(label.max() + 1, np.float32)
     near[label[where]] = grid[where]
     return np.where((away > 0) & (away < 3), near[label], grid)
+
+
+def _of_every_brightness(
+    level: np.ndarray, still: np.ndarray, classes: int = 8, each: int = 2
+) -> list[tuple[slice, slice]]:
+    """Squares of the picture in which nearly everything is `still` (H, W), as evenly from black to white as there are any."""
+    rows, columns = (n // TILE for n in level.shape)
+    mean = lambda x: x[: rows * TILE, : columns * TILE].reshape(rows, TILE, columns, TILE).mean((1, 3))
+    share, bright = mean(still), (mean(level) * classes / 256).astype(int)
+    found = []
+    for one in range(classes):
+        best = np.argsort(np.where(bright == one, share, 0), axis=None)[::-1][:each]
+        found += [np.unravel_index(at, share.shape) for at in best if bright.flat[at] == one and share.flat[at] > 0.9]
+    return [(slice(y * TILE, (y + 1) * TILE), slice(x * TILE, (x + 1) * TILE)) for y, x in found]
