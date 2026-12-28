@@ -58,11 +58,16 @@ def files(clip: str) -> list[File]:
     return [File(CLIPS / clip, f["path"], f["url"], int(f["size"]), f["sha256"], f["fetched_utc"][:10]) for f in listed]
 
 
-def away(place: Path) -> list[File]:
-    """The files of a clip that belong at this path, or below it, and are not here."""
+def listed(place: Path) -> list[File]:
+    """The files of a clip that belong at this path or below it, whether they are here or not."""
     if CLIPS not in place.parents or (clip := place.relative_to(CLIPS).parts[0]) not in known():
         return []
-    return [file for file in files(clip) if place in (file.path, *file.path.parents) and not file.path.exists()]
+    return [file for file in files(clip) if place in (file.path, *file.path.parents)]
+
+
+def away(places: Iterable[Path]) -> list[File]:
+    """Those of them that are not here."""
+    return [file for place in places for file in listed(place) if not file.path.exists()]
 
 
 def fetch(wanted: Iterable[File]) -> list[str]:

@@ -138,7 +138,7 @@ def _gaps(recipe: Path) -> str:
 
 def _run(args: argparse.Namespace) -> int:
     recipe = _load(args)
-    if away := [file for source in recipe.sources.values() for file in clips.away(source.path)]:
+    if away := clips.away(source.path for source in recipe.sources.values()):
         _say(f"fetches {', '.join(file.name for file in away)}, {_megabytes(away)}")
         if problems := clips.fetch(away):
             print("\n".join(problems), file=sys.stderr)
@@ -234,7 +234,7 @@ def _check(args: argparse.Namespace) -> int:
     recipe = _load(args)
     for name, source in recipe.sources.items():
         notes = " (held out)" if source.holdout else ""
-        notes += " (not here yet: `r2s run` fetches it)" if clips.away(source.path) else ""
+        notes += " (not here yet: `r2s run` fetches it)" if clips.away([source.path]) else ""
         print(f"{name} = {source.path}{notes}")
     rows = []
     for step in recipe.steps.values():

@@ -100,6 +100,10 @@ def test_take_2_comes_only_when_it_is_asked_for(folder: Path, publish: Publish, 
 
 WATCH = '[inputs]\nclip = "clips/falling/take-1.mp4"\n[steps.watch]\nuse = "toy.watch"\ninputs.clip = "clip"\n'
 EXAM = '[inputs]\ntake2 = %s\n[steps.exam]\nuse = "toy.watch"\ninputs.clip = "take2"\n'
+TAKE_2 = {
+    "silent.toml": '"clips/falling/take-2.mp4"',
+    "said.toml": '{ path = "clips/falling/take-2.mp4", holdout = true }',
+}
 
 
 def test_a_run_fetches_what_its_recipe_names_and_no_more(
@@ -119,12 +123,12 @@ def test_a_run_fetches_a_held_out_take_when_the_recipe_calls_it_so(
     folder: Path, publish: Publish, write: Callable[..., Path], capsys
 ) -> None:
     publish("take-2.mp4")
-    recipe = str(write(EXAM % '"clips/falling/take-2.mp4"'))
-    for command in ("check", "run"):
-        assert main([command, recipe]) == 2
-        assert "take2: is a second take, held out for scoring: write `holdout = true`" in capsys.readouterr().err
-    assert main(["run", str(write(EXAM % '{ path = "clips/falling/take-2.mp4", holdout = true }'))]) == 0
+    silent, said = (str(write(EXAM % entry, name)) for name, entry in TAKE_2.items())
+    assert main(["run", silent]) == 2
+    assert "take2: is a second take, which is held out for scoring" in capsys.readouterr().err
+    assert main(["run", said]) == 0
     assert (folder / "take-2.mp4").exists()
+    assert main(["run", silent]) == 2  # and it stays held out when the file is here
 
 
 def test_a_result_that_comes_with_a_clip(folder: Path, publish: Publish, write: Callable[..., Path], tmp_path) -> None:
