@@ -109,7 +109,7 @@ def test_the_bags_smoke_comes_out_of_the_open_window(scene, monkeypatch):
     )
     cover, light = haze.light[..., 3].astype(float), haze.light[..., :3].astype(float)
     assert cover[0].max() == 0 and cover[-1].max() > 0.05 and light[-1][cover[-1] > 0.05].min() > 0
-    px, _ = camera.project(np.array([[-1.5, -0.7, 1.15], [-2.8, -0.7, 0.5]]))
+    px, _ = camera.project(np.array([[-1.5, -0.7, 1.15], [-2.5, -0.7, 0.55]]))
     own = ((px - haze.box[:2]) / 2).astype(int)
     window, far_door = (cover[-1][v - 3 : v + 3, u - 3 : u + 3].mean() for u, v in own)
     assert window > 0.03 and far_door < window / 5
