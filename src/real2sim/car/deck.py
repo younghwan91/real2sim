@@ -46,7 +46,7 @@ def read(archive: Path) -> Model:
         for name in sorted(packed.namelist()):
             if name.lower().endswith((".key", ".k")):
                 with io.TextIOWrapper(packed.open(name), "latin-1") as text:
-                    decks[Path(name).name] = list(_cards(text.read()))
+                    decks[Path(name).name] = list(cards(text.read()))
     if not decks:
         raise Refused("no_deck", f"{archive.name} holds no .key file")
     beside = {lines[0].strip() for deck in decks.values() for word, lines in deck if word == "*INCLUDE_TRANSFORM"}
@@ -57,7 +57,7 @@ def read(archive: Path) -> Model:
     return model
 
 
-def _cards(text: str) -> Iterator[tuple[str, list[str]]]:
+def cards(text: str) -> Iterator[tuple[str, list[str]]]:
     """Every keyword with the lines under it, without comments."""
     keyword, lines = "", []
     for line in text.splitlines():
