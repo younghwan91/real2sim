@@ -28,7 +28,7 @@ AGAIN_S = 10
 
 def build() -> ASGIApp:
     token = guard.new_token()
-    page = _page(token)
+    page = _page(token, "index.html")
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
@@ -38,6 +38,7 @@ def build() -> ASGIApp:
 
     routes = [
         *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
+        Route("/ui", _page(token, "ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
@@ -51,9 +52,9 @@ def build() -> ASGIApp:
     return guard.guarded(app, token, refused)
 
 
-def _page(token: str) -> Callable[[Request], Response]:
+def _page(token: str, name: str) -> Callable[[Request], Response]:
     imports = json.dumps({"imports": libraries.imports()})
-    html = (WEB / "index.html").read_text().replace("%token%", token).replace("%imports%", imports)
+    html = (WEB / name).read_text().replace("%token%", token).replace("%imports%", imports)
     headers = {"cache-control": "no-store", "content-security-policy": guard.page_policy(imports)}
     return lambda _: HTMLResponse(html, headers=headers)
 
