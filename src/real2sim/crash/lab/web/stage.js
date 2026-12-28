@@ -94,7 +94,7 @@ export class Stage {
       data.set([red, green, blue, metal], 4 * i);
       const rolls = look === "rubber" || look === "wheel"; // seen from outside, although it stays to the end
       data.set([rough, coat, Number(look === "glass"), depth + (rolls ? 0.5 : 0)], 4 * (wide + i));
-      if (spray) data.set([...SPRAY[spray], 1], 4 * (2 * wide + i));
+      if (spray && SPRAY[spray]) data.set([...SPRAY[spray], 1], 4 * (2 * wide + i));
     });
     const texture = new THREE.DataTexture(data, wide, 3, THREE.RGBAFormat, THREE.FloatType);
     texture.needsUpdate = true;

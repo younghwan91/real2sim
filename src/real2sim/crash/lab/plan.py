@@ -26,6 +26,9 @@ SLOWEST, FILM, FASTEST = 35 * KMH, 56.3 * KMH, 80 * KMH  # m/s
 NARROWEST = 0.40  # share of the width, as in the tests of insurers
 STEEL = (0.8, 1.25)  # times the thickness of the front rails
 SPEEDS, WIDTHS = np.linspace(35, 80, 10) * KMH, np.linspace(NARROWEST, 1, 13)  # of the page, asked how well known
+# Test 7145: where the axis of the pole passes the car's front axle, m ahead and to the left, sigma 15 mm, and by how much the car goes to its left of
+# where it points; read off the film before the touch by the exam, which holds the test sealed
+PASSES, ASKEW = (-0.777, 0.580), float(np.radians(7.0))
 PLACES = np.linspace(0, 0.7, 6)  # of the pole, from the middle of the car to beside its left rail
 SLIDER, STEEL_OR_POLE = 6, 3  # how much more a setting counts that one slider reaches from the film's crash
 CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> the question that follows
@@ -43,7 +46,7 @@ def plan(car: Structure, usd: float) -> Plan:
     real = [
         ("film", Setting(FILM, 1.0, "wall", 1.0, KG), "the crash of the film", {"test": "5677"}),
         ("slow-real", Setting(39.8 * KMH, 1.0, "wall", 1.0, 1212.0), "a second speed; sealed: decides whether the page may be believed", {"test": "6069"}),
-        ("pole-real", Setting(56.1 * KMH, before_the_tyre(car), "pole", 1.0, 1268.0, np.radians(7.0)), "sealed: the same for an obstacle that is no wall", {"test": "7145"}),
+        ("pole-real", Setting(56.1 * KMH, of_the_pole_test(car), "pole", 1.0, 1268.0, ASKEW), "sealed: the same for an obstacle that is no wall", {"test": "7145"}),
     ]  # fmt: skip
     checks = [
         ("0.1 km/h faster than the film: what differs is chance, and no model can be better", replace(real[0][1], speed_mps=FILM + 0.1 * KMH)),
@@ -129,12 +132,20 @@ def beside_the_rail(car: Structure) -> tuple[float, float]:
     return tuple(round(float((y.max() - edge) / np.ptp(y)), 2) for edge in (front.max() + 0.02, front.min() - 0.02))
 
 
-def before_the_tyre(car: Structure) -> float:
-    """Where NHTSA puts a pole for a small overlap: its outer edge in line with the middle of the left front tyre (Saunders, Craig and Suway, ESV
-    2011, 11-0343, figure 13, for the test before 7145 in the same series)."""
-    y = car.nodes[car.nodes_of(car.axles[0].parts), 1]
-    left = y[y > 0]
-    return round(float(((left.min() + left.max()) / 2 - POLE_M[0] / 2) / car.nodes[:, 1].max()), 3)
+def of_the_pole_test(car: Structure) -> float:
+    """Where the pole of NHTSA's test 7145 stands when the car touches it, as `Setting.overlap`: on the line past the front axle, along the car's way."""
+    left, across = float(car.nodes[:, 1].max()), PASSES[1]
+    for _ in range(4):  # the farther to the side it stands, the farther back it touches
+        across = PASSES[1] + (_touches(car.nodes, across) - PASSES[0]) * np.tan(ASKEW)
+    return round(float(across / left), 3)
+
+
+def _touches(nodes: np.ndarray, across: float) -> float:
+    """m along the car, where the axis of a pole stands that just touches these nodes, so far to the car's left."""
+    x, y, _ = nodes.T
+    radius = POLE_M[0] / 2
+    near = np.abs(y - across) < radius
+    return float(np.max(x[near] + np.sqrt(radius**2 - (y[near] - across) ** 2)))
 
 
 def impact(car: Structure, film: Impact, run: Planned) -> Impact:
@@ -160,18 +171,15 @@ def _obstacle(car: Structure, told: Impact, setting: Setting) -> Obstacle:
     if setting.obstacle == "wall":
         return told.obstacle
     page, place = level(told), turned(setting.askew)
-    x, y, _ = geom.transform(geom.invert(page), told.before(car, 0.0)).T
+    nodes = geom.transform(geom.invert(page), told.before(car, 0.0))
     left = car.nodes[:, 1].max()
     if setting.obstacle == "pole":
         size, across = POLE_M, setting.overlap * left
-        radius = size[0] / 2
-        near = np.abs(y - across) < radius
-        axis = np.max(x[near] + np.sqrt(radius**2 - (y[near] - across) ** 2))
-        place[:2, 3] = [axis, across] - radius * place[:2, 0]
+        place[:2, 3] = [_touches(nodes, across), across] - size[0] / 2 * place[:2, 0]
     else:
         size = BLOCK_M
         across = left - setting.overlap * np.ptp(car.nodes[:, 1]) + size[1] / 2
-        place[:2, 3] = x[np.abs(y - across) < size[1] / 2].max(), across
+        place[:2, 3] = nodes[np.abs(nodes[:, 1] - across) < size[1] / 2, 0].max(), across
     return Obstacle(setting.obstacle, (page @ place).tolist(), list(size), told.obstacle.friction)
 
 

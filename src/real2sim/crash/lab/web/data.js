@@ -3,7 +3,7 @@
 import { Run, Small } from "./model.js";
 import { bring, summed } from "./pack.js";
 import { Stage } from "./stage.js";
-import { at, come, crash, open, playing, small, start } from "./state.js";
+import { at, BEFORE_S, come, crash, open, playing, small, start } from "./state.js";
 
 const DATA = "data/";
 const START_MS = 600; // one sees the car before it drives off
@@ -25,7 +25,7 @@ export async function begin(place, canvas) {
     const moves = runs.map(async (/** @type {string} */ file, /** @type {number} */ i) => turned(await bring(DATA + file), its.runs[i].rows));
     stage.add(await bring(DATA + mesh), await Promise.all(moves));
     show();
-    if (!come.peek() && at.peek() < 0) setTimeout(() => (playing.value = true), START_MS);
+    if (!come.peek()) setTimeout(() => at.peek() === -BEFORE_S && (playing.value = true), START_MS); // unless somebody was quicker
     come.value += [mesh, ...runs].reduce((/** @type {number} */ sum, /** @type {string} */ file) => sum + its.bytes[file], 0) / all;
   }
   come.value = 1;
