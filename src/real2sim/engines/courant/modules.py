@@ -1,68 +1,75 @@
-"""`engines.courant.run`: a car that runs into something, once, from its makers' files to the way of every node."""
+"""`engines.courant.settle` and `engines.courant.run`: a car comes to stand on its springs while it rolls, and runs into something."""
 
 from __future__ import annotations
 
 import datetime
 import os
 import time
+from dataclasses import dataclass
 
 import numpy as np
 
-from ...contract import Archive, Course, Impact, Job, Runtime, Structure, module
-from . import RELEASE, course, obstacle, plan, settling, solve
+from ...contract import Archive, Course, Impact, Job, Refused, Runtime, Structure, module
+from . import RELEASE, course, deck, obstacle, plan, settling, solve
 from .files import read_histories
 from .state import State, keep, take_up
 
 EVERY, SAMPLE = 1e-3, 2e-5  # s between two pictures of the mesh, and between two samples of a history
+HAND_OUT = 400.0  # s for all that comes after the engine: reading its pictures, and writing course and state
 RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
+INPUTS = {"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive}
+PARAMS = {
+    "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
+    "parameters": {},  # of the deck that this run sets otherwise than its makers, such as the switches of their dummies
+    "step_us": None,  # None: the makers'. With a smaller one fewer nodes are made heavier, and it takes longer
+    "ranks": 64,  # processes, two on each core of `runtime`, for each has two threads
+    "hours": 0.75,  # after so long it stops where it is, and `state` goes on
+}
+RENTED = Runtime(where="modal", image="engines.courant", cpu=32, memory_gb=16, timeout_s=3200)
+
+
+@module(
+    "engines.courant.settle",
+    inputs=INPUTS,
+    optional=("state",),
+    outputs={"state": Archive},
+    params=PARAMS,
+    uses=("car",),
+    runtime=RENTED,
+)
+def settle(job: Job) -> None:
+    """Until just before the body is let go. `engines.courant.run` with this `state` does what it does alone; where a machine is paid by the hour
+    or ends its jobs, nothing is lost with the settling in a step of its own."""
+    if job.load("impact").stance is None:
+        raise Refused(
+            "no_stance", "nobody says how the car stands: it starts as in its deck, a moment before the touch"
+        )
+    done = _compute(job, settling=True)
+    _keep(job, done.state, over=bool(done.broke_off))
+    job.note(**_held(job, done.planned))
 
 
 @module(
     "engines.courant.run",
-    inputs={"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive},
-    optional=("state",),  # of a run that stopped at its `hours`: this one goes on from there
+    inputs=INPUTS,
+    optional=("state",),  # of `settle`, or of a run that stopped at its `hours`: this one goes on from there
     outputs={"course": Course, "state": Archive},
-    params={
-        "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
-        "step_us": None,  # None: the makers'. With a smaller one fewer nodes are made heavier, and it takes longer
-        "ranks": 64,  # processes, two on each core of `runtime`, for each has two threads
-        "hours": 0.75,  # after so long it stops where it is; `course` then ends there, and `state` has the rest
-    },
+    params=PARAMS,
     uses=("car",),
-    runtime=Runtime(where="modal", image="engines.courant", cpu=32, memory_gb=16, timeout_s=3200),
+    runtime=RENTED,
 )
 def run(job: Job) -> None:
-    began, folder, params = time.monotonic(), job.scratch, job.params
-    structure, impact, stopped = job.load("structure"), job.load("impact"), job.load("state")
-    springs = {int(number): force for number, force in params["springs"].items()}
-    planned = plan.write(folder, job.load("deck").file, structure, impact, springs)
-    if stopped:
-        state = take_up(stopped.file, folder)
-    else:
-        solve.start(folder, params["ranks"])
-        state = State(params["ranks"], [])
-    step = 1e-6 * params["step_us"] if params["step_us"] else planned.step
-    end = planned.touch + impact.end_s + 5 * step  # a little later, so that the last picture is still taken
-    this = state.runs + 1
-    solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
-    set_up = time.monotonic() - began
-    broke = solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
-    cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
-    state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
-    job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke)
-    _hand_out(job, structure, impact, planned, state, step)
-
-
-def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan, state: State, step: float) -> None:
-    """The course as far as it goes, and what it takes to go on."""
-    folder, credit = job.scratch, structure.source.get("credit")
+    done = _compute(job, settling=False)
+    structure, impact, planned, folder = done.structure, done.impact, done.planned, job.scratch
     taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
-    pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle)
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
-    reached = float(rows["t"][-1])
+    free = planned.settled.release + EVERY if planned.settled else 0.0  # until then something else drives the car
+    pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle, free, planned.gravity, planned.still_kg)
+    reached, credit = float(rows["t"][-1]), structure.source.get("credit")
     finished = reached > impact.end_s - EVERY
     settings = planned.settings | {
-        "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * step, "ranks": state.ranks, "precision": "single",
+        "mass_kg": round(course.mass(taken) - planned.still_kg, 2), "step_us": 1e6 * done.step, "ranks": done.state.ranks,
+        "precision": "single",
     }  # fmt: skip
     made = Course(
         **rows,
@@ -72,17 +79,71 @@ def _hand_out(job: Job, structure: Structure, impact: Impact, planned: plan.Plan
         terms=f"to be named wherever it is shown. {credit}" if credit else "",
         car=structure.digest(),
         told=impact.plain(),
-        origin=_origin(reached, state.spent),
+        origin=_origin(reached, done.state.spent),
     )
     np.savez(folder / course.ROWS, **rows)
-    kept = folder / "state.zip"
-    keep(folder, state, kept, finished)
+    _keep(job, done.state, over=finished or bool(done.broke_off))
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
-    job.save("state", Archive(file=kept))
-    held = settling.held_with(taken, planned.settled) if planned.settled else {}
     job.note(
-        terms=made.terms, finished=finished, reached_s=round(reached, 4), **course.balance(made.signals), **held, **settings
+        terms=made.terms, finished=finished, reached_s=round(reached, 4), **course.balance(made.signals), **settings,
+        **_held(job, planned),
     )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class _Done:
+    structure: Structure
+    impact: Impact
+    planned: plan.Plan
+    state: State
+    step: float  # s
+    broke_off: str  # what the engine said when it broke off by itself
+
+
+def _compute(job: Job, settling: bool) -> _Done:
+    """One run of the engine in the job's scratch folder: from the beginning or from a `state`, to its end or for its `hours`."""
+    began, folder, params = time.monotonic(), job.scratch, job.params
+    structure, impact, stopped = job.load("structure"), job.load("impact"), job.load("state")
+    springs = {int(number): force for number, force in params["springs"].items()}
+    planned = plan.write(folder, job.load("deck").file, structure, impact, springs, params["parameters"])
+    if stopped:
+        state = take_up(stopped.file, folder)
+    else:
+        solve.start(folder, params["ranks"])
+        state = State(params["ranks"], [])
+    step = 1e-6 * params["step_us"] if params["step_us"] else planned.step
+    # Ten steps before the first picture; and a little after the last one, so that it is still taken
+    end = planned.first_picture - 10 * step if settling else planned.touch + impact.end_s + 5 * step
+    this = state.runs + 1
+    solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
+    set_up = time.monotonic() - began
+    broke_off = solve.go(folder, this, state.ranks, seconds_for_the_engine(params["hours"], set_up))
+    cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
+    state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
+    job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke_off)
+    return _Done(structure, impact, planned, state, step, broke_off)
+
+
+def seconds_for_the_engine(hours: float, set_up: float) -> float:
+    """What is left of the `hours`, or less when the runner says that it will end the step before."""
+    left, ends = 3600 * hours - set_up, os.environ.get("R2S_ENDS_AT")
+    return min(left, float(ends) - time.time() - HAND_OUT) if ends else left
+
+
+def _keep(job: Job, state: State, over: bool) -> None:
+    kept = job.scratch / "state.zip"
+    keep(job.scratch, state, kept, over)
+    job.save("state", Archive(file=kept))
+
+
+def _held(job: Job, planned: plan.Plan) -> dict[str, float]:
+    """What the body had to be held with, in the call that has seen it."""
+    listing = job.scratch / f"{deck.RUN}_0000.out"
+    if planned.settled is None or not listing.exists():
+        return {}
+    return settling.held_with(
+        read_histories(job.scratch / f"{deck.RUN}T01"), listing.read_text("latin-1"), planned.settled
+    )
 
 
 def _origin(reached: float, spent: list[list[float]]) -> str:

@@ -4,6 +4,8 @@ import numpy as np
 
 from real2sim.contract import Axle, Part, Quantity, Stance, Structure
 from real2sim.engines.courant import settling
+from real2sim.engines.courant.cards import Card
+from real2sim.engines.courant.deck import Car
 from real2sim.engines.courant.files import Histories
 
 
@@ -23,14 +25,28 @@ def car() -> Structure:
 
 def test_the_body_sinks_at_each_axle_by_what_was_filmed():
     stance = Stance([metres(0.014), metres(0.043)], [metres(0.015), metres(0.011)])
-    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]))
+    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]), roll=0.0)
     axles = np.array([[-1000.0, 0.0, 600.0], [-3500.0, 0.0, 600.0]])
     np.testing.assert_allclose(axles[:, 2] - stands.of(axles)[:, 2], [14.0, 43.0], atol=0.01)
     assert stands.pitch < 0  # the nose is up
 
 
-def test_the_centre_of_a_plate_is_its_middle():
-    np.testing.assert_allclose(settling.centre(car(), np.arange(1, 5)), [-2000.0, 0.0, 500.0])
+def test_a_car_that_leans_to_its_left_is_lower_there():
+    stance = Stance([metres(0.02), metres(0.02)], [metres(0.015), metres(0.011)])
+    stands = settling.pose(car(), stance, np.array([-2000.0, 0.0, 600.0]), roll=-0.008)
+    left, right = stands.of(np.array([[-2000.0, 800.0, 600.0], [-2000.0, -800.0, 600.0]]))
+    np.testing.assert_allclose([600 - left[2], 600 - right[2]], [20 + 6.4, 20 - 6.4], atol=0.01)
+
+
+def test_the_centre_is_that_of_all_that_the_deck_puts_on_a_plate():
+    plate = car()
+    kg = 4.0 * 1.0 * 0.001 * 7890.0
+    bare, loaded = Car([], []), Car([Card("*ELEMENT_MASS_PART", [f"{1:8d}{1e-3 * kg:16.6e}"])], [])
+    loaded.loads = [
+        Card("*ELEMENT_MASS", [f"{1:8d}{1:8d}{2e-3 * kg:16.6e}"])
+    ]  # as much again as plate and lining, on one corner
+    np.testing.assert_allclose(settling.centre(bare, plate, np.arange(1, 5)), [-2000.0, 0.0, 500.0], atol=1e-9)
+    np.testing.assert_allclose(settling.centre(loaded, plate, np.arange(1, 5)), [-1000.0, -250.0, 500.0], atol=1e-3)
 
 
 def test_it_goes_its_way_softly_and_ends_at_rest():
@@ -40,11 +56,24 @@ def test_it_goes_its_way_softly_and_ends_at_rest():
     assert np.abs(speed).max() < 2.01 * 30.0 / 0.05
 
 
-def test_what_it_was_held_with_is_the_slope_just_before_it_was_let_go():
+LISTING = """
+      RIGID BODY INITIALIZATION (SENSOR ACTIVATED)
+     RIGID BODY ID  90060000
+          PRIMARY NODE      90060000
+          NEW X,Y,Z        -1860.082     -3.653045      580.7444
+          NEW MASS          1.093788
+"""
+
+
+def test_what_it_was_held_with_is_what_the_springs_did_not_bear_just_before_it_was_let_go():
+    """The engine writes what the rest of the car has pushed with, without gravity."""
     t = np.linspace(0, 0.1, 1001)
-    taken = np.zeros((len(t), 6))
-    taken[:, 2] = 500.0 * t  # N s: 500 N up
-    taken[:, 4] = -2e5 * t  # N mm s
-    taken[t > 0.08] = taken[t <= 0.08][-1]
-    held = settling.held_with(Histories(t, {}, {("held", settling.HOLD): taken}), settling.Times(0.05, 0.08, 0.085))
-    np.testing.assert_allclose([held["up_n"], held["nose_down_nm"]], [500.0, -200.0], rtol=1e-6)
+    pushed = np.zeros((len(t), 6))
+    pushed[:, 2] = 10_000.0 * t  # N s: springs that bear 10 kN of 10.7
+    pushed[:, 4] = -2e5 * t  # N mm s: and lift the nose
+    pushed[t > 0.08] = pushed[t <= 0.08][-1]
+    histories = Histories(t, {}, {("held", settling.HOLD): pushed})
+    held = settling.held_with(histories, LISTING, settling.Times(0.05, 0.08, 0.085))
+    np.testing.assert_allclose(
+        [held["held_up_n"], held["held_nose_down_nm"]], [1.093788 * 9806 - 10_000, 200.0], rtol=1e-6
+    )

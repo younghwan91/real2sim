@@ -5,8 +5,10 @@ for something else, and it matters for how a sheet folds:
 
 - **Hourglass control.** Nine tenths of the shells are Belytschko-Tsay elements (ELFORM 2) with one point in the plane, and `*CONTROL_HOURGLASS`
   gives the shapes that this point does not feel a small stiffness of type 4, 0.02 of E. QEPH gives them the full stiffness of the metal. The
-  engine has the same element with the same kind of control (Ishell 1); of a square its coefficient is half of LS-DYNA's: h E t / 8 against
-  QH E t / 4 in the plane, h k G t^3 / 12 A against QH k G t^3 / 6 A out of it (LS-DYNA Theory Manual R14, equations 9.36 to 9.38).
+  engine has the same element with the same kind of control, of a square with half of LS-DYNA's coefficient: h E t / 8 against QH E t / 4 in the
+  plane, h k G t^3 / 12 A against QH k G t^3 / 6 A out of it (LS-DYNA Theory Manual R14, equations 9.36 to 9.38). It has to be the variant
+  Ishell 4, which sets these shapes square to rigid motion on warped sheets too, as LS-DYNA does. Ishell 1 does not: a warped steel rim that only
+  turns lost 5 % of its energy in 20 ms, and four wheels braked a rolling car with half its weight.
 - **Points through the thickness.** LS-DYNA takes three Gauss points, the engine three with one on each surface. A sheet that yields all through
   then carries 0.215 and 0.167 of sigma t^2 in bending (exact: 0.25). Five of the engine's points give 0.229.
 - **Thickness.** It stays as it is: `*CONTROL_SHELL` leaves ISTUPD off.
@@ -24,7 +26,7 @@ from . import cards as lsdyna
 from . import native
 from .cards import Card
 
-BELYTSCHKO_TSAY, FULLY_INTEGRATED = 1, 12  # the engine's own elements that stand for ELFORM 2, and for 9 and 16
+BELYTSCHKO_TSAY, FULLY_INTEGRATED = 4, 12  # the engine's own elements that stand for ELFORM 2, and for 9 and 16
 POINTS = {3: 5, 2: 3, 1: 1}  # through the thickness: LS-DYNA's -> the engine's that bend most alike
 PLASTIC = "*MAT_PIECEWISE_LINEAR_PLASTICITY"
 GLASS = "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY"

@@ -65,20 +65,33 @@ def test_a_mesh_that_is_not_the_structures_is_refused(tmp_path):
         course.crumpling(tmp_path, plate(), np.array([5, 9]), np.eye(4), 0.0)
 
 
-def written(folder, name: str, times: np.ndarray, push: float) -> None:
-    """A wall that takes `push` N all the time, half of it by friction, and a model of 2 t."""
+def written(folder, name: str, times: np.ndarray, push: float, held: float = 0.0) -> None:
+    """A model of 2 t that a wall brakes with `push` N along x from `held` on, until when something drives it. It stands on nothing and falls."""
     whole = np.zeros((len(times), len(GLOBAL)))
     whole[:, GLOBAL.index("mass")], whole[:, GLOBAL.index("added_mass")] = 2.0, 0.02
     whole[:, GLOBAL.index("kinetic")], whole[:, GLOBAL.index("rotation")] = 3e6, 1e6
+    whole[:, GLOBAL.index("momentum_x")] = np.where(times < held, 100.0 * times, 3e4 - push * (times - held))
+    whole[:, GLOBAL.index("momentum_z")] = -2.0 * 9806.0 * times
     histories(folder / name, times, whole, np.outer(push * times, [0.5, 0, 0, 0.5, 0, 0]))
+
+
+def test_what_the_car_loses_is_what_the_obstacle_takes_up_along_its_own_axes(tmp_path):
+    written(tmp_path, "runT01", np.arange(0, 0.02, 2e-5), push=4e5, held=0.01)
+    h = read_histories(tmp_path / "runT01")
+    straight = Obstacle("wall", np.eye(4).tolist(), [0.5, 3.0, 1.0], 0.2)
+    askew = replace(straight, T_world=[[0.0, -1, 0, 5], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+    taken = obstacle.taken_up(h, np.eye(4), straight, since=0.01, gravity=9806.0, still_kg=0.0)
+    np.testing.assert_allclose(taken[h.time < 0.01], 0, atol=1e-9)
+    np.testing.assert_allclose(taken[-1], [4e5 * (h.time[-1] - 0.01), 0, 0], atol=0.5)
+    turned = obstacle.taken_up(h, np.eye(4), askew, since=0.01, gravity=9806.0, still_kg=0.0)
+    np.testing.assert_allclose(turned[-1], [0, -4e5 * (h.time[-1] - 0.01), 0], atol=0.5)
 
 
 def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
     written(tmp_path, "runT01", np.arange(0, 0.02, 2e-5), push=4e5)
     h = read_histories(tmp_path / "runT01")
-    askew = Obstacle("wall", [[0.0, -1, 0, 5], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], [0.5, 3.0, 1.0], 0.2)
-    np.testing.assert_allclose(obstacle.taken_up(h, np.eye(4), askew)[-1], [0, -4e5 * h.time[-1], 0], atol=1e-2)
-    signals = course.signals(h, 0.005, obstacle.taken_up(h, np.eye(4), replace(askew, T_world=np.eye(4).tolist())), {})
+    wall = Obstacle("wall", np.eye(4).tolist(), [0.5, 3.0, 1.0], 0.2)
+    signals = course.signals(h, 0.005, obstacle.taken_up(h, np.eye(4), wall, 0.0, 9806.0, 0.0), {})
     t, force = signals["wall_force_x"]
     np.testing.assert_allclose(force, 4e5, rtol=2e-3)
     np.testing.assert_allclose(np.diff(t), 1e-4, rtol=1e-2)

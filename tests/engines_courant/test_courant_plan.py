@@ -44,6 +44,16 @@ def test_beside_its_way_the_car_is_where_it_was_filmed():
     np.testing.assert_allclose(T[:3, 3], [7.0 - 0.05 - 0.2, 1.9, 0.0], atol=1e-12)
 
 
+def test_a_car_that_comes_askew_keeps_its_own_direction_and_goes_another_way():
+    wall = Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
+    told = replace(
+        impact(wall, turned(-0.4, 0.0, [-0.1, 0.0, 0.0])), askew=0.4
+    )  # its way is along x, it points 0.4 to the right
+    T = plan.to_world(told, CORNERS, np.zeros(3), way=0.2)
+    np.testing.assert_allclose(T[:3, 0], [np.cos(0.4), -np.sin(0.4), 0], atol=1e-12)
+    np.testing.assert_allclose((geom.transform(T, CORNERS) + 0.2 * told.ahead())[:, 0].max(), 0.0, atol=1e-12)
+
+
 def test_what_goes_past_a_narrow_obstacle_does_not_meet_it():
     block = Obstacle("block", np.eye(4).tolist(), [1.0, 1.0, 0.65], 0.3)
     ahead = obstacle.ahead_of(
@@ -69,3 +79,11 @@ def test_a_wall_may_stand_askew_but_must_be_wider_than_what_comes():
     np.testing.assert_allclose(corners[0] - corners[1], 4000 * np.array([-0.5, np.sqrt(3) / 2, 0]), atol=1e-6)
     with pytest.raises(Refused, match="narrow_wall"):
         obstacle.cards(impact(replace(askew, size_m=[0.5, 1.5, 1.4]), np.eye(4)), np.eye(4), car, Car([], []))
+
+
+def test_a_car_goes_as_its_impact_says():
+    wall = Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
+    rolls = replace(impact(wall, np.eye(4)), askew=0.2)
+    going = plan.going(rolls)
+    np.testing.assert_allclose([going.ahead, going.left], [15e3 * np.cos(0.2), 15e3 * np.sin(0.2)])
+    assert going.rolls and not plan.going(replace(rolls, comes="carried")).rolls

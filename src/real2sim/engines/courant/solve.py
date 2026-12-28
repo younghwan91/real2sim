@@ -5,11 +5,14 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
+from typing import IO
 
 from ...contract import Refused
 from .deck import RUN
 
+TELL = 60.0  # s between two lines that say how far the engine is
 PRECISION = "_sp"  # single where it does no harm. Double took a quarter longer and agreed to four digits over the first 500 steps
 # One thread for each process, which speak to each other through shared memory alone
 SURROUNDINGS = {
@@ -20,7 +23,8 @@ SURROUNDINGS = {
 
 def start(folder: Path, ranks: int, deck: str = f"{RUN}_0000.rad") -> dict[str, int]:
     """Read the deck and cut it up for so many processes. What the starter counts: warnings."""
-    status = _call(folder, "starter.log", [f"starter{PRECISION}", "-i", deck, "-np", str(ranks)])
+    with open(folder / "starter.log", "wb") as output:
+        status = _begin(folder, [f"starter{PRECISION}", "-i", deck, "-np", str(ranks)], output).wait()
     listing = (folder / f"{RUN}_0000.out").read_text("latin-1") if (folder / f"{RUN}_0000.out").exists() else ""
     said = {what: int(count) for count, what in re.findall(r"(\d+) (ERROR|WARNING)\(S\)", listing)}
     if status or said.get("ERROR", 1):
@@ -45,21 +49,42 @@ def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
     engine = f"engine_ompi{PRECISION}"
     line = ["mpiexec", "--oversubscribe", "--bind-to", "none", "-np", str(ranks), engine, "-i", f"{RUN}_{run:04d}.rad"]
     patient = {"OMPI_MCA_mpi_yield_when_idle": str(int(ranks > os.cpu_count()))}  # who waits lets others work
-    status = _call(folder, f"engine-{run}.log", line, patient, seconds, folder / f"{RUN}_{run:04d}.ctl")
+    began, log = time.monotonic(), folder / f"engine-{run}.log"
+    with open(log, "wb") as output:
+        process = _begin(folder, line, output, patient)
+        told, before = 0, (0.0, 0)
+        while process.poll() is None and (spent := time.monotonic() - began) < seconds:
+            if spent > (told + 1) * TELL:
+                told, before = told + 1, _tell(log, spent, before)
+            time.sleep(0.05)
+        if process.poll() is None:
+            (folder / f"{RUN}_{run:04d}.ctl").write_text("/STOP\n")
+        status = process.wait()
+    _tell(log, time.monotonic() - began, before)
     said = "".join(file.read_text("latin-1")[-2000:] for file in folder.glob(f"{RUN}_{run:04d}.out"))
     return "" if status == 0 and "NORMAL TERMINATION" in said else f"status {status}: {said}"
 
 
-def _call(
-    folder: Path, log: str, line: list[str], more: dict[str, str] | None = None, seconds: float | None = None,
-    control: Path | None = None,
-) -> int:  # fmt: skip
-    """The program's status. After `seconds` it finds the word to stop in the file `control`."""
-    with open(folder / log, "wb") as output:
-        env = os.environ | SURROUNDINGS | (more or {})
-        process = subprocess.Popen(line, cwd=folder, env=env, stdout=output, stderr=subprocess.STDOUT)
-        try:
-            return process.wait(seconds)
-        except subprocess.TimeoutExpired:
-            control.write_text("/STOP\n")
-            return process.wait()
+def _tell(log: Path, spent: float, before: tuple[float, int]) -> tuple[float, int]:
+    """Prints how far the engine is, from the line that it writes every 1000 steps, and returns the seconds and the step of it."""
+    last = re.findall(r"NC= *(\d+) T= *(\S+) .*?ERR= *(\S+) DM/M= *(\S+)", log.read_text("latin-1"))[-1:]
+    if not last:
+        print(f"{spent / 60:.1f} min: no step yet", flush=True)
+        return before
+    [(step, at, off, heavier)] = last
+    speed = (int(step) - before[1]) / (spent - before[0])
+    print(
+        f"{spent / 60:.1f} min: step {step}, {1e3 * float(at):.1f} ms, {speed:.1f} steps/s, energy off by {off}, "
+        f"{100 * float(heavier):.2f} % heavier", flush=True,
+    )  # fmt: skip
+    return spent, int(step)
+
+
+def pictures(folder: Path) -> list[Path]:
+    """Those of the mesh that the engine has written so far; the last one may not be complete while it runs."""
+    return sorted(folder.glob(f"{RUN}A[0-9][0-9][0-9]"))
+
+
+def _begin(folder: Path, line: list[str], output: IO[bytes], more: dict[str, str] | None = None) -> subprocess.Popen:
+    env = os.environ | SURROUNDINGS | (more or {})
+    return subprocess.Popen(line, cwd=folder, env=env, stdout=output, stderr=subprocess.STDOUT)

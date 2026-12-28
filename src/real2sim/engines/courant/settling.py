@@ -15,19 +15,21 @@ are wrong by, `held_with`. `deck.springs` sets them right.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
 
 from ...car.build import areas, volumes
-from ...contract import Refused, Stance, Structure
+from ...contract import Refused, Stance, Structure, geom
 from . import native
-from .deck import OWN, Car
+from .deck import OWN, Car, Going
 from .files import Histories
 
 HOLD, CURVES = OWN + 60_000, OWN + 61_000
 WHEEL_SIDE = ("front suspension", "rear axle", "wheels")  # groups of `Structure`: what moves against the body
-# 1/s, of what does not turn there. With them a wheel of 45 kg on a tyre of 218 N/mm comes to rest without swinging over
+# 1/s, of what does not turn there. 20 to 24 kg bounce with each wheel on a tyre of 190 to 290 N/mm; so braked they are 1.5 mm from rest when the body
+# is let go. Without brakes a tyre bore up to 9.8 kN on the way, more than three times its load
 BRAKES = {"front suspension": 200.0, "rear axle": 700.0}
 G = 9806.0  # mm/s^2, the deck's
 
@@ -46,28 +48,28 @@ TIMES = Times()
 
 @dataclass(frozen=True)
 class Pose:
-    """How the body stands against its deck: turned about y by `pitch` around a point of the deck, which goes to `sink` below its place."""
+    """How the body stands against its deck: leaning by `roll` about x and turned by `pitch` about y around a point of the deck, which goes to
+    `sink` below its place."""
 
     pivot: np.ndarray  # (3,) mm
     sink: float  # mm
     pitch: float  # rad, positive: nose down
+    roll: float  # rad, positive: its left side is higher
 
     def of(self, x: np.ndarray) -> np.ndarray:
         """(..., 3) mm of the deck -> in the stance."""
-        c, s, d = np.cos(self.pitch), np.sin(self.pitch), x - self.pivot
-        return self.pivot + np.stack(
-            [c * d[..., 0] + s * d[..., 2], d[..., 1], c * d[..., 2] - s * d[..., 0] - self.sink], -1
-        )
+        turn = geom.quat_to_mat(geom.rotvec_to_quat(np.array([self.roll, self.pitch, 0.0])))
+        return self.pivot + (x - self.pivot) @ turn.T - [0.0, 0.0, self.sink]
 
 
-def pose(structure: Structure, stance: Stance, pivot: np.ndarray) -> Pose:
-    """Through what the body sank at each axle."""
+def pose(structure: Structure, stance: Stance, pivot: np.ndarray, roll: float) -> Pose:
+    """Through what the body sank at the middle of each axle."""
     if len(structure.axles) != 2:
         raise Refused("axles", f"the stance of a car with {len(structure.axles)} axles")
     ahead = np.array([1e3 * axle.place[0] for axle in structure.axles])
     sink = np.array([1e3 * q.value for q in stance.sink])
     slope = (sink[1] - sink[0]) / (ahead[1] - ahead[0])  # mm lower per mm ahead
-    return Pose(pivot, float(sink[0] + slope * (pivot[0] - ahead[0])), float(np.arctan(slope)))
+    return Pose(pivot, float(sink[0] + slope * (pivot[0] - ahead[0])), float(np.arctan(slope)), roll)
 
 
 def held(car: Car, structure: Structure) -> np.ndarray:
@@ -105,26 +107,34 @@ def braked(car: Car, structure: Structure, group: str) -> np.ndarray:
     return np.setdiff1d(leading(car, still), leading(car, rolling))
 
 
-def centre(structure: Structure, nodes: np.ndarray) -> np.ndarray:
-    """(3,) mm: about the centre of mass of what these nodes carry. The engine turns the piece about its own, a few mm from here."""
+def centre(car: Car, structure: Structure, nodes: np.ndarray) -> np.ndarray:
+    """(3,) mm: the centre of mass of what these nodes carry. The engine turns the piece about it: 17 cm beside, where the elements alone have
+    theirs, a pitch of 11 mrad leaves the whole car 2 mm too high."""
     density = np.array([part.density for part in structure.parts])
     sheet_kg = density * [part.thickness_m for part in structure.parts]
     sheet, block = structure.nodes[structure.shells], structure.nodes[structure.solids]
-    weight = np.concatenate([
-        areas(sheet) * sheet_kg[structure.shell_part], volumes(block) * density[structure.solid_part]
-    ])  # fmt: skip
-    at = np.concatenate([sheet.mean(1), block.mean(1)])
+    kg = np.concatenate([areas(sheet) * sheet_kg[structure.shell_part], volumes(block) * density[structure.solid_part]])
+    part = np.concatenate([structure.shell_part, structure.solid_part])
+    more = 1e3 * np.array([car.on_parts.get(its.id, 0.0) for its in structure.parts])
+    kg += kg * (more / np.bincount(part, kg, len(more)))[part]
     in_it = np.isin(structure.node_ids, nodes)
     inside = np.concatenate([in_it[structure.shells].any(1), in_it[structure.solids].any(1)])
-    return 1e3 * np.average(at[inside], axis=0, weights=weight[inside])
+    at, held_too = 1e3 * np.concatenate([sheet.mean(1), block.mean(1)])[inside], set(nodes.tolist())
+    single = {node: 1e3 * tonnes for node, tonnes in car.on_nodes.items() if node in held_too}
+    places = {int(n): 1e3 * x for n, x in zip(structure.node_ids[in_it], structure.nodes[in_it])} | car.places
+    if single:
+        at = np.concatenate([at, [places[node] for node in single]])
+    return np.average(at, axis=0, weights=[*kg[inside], *single.values()])
 
 
-def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, speed: float, times: Times) -> str:
+def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, going: Going, times: Times) -> str:
     """The rigid piece, what holds and drives it, and its release; and the brakes, whose nodes are given by the names of `BRAKES`."""
     names = {direction: CURVES + k for k, direction in enumerate(("X", "Y", "Z", "XX", "YY", "ZZ"), 1)}
     way = {
-        "X": [(0, speed), (1, speed)],
+        "X": [(0, going.ahead), (1, going.ahead)],
+        "Y": [(0, going.left), (1, going.left)],
         "Z": softly(-stands.sink, times.lower),
+        "XX": softly(stands.roll, times.lower),
         "YY": softly(stands.pitch, times.lower),
     }
     text = (
@@ -133,7 +143,9 @@ def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, speed:
         + native.at_time(HOLD, "let go", times.release)
     )
     text += native.rigid_body(HOLD, "the body until it is let go", HOLD, HOLD, HOLD)
-    text += native.node_group(HOLD + 1, "its main node", [HOLD]) + native.start(HOLD, "its start", HOLD + 1, speed)
+    text += native.node_group(HOLD + 1, "its main node", [HOLD]) + native.start(
+        HOLD, "its start", HOLD + 1, going.ahead, going.left
+    )
     for direction, number in names.items():
         text += native.curve(number, f"speed {direction}", way.get(direction, [(0, 0), (1, 0)]))
         text += native.driven(number, f"held {direction}", HOLD + 1, direction, number, times.release)
@@ -150,11 +162,12 @@ def softly(way: float, time: float, steps: int = 100) -> list[tuple[float, float
     return [*zip(t.tolist(), speed.tolist(), strict=True), (10 * time, 0.0)]
 
 
-def held_with(histories: Histories, times: Times) -> dict[str, float]:
+def held_with(histories: Histories, listing: str, times: Times) -> dict[str, float]:
     """What kept the piece in its stance in the last fifth of the time that it had to come to rest: 0 for springs that carry the car as it was
-    filmed. The engine writes what it has taken up since the start."""
-    t, taken = histories.time, histories.things["held", HOLD]
+    filmed. The history has what the rest of the car has pushed it with since the start, the starter's listing what it weighs."""
+    t, pushed = histories.time, histories.things["held", HOLD]
     ends = [times.release - (times.release - times.lower) / 5, times.release]
-    since, until = (np.array([np.interp(end, t, column) for column in taken.T]) for end in ends)
+    since, until = (np.array([np.interp(end, t, column) for column in pushed.T]) for end in ends)
     mean = (until - since) / (ends[1] - ends[0])
-    return {"up_n": float(mean[2]), "nose_down_nm": float(mean[4]) / 1e3}
+    [tonnes] = re.findall(rf"RIGID BODY ID +{HOLD}\n(?:.*\n){{1,2}} +NEW MASS +(\S+)", listing)
+    return {"held_up_n": G * float(tonnes) - float(mean[2]), "held_nose_down_nm": -float(mean[4]) / 1e3}

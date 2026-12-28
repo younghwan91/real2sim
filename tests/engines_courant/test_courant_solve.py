@@ -28,6 +28,15 @@ def test_after_its_seconds_the_engine_is_told_to_stop_and_keeps_its_state(play, 
     assert (tmp_path / "run_0002.ctl").read_text() == "/STOP\n"
 
 
+def test_it_tells_how_far_it_is(play, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(solve, "TELL", 0.2)
+    lines = " NC=    1000 T= 9.9578E-04 DT= 9.9578E-07 ERR= -0.1% DM/M= 2.3126E-03"
+    play("mpiexec", f'echo "{lines}"; sleep 1; echo "NORMAL TERMINATION" > run_0001.out')
+    solve.go(tmp_path, 1, 4, seconds=5)
+    said = capsys.readouterr().out.splitlines()
+    assert "step 1000, 1.0 ms" in said[-1] and "energy off by -0.1%" in said[-1] and "steps/s" in said[-1]
+
+
 def test_an_engine_that_breaks_off_says_why(play, tmp_path):
     play("mpiexec", 'echo " ** RUN KILLED : ENERGY ERROR LIMIT REACHED" > run_0001.out; exit 2')
     assert "ENERGY ERROR LIMIT" in solve.go(tmp_path, 1, 4, seconds=5)
