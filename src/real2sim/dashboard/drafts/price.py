@@ -131,8 +131,9 @@ def _seconds(measured: dict[str, Any], part: dict[str, Any], clip: Clip) -> floa
 
 
 def rented(runtime: Runtime, seconds: float, items: Runtime | None = None, items_s: float = 0.0) -> Cost:
-    """A container in which something runs that takes so long, and those of its items, which take `items_s` together."""
-    limit = round(max(min(runtime.timeout_s, LEAST_S), PATIENCE * seconds))
+    """A container in which something runs that takes so long, and those of its items, which take `items_s` together. None runs longer than `runtime`
+    allows."""
+    limit = min(runtime.timeout_s, round(max(LEAST_S, PATIENCE * seconds)))
     own, theirs = dataclasses.asdict(runtime), dataclasses.asdict(items or runtime)
     usd = seconds * remote.price(own) + items_s * remote.price(theirs)
     return Cost(WAKES_S + seconds, usd, remote.at_most(own, theirs, limit), limit)
@@ -144,4 +145,7 @@ def _cost(step: Step, clip: Clip, room: dict[str, int]) -> Cost:
         return Cost(seconds, 0.0, 0.0, None)
     measured = MEASURED.get(step.module.name, UNKNOWN)
     items_s = _seconds(measured, measured["items"], clip) if items and "items" in measured else 0.0
-    return rented(dataclasses.replace(step.runtime, **room), seconds, items, items_s)
+    longer = {
+        "timeout_s": max(step.runtime.timeout_s, round(PATIENCE * seconds))
+    }  # for a long clip, and the recipe says so
+    return rented(dataclasses.replace(step.runtime, **room | longer), seconds, items, items_s)

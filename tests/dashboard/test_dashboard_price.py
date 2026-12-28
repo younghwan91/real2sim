@@ -46,6 +46,15 @@ def test_no_container_can_run_longer_than_the_price_allows() -> None:
         assert said.steps[name].at_most_usd > its["timeout_s"] * remote.price(vars(recipe.steps[name].runtime)), name
 
 
+def test_a_step_gets_the_time_that_a_long_clip_takes() -> None:
+    recipe = load(RECIPES / "domino.toml")
+    said, most = price.of(recipe, price.Clip(2400, (1280, 720))), recipe.steps["masks"].runtime.timeout_s
+    assert said.steps["masks"].seconds > most and said.runtimes["masks"]["timeout_s"] > said.steps["masks"].seconds
+    assert (
+        price.rented(recipe.steps["masks"].runtime, 1e9).limit_s == most
+    )  # where no recipe says otherwise the module's limit holds
+
+
 def test_a_longer_film_costs_more_and_a_smaller_one_less() -> None:
     recipe = load(RECIPES / "domino.toml")
     long, small = (price.of(recipe, price.Clip(*clip)).usd for clip in ((480, (1280, 720)), (240, (640, 480))))
