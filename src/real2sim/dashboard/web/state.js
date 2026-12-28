@@ -155,6 +155,9 @@ effect(() => {
 /** What the server says in both languages, in the one that is chosen. @param {import("./api.js").Say} both */
 export const say = (both) => both[language.value];
 
+/** Words that also stand in the middle of a sentence, where they begin one. @param {string} words */
+export const capital = (words) => words.charAt(0).toUpperCase() + words.slice(1);
+
 /** The page's own words: `t("scene.move")`, with `{name}` filled in from `values`. @param {string} key @param {Record<string, string | number>} [values] */
 export function t(key, values = {}) {
   const [part, word] = key.split(".");

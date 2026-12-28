@@ -173,6 +173,10 @@ def test_a_film_that_cannot_work_says_what_to_film_instead(
     its = filmed.upload(page, tmp_path / "bad.mp4")
     assert its["state"] == "refused" and its["refused"]["code"] == code and not its["refused"]["may_go_on"]
     assert "세요" in its["refused"]["next"]["ko"]
+    seen = page.get(its["film"]["film"])  # to see for oneself
+    assert seen.headers["content-type"] == "video/mp4"
+    (tmp_path / "seen.mp4").write_bytes(seen.content)
+    assert media.probe(tmp_path / "seen.mp4")["n_frames"] == media.probe(tmp_path / "bad.mp4")["n_frames"]
     listed = page.get("/api/drafts").json()
     assert listed["drafts"] == []  # there is nothing to go on with, and yet the copy is there and can be forgotten
     assert [(card["id"], card["why"]) for card in listed["refused"]] == [(its["id"], its["refused"]["say"])]
