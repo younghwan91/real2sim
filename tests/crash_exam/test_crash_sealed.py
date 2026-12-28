@@ -95,7 +95,11 @@ def ready(crash, tmp_path_factory: pytest.TempPathFactory) -> tuple[Course, dict
     replace(crash.camera, t=crash.camera.t[:19]).save(folder / "camera")
     inputs = crash.inputs | {"course": folder / "course"}
     report = call(score, inputs, folder / "score", {"sha256": SHA, "gates": ["run"]}).outputs["report"]
-    course = replace(course, settings=settings | {"mass_kg": 1212.0})  # the car of the other test is lighter
+    lighter = {
+        "mass_kg": 1212.0,
+        "parameters": {"DUM_1": 0, "DUM_2": 0},
+    }  # other dummies sit in the car of the other test
+    course = replace(course, settings=settings | lighter)
     course.save(folder / "sealed")
     inputs = {name: path for name, path in inputs.items() if name not in ("channels", "appearance")} | {
         "camera": folder / "camera",
@@ -132,7 +136,11 @@ def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None
     with pytest.raises(Refused, match="other_settings"):
         call(unseal, inputs, tmp_path / "b", params | {"course": "B"})
     softer = replace(crash.impact, change={"yield:steel": 0.9}).plain()
-    others = {"finer": {"settings": course.settings | {"step_us": 0.25}}, "softer": {"told": softer}}
+    others = {
+        "finer": {"settings": course.settings | {"step_us": 0.25}},
+        "softer": {"told": softer},
+        "switched": {"settings": course.settings | {"parameters": {"DUM_1": 0, "ENG_1": 0}}},
+    }
     for name, other in others.items():
         replace(course, **other).save(tmp_path / name)
         with pytest.raises(Refused, match="other_settings"):
