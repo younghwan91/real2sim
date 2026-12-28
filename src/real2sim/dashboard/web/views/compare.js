@@ -24,9 +24,12 @@ const SETTLED_MS = 400;
 // What the stage and the controls share. How one looks at a film stays when one comes back to it.
 const view = newView("over");
 const player = signal(/** @type {FilmPlayer | null} */ (null));
+let lined = ""; // the scene whose line it is
 
 /** Fills the stage. @param {Props} props */
 export function Stage({ scene }) {
+  if (lined !== scene.id) view.line.value = scene.film.middle; // where things move, so that both sides have something to show
+  lined = scene.id;
   return html`<${Both} film=${scene.film} view=${view} sides=${[scene.drawn ? "drawn" : "real", "simulated"]} onPlayer=${begin} />`;
 }
 
@@ -97,8 +100,10 @@ export function Beside({ scene }) {
   `;
 }
 
-/** Two digits, for nothing here is measured more finely; a count stays as it is. @param {number} value @param {string} unit */
-const about = (value, unit) => amount(unit ? Number(value.toPrecision(2)) : value, unit);
+const FINEST_M = 1e-5;
+/** Two digits and no length below a hundredth of a millimetre, for nothing here is measured more finely; a count stays as it is.
+ * @param {number} value @param {string} unit */
+const about = (value, unit) => amount(unit ? Number((unit === "m" && Math.abs(value) < FINEST_M ? 0 : value).toPrecision(2)) : value, unit);
 
 /** How close the two are. What was measured the same way stands together, and how is said once. @param {{facts: import("../api.js").Fact[]}} props */
 function Facts({ facts }) {

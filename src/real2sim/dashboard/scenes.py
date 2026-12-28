@@ -155,6 +155,9 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
         refs = _refs(record)
         if not NEEDED <= set(refs) or any(_kept_back(folder, record, ref) for ref in _shown(record, refs)):
             return None
+        with np.load(_path(folder, record, refs["frames"]) / "arrays.npz") as drawn:
+            if not media.is_film(drawn["t"]):
+                return None
         soft = bool(json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text()).get("soft"))
         return {
             "id": folder.name,

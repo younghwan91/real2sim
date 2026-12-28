@@ -1,6 +1,7 @@
 // What a mouse and fingers do to a picture on the stage: slide the line, pull the picture, bring it closer, or choose it.
 //
 // A finger that goes up or down scrolls the page and changes nothing: it takes hold when it goes sideways, or when the picture is close already.
+// While the picture is close, one finger pulls it, unless it came down on the line.
 
 import { useMemo, useRef } from "preact/hooks";
 
@@ -9,10 +10,10 @@ const CLOSER = 2.5; // times, for two quick presses
 
 /** @typedef {{x: number, y: number}} Point in CSS pixels from the corner of the stage */
 /** @typedef {{slide?: (x: number) => void, move?: (act: Point & {factor?: number, dx?: number, dy?: number}) => void, close?: () => boolean,
- *   pick?: (at: Point) => void}} Acts `close` says whether the picture is larger than the stage: then one finger pulls it. `pick` is a press that
- *   stays in its place; with it two quick presses do not bring the picture closer */
+ *   pick?: (at: Point) => void}} Acts `close` says whether the picture is larger than the stage. `pick` is a press that stays in its place; with it
+ *   two quick presses do not bring the picture closer */
 
-/** The handlers for an element. They stay the same ones while it is drawn anew, or a finger that is down would be forgotten at its first step.
+/** The handlers for the element that holds the picture and, when there is one, the line (`role="slider"`). They stay the same ones while it is drawn anew, or a finger that is down would be forgotten at its first step.
  * @param {Acts} acts @returns {Record<string, (event: any) => void>} */
 export function useHands(acts) {
   const latest = useRef(acts);
@@ -24,6 +25,7 @@ export function useHands(acts) {
 function hands(acts) {
   const held = /** @type {Map<number, Point>} */ (new Map());
   let press = /** @type {Point | null} */ (null); // where the only pointer came down, as long as it has not left that place
+  let slides = false; // the line, not the picture
   let waits = false; // for a finger to go sideways
   const isClose = () => acts().close?.() ?? false;
 
@@ -48,9 +50,11 @@ function hands(acts) {
       event.currentTarget.setPointerCapture(event.pointerId);
       held.set(event.pointerId, at(event));
       press = held.size === 1 ? at(event) : null;
+      if (held.size > 1) return void (waits = false);
       const mouse = event.pointerType === "mouse";
-      waits = !mouse && !isClose() && held.size === 1;
-      if (mouse && !isClose()) acts().slide?.(at(event).x);
+      slides = !isClose() || Boolean(event.target.closest("[role=slider]"));
+      waits = !mouse && slides;
+      if (mouse && slides) acts().slide?.(at(event).x);
     },
     onPointerMove: (event) => {
       if (!held.has(event.pointerId)) return;
@@ -63,7 +67,7 @@ function hands(acts) {
       const before = middle();
       held.set(event.pointerId, now);
       const after = middle();
-      if (held.size === 1 && !isClose()) return acts().slide?.(now.x);
+      if (held.size === 1 && slides) return acts().slide?.(now.x);
       acts().move?.({ x: after.x, y: after.y, dx: after.x - before.x, dy: after.y - before.y, factor: before.apart ? after.apart / before.apart : 1 });
     },
     onPointerUp: (event) => {
