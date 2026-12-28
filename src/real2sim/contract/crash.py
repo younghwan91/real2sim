@@ -234,12 +234,12 @@ class Stance:
 class Impact(Artifact):
     """All that an engine is told beside the thing itself.
 
-    The first touch is the moment at which the foremost point of the thing, going on at its speed, reaches the face of the obstacle. It
-    is found by geometry, never by laying curves over each other. Here and in `Course` it is the time 0; a clip has a clock of its own,
-    and a picture taken at `Camera.t[i]` shows the course at `since(Camera.t[i])`."""
+    The first touch is the moment at which the thing, going on at its speed, reaches the face of the obstacle: at a wall its foremost
+    point does. It is found by geometry, never by laying curves over each other. Here and in `Course` it is the time 0; a clip has a clock
+    of its own, and a picture taken at `Camera.t[i]` shows the course at `since(Camera.t[i])`."""
 
     TYPE: ClassVar[str] = "impact"
-    speed: Quantity | None = None  # m/s, along the floor, the way its +x points, until the first touch
+    speed: Quantity | None = None  # m/s, along the floor, `ahead`, until the first touch
     T_world_car: np.ndarray = _array(default=None)  # (4, 4) own frame of its body -> world, at the first touch
     obstacle: Obstacle | None = None
     load: list[Load] = field(default_factory=list)
@@ -248,6 +248,8 @@ class Impact(Artifact):
     change: dict[str, float] = field(default_factory=dict)
     stance: Stance | None = None  # as it was filmed; None: nobody looked, it stands as in its own frame
     touch_s: Quantity | None = None  # s, the first touch on the clock of the clip; None: there is no film
+    # rad, by how much its way over the floor is turned to its left from where its +x points: some tests let a car come askew
+    askew: float = _later(default=0.0)
 
     def since(self, t: np.ndarray | float) -> np.ndarray | float:
         """s since the first touch, of times on the clock of the clip."""
@@ -262,9 +264,10 @@ class Impact(Artifact):
         return _plain(self)
 
     def ahead(self) -> np.ndarray:
-        """(3,) the direction in which it drives, world, level."""
-        way = np.asarray(self.T_world_car)[:3, 0] * [1.0, 1.0, 0.0]
-        return way / np.linalg.norm(way)
+        """(3,) the direction in which it goes, world, level."""
+        x, y, _ = np.asarray(self.T_world_car)[:3, 0]
+        way = np.arctan2(y, x) + self.askew
+        return np.array([np.cos(way), np.sin(way), 0.0])
 
     def standing(self, structure: Structure, angles: Iterable[float]) -> np.ndarray:
         """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles."""
@@ -277,7 +280,7 @@ class Impact(Artifact):
         """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls, on tyres that are flat where
         they stand."""
         way = self.speed.value * min(t, 0.0)
-        x = self.standing(structure, (way / axle.place[2] for axle in structure.axles))
+        x = self.standing(structure, (way * np.cos(self.askew) / axle.place[2] for axle in structure.axles))
         x = geom.transform(self.T_world_car, x) + way * self.ahead()
         x[:, 2] = np.maximum(x[:, 2], 0.0)
         return x
@@ -304,6 +307,8 @@ class Impact(Artifact):
         if self.speed is None or self.obstacle is None:
             return ["an impact needs a speed and an obstacle"]
         p += [f"speed: {problem}" for problem in self.speed.check()] + self.obstacle.check()
+        if not abs(self.askew) < np.pi / 2:
+            p.append(f"askew is an angle in radians, not {self.askew}")
         p += [f"touch_s: {problem}" for problem in (self.touch_s.check() if self.touch_s else [])]
         if not self.speed.value > 0 or not self.end_s > 0:
             p.append(f"{self.speed.value} m/s until the touch and {self.end_s} s after it")
@@ -371,8 +376,8 @@ class Course(Artifact):
         """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
         then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
         without a load and flat where they stand."""
-        x, ahead = self.x0.astype(np.float64), impact.ahead()
-        left, turned = np.cross([0.0, 0.0, 1.0], ahead), np.asarray(impact.T_world_car)[:3, :3]
+        x, ahead, turned = self.x0.astype(np.float64), impact.ahead(), np.asarray(impact.T_world_car)[:3, :3]
+        left = np.array([-turned[1, 0], turned[0, 0], 0.0]) / np.hypot(turned[0, 0], turned[1, 0])  # the axles, level
         wheels = []
         for axle in structure.axles:
             both = structure.nodes_of(axle.parts)
@@ -385,7 +390,8 @@ class Course(Artifact):
             way = impact.speed.value * (t - self.t[0])
             now = x + way * ahead
             for its, spokes, axis, radius in wheels:
-                now[its] = spokes @ geom.quat_to_mat(geom.rotvec_to_quat(way / radius * left)).T + axis + way * ahead
+                turn = geom.quat_to_mat(geom.rotvec_to_quat(way * np.cos(impact.askew) / radius * left))
+                now[its] = spokes @ turn.T + axis + way * ahead
             now[:, 2] = np.maximum(now[:, 2], 0.0)
             return now
 

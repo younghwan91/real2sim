@@ -9,7 +9,7 @@ import numpy as np
 from ..contract import Course, Impact, Refused, Structure
 
 BESIDE = 0.03  # m by which half of the car's nodes may be off at the first touch
-SIZE, KG = 0.02, 5.0  # m of an obstacle and kg of a load that make no other crash
+SIZE, KG, ASKEW = 0.02, 5.0, 0.01  # m of an obstacle, kg of a load and rad of the way that make no other crash
 
 
 def placed(course: Course, car: Structure, impact: Impact) -> tuple[Course, dict[str, float]]:
@@ -25,6 +25,11 @@ def placed(course: Course, car: Structure, impact: Impact) -> tuple[Course, dict
         raise Refused(
             "other_obstacle",
             f"its {had.kind} is {sizes[0]} m with friction {had.friction}, this {want.kind} {sizes[1]}, {want.friction}",
+        )
+    if abs(told.askew - impact.askew) > ASKEW:
+        raise Refused(
+            "other_way",
+            f"it came {np.degrees(told.askew):.1f} degrees askew, and here it is {np.degrees(impact.askew):.1f}",
         )
     if told.change != impact.change:
         raise Refused(

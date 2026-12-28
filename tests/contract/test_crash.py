@@ -152,6 +152,21 @@ def test_it_stands_as_it_was_measured() -> None:
     )  # along the floor and not along its nose
 
 
+def test_it_may_come_askew() -> None:
+    """Turned by a quarter in the world and going 7 degrees to its left: its wheels roll with the share of the way that goes ahead."""
+    car, seven = cart(), np.deg2rad(7)
+    quarter = geom.pose_to_mat([1.0, 2.0, 0.0], geom.rotvec_to_quat([0, 0, np.pi / 2]))
+    impact = told(T_world_car=quarter, askew=seven)
+    np.testing.assert_allclose(impact.ahead(), [-np.sin(seven), np.cos(seven), 0])
+    touch, earlier = impact.before(car, 0.0), impact.before(car, -0.01)
+    np.testing.assert_allclose(earlier[:8], touch[:8] - 0.15 * impact.ahead(), atol=1e-9)
+    around = 2 * np.pi * 0.3 / np.cos(seven) / 15
+    np.testing.assert_allclose(impact.before(car, -around), touch - 15 * around * impact.ahead(), atol=1e-6)
+    course = Course(np.array([0.0, 0.01]), touch.astype(np.float32), np.zeros((2, *touch.shape), np.int16))
+    run_up = course.with_run_up(car, impact, np.array([-0.01]))
+    np.testing.assert_allclose(run_up.nodes(-0.01), earlier, atol=2e-4)
+
+
 def test_the_film_has_a_clock_of_its_own() -> None:
     touch = Quantity(0.5, "s", 0.001, 0.0, 1.0, "truth", "a test")
     np.testing.assert_allclose(told(touch_s=touch).since(np.array([0.0, 0.6])), [-0.5, 0.1])
@@ -266,6 +281,7 @@ def skin(**change: object) -> Skin:
         (lambda: told(obstacle=wall(size_m=[1.0, 2.0])), "a wall of"),
         (lambda: told(stance=Stance([told().speed], [])), "stance needs both numbers for every axle"),
         (lambda: told(T_world_car=np.eye(4) * 2), "T_world_car is no rigid transform"),
+        (lambda: told(askew=7.0), "askew is an angle in radians"),
         (lambda: told(load=[Load("dummy", 0.0, [0, 0, 0])]), "load dummy: 0.0 kg"),
         (lambda: told(change={"colour:body": 2.0}), "change 'colour:body'"),
         (lambda: crash(t=np.array([0.01, 0.02, 0.03, 0.04])), "0 is the first touch"),
