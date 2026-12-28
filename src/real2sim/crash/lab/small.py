@@ -153,9 +153,8 @@ class Crash:
         likely = float(small.weights(family, setting)[0] @ on) if on.any() else 0.0
         self.split = UNDECIDED[0] < likely < UNDECIDED[1]
         self.goes_on = likely > 0.5
-        family = [
-            i for i, its in zip(family, on) if its == self.goes_on
-        ]  # one that goes on says nothing of those that stop
+        # One that goes on says nothing of those that stop
+        family = [i for i, its in zip(family, on) if its == self.goes_on]
         tops = sorted({small.runs[i].top for i in family})
         self.stretches = []
         for begin, end in zip([0.0, *tops], tops):
