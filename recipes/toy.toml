@@ -1,13 +1,16 @@
 # A recipe says which modules run, with which params, on what. This one explains the format. Its modules are the toys of
 # tests/core/core_toys.py, so it runs only in the tests; `r2s modules` lists the real ones.
 #
-#   r2s check recipes/x.toml                       find all mistakes, show how the steps connect, run nothing
-#   r2s run recipes/x.toml --clip take1.mp4        run it, with this video as the input `clip`
-#   r2s run recipes/x.toml --until fit             only this step and what it needs
-#   r2s run recipes/x.toml --set twice.factor=3    change a param for this run; also `fit.use=`, `fit.seed=`, `seed=`
-#   r2s run recipes/x.toml --local                 run the Modal steps on this computer as well
-#   r2s run recipes/x.toml --from-scratch          use and keep no earlier result
-#   r2s show x-20261228T001700.123Z                what every step did, and the numbers of its reports
+#   r2s check x                       find all mistakes, show how the steps connect, run nothing. `x` is recipes/x.toml, or give a path
+#   r2s run x                         run it; the last line is the path of the film, when it makes one
+#   r2s run x --clip take1.mp4        with this video as the input `clip`
+#   r2s run x --until fit             only this step and what it needs
+#   r2s run x --set twice.factor=3    change a param for this run; also `fit.use=`, `fit.seed=`, `seed=`, `facts.far=`
+#   r2s run x --local                 run the Modal steps on this computer as well
+#   r2s run x --from-scratch          use and keep no earlier result
+#   r2s show x-20261228T001700.123Z   what every step did, and the numbers of its reports
+#
+# `r2s run VIDEO` is for a video that has no recipe: it drafts one and says what is missing in it, or runs it when nothing is.
 #
 # A run leaves runs/<recipe>-<UTC time>/ behind: run.json, logs/<step>.log, artifacts/<step>.<output> and its results.
 #
@@ -34,7 +37,7 @@ far = "how far the thing goes, in metres"
 samples = "how many samples the motion has"
 
 [facts]
-far = 2.0 # for one run: --set facts.far=3
+far = 2.0
 samples = 4
 
 # OBJECTS that are known to be in the picture. The list reaches every module that has a param called `objects`. An id, a
@@ -47,7 +50,8 @@ size_m = 0.075
 
 # INPUTS come from outside: a video, the directory of an artifact, or something that was published (`r2s stage list`):
 # `stage:<clip>/<type>` is the newest one, `stage:<clip>/<type>/<NNN>` a certain one. Paths are relative to this file. Without
-# a path, `--clip` has to give it. An input that nobody reads may be missing.
+# a path, `--clip` has to give it. An input that nobody reads may be missing. One that is missing and stands in a source.json below
+# data/clips/ is fetched when the recipe runs.
 #
 # What comes from the stage has to belong together: a rollout beside another camera than the one it was made from is refused.
 # Newer assets or poses may stand in for the older ones that they were made from. The result of a run knows what it was made

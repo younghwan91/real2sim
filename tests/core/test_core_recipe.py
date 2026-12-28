@@ -240,6 +240,7 @@ def test_a_chain_asks_and_a_clip_answers(clip: Callable[..., Path], write: Calla
     by_hand = load(write(f'[inputs]\nclip = "{video.name}"\n{MAKE}params = {{ x = 2 }}\n{drawn}'))
     assert load(answered).steps == by_hand.steps  # and the keys of the store are made from the steps
     assert load(answered, sets=["facts.start=5"]).steps["drawn"].params["frames"] == [5, 9]
+    assert load(answered, sets=["make.samples=$start"]).steps["make"].params["samples"] == 4
     more = load(write('extends = "clip.toml"\n[facts]\nextra = [30]\nstart = 6'))
     assert more.steps["drawn"].params == {"frames": [6, 9], "pick": {"also": [30], "at": [2]}}
 

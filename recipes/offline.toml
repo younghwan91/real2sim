@@ -1,8 +1,7 @@
-# A whole run without an account and without a video: `r2s run recipes/offline.toml`, about 20 seconds.
+# A whole run without an account and without a video: `r2s run offline`, about 20 seconds.
 #
-# recipes/synthetic.toml on a small picture. Scene, engine, prediction and scores are real. Masks, camera, sizes, poses, friction and light are
-# stand-ins that hand on the truth. show.mp4 shows the film beside the simulated motion, both drawn by the same simple renderer, without a
-# graphics card. tests/e2e runs the same recipe.
+# synthetic.toml on a small picture. Scene, engine, prediction and scores are real. Camera, sizes, poses, friction and light are stand-ins that hand
+# on the truth. show.mp4 shows the film beside the simulated motion, both drawn by the same simple renderer, without a graphics card.
 
 extends = "synthetic.toml"
 
@@ -11,14 +10,6 @@ params = { size = [384, 216] }
 
 [steps.truth2]
 params = { size = [384, 216] }
-
-[steps.masks]
-use = "synth.segment"
-inputs = { masks = "truth", clip = "film" }
-
-[steps.masks2]
-use = "synth.segment"
-inputs = { masks = "truth2", clip = "start2" }
 
 [steps.register]
 use = "synth.register"
@@ -53,3 +44,6 @@ runtime = { where = "local" }
 
 [steps.look]
 runtime = { where = "local" }
+
+[steps.against]
+inputs = { made_appearance = "light.appearance" }
