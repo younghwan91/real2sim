@@ -11,10 +11,13 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Camera, Clip, Impact, Quantity, Refused, call, geom, media
+from real2sim.core import recipe, runner
+from real2sim.core.discover import discover as find_modules
+from real2sim.core.store import Store
 from real2sim.crash.lab import film, libraries, page
 from real2sim.crash.lab.digest import turned
 from real2sim.crash.lab.library import build
-from real2sim.crash.lab.modules import digest, export, plan, reduce, rehearse
+from real2sim.crash.lab.modules import digest, export, plan, reduce
 from real2sim.crash.lab.small import Small
 from real2sim.crash.lab.types import Library, Page, Plan, Setting
 
@@ -199,12 +202,35 @@ def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_
     assert [part["name"] for part in said["parts"] if "left_out" in part] == ["windshield"]
 
 
-def test_every_run_of_the_plan_can_be_made_up(car, crash, tmp_path):
-    car.save(tmp_path / "structure"), crash(15.0)[0].save(tmp_path / "impact")
-    call(plan, {"structure": tmp_path / "structure"}, tmp_path, {"usd": 2.5})
-    given = {name: tmp_path / name for name in ("structure", "plan", "impact")}
-    call(rehearse, given, tmp_path, {"rows_hz": 250.0})
-    made, planned = Library.load(tmp_path / "library"), Plan.load(tmp_path / "plan")
+STEPS = """
+inputs = { car = "car", film = "film" }
+steps.plan = { use = "crash.lab.plan", inputs = { structure = "car" }, params = { usd = 3.0 } }
+steps.rehearsal = { use = "crash.lab.rehearse", inputs = { structure = "car", plan = "plan", impact = "film" }, params = { rows_hz = 250.0 } }
+steps.told = { use = "crash.lab.impact", inputs = { structure = "car", plan = "plan", impact = "film" }, params = { run = "learn-01" } }
+steps.engine = { use = "crash.mock", inputs = { structure = "car", impact = "told" } }
+steps.digest = { use = "crash.lab.digest", inputs = { structure = "car", course = "engine", impact = "told" } }
+steps.library = { use = "crash.lab.reduce", inputs = { structure = "car", run01 = "digest" } }
+steps.page = { use = "crash.lab.export", inputs = { structure = "car", library = "library", plan = "plan" } }
+"""
+
+
+def test_every_step_runs_as_part_of_a_recipe(car, crash, tmp_path, monkeypatch):
+    """The runner refuses a step that loads code of an area that it does not name: an old result would outlive a change there."""
+    for name in ("STORE", "RUNS", "CACHE"):
+        monkeypatch.setenv(f"R2S_{name}", str(tmp_path / name.lower()))
+    for file in libraries.libraries.files():  # no network in the tests
+        place = libraries.libraries.folder() / file.place
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.touch()
+    car.save(tmp_path / "car"), crash(15.0)[0].save(tmp_path / "film")
+    find_modules()
+    (tmp_path / "every.toml").write_text(STEPS)
+    done = runner.run(recipe.load(tmp_path / "every.toml"), Store(), tmp_path / "run", say=lambda _: None)["steps"]
+    assert {name: (its["status"], its.get("error")) for name, its in done.items()} == dict.fromkeys(
+        done, ("done", None)
+    )
+    made = {name: tmp_path / "run/artifacts" / name for name in ("rehearsal.library", "plan.plan")}
+    made, planned = Library.load(made["rehearsal.library"]), Plan.load(made["plan.plan"])
     assert [run["name"] for run in made.runs] == [run.name for run in planned.runs]
     assert all(run["engine"].startswith("mock@") and run["terms"] for run in made.runs)
 

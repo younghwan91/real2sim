@@ -13,8 +13,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..exam.channels import low_pass
-
 if TYPE_CHECKING:
     from .digest import Seen
 
@@ -26,6 +24,8 @@ CFC = 60  # channel class for what brakes a car as a whole
 
 
 def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) -> dict[str, np.ndarray]:
+    from ..exam.channels import low_pass  # here, so that only what measures a crash depends on the exam
+
     signals = seen.course.signals
     felt = [signals[name] for sensor in SENSORS if (name := f"accel:{sensor}:x") in signals]
     felt = felt or [np.stack([clock, np.gradient(speed, clock)])]
