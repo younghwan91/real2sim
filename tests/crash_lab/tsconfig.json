@@ -1,0 +1,4 @@
+{
+  "extends": "../dashboard/types/tsconfig.json",
+  "include": ["../../src/real2sim/crash/lab/web"]
+}

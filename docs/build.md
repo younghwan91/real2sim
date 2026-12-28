@@ -30,6 +30,9 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `crash` | that car in a real test: its film, the model, and a motion that was computed before | the account, or with `--local` Blender on your computer |
 | `crash-plain`, `crash-engine`, `crash-score` | the same in plain colours; with the motion computed anew; its scores | as `crash`; the account; as `crash` |
 | `crash-sealed`, `crash-unseal` | another test of the same kind of car that nobody here has seen, foretold from its first pictures, and its one score. Written before anything of it was opened. Only whoever leads the project runs them | |
+| `crash-lab` | the page on which anybody changes the crash, so far with crashes that the formula makes up: four minutes of a processor, then `python -m real2sim.crash.lab` and the folder that it names | nothing |
+| `crash-page` | the same page with the computed crash of `crash`, its camera and its film | what `crash` needs |
+| `crash-lab-rival` | what a neural solver makes of the same crashes beside the small model of that page, asked for crashes from which neither has learned | the account; or `--local` with PhysicsNeMo installed, hours of a processor |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
 
@@ -85,6 +88,7 @@ repository yet. What is there has not all been proven: see "Merged, not proven".
 | `car` | a car that somebody has cut into finite elements. `car.read`: `archive` (the zip of the model) → `structure`: parts with their looks and groups by their makers' names, and which of them anybody sees |
 | `crash` | a thing that crumples against an obstacle. `crash.mock`: `structure`, `impact` → `course` by a formula, for tests and for whoever waits for an engine. `crash.placed`: `course`, `structure`, `impact` → the same `course` in the world of this film, when it is one of this crash; for that of riders `within` is the course of their car. `crash.staged`: `structure` → `camera`, `impact` as they are in the film of a real test; `crash.draw`: `structure`, `course`, `impact`, `camera` → `frames` in flat colours, a second each; `crash.filmed`: `frames` → `clip`, stored slowly as laboratories do. `crash.hall.build`: `clip`, `camera`, `structure`, `impact` → `appearance`: the hall without the car, its lamps with their places as the car mirrors them, and what the camera makes of light; with `empty`, a film of the empty hall from the other side, also what the car always hides. `crash.hall.below`: the same for a camera that looks up through a glass floor, with the dirt, seams and ropes that lie over the car |
 | `riders` | two test dummies in a car that crumples, with their belts and airbags. `riders.build`: `structure` → `riders`, a `structure` of what one sees of them as they sat before the touch, and `folded`, their two bags as the engine folded them; the recipe says how the laboratory seated them. `riders.run`: `structure`, `course`, `riders`, `folded` → `course` of the riders: a second, small run of `engines.courant` in the cabin that the first one moved. For the picture: `riders.skin`: `riders`, `course` → `skin`, a group for each paint; `riders.dress`: `appearance` → `appearance` with the materials `riders/<paint>` |
+| `crash.lab` | what becomes of one computed crash when somebody changes it. `crash.lab.plan`: `structure` → `plan`: which crashes to compute for so much money, in an order whose every beginning is of use; `crash.lab.impact` → what the engine is told for one of them; `crash.lab.digest`: `structure`, `impact`, `course` → `digest`, what the cabin sees of it at equal steps of its way; `crash.lab.reduce`: such digests → `library`: the car cut into patches that move alike, and how far the weighted sum of the runs is from each one that was left out; `crash.lab.export` → `page`, a folder that needs no server behind it. `crash.lab.rehearse` makes up all the runs by the formula, `crash.lab.rival` asks a neural solver the same questions |
 | `parents` | what the technologies we build on make of take 1: `parents.align`: `rollout` of another world, `poses`, `assets` → `rollout` in ours; `parents.mujoco_defaults`: `scene` → `rollout`. None was scored on take 2, so nothing says which is stronger |
 
 Later: robots, a drawn background instead of the video's own, videos nobody prepared a recipe for.
@@ -347,6 +351,7 @@ use only the first 3 seconds of a clip, and friction, look and places of ours co
 | `scene.hang`: `body`: which rope holds which thing; `held`: the bar it lies around | scene | track |
 | `shapes.patch`: sheets, their charts, an OBJ file with several materials; `shapes.bake.bake`: a texture from the frames that see it | shapes | whoever draws a sheet |
 | `core.stage.publish / latest` | core | everybody |
+| `dashboard.libraries`: what others wrote for a page, fetched once and checked | dashboard | `crash.lab` |
 
 ## Gates (fixed before the first full run, in `src/real2sim/evaluate/gates.toml`; the recipe names its sha256)
 
