@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from real2sim import intake
+from real2sim.dashboard import names
 from real2sim.dashboard.drafts import common
 from real2sim.intake.names import HUES
 from real2sim.sysid.priors import DENSITY
@@ -29,8 +30,12 @@ def test_every_material_has_a_weight_in_the_pipeline() -> None:
     assert offered <= set(DENSITY)
 
 
-def test_every_colour_that_the_finder_names_has_a_korean_word() -> None:
-    assert set(common.COLOURS) == {name for _, name in HUES} | {"black", "white", "grey", "brown"}
+def test_whatever_is_offered_has_its_name_in_a_scene_as_well() -> None:
+    for colour in {name for _, name in HUES} | {"black", "white", "grey", "brown"}:
+        assert re.search("[가-힣]", names.thing(colour)["ko"]), colour
+    for name in common.NAMES:
+        en, ko = name["name"]["en"], name["name"]["ko"]
+        assert names.thing(f"purple {en}") == {"en": f"purple {en}", "ko": f"보라색 {ko}"}
 
 
 def test_no_name_stands_for_two_things() -> None:
@@ -57,7 +62,7 @@ def test_a_line_of_known_length_tells_them_apart_by_their_size() -> None:
     scale = 0.075 / 282
     assert common.sizes("box", 282, 68, scale)[0]["name"]["en"] == "Jenga block"
     assert common.sizes("sphere", 200, 200, 0.24 / 200)[0]["name"]["en"] == "basketball"
-    assert common.sizes("cylinder", 330, 200, 0.115 / 330)[0]["name"]["en"].startswith("drink can")
+    assert common.sizes("cylinder", 330, 200, 0.115 / 330)[0]["name"]["en"] == "330 ml drink can"
 
 
 @pytest.mark.parametrize(
@@ -66,7 +71,6 @@ def test_a_line_of_known_length_tells_them_apart_by_their_size() -> None:
         ("wooden block", 6, "6 wooden blocks"),
         ("matchbox", 2, "2 matchboxes"),
         ("die", 3, "3 dice"),
-        ("Lego brick, 2 x 4", 4, "4 Lego bricks, 2 x 4"),
         ("book", 1, "1 book"),
     ],
 )

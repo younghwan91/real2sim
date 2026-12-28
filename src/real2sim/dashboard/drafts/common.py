@@ -36,7 +36,6 @@ NAMES: list[Name] = [_name(row) for row in _TABLE["name"]]
 MATERIALS, GROUNDS, STARTERS = (_choices(kind) for kind in ("material", "ground", "starter"))
 PUSHERS = {row["id"]: row["label"] for row in _TABLE["starter"]}
 LENGTHS = [{"say": _say(row), "length_m": KNOWN[row["known"]]["size_m"][0]} for row in _TABLE["length"]]
-COLOURS: dict[str, str] = _TABLE["colour"]
 EDGES = {"box": 3, "cylinder": 2, "sphere": 1}  # how many numbers a size has
 FITS = 0.15  # by so much of itself what is seen of a thing may differ from what one of a known size would show
 
@@ -88,11 +87,11 @@ def size_from(shape: str, high: float, wide: float, scale: float) -> list[float]
 
 
 def many(name: Name, count: int) -> str:
-    """`6 Lego bricks, 2 x 4`."""
-    word, comma, rest = name["name"]["en"].partition(",")
+    """`6 wooden blocks`."""
+    word = name["name"]["en"]
     if count > 1:
         word = name["many"] or word + ("es" if word.endswith(("x", "s", "ch")) else "s")
-    return f"{count} {word}{comma}{rest}"
+    return f"{count} {word}"
 
 
 def ids(choices: Sequence[dict[str, Any]]) -> set[str]:

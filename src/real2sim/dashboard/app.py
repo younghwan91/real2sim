@@ -176,15 +176,32 @@ def download(body: str | bytes, media_type: str, name: str) -> Response:
 
 
 async def begin_draft(request: Request) -> Response:
-    return answer(drafts.begin(Path()), 201)
+    return answer(await drafts.receive(request.query_params.get("name", ""), request), 201)
+
+
+def begin_example(_: Request) -> Response:
+    return answer(drafts.example(), 201)
+
+
+def draft_offers(_: Request) -> Response:
+    return answer(drafts.offers())
 
 
 async def answer_draft(request: Request) -> Response:
-    return answer(drafts.answer(request.path_params["id"], await _body(request)))
+    body = await _body(request)
+    return answer(await asyncio.to_thread(drafts.answer, request.path_params["id"], body))
 
 
 def read_draft(request: Request) -> Response:
     return answer(drafts.read(request.path_params["id"]))
+
+
+def forget_draft(request: Request) -> Response:
+    return answer(drafts.forget(request.path_params["id"]))
+
+
+def draft_file(request: Request) -> Response:
+    return guard.file(drafts.file(request.path_params["id"], request.path_params["name"]))
 
 
 async def start_job(request: Request) -> Response:
@@ -244,9 +261,13 @@ API = [
     Route("/tries/{id}", keep_try, methods=["PUT"]),
     Route("/tries/{id}/stop", stop_try, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
+    Route("/drafts", draft_offers),
     Route("/drafts", begin_draft, methods=["POST"]),
+    Route("/drafts/example", begin_example, methods=["POST"]),
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
+    Route("/drafts/{id}", forget_draft, methods=["DELETE"]),
     Route("/drafts/{id}", read_draft),
+    Route("/drafts/{id}/{name}", draft_file),
     Route("/jobs", start_job, methods=["POST"]),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),

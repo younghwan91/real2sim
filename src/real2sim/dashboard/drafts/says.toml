@@ -248,7 +248,65 @@ ko = "결과 정리"
 now_en = "All numbers go into one report."
 now_ko = "모든 수치를 한데 모으고 있습니다."
 
+# ---- the checks of a new film, in the order in which they are made ----
+
+[checks.length]
+en = "Length"
+ko = "길이"
+good_en = "{seconds} s, {fps} pictures a second"
+good_ko = "{seconds}초, 초당 {fps}장"
+
+[checks.light]
+en = "Light"
+ko = "밝기"
+good_en = "Bright enough"
+good_ko = "충분히 밝습니다"
+
+[checks.camera]
+en = "Camera"
+ko = "카메라"
+good_en = "It stands still"
+good_ko = "흔들리지 않습니다"
+doubt_en = "There is too little to see in the background to tell whether it stands still"
+doubt_ko = "배경에 무늬가 적어서 흔들리는지 알 수 없습니다"
+
+[checks.take]
+en = "One take"
+ko = "한 번에 찍은 영상"
+good_en = "No cuts"
+good_ko = "잘라 붙인 곳이 없습니다"
+
+[checks.event]
+en = "Something happens"
+ko = "일어나는 일"
+good_en = "{count} things begin to move after {begin} s"
+good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
+
+# what had to be changed in the film, said beside the check that it belongs to
+
+[changes.part]
+check = "length"
+en = "Of {whole} s the part from {begin} to {end} s is used"
+ko = "{whole}초 가운데 {begin}초부터 {end}초까지 씁니다"
+
+[changes.fps]
+check = "length"
+en = "It has more pictures a second than are of use, so some are left out"
+ko = "초당 화면이 필요보다 많아서 일부만 씁니다"
+
+[changes.hdr]
+check = "light"
+en = "It was filmed in HDR, so its colours were converted"
+ko = "HDR로 찍은 영상이라 색을 바꿨습니다"
+
 # ---- what the first look at a film refuses ----
+
+[refused.look_broke]
+en = "The program broke while it looked at this film."
+ko = "이 영상을 살펴보다가 프로그램 오류가 났습니다."
+next_en = "Try another film. This one stays where it was."
+next_ko = "다른 영상으로 해 주세요. 원본 파일은 그대로 있습니다."
+ask = "video"
 
 [refused.unreadable]
 en = "This file cannot be read as a video."

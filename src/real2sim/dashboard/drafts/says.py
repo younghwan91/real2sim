@@ -10,6 +10,7 @@ Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
 STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
+CHECKS, CHANGES = _TABLE["checks"], _TABLE["changes"]
 QUESTIONS = ("video", "things", "what", "size", "starter", "ground", "when")  # what somebody can be asked again
 
 
@@ -37,6 +38,18 @@ def ended(how: str, detail: str = "") -> dict[str, Any]:
     return _trouble(ENDED[how]) | {"code": how, "detail": detail}
 
 
+def check(name: str, state: str, **values: Any) -> dict[str, Any]:
+    """A check of a new film. `state`: good, doubt, bad, or waiting, as long as nobody knows."""
+    its = CHECKS[name]
+    more = _both(its, f"{state}_") if f"{state}_en" in its else None
+    return {"id": name, "state": state, "say": _both(its), "more": more and _filled(more, values)}
+
+
+def change(name: str, **values: Any) -> tuple[str, Say]:
+    """The check beside which something is said that had to be changed in the film, and what."""
+    return CHANGES[name]["check"], _filled(_both(CHANGES[name]), values)
+
+
 def rule(code: str) -> Say:
     """A condition of a chain, for somebody who is about to film."""
     return _both(TAKES[code], "rule_")
@@ -49,6 +62,10 @@ def obstacle(code: str) -> dict[str, Any]:
 
 def _trouble(its: dict[str, str]) -> dict[str, Any]:
     return {"say": _both(its), "next": _both(its, "next_"), "ask": its.get("ask")}
+
+
+def _filled(both: Say, values: dict[str, Any]) -> Say:
+    return {language: text.format(**values) for language, text in both.items()}
 
 
 def _both(its: dict[str, str], prefix: str = "") -> Say:

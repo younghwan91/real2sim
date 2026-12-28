@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tomllib
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +29,9 @@ from ...intake.film import Film, open_film
 from ...intake.names import ids, word
 from ...register.fit import Picture
 from ...register.wall import foot_line
-from . import film, things
+from ...synth.cache import cached
+from ...synth.truth import Truth
+from . import film, recipes, things
 
 CORES = 4  # so that the computer stays usable meanwhile
 LONG_S = 12.0  # of a longer film only the part is used in which something happens
@@ -44,8 +48,11 @@ def look(folder: Path) -> None:
     """Everything that a program can find out about the film in this folder."""
     video = folder / read(folder / "about.json")["video"]
     part = read(folder / "said.json", {}).get("part")
-    found: Found = {"stage": "opening", "refused": None, "part": part, "strip": False, "pieces": [], "preview": False}
+    found: Found = {"stage": "drawing", "refused": None, "part": part, "strip": False, "pieces": [], "preview": False}
     write(folder / "found.json", found)
+    if not video.exists():
+        shutil.copyfile(_example().dir("clip") / "clip.mp4", video)
+    found["stage"] = "opening"
     try:
         seen = _opened(video, folder, found, part)
     except Refused as refusal:
@@ -59,17 +66,23 @@ def look(folder: Path) -> None:
     except Refused as refusal:
         found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
     found |= _happens(event, seen) | {"ground": _ground(seen, event)}
-    found["pieces"] = _pieces(folder, seen, event) if event else []
+    found["pieces"] = _pieces(folder, seen, event)
     write(folder / "found.json", found | {"stage": "over"})
     media.write_video(folder / "film.mp4", seen.frames[: found["count"]], seen.fps, crf=20)
     write(folder / "found.json", found | {"stage": "over", "preview": True})
+
+
+def _example() -> Truth:
+    """The drawn film that `example.toml` makes as well, from the first look on this computer on."""
+    params = tomllib.loads(recipes.EXAMPLE.read_text())["steps"]["truth"]["params"]
+    return cached(params["scene"], size=tuple(params["size"]), views=())
 
 
 def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> Film:
     """The film as the pipeline sees it. Fills in what is known about it on the way."""
     its = film.about(video)
     found |= {"seconds": round(its.seconds, 2), "fps": round(its.fps, 2), "width": its.width, "height": its.height}
-    found["shutter"] = {"exposure_s": min(EXPOSURE_S, 0.5 / its.fps), "readout_s": READOUT_S}
+    found["shutter"] = {"exposure_s": round(min(EXPOSURE_S, 0.5 / its.fps), 4), "readout_s": READOUT_S}
     write(folder / "found.json", found)
     if its.seconds > LONGEST_S:
         raise Refused("too_long", f"it lasts {its.seconds:.0f} s, and {LONGEST_S:.0f} s are the most")
@@ -114,15 +127,15 @@ def _happens(event: Event | None, seen: Film) -> Found:
     }
 
 
-def _pieces(folder: Path, seen: Film, event: Event) -> list[Found]:
+def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
     """What moves, each with a mask, an outline and a picture; what is too small to be measured as well, marked as such."""
-    moving = [(name, thing.mask, thing.frame) for name, thing in zip(ids(event.things), event.things)]
-    small = [(f"speck_{n}", mask, 0) for n, (_, mask) in enumerate(event.left_out, 1)]
+    moving = [(name, thing.mask, thing.frame) for name, thing in zip(ids(event.things), event.things)] if event else []
+    small = [(f"speck_{n}", mask, 0) for n, (_, mask) in enumerate(event.left_out, 1)] if event else []
     np.savez_compressed(folder / "pieces.npz", **{name: mask for name, mask, _ in moving + small})
     for frame in {frame for *_, frame in moving} - {0}:
         media.write_image(folder / f"frame-{frame}.jpg", np.ascontiguousarray(seen.frames[frame]))
     rows = []
-    for (name, mask, frame), thing in zip(moving + small, [*event.things, *(None for _ in small)]):
+    for (name, mask, frame), thing in zip(moving + small, [*(event.things if event else ()), *(None for _ in small)]):
         made = things.cut(seen.frames[frame], things.refined(seen.frames[frame], mask))
         write_picture(folder / f"{name}.png", made.picture)
         colour = thing.color if thing else np.median(seen.small[0][mask], 0)
@@ -143,6 +156,26 @@ def _pieces(folder: Path, seen: Film, event: Event) -> list[Found]:
             }
         )
     return rows
+
+
+def cut_out(folder: Path, entry: Found, pieces: list[Found]) -> Found:
+    """An entry of the list of things with an outline and a picture of its own: of pieces that somebody has joined, or of a box that somebody has
+    drawn. Pieces that are seen in different pictures are shown in that of the largest."""
+    rows = {piece["id"]: piece for piece in pieces if piece["id"] in entry.get("pieces", ())}
+    with np.load(folder / "pieces.npz") as kept:
+        masks = {name: kept[name] for name in rows}
+    frame = rows[max(masks, key=lambda name: masks[name].sum())]["frame"] if masks else 0
+    picture = media.read_image(folder / f"frame-{frame}.jpg")
+    if masks:
+        mask = things.refined(
+            picture, np.any([mask for name, mask in masks.items() if rows[name]["frame"] == frame], 0)
+        )
+    else:
+        mask = things.in_box(picture, entry["box"])
+    made, name = things.cut(picture, mask), f"{entry['id']}-{uuid.uuid4().hex[:8]}.png"
+    write_picture(folder / name, made.picture)
+    its = {"frame": frame, "outline": made.outline, "picture": name, "shape": things.shape(mask)}
+    return its | {"colour": word(np.median(picture[mask], 0)), "box": made.box} | entry
 
 
 def _strip(folder: Path, glances: np.ndarray) -> None:

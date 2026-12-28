@@ -21,7 +21,7 @@ import math
 from typing import Any, get_args
 
 from ...contract.artifacts import OBJECT_ID, Role
-from .. import Trouble
+from .. import Trouble, names
 from . import common, things
 from .takes import Scene, Thing
 
@@ -104,8 +104,8 @@ class Answers:
         thing = next(thing for thing in self.things if thing["id"] == name)
         if thing["role"] == "driver":
             return common.PUSHERS[self.starter["kind"]]
-        called = _both(self.what(name)["name"])
-        return {"en": f"{thing['colour']} {called['en']}", "ko": f"{common.COLOURS[thing['colour']]} {called['ko']}"}
+        colour, called = names.thing(thing["colour"]), _both(self.what(name)["name"])
+        return {language: f"{colour[language]} {called[language]}" for language in ("en", "ko")}
 
     def title(self) -> dict[str, str] | None:
         """`6 wooden blocks`, as soon as somebody has said what they are."""

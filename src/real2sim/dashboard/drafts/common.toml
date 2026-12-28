@@ -52,7 +52,7 @@ material = "paper"
 
 [[name]]
 known = "Lego brick 2 x 4, without its studs (1.7 mm more)"
-en = "Lego brick, 2 x 4"
+en = "2 x 4 Lego brick"
 ko = "레고 브릭 2×4"
 shape = "box"
 material = "plastic"
@@ -171,35 +171,35 @@ material = "plastic"
 
 [[name]]
 known = "drink can, 330 ml, the thick kind"
-en = "drink can, 330 ml"
+en = "330 ml drink can"
 ko = "음료 캔 330mL"
 shape = "cylinder"
 material = "metal"
 
 [[name]]
 known = "drink can, 355 ml, the thick kind"
-en = "drink can, 355 ml"
+en = "355 ml drink can"
 ko = "음료 캔 355mL"
 shape = "cylinder"
 material = "metal"
 
 [[name]]
 known = "drink can, 355 ml, the slim kind"
-en = "slim can, 355 ml"
+en = "355 ml slim can"
 ko = "날씬한 캔 355mL"
 shape = "cylinder"
 material = "metal"
 
 [[name]]
 known = "drink can, 250 ml, the slim kind"
-en = "slim can, 250 ml"
+en = "250 ml slim can"
 ko = "날씬한 캔 250mL"
 shape = "cylinder"
 material = "metal"
 
 [[name]]
 known = "drink can, 500 ml"
-en = "drink can, 500 ml"
+en = "500 ml drink can"
 ko = "음료 캔 500mL"
 shape = "cylinder"
 material = "metal"
@@ -426,18 +426,3 @@ ko = "트럼프 카드 긴 변"
 known = "square sticky note"
 en = "Square sticky note"
 ko = "정사각 메모지 한 변"
-
-# ---- colours, by the words of `intake.names` ----
-
-[colour]
-red = "빨간색"
-orange = "주황색"
-yellow = "노란색"
-green = "초록색"
-blue = "파란색"
-purple = "보라색"
-pink = "분홍색"
-brown = "갈색"
-black = "검은색"
-white = "흰색"
-grey = "회색"
