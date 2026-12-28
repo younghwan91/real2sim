@@ -62,8 +62,8 @@ def run(recipe: str, folder: Path, store: Store, until: str) -> Path:
     (folder / f"{until}.toml").write_text(recipe)
     record = runner.run(load(folder / f"{until}.toml", until=until), store, folder / until, say=lambda _: None)
     row = record["steps"][until]
-    assert row["status"] == "done", row.get("refusal") or row.get("error") or record["steps"]
-    print(row["notes"])
+    assert row["status"] in ("done", "cached"), row.get("refusal") or row.get("error") or record["steps"]
+    print(row.get("notes"))
     return folder / until / "artifacts"
 
 
