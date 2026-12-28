@@ -8,10 +8,11 @@ const GAP_PX = 10;
 const LEAD_PX = 14;
 
 /** One line of time with the moments that matter named below it; a press on a name goes there. `at` is a signal in seconds, so that the
- * line moves without drawing the page anew. Arrow keys go picture by picture. `onHold` says when the thumb is taken and let go.
+ * line moves without drawing the page anew. Arrow keys go picture by picture. `onHold` says when the thumb is taken and let go; `note` stands
+ * where the names would be when there are none.
  * @param {{at: import("@preact/signals").ReadonlySignal<number>, seconds: number, fps: number, moments?: import("../api.js").Moment[],
- *   onSeek: (t: number) => void, onHold?: (held: boolean) => void}} props */
-export function Timeline({ at, seconds, fps, moments = [], onSeek, onHold }) {
+ *   note?: string, onSeek: (t: number) => void, onHold?: (held: boolean) => void}} props */
+export function Timeline({ at, seconds, fps, moments = [], note, onSeek, onHold }) {
   const steps = Math.max(1, Math.round(seconds * fps));
   const step = useMemo(() => computed(() => Math.min(steps, Math.round(at.value * fps))), [at, fps, steps]);
   const says = useMemo(() => computed(() => t("unit.s", { n: (step.value / fps).toFixed(2) })), [step, fps]);
@@ -19,6 +20,7 @@ export function Timeline({ at, seconds, fps, moments = [], onSeek, onHold }) {
     <div class="timeline">
       <${Rail} label=${t("ui.time")} steps=${steps} at=${step} says=${says} onMove=${(/** @type {number} */ to) => onSeek(to / fps)} onHold=${onHold} />
       ${moments.length > 0 && html`<${Names} moments=${moments} step=${step} seconds=${seconds} fps=${fps} onSeek=${onSeek} />`}
+      ${!moments.length && note && html`<p class="timeline-note">${note}</p>`}
     </div>
   `;
 }

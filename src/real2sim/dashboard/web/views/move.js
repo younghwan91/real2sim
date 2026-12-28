@@ -65,6 +65,7 @@ export function Stage({ scene }) {
     </div>
     ${trouble ? html`<${Nothing} title=${trouble} />` : !open.value && html`<${Waiting} what=${t("move.opening")} />`}
     ${!trouble && html`<${Tag} is=${scene.kind === "soft" ? "live" : "here"} />`}
+    ${held && html`<span class="stage-tag move-held">${t(matchMedia("(pointer: coarse)").matches ? "move.holding_finger" : "move.holding")}</span>`}
     ${away.value && html`<div class="move-back"><${Button} kind="film" icon="film" onPress=${() => orbit?.back()}>${t("move.film_view")}<//></div>`}
   `;
 }
@@ -87,11 +88,18 @@ async function begin(stage, grips, address, fps, over) {
     away.value = !orbit.atHome;
   });
   const grab = new Grab(stage, picture, live, orbit);
+  const draw = () => {
+    if (!picture.draw()) return;
+    const chosen = grab.chosen.peek();
+    if (!chosen || !picture.its[chosen]) return;
+    lies.value = !grab.carried && grab.leans(chosen) > LEANS;
+    place(grips, picture.frame(chosen));
+  };
   const pace = new Pace((share) => picture.resize(stage.clientWidth, stage.clientHeight, share * Math.min(devicePixelRatio, 2)));
   pace.fit();
   const watch = new ResizeObserver(() => {
     pace.fit();
-    picture.draw(); // at once: a canvas of a new size is empty
+    draw(); // at once: a canvas of a new size is empty
   });
   watch.observe(stage);
   ends.push(() => watch.disconnect());
@@ -103,12 +111,7 @@ async function begin(stage, grips, address, fps, over) {
     if (over.aborted) return;
     live.tick(at);
     pace.turn(at, picture.stale);
-    const drawn = picture.draw();
-    const chosen = grab.chosen.peek();
-    if (drawn && chosen && picture.its[chosen]) {
-      lies.value = !grab.carried && grab.leans(chosen) > LEANS;
-      place(grips, picture.frame(chosen));
-    }
+    draw();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -145,13 +148,13 @@ export function Under({ scene }) {
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
   return html`
-    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments}>
-      <${Menu} icon="plus" items=${things}>${t("move.add")}<//>
+    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments} note=${t("move.changed")}>
       <${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />
+      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
     <//>
     <div class="move-foot">
       <p>${hint(scene)}</p>
-      ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
+      <${Menu} icon="plus" items=${things}>${t("move.add")}<//>
     </div>
   `;
 }
@@ -160,10 +163,9 @@ export function Under({ scene }) {
 function hint(scene) {
   const { grab, live } = /** @type {Open} */ (open.value);
   const finger = matchMedia("(pointer: coarse)").matches;
-  if (grab.held.value) return t(finger ? "move.holding_finger" : "move.holding");
   if (grab.chosen.value && grab.free(grab.chosen.value)) return t(finger ? "move.chosen_finger" : "move.chosen");
   const driver = scene.things.find(({ role }) => role === "driver");
-  if (live.touched.value && !live.begun.value && driver) return t("move.play_starts", { thing: say(driver.label) });
+  if (live.touched.value && !live.begun.value && !grab.held.value && driver) return t("move.play_starts", { thing: say(driver.label) });
   return t(finger ? "move.hint_finger" : "move.hint");
 }
 
@@ -218,7 +220,7 @@ function Numbers({ scene, id, name }) {
   return html`
     <${Panel} title=${name} onClose=${close}>
       <${Slider} label=${t("move.weight")} unit="kg" log value=${body.mass} was=${own.mass * scale ** 3} low=${own.mass / 10} high=${own.mass * 10}
-        source=${film ? from(weight) : t("move.own_choice")}
+        source=${film ? from(weight) : Source(t("move.alike"), t("move.alike_more"))}
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), true)} />
       ${table.map((number) => html`<${Pair} key=${number.name} number=${number} change=${change} />`)}
@@ -229,16 +231,20 @@ function Numbers({ scene, id, name }) {
         ${lies.value && html`<${Button} icon="lift" onPress=${() => grab.stand(id)}>${t("move.stand")}<//>`}
         <${Button} icon="remove" onPress=${() => gone(id, name)}>${t("move.take_away")}<//>
       </div>
+      <p class="move-note">${t("move.whole_kind")}</p>
     <//>
   `;
 }
 
-/** Where a number is from. @param {import("../api.js").Quantity | undefined} number */
+/** Where a number is from, in a word or two; the whole sentence for whoever asks. @param {import("../api.js").Quantity | undefined} number */
 function from(number) {
-  if (number?.provenance === "truth") return t("move.known");
-  if (number?.provenance === "measured") return t("move.measured");
-  return number?.tells ? t("move.fitted") : t("move.guessed");
+  if (number?.provenance === "truth") return Source(t("move.known"), t("move.known_more"));
+  if (number?.provenance === "measured") return Source(t("move.measured"), t("move.measured_more"));
+  return number?.tells ? Source(t("move.fitted"), t("move.fitted_more")) : Source(t("move.guessed"), t("move.guessed_more"));
 }
+
+/** @param {string} short @param {string} long */
+const Source = (short, long) => html`<span title=${long}>${short}<span class="unseen">. ${long}</span></span>`;
 
 /** @param {string} name of a parameter of two surfaces */
 const names = (name) => name.replace(/^\/pairs\//, "").replace(/:.*$/, "").split("__");
@@ -254,7 +260,7 @@ function Pair({ number, change }) {
   const set = (to) => (/** @type {Changes} */ before) => ({ ...before, numbers: { ...before.numbers, [number.name]: to } });
   return html`
     <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
-      source=${`${from(number)} ${t("move.all_alike")}`}
+      source=${from(number)}
       onInput=${(/** @type {number} */ to) => change(set(to), false)} onChange=${(/** @type {number} */ to) => change(set(to), true)} />
   `;
 }

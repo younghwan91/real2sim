@@ -15,8 +15,8 @@ const SPEEDS = [
 ];
 
 /** Play, picture by picture, the line of time and how fast: the same below every stage. What only one view needs goes in as children.
- * @param {{player: Player, moments?: import("../api.js").Moment[], children?: any}} props */
-export function Transport({ player, moments, children }) {
+ * @param {{player: Player, moments?: import("../api.js").Moment[], note?: string, children?: any}} props */
+export function Transport({ player, moments, note, children }) {
   const { at, playing, speed, seconds, fps, play, pause, seek } = player;
   /** @param {number} pictures */
   const step = (pictures) => {
@@ -29,7 +29,7 @@ export function Transport({ player, moments, children }) {
   return html`
     <div class="transport">
       <${Button} kind="play" icon=${playing.value ? "pause" : "play"} label=${t(playing.value ? "ui.pause" : "ui.play")} onPress=${playing.value ? pause : play} />
-      <${Timeline} at=${at} seconds=${seconds} fps=${fps} moments=${moments} onSeek=${seek} onHold=${hold} />
+      <${Timeline} at=${at} seconds=${seconds} fps=${fps} moments=${moments} note=${note} onSeek=${seek} onHold=${hold} />
       <${Clock} at=${at} seconds=${seconds} />
       <div class="transport-more">
         <div class="transport-speeds"><${Segmented} label=${t("ui.speed")} options=${SPEEDS} value=${speed.value} onChange=${(/** @type {number} */ to) => (speed.value = to)} /></div>

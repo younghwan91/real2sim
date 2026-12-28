@@ -679,6 +679,13 @@ main {
   }
 }
 
+/* as high as a row of names */
+.timeline-note {
+  min-height: calc(var(--s-4) + 1.5 * var(--fs-small));
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
 /* transport.js */
 
 .transport {
