@@ -121,6 +121,21 @@ def test_what_is_kept_is_found_again(page: Page, scene: str) -> None:
     page.locator(".lab-kept").wait_for(state="detached")
 
 
+def test_a_range_that_is_upside_down_is_refused_with_a_word(page: Page, scene: str) -> None:
+    page.goto(f"/scene/{scene}/lab")
+    lower = page.get_by_role("textbox", name="Lowest value")
+    start = page.locator(".spend .button.main")
+    page.locator(".spend .button.main:not([aria-disabled=true])").wait_for(timeout=DONE_MS)
+    lower.fill("4")
+    page.keyboard.press("Enter")
+    page.locator(".note", has_text="The lowest value has to be below the highest").wait_for()
+    assert lower.input_value() == "4" and start.get_attribute("aria-disabled") == "true"
+    lower.fill("0.1")
+    page.keyboard.press("Enter")
+    page.locator(".note").wait_for(state="detached")
+    assert start.get_attribute("aria-disabled") != "true"
+
+
 def test_a_range_is_stopped_and_goes_on(page: Page, scene: str) -> None:
     page.goto(f"/scene/{scene}/lab")
     page.locator(".chips label", has_text="Weight").click()

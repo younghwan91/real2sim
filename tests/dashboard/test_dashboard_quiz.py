@@ -128,6 +128,14 @@ def test_a_slip_can_be_mended_until_the_last_answer_and_not_after(page: TestClie
     assert late.status_code == 409 and late.json()["code"] == "all_answered"
 
 
+def test_the_truth_is_told_again_when_it_did_not_arrive(page: TestClient, filmed: str) -> None:
+    address = f"/api/quiz/{begun(page, filmed)['id']}"
+    for number in range(quiz.PAIRS):
+        told = page.post(f"{address}/{number}", json={"real": "first"}).json()
+    assert page.post(f"{address}/{quiz.PAIRS - 1}", json={"real": "first"}).json() == told
+    assert page.post(f"{address}/{quiz.PAIRS - 1}", json={"real": "second"}).json()["code"] == "all_answered"
+
+
 def test_a_scene_that_nobody_filmed_has_no_real_side(page: TestClient) -> None:
     answer = page.post("/api/quiz", json={"scene": SCENE})
     assert answer.status_code == 409 and answer.json()["code"] == "nobody_filmed_it"

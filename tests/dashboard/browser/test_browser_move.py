@@ -158,6 +158,52 @@ def _rest_then_down(page: Page, x: float, y: float) -> None:
     session.detach()
 
 
+def test_letting_go_lets_go_and_undo_stays_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
+    stage, undo = live(page), page.locator(UNDO)
+    before = undo.bounding_box()
+    page.mouse.move(*at(stage, *GREEN))
+    page.mouse.down()
+    page.mouse.move(*at(stage, GREEN[0], 0.75), steps=5)
+    page.mouse.up()
+    look.until(page, "() => parseFloat(document.querySelector('.clock b').textContent) > 0")
+    assert undo.bounding_box() == before
+    undo.click()
+    page.get_by_role("button", name="As in the video").wait_for(state="detached")
+    assert undo.bounding_box() == before
+
+
+def test_handles_go_with_their_thing_and_changes_outlive_a_reload(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Ball").click()
+    page.get_by_role("heading", name="Ball").wait_for()
+    page.locator(".move-grips").wait_for()
+    page.locator(UNDO).click()
+    page.locator(".move-grips").wait_for(state="hidden")
+    page.get_by_role("button", name="Pink wooden block").click()
+    page.get_by_role("button", name="Take away").click()
+    page.get_by_role("button", name="Pink wooden block").wait_for(state="detached")
+    look.until(page, "() => JSON.stringify(sessionStorage).includes('gone')")
+    page.reload()
+    page.locator(".move-stage.ready").wait_for()
+    page.get_by_role("button", name="Green wooden block").wait_for()
+    assert not page.get_by_role("button", name="Pink wooden block").count()
+    page.get_by_role("button", name="As in the video").click()
+    page.get_by_role("button", name="Pink wooden block").wait_for()
+
+
+def test_on_a_phone_play_and_undo_stay_above_the_sheet(phone: Page, live: Callable[[Page], Locator]) -> None:
+    live(phone)
+    phone.get_by_role("button", name="Pink wooden block").tap()
+    sheet = phone.locator(".panel.opened")
+    sheet.wait_for()
+    sheet.evaluate("(it) => Promise.all(it.getAnimations().map(({ finished }) => finished))")
+    look.until(phone, "() => scrollY === 0")  # the stage comes back into sight by itself
+    for name in ("Play", "Undo"):
+        box = phone.get_by_role("button", name=name, exact=True).bounding_box()
+        assert box["y"] + box["height"] <= sheet.bounding_box()["y"], f"{name} {box} {sheet.bounding_box()}"
+
+
 def test_the_numbers_of_a_thing_can_be_changed_and_it_can_be_taken_away(
     page: Page, live: Callable[[Page], Locator]
 ) -> None:

@@ -28,8 +28,9 @@ from .asked import LIMITS, comes_in
 from .changes import Case, mass_of, places, settled
 from .words import Say, named, with_particle
 
-KINDS: dict[str, tuple[Say, Say, Say]] = {  # in words: what it is, its low end, its high end. Its exact name is one of the page's words
-    "friction": ({"en": "Slipperiness", "ko": "미끄러움"}, {"en": "slippery", "ko": "잘 미끄러짐"}, {"en": "grippy", "ko": "뻑뻑함"}),
+# In words: what it is, its low end, its high end, the one of which the name promises more. Its exact name is one of the page's words
+KINDS: dict[str, tuple[Say, Say, Say]] = {
+    "friction": ({"en": "Grip", "ko": "마찰"}, {"en": "slippery", "ko": "미끄러움"}, {"en": "grippy", "ko": "뻑뻑함"}),
     "stiffness": ({"en": "Stiffness", "ko": "단단함"}, {"en": "soft", "ko": "물렁함"}, {"en": "stiff", "ko": "단단함"}),
     "weight": ({"en": "Weight", "ko": "무게"}, {"en": "light", "ko": "가벼움"}, {"en": "heavy", "ko": "무거움"}),
     "gap": ({"en": "Gap", "ko": "간격"}, {"en": "close", "ko": "촘촘함"}, {"en": "far apart", "ko": "듬성함"}),
@@ -37,7 +38,7 @@ KINDS: dict[str, tuple[Say, Say, Say]] = {  # in words: what it is, its low end,
     "height": ({"en": "Height", "ko": "높이"}, {"en": "low", "ko": "낮음"}, {"en": "high", "ko": "높음"}),
     "hand": ({"en": "Hand", "ko": "손"}, {"en": "lets go", "ko": "놓음"}, {"en": "keeps holding", "ko": "계속 받침"}),
     "bounce": ({"en": "Bounce", "ko": "튀는 정도"}, {"en": "dead", "ko": "튀지 않음"}, {"en": "bouncy", "ko": "잘 튐"}),
-    "rolling": ({"en": "Rolling", "ko": "구르는 정도"}, {"en": "rolls far", "ko": "멀리 굴러감"}, {"en": "soon stops", "ko": "금방 멈춤"}),
+    "rolling": ({"en": "Drag when rolling", "ko": "구를 때 저항"}, {"en": "rolls far", "ko": "멀리 굴러감"}, {"en": "soon stops", "ko": "금방 멈춤"}),
     "gravity": ({"en": "Gravity", "ko": "중력"}, {"en": "weak", "ko": "약함"}, {"en": "strong", "ko": "강함"}),
 }  # fmt: skip
 SURE = 2  # sigmas on either side: the band in which the fitted value lies in 95 of 100 cases
