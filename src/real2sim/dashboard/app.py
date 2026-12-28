@@ -19,7 +19,7 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, libraries, scenes, tries
+from . import Trouble, drafts, export, guard, jobs, libraries, media, scenes, tries
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
@@ -106,8 +106,8 @@ def scene(request: Request) -> Response:
 
 def scene_file(request: Request) -> Response:
     scene_id, name = request.path_params["id"], request.path_params["name"]
-    if name in ("real.mp4", "simulated.mp4", "preview.mp4"):
-        return FileResponse(scenes.film(runs(), scene_id, name.removesuffix(".mp4")))
+    if name in media.FILES:
+        return FileResponse(scenes.film(runs(), scene_id, name))
     return FileResponse(export.file(scenes.parts(runs(), scene_id), name))
 
 
