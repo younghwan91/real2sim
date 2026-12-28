@@ -1,5 +1,5 @@
 name: crash film
-# A computed crash as films beside the real ones: sixteen free runners draw, one puts the pictures together. About twenty minutes.
+# A computed crash as films beside the real ones: free runners draw a sixteenth of the pictures each, ten at a time, and one puts them together.
 #   git push origin HEAD:film/mock         the made-up crash
 #   git push origin HEAD:film/<run id>     the crash that this run left as its artifact `course`: folders structure, impact and course
 # The film is the artifact `film`. Until evaluate/gates-crash.toml is there nobody starts the second one with a computed course.
@@ -42,6 +42,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
+      # all share about twenty runners; only the engine's first course may have sixteen, then this is ten for all
+      max-parallel: ${{ github.ref_name == 'film/mock' && 10 || 16 }}
       matrix:
         part: ${{ fromJSON(needs.given.outputs.parts) }}
     steps:
