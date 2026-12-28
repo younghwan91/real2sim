@@ -50,6 +50,17 @@ def test_a_ball_is_refused_before_anything_is_asked(ball: str) -> None:
     assert card["id"] == ball and card["why"] == its["refused"]["say"] and named("begun") == []
 
 
+@pytest.mark.usefixtures("rows_of_blocks")
+def test_a_rim_alone_refuses_nothing(runs: Path, truth_domino: Truth) -> None:
+    """A stick that begins to turn can be cut out so that it looks like a cup."""
+    folder = made_up_draft.make(runs, truth_domino, "rim-0004")
+    found = notes.read(folder / "found.json")
+    rim = [[[100, 60], [180, 60], [165, 130], [115, 130]]]
+    pieces = [piece | {"outline": rim, "box": [100, 60, 180, 130]} for piece in found["pieces"]]
+    notes.write(folder / "found.json", found | {"pieces": pieces})
+    assert drafts.read(folder.name)["state"] == "open"
+
+
 def test_it_opens_by_itself_when_there_is_a_chain_for_it(ball: str, monkeypatch, tmp_path: Path) -> None:
     several = made_up_draft.things_chain(tmp_path)
     monkeypatch.setattr(takes, "chains", lambda: (takes.RIGID, several))

@@ -1,6 +1,6 @@
 """A new video: what is checked at once, what was found in it, what somebody has answered, and the recipe that comes out.
 
-    runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it last
+    runs/drafts/<id>/about.json    the video's name, the how manieth of this name it is, when it came, and the job that was started with it last
                      video.*       as it was given; clip-*.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
                      found.json    what `look` has found, with frame-*.jpg and a picture of every thing
                      said.json     what somebody has answered
@@ -90,7 +90,9 @@ def _ending(name: str) -> str:
 
 def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
     now = datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
-    notes.write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
+    others = (notes.read(other / "about.json", {}) for other in _folder("").glob("*"))
+    number = 1 + max((its.get("number", 1) for its in others if its and its["name"] == name), default=0)
+    notes.write(folder / "about.json", {"video": video, "name": name, "number": number, "made": now, "job": None})
     return read(folder.name)
 
 
@@ -255,11 +257,15 @@ def began(draft_id: str, job_id: str) -> None:
 
 
 def title(run_id: str) -> dict[str, str] | None:
-    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads three small files and no more."""
+    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads a few small files and no more."""
     draft_id = run_id.rpartition("-")[0]
     if not ID.fullmatch(draft_id) or not (folder := _folder(draft_id)).is_dir():
         return None
-    return _answers(folder).title() or draft.named(notes.read(folder / "about.json"))
+    name = draft.named(notes.read(folder / "about.json"), _answers(folder).title())
+    before = [run for run in _runs_of(draft_id) if run.name < run_id]
+    if number := sum(notes.read(run / "run.json", {}).get("status") == "done" for run in before):
+        return {"en": f"{name['en']}, scene {number + 1}", "ko": f"{name['ko']}, 장면 {number + 1}"}
+    return name
 
 
 def _answers(folder: Path) -> answers.Answers:

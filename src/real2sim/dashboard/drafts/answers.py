@@ -25,7 +25,6 @@ RULED = 0.02  # the same of a length in the picture at whose ends somebody has p
 ON_EDGES = 0.004  # and of the sides of a sheet of paper whose edges were found
 THIN = 0.05  # of its shortest side: the wall of a hollow thing, a tenth of its half width, when nobody knows it
 LIKELIEST = 3  # so many names for things of the shape that something seems to have come before one of every other shape
-ONLY_SEEN = {"sphere": "sphere", "cup": "cup"}  # shapes that a look tells; what seems to be a box may be anything
 PUSHER = "box"  # the shape of what comes from outside, until somebody says another: a stick, a blade
 GUESSED = "line", "same", "usual"  # where a size comes from that a run can measure better
 T = TypeVar("T")
@@ -304,9 +303,11 @@ class Answers:
 
     @functools.cached_property
     def seeming(self) -> Scene:
-        """The scene as it looks before anybody has said anything. A look tells a ball and a cup, and of the rest nothing."""
-        looks = {its["id"]: things.look(its["box"], its["outline"], its["shape"]).kind for its in self.things}
-        seen = [replace(its, shape=its.shape or ONLY_SEEN.get(looks[its.id])) for its in self.scene.things]
+        """The scene as it looks before anybody has said anything. Only a ball is sure enough by its look: the outline of a stick can have a rim."""
+        round_ones = {thing["id"] for thing in self.things if thing["shape"] == "sphere"}
+        seen = [
+            replace(its, shape=its.shape or ("sphere" if its.id in round_ones else None)) for its in self.scene.things
+        ]
         return replace(self.scene, things=seen)
 
     @functools.cached_property

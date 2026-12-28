@@ -86,7 +86,7 @@ def test_the_answers_become_a_recipe_on_the_chain(
     page: TestClient, video: Path, truth_domino: Truth, runs: Path, tmp_path: Path
 ) -> None:
     its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
-    assert its["state"] == "ready" and its["obstacles"] == [] and its["title"]["en"] == "6 wooden blocks"
+    assert its["state"] == "ready" and its["obstacles"] == [] and its["title"]["en"] == "6 wooden blocks (blocks)"
     path = drafts.recipe(its["id"], tmp_path)
     assert path == tmp_path / f"{its['id']}.toml"
     assert not list((runs / "drafts" / its["id"]).glob("*.toml"))  # what a run was started with is its own
@@ -385,7 +385,10 @@ def test_a_look_that_ended_without_a_word_is_begun_again(page: TestClient, video
 @pytest.mark.usefixtures("at_once")
 def test_a_scene_made_of_a_draft_has_its_title(page: TestClient, video: Path, truth_domino: Truth, runs: Path) -> None:
     its = filmed.answer_all(page, truth_domino, filmed.upload(page, video))
-    assert drafts.title(f"{its['id']}-20261228T010203.456Z") == {"en": "6 wooden blocks", "ko": "나무 블록 6개"}
+    assert drafts.title(f"{its['id']}-20261228T010203.456Z") == {
+        "en": "6 wooden blocks (blocks)",
+        "ko": "나무 블록 6개 (blocks)",
+    }
     assert drafts.title("domino-20261228T010203.456Z") is None and drafts.title("../x") is None
     found = runs / "drafts" / its["id"] / "found.json"
     for text in (json.dumps(looking.WAITING), None):  # while another part of the film is looked at
