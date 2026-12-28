@@ -28,6 +28,8 @@ FRAME = 10  # the shutter opens half a Blender frame before this one and closes 
 FLAKE = 0.0025  # m, of paint that comes off a bent sheet
 RATE = 24  # Blender frames a second, in which Cycles counts the attribute `velocity`
 LIGHT = ("Diffuse Direct", "Diffuse Indirect", "Diffuse Color", "Glossy Direct", "Glossy Indirect", "Glossy Color")
+BRIGHTEST = 10.0  # the most that one ray may bring by way of two surfaces when it has to be quick; white paper is 1
+NEAR = 1e-3  # m before the projector: of what is nearer or behind it, a place would have a number too large to look up
 projector: dict = {}  # the camera through which pictures are thrown onto the surfaces, see `_picture`
 
 
@@ -317,15 +319,17 @@ def _glowing(tree, surface, m: dict, where):
 
 
 def _seen_at(tree):
-    """Where the `projector` sees the point, as the place in its picture."""
+    """Where the `projector` sees the point, as the place in its picture; beside the projector and behind it, some place beyond the border."""
     rows, K, size = np.linalg.inv(projector["T"])[:3], np.array(projector["K"]), projector["size"]
     math = lambda kind, *inputs: _node(tree, "Math", kind, *inputs).outputs[0]
     place = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     x, y, z = (math("ADD", _node(tree, "VectorMath", "DOT_PRODUCT", place, row[:3]).outputs["Value"], row[3])
                for row in rows)  # fmt: skip
-    sides = [math("DIVIDE", side, z) for side in (x, y)]
+    ahead = math("MAXIMUM", z, NEAR)
+    sides = [math("DIVIDE", side, ahead) for side in (x, y)]
     if any(projector["dist"]):  # the first, second and third power of the squared distance from the axis
         far = math("ADD", *(math("MULTIPLY", side, side) for side in sides))
+        far = math("MINIMUM", far, projector["reach"] ** 2)
         k1, k2, k3 = projector["dist"]
         bend = math("MULTIPLY_ADD", math("MULTIPLY_ADD", math("MULTIPLY_ADD", far, k3, k2), far, k1), far, 1.0)
         sides = [math("MULTIPLY", side, bend) for side in sides]
@@ -475,6 +479,7 @@ def draw(
     began = time.perf_counter()
     scene = bpy.context.scene
     scene.cycles.samples, scene.cycles.seed = max(samples.values()), seed
+    scene.cycles.sample_clamp_indirect = BRIGHTEST if quick else 0.0  # Blender by itself has a limit
     scene.cycles.denoising_quality, scene.cycles.denoising_prefilter = (
         ("FAST", "FAST") if quick else ("HIGH", "ACCURATE")
     )

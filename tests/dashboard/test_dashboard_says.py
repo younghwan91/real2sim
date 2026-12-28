@@ -32,8 +32,9 @@ RIGID = {  # the areas of recipes/chains/rigid.toml and of what looks at a new f
 }
 # What no answer of a person can change: the pipeline handed something on that does not fit, or a recipe was written by hand.
 INSIDE = {
-    "bad_credit", "bad_crop", "bad_frame", "bad_mass", "bad_model", "bad_strategy", "blew_up", "driver_unknown",
-    "frame_without_mask", "impossible_value", "lens_distortion", "masks_incomplete", "masks_missing", "mixed_scale",
+    "bad_credit", "bad_crop", "bad_frame", "bad_mass", "bad_model", "bad_strategy", "blew_up", "course_too_short",
+    "driver_unknown", "frame_without_mask", "impossible_value", "lens_distortion", "masks_incomplete", "masks_missing",
+    "mixed_scale",
     "no_driver_frames", "no_friction", "no_mask", "no_material", "no_places", "no_plate", "no_pose", "no_result",
     "no_second_setting", "no_shutter", "no_still_frames", "no_still_patch", "no_such_frames", "no_such_number",
     "no_such_thing", "no_textures", "not_measured", "not_metric", "nothing_to_hold", "other_camera", "other_clock",

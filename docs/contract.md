@@ -115,6 +115,7 @@ Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does th
   still before everything that moves.
 - **A crash** has a function of its own, because each of its vertices goes its own way: `real2sim.render.crash_layers(worn, impact, camera, look, t)` with
   `t` in s after the first touch, the rest as `layers`. The car's materials are `car/<group>` of its skin, those of floor and wall `support` and `obstacle`.
+  Who sits in the car is a second skin with a course of its own, in `riders/<group>`.
   While the shutter is open a vertex goes straight. A camera below the floor looks through glass. `Material.clear` is a pane that one sees through, `worn` what
   shows where paint has flaked off, `inner` the back of a sheet.
 

@@ -39,11 +39,6 @@ none yet.
   (`.github/workflows/whole.yml`), with Blender and SuperDex on the processor and stand-ins for what needs a graphics card; `whole/synthetic`, `whole/pillow` or
   `whole/domino` only that one. Each run hands out its folder, without the store, for five days: `gh run download <id> -n synthetic`. Look at `sheet.png` in
   it before you believe the numbers. A branch that is pushed again goes on from its finished steps, a new name (`whole/domino-2`) begins with an empty store.
-- **A crash as a film.** `git push origin HEAD:film/<run id>` takes the artifact `course` of that run (folders `structure`, `impact`, `course`) and lays it beside the
-  films of the test: from the right, from the pit, and with the outer panels faded out (`.github/workflows/film.yml`, `scripts/dev/crash_film.py`). Ten runners draw a
-  sixteenth each, the artifact `film` holds `show.mp4` and a sheet for each camera. `film/mock` does it with a crash by a formula, `film/mock-short` with every tenth
-  picture. A picture takes 14 to 21 s there in plain colours and about 50 s in the car's own skin. EEVEE has no use without a graphics card: 100 to 157 s where Cycles
-  took 35 to 45.
 - **A stranger's first ten minutes.** On every push to a release branch `.github/workflows/first.yml` clones the project without a login, runs the quick start of
   the README word by word, asks `r2s check` for every recipe and lets a run fetch its clip.
 - **Names.** pytest wants every test file name once in the whole project: `test_register_fit.py`, not `test_fit.py`.

@@ -88,7 +88,7 @@ class Plain:
         car = Part(course.nodes(0.0), self.faces, None, None, index=index, crease=CREASE)
         below = through_the_floor(camera)
         surfaces, lamps = _hall(impact.obstacle, below), _lamps(impact, below)
-        self.scene = scene_of(camera, (car, self.materials), surfaces, lamps, exposure_s)
+        self.scene = scene_of(camera, {"car": (car, self.materials)}, surfaces, lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
         self.scene.parts[0]["material"] = self._faded(t)

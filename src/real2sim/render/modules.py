@@ -116,9 +116,9 @@ def wanted(job: Job, camera: Camera) -> list[int]:
 
 
 def computed(job: Job, camera: Camera) -> list[int]:
-    """`wanted`, of a crash: after the last row of its course nothing moves any more, and no picture shows that."""
-    course, impact, asked = job.load("course"), job.load("impact"), job.params["frames"] or job.params["pick"]
-    numbers, end = wanted(job, camera), float(course.t[-1])
+    """`wanted`, of a crash: after the last row of a course nothing moves any more, and no picture shows that."""
+    numbers, impact, asked = wanted(job, camera), job.load("impact"), job.params["frames"] or job.params["pick"]
+    end = min(float(job.load(way).t[-1]) for way in ("course", "ride") if way in job.inputs)
     there = [n for n in numbers if impact.since(float(camera.t[n])) <= end + 1e-6]
     if not there or (asked and len(there) < len(numbers)):
         raise Refused(
@@ -206,8 +206,17 @@ def png(picture: np.ndarray) -> bytes:
 
 @module(
     "render.crash",
-    inputs={"skin": Skin, "course": Course, "impact": Impact, "camera": Camera, "appearance": Appearance},
+    inputs={
+        "skin": Skin,
+        "course": Course,
+        "impact": Impact,
+        "camera": Camera,
+        "appearance": Appearance,
+        "riders": Skin,  # who sits in the car
+        "ride": Course,  # and their way through the crash
+    },
     outputs={"frames": Frames},
+    optional=("riders", "ride"),
     params={
         "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
@@ -220,6 +229,8 @@ def png(picture: np.ndarray) -> bytes:
 )
 def crash_frames(job: Job) -> None:
     """The crash as the camera of the film would have seen it."""
+    if ("riders" in job.inputs) != ("ride" in job.inputs):
+        raise ValueError("riders are drawn on their ride: render.crash takes both or none")
     camera = job.load("camera")
     numbers = computed(job, camera)
     done = job.map(draw_crash, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
@@ -231,10 +242,11 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     from .crash import crash_layers, floor_paint
 
     began = time.perf_counter()
-    skin, course, impact, camera, look = (job.load(name) for name in job.module.inputs)
+    skin, course, impact, camera, look, riders, ride = (job.load(name) for name in job.module.inputs)
     worn, pictures = Worn(skin, course), []
     want = {name: job.params[name] for name in ("samples", "quick")}
     want["paint"] = floor_paint(worn, impact, camera, look, samples=job.params["samples"])
+    want["riders"] = Worn(riders, ride) if riders else None
     for n in numbers:
         now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
