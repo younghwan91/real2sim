@@ -18,8 +18,9 @@ PROFILE = [
     (0.078, 0.095),
     (0.050, 0.130),
 ]  # radius, height
-# m: half its width, height of its underside above the foot, where the strap of the kept run holds it, and radius of the bar
-HANDLE = (0.080, 0.2583, 0.015)
+# m: half its width, height of its underside above the foot, where the strap of the kept run holds it, and radius of the bar. A thicker
+# one ends higher, and the film shows less of the strap while the weight hangs free
+HANDLE = (0.080, 0.2583, 0.012)
 
 
 def body(counts: tuple[int, int, int] = (13, 10, 7)) -> tuple[np.ndarray, np.ndarray]:
