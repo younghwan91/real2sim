@@ -10,15 +10,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Clip
+from real2sim.contract import REGISTRY, Clip
 from real2sim.core import PROJECT
 from real2sim.core.discover import discover
 from real2sim.core.recipe import RecipeError, load
 
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
-# {recipe: modules that it names and that are still to come}
-COMING: dict[str, set[str]] = {"crash": {"crash.camera.solve", "engines.courant.run", "render.plain"}}
+# Modules that recipes name and that are still to come
+COMING = {
+    "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash",
+    "render.plain", "crash.exam.watch", "crash.exam.score",
+}  # fmt: skip
 
 
 @pytest.fixture(scope="module")
@@ -75,8 +78,13 @@ def test_a_recipe_is_wired(recipes: Path, name: str, monkeypatch: pytest.MonkeyP
         said = str(error)
     problems = [line.strip() for line in said.splitlines()[1:]]
     coming = {found[1] for line in problems if (found := re.search(r": unknown module ([\w.]+);", line))}
-    assert coming == COMING.get(name, set()), "take a module out of COMING when it is there"
+    assert coming <= COMING, said
     assert not [line for line in problems if ": unknown module" not in line], said
+
+
+def test_what_is_there_is_not_still_to_come() -> None:
+    discover()
+    assert not COMING & set(REGISTRY), "take it out of COMING: its wiring is checked from now on"
 
 
 @pytest.mark.parametrize("chain", CHAINS, ids=lambda chain: chain.stem)
