@@ -60,7 +60,7 @@ export class Stage {
     this.floor.position.set(-1.8, 0, 0);
     this.obstacle = null;
     this.orbit = new Orbit(place, LOOKS.corner, () => this.ask());
-    this.film = /** @type {{K: number[][], size: number[], T_car_cam: number[][]} | null} */ (null); // the camera to look through, if not from anywhere
+    this.film = /** @type {{K: number[][], size: number[], T_page_cam: number[][]} | null} */ (null); // the camera to look through, if not from anywhere
     this.waiting = 0;
     this.moved = false;
     this.sharp = Math.min(devicePixelRatio, 2);
@@ -179,7 +179,7 @@ export class Stage {
 
   /** The film's picture fits into this one, and around it one sees more. @param {THREE.PerspectiveCamera} camera */
   as_film(camera) {
-    const { K, size, T_car_cam: T } = /** @type {NonNullable<Stage["film"]>} */ (this.film);
+    const { K, size, T_page_cam: T } = /** @type {NonNullable<Stage["film"]>} */ (this.film);
     const [wide, high] = [this.place.clientWidth, this.place.clientHeight];
     const scale = Math.min(wide / size[0], high / size[1]);
     const [fx, fy] = [K[0][0] * scale, K[1][1] * scale];

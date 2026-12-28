@@ -1,10 +1,12 @@
 """Which crashes to compute, and in which order."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from real2sim.contract import geom
-from real2sim.crash.lab.digest import RAILS
+from real2sim.crash.lab.digest import RAILS, setting
 from real2sim.crash.lab.plan import KMH, POLE_M, beside_the_rail, impact, plan
 
 radius = POLE_M[0] / 2
@@ -56,11 +58,11 @@ def test_the_engine_is_told_what_the_plan_says(car, crash, planned):
 
 
 def test_at_the_first_touch_the_car_touches_the_obstacle_and_is_not_in_it(car, crash, planned):
-    film, _ = crash(56.3 * KMH)
-    for told in (impact(car, film, run) for run in planned.runs if run.setting.obstacle != "wall"):
-        x, y, _ = geom.transform(geom.invert(np.array(told.obstacle.T_world)), told.before(car, 0.0)).T
-        if told.obstacle.kind == "pole":
-            deep = radius - np.hypot(x - radius, y).min()
-        else:
-            deep = x[np.abs(y) < told.obstacle.size_m[1] / 2].max()
-        assert abs(deep) < 1e-6
+    film, course = crash(56.3 * KMH)
+    course = replace(course, settings={"mass_kg": 1200.0})
+    for run in planned.runs:
+        told = impact(car, film, run)
+        assert abs(told.obstacle.depth(told.before(car, 0.0)).max()) < 1e-6
+        its = setting(car, told, course)  # and what the plan says is read back from what the engine is told
+        assert replace(its, kg=run.setting.kg) == replace(run.setting, overlap=its.overlap)
+        assert its.overlap == pytest.approx(run.setting.overlap, abs=0.01)

@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from ...contract import Camera, Clip, Impact, geom, media
+from .digest import level
 
 WIDTH = 960  # px
 SHOWN_HZ = 30  # pictures a second in the file; which time each one shows stands in lab.json
@@ -32,7 +33,7 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
             "ffmpeg", "-v", "error", "-y", "-i", f"{scratch}/whole.mp4", "-c:v", "libx264", "-preset", "slow",
             "-crf", str(CRF), "-g", str(KEY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / "film.mp4"),
         ], check=True)  # fmt: skip
-    since, to_car = impact.since(camera.t), geom.invert(impact.T_world_car)
+    since, to_page = impact.since(camera.t), geom.invert(level(impact))
     still = straight[int(np.argmin(np.abs(since - STILL_S)))]
     media.write_image(
         folder / "film.jpg",
@@ -45,6 +46,6 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
         "shown_hz": SHOWN_HZ,
         "t": [round(float(t), 5) for t in since],
         "K": K.tolist(),
-        "T_car_cam": (to_car @ camera.T()).tolist(),
-        "wall": {"size_m": impact.obstacle.size_m, "y": round(float((to_car @ impact.obstacle.T_world)[1, 3]), 3)},
+        "T_page_cam": (to_page @ camera.T()).tolist(),
+        "wall": {"size_m": impact.obstacle.size_m, "y": round(float((to_page @ impact.obstacle.T_world)[1, 3]), 3)},
     }

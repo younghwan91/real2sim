@@ -57,7 +57,7 @@ class Digest(Artifact):
     rows: np.ndarray = _array(default=None)  # (V,) int32, rows of `Structure.nodes`: those of all that can be seen
     t: np.ndarray = _array(default=None)  # (M,) s, the first is 0, the first touch
     way: np.ndarray = _array(default=None)  # (M,) m, how far the cabin has gone since then
-    cabin: np.ndarray = _array(default=None)  # (M, 4, 4) from the cabin's frame to that of the car at the first touch
+    cabin: np.ndarray = _array(default=None)  # (M, 4, 4) from the cabin's frame to the page's, see `digest.level`
     move: np.ndarray = _array(default=None)  # (M, V, 3) int16, from rest in the cabin's frame, in the contract's `STEP`
     strain: np.ndarray = _array(default=None)  # (M, V) uint8, 255 is 1.0
     curves: dict[str, np.ndarray] = _arrays()  # see `measure.curves`; (T,) float32 at `digest.HZ` from the touch on

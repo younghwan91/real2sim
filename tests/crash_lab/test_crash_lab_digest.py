@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Refused, geom
-from real2sim.crash.lab.digest import AFTER_S, STEP_M, digest
+from real2sim.crash.lab.digest import AFTER_S, STEP_M, digest, level, turned
 from real2sim.crash.lab.types import Digest
 
 
@@ -24,6 +24,19 @@ def test_the_rows_give_the_nodes_back(car, crash, digested):
     for row in (0, 7, its.stop, len(its.t) - 1):
         there = geom.transform(its.cabin[row], car.nodes[its.rows] + its.move[row] * 1e-4)
         assert np.abs(there - course.nodes(its.t[row], its.rows)).max() < 3e-4
+
+
+def test_the_page_has_a_level_floor_wherever_the_crash_was(car, crash, digested):
+    """The laboratory's hall turns the car, and its springs tilt and sink the body: the page shows both, but neither moves its floor."""
+    impact, course = crash(15.0)
+    hall = turned(0.3, (1.5, 6.2))
+    there = replace(impact, T_world_car=hall, obstacle=replace(impact.obstacle, T_world=hall.tolist()))
+    its = digest(car, course.into(impact, there), there)
+    assert np.abs(its.cabin - digested(15.0).cabin).max() < 1e-3 and its.setting == digested(15.0).setting
+    tilted = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0, -0.011, 0])))
+    body = np.eye(4)
+    body[:3, :3], body[2, 3] = tilted, -0.014
+    assert np.allclose(level(replace(impact, T_world_car=body)), np.eye(4), atol=1e-12)
 
 
 def test_what_the_page_would_be_set_to(digested):

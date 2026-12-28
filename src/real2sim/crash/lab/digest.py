@@ -26,14 +26,29 @@ LEAST_S = 0.02  # after the standstill: before that the front has not sprung bac
 OFF_M = 0.05  # that a course may stand beside its own impact at the first touch
 
 
+def level(impact: Impact) -> np.ndarray:
+    """(4, 4) the frame of the page -> world: on the floor below the car's own origin at the first touch, +x where the car points, +z up. The body
+    may be tilted and sunk on its springs in it."""
+    x, y = np.asarray(impact.T_world_car)[:2, 0]
+    return turned(np.arctan2(y, x), impact.T_world_car[:2, 3])
+
+
+def turned(angle: float, place: np.ndarray | tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
+    """(4, 4) about the vertical, at a place on the floor."""
+    pose = np.eye(4)
+    pose[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    pose[:2, 3] = place
+    return pose
+
+
 def setting(car: Structure, impact: Impact, course: Course) -> Setting:
     """What the page would have to be set to for this crash."""
     if unknown := set(impact.change) - {RAILS}:
         raise Refused("unknown_change", f"the page has nothing for {', '.join(sorted(unknown))}")
     speed, obstacle = impact.speed.value, impact.obstacle
     if obstacle.kind == "pole":
-        across = geom.transform(geom.invert(impact.T_world_car), np.asarray(obstacle.T_world)[:3, 3])[1]
-        overlap = abs(float(across / car.nodes[:, 1].max()))
+        axis = geom.transform(np.asarray(obstacle.T_world), np.array([obstacle.size_m[0] / 2, 0.0, 0.0]))
+        overlap = abs(float(geom.transform(geom.invert(impact.T_world_car), axis)[1] / car.nodes[:, 1].max()))
     else:
         overlap = obstacle.overlap(car, impact.T_world_car)
     kg = course.settings.get("mass_kg")
@@ -84,12 +99,12 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
 
 
 class Seen:
-    """A course as it looks from the car's own cabin."""
+    """A course as it looks from the car's own cabin, and the cabin as it goes over the page's floor."""
 
     def __init__(self, car: Structure, impact: Impact, course: Course) -> None:
         self.car, self.course = car, course
-        self.to_car = geom.invert(impact.T_world_car)
-        self.ahead = self.to_car[:3, :3] @ impact.ahead()
+        self.to_page = geom.invert(level(impact))
+        self.ahead = self.to_page[:3, :3] @ impact.ahead()
         x = car.nodes[:, 0]
         body = car.nodes_of(car.rows("floor", "pillars"))
         its = body[(x[body] > CABIN_M[0]) & (x[body] < CABIN_M[1])]
@@ -97,10 +112,10 @@ class Seen:
         self.middle = car.nodes[self.held].mean(0)
 
     def cabin(self, t: float) -> np.ndarray:
-        """(4, 4) the cabin's frame -> that of the car at the first touch: the rigid motion that is nearest to what the cabin's nodes did."""
+        """(4, 4) the car's own frame, as the cabin carries it along -> the page's: the rigid motion nearest to what the cabin's nodes did."""
         from scipy.spatial.transform import Rotation
 
-        now = geom.transform(self.to_car, self.course.nodes(t, self.held))
+        now = geom.transform(self.to_page, self.course.nodes(t, self.held))
         turn, _ = Rotation.align_vectors(now - now.mean(0), self.car.nodes[self.held] - self.middle)
         pose = np.eye(4)
         pose[:3, :3] = turn.as_matrix()
@@ -112,14 +127,14 @@ class Seen:
         from scipy.interpolate import CubicSpline
 
         rows = [
-            geom.transform(self.to_car, self.course.nodes(t, self.held).mean(0)) @ self.ahead for t in self.course.t
+            geom.transform(self.to_page, self.course.nodes(t, self.held).mean(0)) @ self.ahead for t in self.course.t
         ]
         ahead = CubicSpline(self.course.t, rows)
         return ahead(clock) - ahead(0.0), ahead(clock, 1)
 
     def nodes(self, t: float, rows: np.ndarray) -> np.ndarray:
         """(len(rows), 3) m, in the cabin's frame."""
-        return geom.transform(geom.invert(self.cabin(t)) @ self.to_car, self.course.nodes(t, rows))
+        return geom.transform(geom.invert(self.cabin(t)) @ self.to_page, self.course.nodes(t, rows))
 
 
 def per_node(car: Structure, rows: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:

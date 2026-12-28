@@ -17,7 +17,7 @@ from dataclasses import replace
 import numpy as np
 
 from ...contract import Impact, Load, Obstacle, Structure, geom
-from .digest import RAILS
+from .digest import RAILS, level, turned
 from .small import FAMILY, SAME, apart, placed, weigh
 from .types import Plan, Planned, Setting
 
@@ -152,10 +152,8 @@ def _obstacle(car: Structure, told: Impact, setting: Setting) -> Obstacle:
     """Where the car as it stands at the first touch just touches it."""
     if setting.obstacle == "wall":
         return told.obstacle
-    heading = np.arctan2(told.T_world_car[1, 0], told.T_world_car[0, 0])
-    level, place = _turned(heading), _turned(setting.askew)
-    level[:2, 3] = told.T_world_car[:2, 3]
-    x, y, _ = geom.transform(geom.invert(level), told.before(car, 0.0)).T
+    page, place = level(told), turned(setting.askew)
+    x, y, _ = geom.transform(geom.invert(page), told.before(car, 0.0)).T
     left = car.nodes[:, 1].max()
     if setting.obstacle == "pole":
         size, across = POLE_M, setting.overlap * left
@@ -167,14 +165,7 @@ def _obstacle(car: Structure, told: Impact, setting: Setting) -> Obstacle:
         size = BLOCK_M
         across = left - setting.overlap * np.ptp(car.nodes[:, 1]) + size[1] / 2
         place[:2, 3] = x[np.abs(y - across) < size[1] / 2].max(), across
-    return Obstacle(setting.obstacle, (level @ place).tolist(), list(size), told.obstacle.friction)
-
-
-def _turned(angle: float) -> np.ndarray:
-    """(4, 4) about the vertical."""
-    pose = np.eye(4)
-    pose[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
-    return pose
+    return Obstacle(setting.obstacle, (page @ place).tolist(), list(size), told.obstacle.friction)
 
 
 def _planned(name: str, setting: Setting, use: str, why: str, unknown: float, **more: str) -> Planned:
