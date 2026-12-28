@@ -159,7 +159,7 @@ def stands_by_itself(
 
 def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, frames: tuple[int, int]) -> Finding:
     """A driver whose series follows the contact. It has to be one constant motion, the one its frames before the contact show. When
-    three sigmas of what they show are more than the limit, they cannot tell."""
+    three sigmas of what they show are more than the limit, they cannot tell, unless it is off by more than both."""
     if not scene.driver_t:
         return Finding(True, "nothing drives this scene")
     first, last = clock[frames[0]], clock[frames[1]]
@@ -175,7 +175,8 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
         if poses is not None and body in poses.pos:
             rows = np.isfinite(poses.pos[body]).all(1) & (poses.frames >= frames[0]) & (poses.frames <= frames[1])
             if rows.sum() >= 5:
-                turned, sigma = _turning(poses.t[rows], poses.quat[body][rows], t[inside])
+                doubt = _doubt(poses.info[body][rows], poses.t[rows], t, pos, quat)
+                turned, sigma = _turning(poses.t[rows], poses.quat[body][rows], doubt, t[inside])
                 off = np.degrees(geom.quat_angle(turned, quat[inside]))
                 numbers |= {
                     f"{body}/off_refit_deg": float(off.max()),
@@ -188,7 +189,7 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
     said = f"every sample is within {bends:.2g} mm and deg of one constant motion"
     if off:
         said += f", and within {off:.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}"
-    if bends <= 0.1 and 3 * sigma > DRIVER_DEG:
+    if bends <= 0.1 and 3 * sigma > DRIVER_DEG and off <= DRIVER_DEG + 3 * sigma:
         return Finding(None, f"{said}, which is known to {3 * sigma:.2g} deg: too little to tell {DRIVER_DEG}", numbers)
     return Finding(bends <= 0.1 and off <= DRIVER_DEG, said, numbers)
 
@@ -205,22 +206,30 @@ def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarr
     return path @ found, geom.quat_mul(turned, quat[middle])
 
 
-def _turning(t: np.ndarray, quat: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _doubt(info: np.ndarray, at: np.ndarray, t: np.ndarray, pos: np.ndarray, quat: np.ndarray) -> np.ndarray:
+    """(N,) rad: how well each picture tells the turn along the driver's own series `t`, `pos`, `quat`. All six numbers of a pose leave
+    much more open: nobody can tell the yaw of a thin stick from its pitch, but its axis is fixed."""
+    k = np.clip(np.searchsorted(t, at), 1, len(t) - 2)
+    turn = geom.quat_to_rotvec(geom.quat_mul(quat[k + 1], geom.quat_conj(quat[k - 1])))
+    way = np.concatenate([pos[k + 1] - pos[k - 1], turn], 1) / np.maximum(np.linalg.norm(turn, axis=1), 1e-9)[:, None]
+    return 1 / np.sqrt(np.maximum(np.einsum("ni,nij,nj->n", way, info, way), 1e-9))
+
+
+def _turning(t: np.ndarray, quat: np.ndarray, doubt: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Orientations at the times `at` of the constant turning through noisy ones, and the sigma of each in rad: a line through their
-    rotation vectors, in which poses far off it count little. How well they are known is read off their scatter: the `info` of one
-    picture leaves open what a fixed axis tells."""
+    rotation vectors, in which poses far off it count little. Each is known to its `doubt` or to the scatter of all, whichever is
+    worse: neighbouring frames err together, so they agree with each other better than with the truth."""
     middle, tau = quat[len(quat) // 2], t - t[len(t) // 2]
     line = np.stack([np.ones_like(tau), tau], -1)  # the turn at `middle`, and per second
     away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
     weight = np.ones(len(t))
     for _ in range(10):
-        normal = line.T * weight @ line
-        found = np.linalg.solve(normal, line.T * weight @ away)
+        found = np.linalg.solve(line.T * weight @ line, line.T * weight @ away)
         off = np.linalg.norm(away - line @ found, axis=1)
-        scatter = 1.5 * np.median(off) + 1e-6
-        weight = 1 / (1 + (off / (3 * scatter)) ** 2)
+        spread = np.maximum(1.5 * np.median(off) + 1e-6, doubt)
+        weight = 1 / (1 + (off / (3 * spread)) ** 2) / spread**2
     ahead = np.stack([np.ones_like(at), at - t[len(t) // 2]], -1)
-    sigma = scatter * np.sqrt(np.einsum("na,ab,nb->n", ahead, np.linalg.inv(normal), ahead))
+    sigma = np.sqrt(np.einsum("na,ab,nb->n", ahead, np.linalg.inv(line.T * weight @ line), ahead))
     return geom.quat_mul(geom.rotvec_to_quat(ahead @ found), middle), sigma
 
 

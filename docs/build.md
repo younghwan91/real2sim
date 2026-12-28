@@ -359,9 +359,10 @@ sends real frames through the same picture path and gets them back unchanged.
   where it ends and assumes a length, `shapes.dress` ends it below the tape, and nothing ever touches it. Now: a driver is compared where it touches, with
   every body that it touches, at their first touch, and the drawn one may be neither inside of it nor away from it by more than 2 % of that body's length. In
   that run it is 0.02 mm from purple. What falls is compared all over, as before.
-- *Driver*, one constant motion. Before: the refit on frames 4–80 weighed each pose by what its one picture tells, which knows yaw and pitch of a thin stick
-  only together, and lay 9.4 and 9.8° off in two runs. Now it is a line through the poses, and how well it is known is read off their scatter: the same runs lie 0.11
-  and 0.20° off, 0.5 allowed. When three sigmas of the refit are more than the limit, the check is left out and the report says why.
+- *Driver*, one constant motion. Before: the refit on frames 4–80 weighed each pose by what its one picture tells of all six numbers, which knows yaw and pitch of a
+  thin stick only together, and lay 9.4 and 9.8° off in two runs. Now it is a line through the poses, each as well known as its picture tells the turn about the
+  driver's own fixed axis: the same runs lie 0.18 and 0.12° off, 0.5 allowed. When three sigmas of the refit are more than the limit, the check is left out and the
+  report says why. So it is on the drawn domino, whose stick arrives after nine frames: they tell the motion to 2° at the end of the clip.
 
 ### For a weight on a pillow
 

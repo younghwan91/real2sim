@@ -156,26 +156,40 @@ def test_a_stick_with_another_speed_than_measured_is_refused(check: Check, truth
     assert check(poses=None, **with_rollout(scene, truth_domino)).metrics["stick/bends_deg"] < 0.01
 
 
-def scattered(truth: Truth, deg: float) -> Poses:
-    """The stick as `track.poses` writes it: its yaw scatters by `deg` about a fixed axis, and one picture alone tells yaw and pitch of
-    a stick only together, so that each of them seems to be known to ten degrees."""
+def tracked(truth: Truth, scatter: float, known: float, drift: float = 0.0) -> Poses:
+    """The stick as `track.poses` writes it, all in degrees: its yaw scatters about a fixed axis and drifts by so much in a second. A
+    picture tells its turn about that axis to `known`, but yaw and pitch of a thin stick only together: alone, each of them seems to be
+    known to ten degrees."""
     poses, rng = truth.load("poses"), np.random.default_rng(3)
-    yaw = geom.rotvec_to_quat(np.radians(rng.normal(0, deg, len(poses.t)))[:, None] * [0, 0, 1.0])
+    yaw = geom.rotvec_to_quat(np.radians(rng.normal(0, scatter, len(poses.t)) + drift * poses.t)[:, None] * [0, 0, 1.0])
     poses.quat["stick"] = geom.quat_mul(yaw, poses.quat["stick"])
     along = geom.quat_to_mat(poses.quat["stick"]) @ np.array([0, 0.59, 0.81])  # pitch and yaw in the stick's own axes
-    poses.info["stick"][:, 3:, 3:] = 1.5e5 * along[:, :, None] * along[:, None] + 600 * np.eye(3)
+    one = np.radians(known) ** -2 / along[:, 2] ** 2
+    poses.info["stick"][:] = 0
+    poses.info["stick"][:, 3:, 3:] = one[:, None, None] * along[:, :, None] * along[:, None] + 60 * np.eye(3)
     return poses
 
 
-def test_a_thin_stick_that_was_measured_in_nine_frames_is_no_short_cut(check: Check, truth_domino: Truth) -> None:
-    report = check(poses=scattered(truth_domino, 0.02))
-    assert report.metrics["stick/off_refit_deg"] < 0.5 and any(n.startswith("kept  driver") for n in report.notes)
+def _driver(report: Report) -> str:
+    return next(note for note in report.notes if "  driver: " in note)
 
 
-def test_a_driver_that_was_measured_badly_is_not_called_honest(check: Check, truth_domino: Truth) -> None:
-    """Nor is it a short cut: such poses cannot tell either from the other."""
-    (said,) = [n for n in check(poses=scattered(truth_domino, 0.4)).notes if "  driver: " in n]
+def test_a_driver_that_was_measured_well_is_kept(check: Check, truth_domino: Truth) -> None:
+    report = check(poses=tracked(truth_domino, 0.01, known=0.01))
+    assert report.metrics["stick/off_refit_deg"] < 0.2 and _driver(report).startswith("kept")
+
+
+@pytest.mark.parametrize("scatter, drift", [(0.4, 0.0), (0.01, 0.4)])
+def test_a_driver_that_was_measured_badly_is_neither_kept_nor_refused(check, truth_domino, scatter, drift) -> None:
+    """Nine frames of a thin stick, each known to 0.2 degrees. They may agree with each other better than that and still drift
+    together, which carried on to the end of the clip is more than the limit."""
+    said = _driver(check(poses=tracked(truth_domino, scatter, known=0.2, drift=drift)))
     assert said.startswith("left out") and "too little to tell" in said
+
+
+def test_a_driver_beyond_every_doubt_is_refused(check: Check, truth_domino: Truth) -> None:
+    with pytest.raises(Refused, match="short_cut: driver: .*refitted to frames 0 to 8"):
+        check(poses=tracked(truth_domino, 0.01, known=0.2, drift=12.0))
 
 
 @pytest.mark.parametrize("trick", ["lean", "speed"])
