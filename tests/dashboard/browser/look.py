@@ -19,7 +19,7 @@ import pytest
 from PIL import Image
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, CDPSession, Locator, Page
 
 PROBE = Path(__file__).with_name("probe.js").read_text()
 PICTURES = Path(__file__).parents[3] / ".cache" / "browser"
@@ -133,15 +133,20 @@ def _is_chromium(page: Page) -> bool:
     return page.context.browser.browser_type.name == "chromium"
 
 
+def finger(page: Page) -> CDPSession:
+    """For `Input.dispatchTouchEvent`: a finger that is moved step by step."""
+    if not _is_chromium(page):
+        pytest.skip("no other engine lets a test move a finger")
+    return page.context.new_cdp_session(page)
+
+
 def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
     """A finger lands on the middle of something, slides that far and leaves. What the browser then does is its own business: scroll, or tell
     the page."""
-    if not _is_chromium(page):
-        pytest.skip("no other engine lets a test move a finger")
+    session = finger(page)
     at.tap(trial=True)  # it is there and stands still
     box = at.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    session = page.context.new_cdp_session(page)
     session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     for share in np.linspace(0, 1, SWIPE_STEPS + 1)[1:]:
         point = {"x": x + float(share) * across, "y": y + float(share) * down}

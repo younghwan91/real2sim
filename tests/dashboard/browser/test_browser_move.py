@@ -148,7 +148,7 @@ def test_a_finger_takes_a_thing_sideways_or_after_a_rest(phone: Page, live: Call
 
 
 def _rest_then_down(page: Page, x: float, y: float) -> None:
-    session = page.context.new_cdp_session(page)
+    session = look.finger(page)
     session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     page.wait_for_timeout(REST_MS)
     for step in range(1, 7):
