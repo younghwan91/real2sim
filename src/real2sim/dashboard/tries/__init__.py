@@ -51,6 +51,22 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def own(runs: Path, scene: str) -> dict[str, Any] | None:
+    """`facts` and `far` of the scene as the engine of today computes it, which is the run that every try is compared with. So every view can say
+    the same of a scene. `drift`: how far it ends from the run that the film was drawn from. None: nobody has computed it yet."""
+    its = lab(runs, scene)
+    name = name_of(its, orders.unchanged(its))
+    done = read(its.folder / name / "done.json", {})
+    if done.get("state") != "done":
+        return None
+    return {"facts": done["facts"], "far": _far(done), "drift": _drift(its, name)}
+
+
+def beforehand(runs: Path, scene: str) -> None:
+    """Has that run computed while nobody waits for anything. Nothing is rented for it."""
+    orders.as_it_was(lab(runs, scene), beforehand=True)
+
+
 def start(runs: Path, body: Mapping[str, Any]) -> dict[str, Any]:
     """`changes`, and `at_most_usd` when a computer has to be rented for it."""
     its = lab(runs, str(body.get("scene")))
@@ -198,8 +214,8 @@ def _has_own_things(changes: Mapping[str, Any]) -> bool:
 
 
 def _drift(its: Lab, original: str) -> float | None:
-    """m by which the scene as it was ends elsewhere today than in the run that its film was drawn from: the engine may have changed since."""
-    far = (read(its.folder / original / "done.json") or {}).get("drift")
+    """m by which the scene as it was ends elsewhere today than in the film: the engine may have changed since. Move says it."""
+    far = read(its.folder / original / "done.json", {}).get("drift")
     return far and far["rest"]
 
 
@@ -216,23 +232,23 @@ def _values(knob: Mapping[str, Any], vary: Mapping[str, Any], own: float) -> lis
 def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
     """What a point on the chart needs."""
     state = orders.state(its, name)  # before the results, as in `find`
-    far = _against(its, name)
+    far = _far(read(its.folder / name / "done.json", {}))
     far = far and {measure: far[measure] for measure in MEASURES}
     return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)}
 
 
 def _farthest_off(its: Lab, name: str, measure: str) -> dict[str, Any] | None:
     """The thing that is farthest from where it is in the film, when it stands out among the others."""
-    far = _against(its, name)
+    far = _far(read(its.folder / name / "done.json"))
     each = far[EACH[measure]]
     if not each or (most := max(each.values())) < max(STANDS_OUT * far[measure], TELLS):
         return None
     return {"of": named(its.case.names, max(each, key=each.get)), "far": most}
 
 
-def _against(its: Lab, name: str) -> dict[str, Any] | None:
+def _far(done: Mapping[str, Any]) -> dict[str, Any] | None:
     """How far a run is from the film, or from the scene as it was when nobody followed the film."""
-    against = read(its.folder / name / "done.json", {}).get("against") or {}
+    against = done.get("against") or {}
     return against.get("real") or against.get("original")
 
 

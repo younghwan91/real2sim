@@ -56,9 +56,10 @@ function Question({ its }) {
     <${Which} same=${same} knob=${knob} />
     <${Known} knob=${knob} />
     <${Span} knob=${knob} low=${low} high=${high} onChange=${(/** @type {number} */ from, /** @type {number} */ to) => change({ ends: { ...ends, [knob.name]: [from, to] } })} />
+    ${low >= high && html`<${Note} kind="warn">${t("lab.upside_down")}<//>`}
     <${Slider} label=${t("lab.how_many")} value=${count} low=${RUNS.least} high=${RUNS.most} step=${1} onInput=${(/** @type {number} */ to) => change({ count: to })} />
     ${its.price && html`<p class="lab-quiet">${t("lab.rented", { engine: its.engine.name })}</p>`}
-    <${Start} say=${t("lab.start")} count=${count} onStart=${go} />
+    <${Start} say=${t("lab.start")} count=${count} off=${low >= high} onStart=${go} />
     ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
   `;
 }

@@ -97,17 +97,31 @@ export function Beside({ scene }) {
       </section>
       ${asked && html`<${Quiz} scene=${scene} onClose=${() => ask(false)} onShow=${show} />`}
     `}
-    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts} />`}
+    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts} drift=${scene.drift} />`}
   `;
 }
 
 const FINEST_M = 1e-5;
+const TELLS_M = 1e-3; // a difference that is worth a word
 /** Two digits and no length below a hundredth of a millimetre, for nothing here is measured more finely; a count stays as it is.
  * @param {number} value @param {string} unit */
 const about = (value, unit) => amount(unit ? Number((unit === "m" && Math.abs(value) < FINEST_M ? 0 : value).toPrecision(2)) : value, unit);
 
-/** How close the two are. What was measured the same way stands together, and how is said once. @param {{facts: import("../api.js").Fact[]}} props */
-function Facts({ facts }) {
+/** What a value stands beside: the same in the video, or for a distance the thickness of something in the picture.
+ * @param {import("../api.js").Fact} fact @param {boolean} sized whether to say how thick that is */
+function beside({ value, real, unit, yardstick }, sized) {
+  if (real !== null) return t("compare.in_video", { value: about(real, unit) });
+  if (!yardstick || value < FINEST_M) return "";
+  const thing = say(yardstick.say);
+  const what = sized ? t("compare.sized", { what: thing, size: about(yardstick.value, unit) }) : thing;
+  const parts = yardstick.value / value;
+  return parts > 1.5 ? t("compare.part", { n: Math.round(parts), what }) : t("compare.times", { n: Number((1 / parts).toPrecision(2)), what });
+}
+
+/** How close the two are. What was measured the same way stands together, and how is said once; and why it is not what somebody may have read here
+ * before. @param {{facts: import("../api.js").Fact[], drift: number | null}} props */
+function Facts({ facts, drift }) {
+  const first = facts.find((fact) => fact.yardstick); // there it says how large the thing is
   const ways = [...new Set(facts.map((fact) => fact.measured_by.en))];
   return html`
     <section class="compare-facts">
@@ -119,13 +133,14 @@ function Facts({ facts }) {
             ${its.map((fact) => html`
               <div key=${fact.id}>
                 <dt>${say(fact.say)}</dt>
-                <dd><b>${about(fact.value, fact.unit)}</b>${fact.real !== null && html` · ${t("compare.in_video", { value: about(fact.real, fact.unit) })}`}</dd>
+                <dd><b>${about(fact.value, fact.unit)}</b>${[beside(fact, fact === first)].filter(Boolean).map((text) => ` · ${text}`)}</dd>
               </div>
             `)}
           </dl>
           <small>${say(its[0].measured_by)}</small>
         `;
       })}
+      ${drift !== null && drift > TELLS_M && html`<small>${t("compare.anew", { far: about(drift, "m") })}</small>`}
     </section>
   `;
 }

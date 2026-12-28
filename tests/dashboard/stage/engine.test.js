@@ -202,6 +202,25 @@ test("undo comes back to the place, the time and the changes", { skip: missing }
   assert.equal(engine.sample, Math.round(0.4 * 480));
 });
 
+test("what is kept goes on in another page as it would have here", { skip: missing }, () => {
+  const [here, there] = [engineOf([...ROW, STICK], {}, WAY), engineOf([...ROW, STICK], {}, WAY)];
+  assert.equal(here.keep(), null);
+  here.change({ ...NOTHING, numbers: { "/pairs/block__support:friction": 0.5 }, things: { a: { scale: 1.2 } } });
+  here.play();
+  here.advance(0.7);
+  here.hold("c", [0.1, 0.05, 0.1], [1, 0, 0, 0]);
+  here.advance(0.2);
+  here.release([0.2, 0, 0]);
+  const from = here.sample;
+  there.resume(JSON.parse(JSON.stringify(here.keep())));
+  assert.ok(!there.moves() && there.sample === from && there.touched);
+  there.play();
+  for (const engine of [here, there]) engine.advance(1);
+  assert.equal(here.sample, there.sample);
+  for (const id of ["a", "b", "c"]) assert.deepEqual(placeOf(there, id), placeOf(here, id));
+  assert.equal(there.changes.things.a.scale, 1.2);
+});
+
 test("a thing that grows stays on the table", { skip: missing }, () => {
   const engine = engineOf([block("a", 0, 0)]);
   engine.change({ ...NOTHING, things: { a: { scale: 1.5 } } });

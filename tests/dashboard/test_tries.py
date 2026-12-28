@@ -59,9 +59,26 @@ def test_what_can_be_tried_is_said_and_how_long_it_takes_is_measured(lab: TestCl
     assert said["pace"] is None  # nothing has run yet, so nobody knows, and nobody says a number
     said = until(lab, f"tries?scene={SCENE}", lambda said: said["pace"])
     assert 0 < said["pace"] < 30 and said["original"]["state"] == "done"
-    assert 0 <= said["drift"] < 0.01  # from the run that its film was drawn from
     luck = until(lab, f"tries?scene={SCENE}", lambda said: said["luck"])["luck"]
     assert 0 < luck["way"] < 0.01 and 0 < luck["rest"] < 0.01
+
+
+def test_all_views_say_the_same_of_the_scenes_own_run(lab: TestClient, runs: Path) -> None:
+    """Compare asks for it, and Try out has it as a point among the others: one question, one number."""
+    assert tries.own(runs, SCENE) is None
+    tries.beforehand(runs, SCENE)
+    end = time.monotonic() + PATIENCE_S
+    while not (own := tries.own(runs, SCENE)):
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert not list(kept("tries", SCENE).glob("luck-*"))  # nobody waits for that yet
+    vary = {"name": ON_TABLE, "low": 0.1, "high": 0.6, "count": 2}
+    made = lab.post("/api/tries/sweep", json={"scene": SCENE, "vary": vary}).json()
+    swept = until(lab, f"tries/sweep/{made['id']}", lambda sweep: sweep["state"] == "done")
+    assert swept["own"]["far"] == {measure: own["far"][measure] for measure in ("way", "rest")}
+    assert 0 <= lab.get(f"/api/tries?scene={SCENE}").json()["drift"] < 0.01  # from the run that its film was drawn from
+    assert lab.get(f"/api/tries?scene={SCENE}").json()["original"]["id"] == swept["own"]["id"]
+    assert lab.get(f"/api/tries/{swept['own']['id']}").json()["facts"] == own["facts"]
 
 
 def test_one_try_from_the_change_to_the_facts(lab: TestClient) -> None:

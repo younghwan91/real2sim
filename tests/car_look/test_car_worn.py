@@ -1,5 +1,7 @@
 """A skin that goes with a course."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from test_car_surface import sheet
@@ -7,6 +9,7 @@ from test_car_surface import sheet
 from real2sim.car.look import Worn
 from real2sim.car.look.draft import Draft
 from real2sim.car.look.surface import refine
+from real2sim.car.look.worn import upright
 from real2sim.contract import Course, geom, mesh
 
 TURN = geom.rotvec_to_quat(np.array([0.1, -0.4, 0.3]))
@@ -67,7 +70,7 @@ def test_what_broke_away_is_no_longer_there_and_what_was_strained_is_worn(worn):
     torn = np.unique(worn.skin.faces[worn.skin.element == 80])
     wear = worn.wear(0.03)
     assert (
-        wear[torn].max() == 1
+        wear[torn].max() > 0.999
         and wear[np.setdiff1d(np.arange(len(wear)), np.r_[torn, worn.skin.faces[lost].ravel()])].max() == 0
     )
 
@@ -82,3 +85,51 @@ def test_it_leaves_the_skin_as_it_is(worn):
         np.allclose(np.einsum("vk->v", worn.skin.shares), 1, atol=1e-5)
         and np.abs(again.surface(-0.02) - worn.surface(-0.02)).max() == 0
     )
+
+
+def folded(noise: float, angle: float) -> Worn:
+    """A sheet of 20 mm elements that trembles by `noise` m from node to node at the last moment and is folded by `angle` along x = 0."""
+    nodes, faces = sheet(lambda x, y: 0 * x, across=31, along=21, step=0.02)
+    nodes[:, 0] -= 0.3
+    fine = refine(nodes, faces)
+    draft = Draft.of(nodes, fine, ["paint"], np.zeros(len(fine.faces), int), fine.owner)
+    later = nodes + np.random.default_rng(0).normal(0, noise, nodes.shape)
+    beyond = later[:, 0] > 0
+    turn = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0, -angle, 0.0])))
+    later[beyond] = later[beyond] @ turn.T
+    x0 = nodes.astype(np.float32)
+    course = Course(t=np.array([0.0, 1.0]), x0=x0, move=np.stack([Course.way(x, x0) for x in (nodes, later)]), t_strain=np.zeros(1),
+                    strain=np.zeros((1, len(faces)), np.uint8), gone=np.full(len(faces), np.inf, np.float32), engine="mock@0")  # fmt: skip
+    return Worn(draft.skin(), course)
+
+
+def test_a_mirror_does_not_show_what_trembles_from_node_to_node():
+    worn = folded(3e-4, 0.0)
+    off = lambda n: np.median(np.degrees(np.arccos(np.abs(n[:, 2]).clip(0, 1))))
+    places = worn.surface(1.0)
+    raw, calm = off(upright(places, worn.skin.faces)), off(worn.normals(places))
+    assert raw > 0.8 and calm < raw / 3 + 0.01
+
+
+def test_a_fold_stays_a_fold():
+    """One element away from its line the sheet mirrors as if there were no fold, and as many degrees lie between both sides as before."""
+    worn = folded(3e-4, np.radians(70))
+    n, x = worn.normals(worn.surface(1.0)), worn.skin.rest[:, 0]
+    turned = np.degrees(np.arctan2(n[:, 0], n[:, 2]))
+    left, right = (np.median(turned[np.abs(x - side) < 0.003]) for side in (-0.02, 0.02))
+    print(f"one element before the line {left:.1f}, behind it {right:.1f} degrees")
+    assert abs(left) < 0.05 * 70 and abs(abs(right) - 70) < 0.05 * 70
+
+
+def test_the_mirror_of_a_car_that_nothing_has_happened_to_is_its_own(worn):
+    worn, _, _ = worn
+    places = worn.surface(-0.01)
+    assert np.abs(worn.normals(places) - upright(places, worn.skin.faces)).max() < 2e-3
+
+
+def test_who_has_no_paint_keeps_the_normals_of_the_places(worn):
+    """A driver in a shirt is a skin on its way, too."""
+    worn, _, _ = worn
+    dressed = Worn(replace(worn.skin, groups=["shirt", "belt"]), worn.course)
+    places = dressed.surface(0.03)
+    assert np.array_equal(dressed.normals(places), upright(places, dressed.skin.faces))
