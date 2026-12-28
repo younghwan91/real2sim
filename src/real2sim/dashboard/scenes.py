@@ -201,7 +201,10 @@ def _drawn(record: Record, clip: str) -> bool:
 
 
 def _refs(record: Record) -> dict[str, str]:
-    """Artifact type -> `<step>.<output>`: back from the step that lays the drawn film beside the real one, the nearest of each type."""
+    """Artifact type -> `<step>.<output>`: back from the step that lays the drawn film beside the real one, the nearest of each type.
+
+    `shapes` are the assets that the scene was built from: later ones have the look, and may leave out what only stands around. A simple
+    drawer does not ask for the look; the first one of the run is its look all the same."""
     steps, found = record["steps"], {}
     waiting = deque([_beside(record)[0]])
     while waiting:
@@ -211,7 +214,15 @@ def _refs(record: Record) -> dict[str, str]:
             if kind not in found:
                 found[kind] = ref
                 waiting.extend([producer] if producer in steps else [])
-    return found
+    built = steps.get(found.get("scene", "").partition(".")[0], {"inputs": {}})
+    made = [
+        (its["type"], f"{name}.{output}")
+        for name, step in steps.items()
+        for output, its in (step.get("outputs") or {}).items()
+    ]
+    looks = [ref for kind, ref in made if kind == "appearance"]
+    besides = {"shapes": built["inputs"].get("assets"), "appearance": looks[0] if looks else None}
+    return {kind: ref for kind, ref in besides.items() if ref} | found
 
 
 def _beside(record: Record) -> tuple[str, Record]:
