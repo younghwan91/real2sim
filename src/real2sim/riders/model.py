@@ -1,0 +1,479 @@
+"""The second, small run as a deck: two dummies, their belts and two folded bags in a cabin whose pieces go where the big run took them.
+
+The deck's axes are those of the world, its origin is where the own frame of the car lies at the first touch, its clock is that of the touch.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import belt, figure
+from .cabin import Piece, spin
+from .cards import BLANK, Deck, reals, whole
+from .hybrid3 import BODIES, JOINTS, Joint
+from .numbers import FLOW, GAS_HEAT, GAS_KG_MOL, PASSENGER_GAS, PASSENGER_TIME, Numbers
+from .press import fabric
+from .seating import Placed
+from .solid import Solid, bone, melt, placed, skin, slope
+
+SPARE = " " * 20
+TRUNK = ("chest", "abdomen", "pelvis")
+
+
+@dataclass
+class Handles:
+    """Numbers by which the outcome finds things again."""
+
+    bodies: dict[str, dict[str, int]] = field(default_factory=dict)  # rider -> body -> its main node
+    axes: dict[str, dict[str, np.ndarray]] = field(
+        default_factory=dict
+    )  # rider -> body -> three nodes that show how it is turned
+    cloth: dict[str, np.ndarray] = field(
+        default_factory=dict
+    )  # "belt driver", "bag passenger", ... -> nodes in the order of its corners
+    pieces: dict[str, int] = field(default_factory=dict)  # of the cabin -> main node
+    volumes: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class Rider:
+    name: str
+    side: int  # +1 left, -1 right
+    at: Placed
+    curl: float
+
+
+class Model:
+    more_gas, longer = PASSENGER_GAS, PASSENGER_TIME
+
+    def __init__(self, numbers: Numbers, velocity: float, fire: float):
+        self.n, self.fire, self.velocity = numbers, fire, velocity
+        self.deck, self.handles = Deck("riders"), Handles()
+        d = self.deck
+        self.stiff = d.add("/MAT/VOID", "skin", reals(1.0, 1e9, 0.3))
+        self.thin = d.add("/PROP/VOID", "skin", reals(0.001))
+        self.moving: list[np.ndarray] = []  # nodes that begin with the speed of the car
+
+    # Things that the car carries
+
+    def cabin(self, pieces: list[Piece], t: np.ndarray, end: float) -> None:
+        """Each piece is one stiff body on the way of the big run. Between two pictures it goes on a smooth curve."""
+        self.pieces, self.clock = {p.name: p for p in pieces}, t
+        self.kept: dict[str, list[np.ndarray]] = {p.name: [] for p in pieces}
+        self.surfaces: dict[str, int] = {}
+        for piece in pieces:
+            ids = self.deck.nodes(piece.x)
+            part = self.deck.part(piece.name, self.thin, self.stiff, _squares(ids[piece.faces]))
+            self.surfaces[piece.name] = self.deck.surface(piece.name, [part])
+            self.kept[piece.name].append(ids)
+        self.end = end
+
+    def hold(self, piece: str, nodes: np.ndarray) -> None:
+        """These nodes go with a piece of the cabin."""
+        self.kept[piece].append(np.atleast_1d(nodes))
+
+    def close_cabin(self) -> None:
+        """After everything that is held is known."""
+        d, fine = self.deck, np.arange(0.0, self.end + 2e-4, 2e-4)
+        for name, piece in self.pieces.items():
+            nodes = np.unique(np.concatenate(self.kept[name]))
+            main = d.rigid(name, nodes, piece.centre, 1000.0, np.eye(3) * 100.0)
+            self.handles.pieces[name] = main
+            group = d.node_group(name, [main])
+            self.moving.append(np.r_[nodes, main])
+            zero = int(np.argmin(np.abs(self.clock)))
+            way = piece.way[zero:] - piece.way[zero]
+            for k, axis in enumerate("XYZ"):
+                d.push(
+                    "IMPDISP",
+                    f"{name} {axis}",
+                    axis,
+                    d.curve(name, fine, _smooth(self.clock[zero:], way[:, k], fine)),
+                    group,
+                )
+            at, omega = spin(piece, self.clock)
+            for k, axis in enumerate(("XX", "YY", "ZZ")):
+                d.push(
+                    "IMPVEL", f"{name} {axis}", axis, d.curve(name, np.r_[-1, at, 9], np.r_[0, omega[:, k], 0]), group
+                )
+
+    # Dummies
+
+    def rider(self, who: Rider) -> None:
+        d, at, surfaces = self.deck, who.at, {}
+        frame: dict[str, np.ndarray] = {}
+        self.skins = getattr(self, "skins", {})
+        extra: dict[str, list[np.ndarray]] = {name: [] for name in BODIES}
+        for joint in JOINTS.values():
+            self._joint(joint, at, frame, extra)
+        nodes_of = self._trunk(who, surfaces)
+        for name, body in BODIES.items():
+            R, p = at[name]
+            if name not in TRUNK:
+                x, faces = surface_of(name, who.curl)
+                nodes_of[name] = d.nodes(x @ R.T + p)
+                surfaces[name] = d.part(f"{who.name} {name}", self.thin, self.stiff, nodes_of[name][faces])
+            own = np.concatenate([nodes_of[name], *(np.atleast_1d(e) for e in extra[name])])
+            main = d.rigid(f"{who.name} {name}", own, p, body.kg, R @ body.inertia @ R.T)
+            self.handles.bodies.setdefault(who.name, {})[name] = main
+            self.moving.append(np.r_[own, main])
+        self.handles.axes[who.name] = frame
+        self.skins[who.name] = surfaces, nodes_of
+
+    def _trunk(self, who: Rider, surfaces: dict[str, int]) -> dict[str, np.ndarray]:
+        """One closed surface over chest, belly and pelvis, as the shirt lies on them. Each corner goes with the body that it is nearest to."""
+        solids = [placed(getattr(figure, name)(), *who.at[name]) for name in TRUNK]
+        middles = [who.at[name][1] for name in TRUNK]
+        whole_ = trunk_solid(who.at)
+        x, faces = skin(whole_, np.min(middles, 0) - 0.36, np.max(middles, 0) + 0.36, 0.014)
+        nearest = np.argmin([solid(x) for solid in solids], 0)
+        ids = self.deck.nodes(x)
+        surfaces["trunk"] = self.deck.part(f"{who.name} trunk", self.thin, self.stiff, ids[faces])
+        own = {name: [ids[nearest == k]] for k, name in enumerate(TRUNK)}
+        deep, faces = skin(
+            lambda y: whole_(y) + self.n.ribs, np.min(middles, 0) - 0.36, np.max(middles, 0) + 0.36, 0.014
+        )
+        nearest, inner = np.argmin([solid(deep) for solid in solids], 0), self.deck.nodes(deep)
+        surfaces["ribs"] = self.deck.part(f"{who.name} ribs", self.thin, self.stiff, inner[faces])
+        return {name: np.concatenate([*own[name], inner[nearest == k]]) for k, name in enumerate(TRUNK)}
+
+    def _joint(self, joint: Joint, at: Placed, frame: dict, extra: dict) -> None:
+        """Two springs between two nodes at one place: one holds them together and turns as the joint was measured, the other rubs."""
+        d, (R, p) = self.deck, at[joint.parent]
+        place = p + R @ joint.in_parent
+        for name in (joint.parent, joint.child):
+            if name not in frame:
+                own, q = at[name]
+                frame[name] = d.nodes(q + 0.05 * np.stack([0 * own[:, 0], own[:, 0], own[:, 1]]))
+                extra[name].append(frame[name])
+        skew = d.add("/SKEW/MOV", f"{joint.parent} at {joint.child}", whole(*frame[joint.parent]) + f"{'X':>10}")
+        a, b = d.nodes(place), d.nodes(place)
+        extra[joint.parent].append(a)
+        extra[joint.child].append(b)
+        relative = R.T @ at[joint.child][0]
+        begin = {"x": 0.0, "y": float(np.arctan2(relative[0, 2], relative[2, 2])), "z": 0.0}
+        if joint.child in ("abdomen", "chest", "neck", "head"):
+            begin["y"] = 0.0  # as the dummy sits its spine is at rest
+        turned = np.radians(np.arange(-180, 181, 2.0))
+        laws = {}
+        for axis in "xyz":
+            moment = -joint.torque(axis, begin[axis] + turned) if axis in joint.laws else np.zeros(len(turned))
+            laws[axis] = d.curve(
+                f"{joint.child} {axis}", turned, moment - (moment[90] if axis != "y" or not joint.rub else 0.0)
+            )
+        inertia = min(np.linalg.eigvalsh(BODIES[n].inertia).min() for n in (joint.parent, joint.child))
+        loss = 0.02 * 2 * np.sqrt(500.0 * inertia) if joint.rub else 0.10 * 2 * np.sqrt(500.0 * inertia)
+        rows = [_spring(3e6, 300.0)] * 3 + [_spring(1500.0, loss, laws[axis]) for axis in "xyz"]
+        self._turning(f"{joint.child} joint", skew, rows, a, b)
+        if joint.rub:
+            grip = d.curve(f"{joint.child} rub", [-7, -0.02, 0.02, 7], [-joint.rub, -joint.rub, joint.rub, joint.rub])
+            stiff = joint.rub / 0.02
+            self._turning(
+                f"{joint.child} rub", skew, [_spring(1.0, 0.0)] * 3 + [_spring(stiff, 0.0, grip, 1)] * 3, a, b
+            )
+
+    def _turning(self, title: str, skew: int, rows: list[tuple[str, str, str]], a: np.ndarray, b: np.ndarray) -> None:
+        lines = [
+            reals(1e-3, 1e-6) + whole(skew, 0, 0, 0, 0, 0),
+            *(line for row in rows for line in row),
+            whole(0) + reals(0),
+        ]
+        prop = self.deck.add("/PROP/TYPE8", title, *lines)
+        self.deck.part(title, prop, 0, np.array([[a[0], b[0]]]))
+
+    # Belts
+
+    def belt(
+        self,
+        who: Rider,
+        line: np.ndarray,
+        lap: np.ndarray,
+        clear: float,
+        solid: Solid,
+        ring: tuple[str, np.ndarray],
+        low: str,
+    ) -> None:
+        """`line` from the ring at the pillar to the buckle, `lap` from there to the outer anchor. The first 6 cm at the ring are a spring that
+        gives way at the limit; the charge at the reel pulls its far end back."""
+        d, n = self.deck, self.n
+        web = d.add(
+            "/MAT/LAW1",
+            "webbing",
+            reals(belt.KG_PER_M / belt.WIDTH / belt.THICK),
+            reals(n.webbing / belt.WIDTH / belt.THICK, 0.3),
+        )
+        flat = d.add(
+            "/PROP/TYPE1",
+            "webbing",
+            whole(0, 4, 0, 0, 0) + BLANK + reals(0),
+            reals(0, 0, 0, 0.05, 0.05),
+            whole(1) + BLANK + reals(belt.THICK, 0) + BLANK + whole(0, 0, 0),
+        )
+        free = np.linalg.norm(line - line[0], axis=1) > 0.06
+        ends, nodes = [], []
+        for title, path in (("shoulder", line[free]), ("lap", lap)):
+            x, faces = belt.band(solid, path, 4, clear)
+            ids = d.nodes(x)
+            d.part(f"{who.name} {title} belt", flat, web, ids[faces])
+            self.handles.cloth[f"belt {who.name} {title}"] = ids
+            nodes.append(ids)
+            ends += [ids[:5], ids[-5:]]
+        self.moving += nodes
+        clip = self._clip(f"{who.name} upper end", ends[0], line[free][0], 0.05)
+        buckle = self._clip(f"{who.name} buckle", np.r_[ends[1], ends[2]], line[-1], 0.30)
+        outer = self._clip(f"{who.name} outer end", ends[3], lap[-1], 0.05)
+        long = np.linalg.norm(np.diff(lap, axis=0), axis=1).sum()
+        cable = d.add("/PROP/TYPE4", "cable", *_pull_only(d, 5e5, 1e5, 50.0, n.slack * long / 2))
+        base = d.nodes(line[-1] + [-0.05, 0.0, -0.12])
+        fixed = d.nodes(lap[-1] + [-0.06, 0.0, -0.08])
+        self.hold(low, np.r_[base, fixed])
+        d.part(f"{who.name} buckle cable", cable, 0, np.array([[base[0], buckle]]))
+        d.part(f"{who.name} outer cable", cable, 0, np.array([[fixed[0], outer]]))
+        most = n.limit * np.exp(n.bend * n.wrap)
+        reel = d.add(
+            "/PROP/TYPE4",
+            "reel",
+            *_pull_only(d, n.webbing / 1.0, most, 60.0, n.slack * np.linalg.norm(np.diff(line, axis=0), axis=1).sum()),
+        )
+        far = d.nodes(line[0])
+        d.part(f"{who.name} reel", reel, 0, np.array([[clip, far[0]]]))
+        self._reel(who, far, line, ring[0])
+        group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
+        self._touch(
+            f"{who.name} belt on the ribs",
+            group,
+            d.surface("ribs", [parts["ribs"]]),
+            n.ribs + clear,
+            n.belt_rub,
+            n.ribs_n_m,
+            0.3,
+        )
+        limbs = d.surface("under the belt", [parts[b] for b in ("neck", "thigh_r", "thigh_l")])
+        self._touch(f"{who.name} belt on the limbs", group, limbs, 0.8 * clear, n.belt_rub, 1.0e5)
+
+    def _clip(self, title: str, nodes: np.ndarray, at: np.ndarray, kg: float) -> int:
+        main = self.deck.rigid(title, nodes, at, kg, np.eye(3) * kg * 4e-4)
+        self.moving.append(np.array([main]))
+        return main
+
+    def _reel(self, who: Rider, far: np.ndarray, line: np.ndarray, pillar: str) -> None:
+        """The far end of the spring at the ring: it goes with the pillar, and from the charge on back along the belt by so much that a
+        belt that nothing else moves carries what the charge pulls."""
+        d, n, piece = self.deck, self.n, self.pieces[pillar]
+        length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+        carried = n.pull / np.exp(n.bend * n.wrap)
+        stroke = n.slack * length + carried * (length + 1.0) / n.webbing
+        back = (line[0] - line[6]) / np.linalg.norm(line[0] - line[6])
+        begin = self.fire - n.belt_before
+        t = np.unique(np.r_[np.arange(0, self.end + 1e-3, 5e-4), begin + np.linspace(0, 0.006, 13)])
+        s = np.clip((t - begin) / 0.006, 0, 1)
+        zero = int(np.argmin(np.abs(self.clock)))
+        there = np.stack([piece.at(k, line[0]) - piece.at(zero, line[0]) for k in range(zero, len(self.clock))])
+        group = d.node_group(f"{who.name} reel", far)
+        self.moving.append(far)
+        for k, axis in enumerate("XYZ"):
+            y = _smooth(self.clock[zero:], there[:, k], t) + stroke * s * s * (3 - 2 * s) * back[k]
+            d.push("IMPDISP", f"{who.name} reel {axis}", axis, d.curve("reel", t, y), group)
+
+    # Bags
+
+    def bag(
+        self,
+        who: str,
+        x: np.ndarray,
+        faces: np.ndarray,
+        true: np.ndarray,
+        mouth: np.ndarray,
+        piece: str,
+        vent: float,
+        share: tuple[float, float],
+    ) -> None:
+        """`x` folded, `true` as sewn; `mouth`: corners that the car holds; `share`: times the flow and times the duration of `FLOW`."""
+        d, n = self.deck, self.n
+        ids = d.nodes(x)
+        law, prop = fabric(d, n)
+        part = d.part(f"bag {who}", prop, law, ids[faces])
+        d.reference(part, ids, true)
+        closed, group = d.surface(f"bag {who}", [part]), d.node_group(f"bag {who}", ids)
+        self.hold(piece, ids[mouth])
+        self.moving.append(ids)
+        ms, flow, kelvin = np.array(FLOW).T
+        time = ms / 1e3 * share[1]
+        gas = d.add("/MAT/GAS/MASS", "gas of the charge", reals(GAS_KG_MOL), reals(GAS_HEAT, 0, 0, 0, 0), reals(0))
+        air = d.add("/MAT/GAS/MASS", "air", reals(0.02896), reals(1005, 0, 0, 0, 0), reals(0))
+        jet = d.add(
+            "/PROP/INJECT1",
+            "charge",
+            whole(1, 1) + reals(1),
+            whole(gas, d.curve("flow", time, flow * share[0]), d.curve("heat", time, kelvin)) + BLANK + reals(1, 1),
+        )
+        fire = d.sensor(f"gas {who}", self.fire + n.gas_after)
+        none = whole(0, 0, 0) + BLANK + reals(1, 1, 1)
+        self.handles.volumes[who] = d.add(
+            "/MONVOL/AIRBAG1", f"bag {who}", whole(closed) + BLANK + reals(0), reals(1, 1, 1, 1, 1),
+            whole(air) + BLANK + reals(0.01, 101325.0, 296.0) + whole(1, 0), whole(1), whole(jet, fire, 0, 0, 0, 0),
+            whole(1, 0), whole(0, 1) + reals(vent, 0), reals(0, 1e30, 0, 0) + BLANK + whole(0), none, none,
+        )  # fmt: skip
+        self.handles.cloth[f"bag {who}"] = ids
+        self._touch(f"bag {who} on itself", group, closed, 0.0008, 0.15, None)
+        self.bags = getattr(self, "bags", {}) | {who: group}
+
+    def straps(self, who: str, between: np.ndarray, length: float) -> None:
+        """Inside a bag, from its foot to a ring on its front: each corner pulls once it is farther than the strap is long."""
+        d, ids = self.deck, self.handles.cloth[f"bag {who}"]
+        x = np.concatenate(d.places)[ids - 1]
+        for a, b in between:
+            begin = float(np.linalg.norm(x[a] - x[b]))
+            prop = d.add("/PROP/TYPE4", "strap", *_pull_only(d, 2e3, 1e4, 0.5, length - begin))
+            d.part("strap", prop, 0, ids[[[a, b]]])
+
+    # What touches what
+
+    def meet(self, who: Rider, bag: str) -> None:
+        """A bag and the dummy behind it."""
+        parts, _ = self.skins[who.name]
+        self._touch(
+            f"{who.name} in the bag",
+            self.bags[bag],
+            self.deck.surface(f"{who.name} all", parts.values()),
+            0.003,
+            self.n.bag_rub,
+            3e4,
+        )
+
+    def against(
+        self,
+        title: str,
+        nodes: np.ndarray,
+        pieces: list[str],
+        gap: float,
+        rub: float,
+        n_m: float,
+        loss: float = 0.05,
+        loaded: bool = False,
+    ) -> None:
+        """Nodes against pieces of the cabin. `loaded`: what is closer than the gap at the start already pushes; otherwise it counts from there."""
+        parts = [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
+        for surface in parts:
+            self._touch(title, self.deck.node_group(title, nodes), surface, gap, rub, n_m, loss, loaded)
+
+    def _touch(
+        self,
+        title: str,
+        group: int,
+        surface: int,
+        gap: float,
+        rub: float,
+        n_m: float | None,
+        loss: float = 0.05,
+        loaded: bool = False,
+    ) -> None:
+        """A penalty: `n_m` newtons per metre and node, rising as the gap closes, or by the stiffness of both when it is None."""
+        self.deck.add(
+            "/INTER/TYPE7", title, whole(group, surface, 1 if n_m else 4, 0, 0 if n_m else 1) + BLANK + whole(0, 0, 0, 0),
+            reals(1, 1.2 * gap, 0) + SPARE + whole(0, 0), reals(1e2, 0, 0.4, 0) + whole(0, 0),
+            reals(n_m or 0.5, rub, gap, 0, 1e30), " " * 30 + whole(0 if loaded else 6) + reals(loss, 1, 0),
+            whole(0, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
+        )  # fmt: skip
+
+    def finish(self) -> str:
+        d = self.deck
+        self.close_cabin()
+        everything = np.unique(np.concatenate(self.moving))
+        d.start("on its way", (self.velocity, 0, 0), d.node_group("moving", everything))
+        held = np.unique(
+            np.concatenate([np.r_[np.concatenate(v), self.handles.pieces[k]] for k, v in self.kept.items()])
+        )
+        d.gravity(d.node_group("free", np.setdiff1d(everything, held)))
+        d.history("MONV", "bags", "DEF", self.handles.volumes.values())
+        d.history(
+            "RBODY",
+            "bodies",
+            "DEF",
+            [*self.handles.pieces.values(), *(m for b in self.handles.bodies.values() for m in b.values())],
+        )
+        return d.write()
+
+
+def surface_of(name: str, curl: float, step: float = 0.016) -> tuple[np.ndarray, np.ndarray]:
+    """Of a body in its own frame, with its clothes on, as coarse as contact needs it."""
+    kind, _, side = name.partition("_")
+    grown = 0.005 if kind == "thigh" else 0.0
+    if kind == "neck":
+        solid = bone([0, 0, figure.NECK_LOW + 0.02], [0, 0, figure.NECK_HIGH], figure.NECK_RADIUS)
+    else:
+        solid = figure.hand(curl) if kind == "hand" else getattr(figure, kind)()
+    far = figure.reach(f"{kind}_r" if side else kind)
+    x, faces = skin(lambda x: solid(x) - grown, [-far] * 3, [far] * 3, {"hand": 0.010, "head": 0.012}.get(kind, step))
+    return (x * [1, -1, 1], faces[:, ::-1]) if side == "l" else (x, faces)
+
+
+def trunk_solid(at: Placed) -> Solid:
+    """Chest, belly and pelvis under the shirt."""
+    one = melt(0.07, *(placed(getattr(figure, n)(), *at[n]) for n in TRUNK))
+    return lambda x: one(x) - 0.006
+
+
+def body_solid(at: Placed) -> Solid:
+    """What a belt lies on."""
+    trunk = trunk_solid(at)
+    legs = [placed(figure.thigh(), *at[f"thigh_{s}"]) for s in "rl"]
+    neck = placed(bone([0, 0, -0.07], [0, 0, 0.07], 0.045), *at["neck"])
+    return lambda x: np.minimum.reduce([trunk(x), neck(x), legs[0](x) - 0.005, legs[1](x) - 0.005])
+
+
+def pressed_away(piece: Piece, solid: Solid, clear: float) -> Piece:
+    """A seat whose surface has made room for who sits on it, down to `clear` below the skin."""
+    x = piece.x.copy()
+    for _ in range(12):
+        deep = clear - solid(x)
+        near = deep > 0
+        if not near.any():
+            break
+        x[near] += np.minimum(deep[near], 0.02)[:, None] * slope(solid, x[near], 2e-3)
+    return Piece(piece.name, x, piece.faces, piece.centre, piece.turn, piece.way, piece.off)
+
+
+def _squares(faces: np.ndarray) -> np.ndarray:
+    return faces
+
+
+def _spring(k: float, c: float, law: int = 0, plastic: int = 0) -> tuple[str, str, str]:
+    return reals(k, c, 0, 0, 0), whole(law, plastic, 0, 0, 0) + BLANK + reals(0, 0), reals(1, 1, 1, 1)
+
+
+def _pull_only(d: Deck, k: float, most: float, c: float, slack: float = 0.0) -> tuple[str, ...]:
+    """A spring that pulls once its slack is out, up to `most`, and does not push. What it gave way by it does not take back."""
+    law = d.curve("pull", [-1.0, slack, slack + most / k, 1.0], [0.0, 1e-3, most, most * 1.001])
+    return (
+        reals(1e-3) + " " * 30 + whole(0, 0, 0),
+        reals(k, c, 0, 0, 0),
+        whole(law, 1, 0, 0, 0) + BLANK + reals(0, 0),
+        reals(1, 1, 1, 1),
+    )
+
+
+def _smooth(t: np.ndarray, y: np.ndarray, at: np.ndarray) -> np.ndarray:
+    """Through the samples with a slope that does not jump; at rest in its last speed after them."""
+    slopes = np.gradient(y, t)
+    i = np.clip(np.searchsorted(t, at, side="right") - 1, 0, len(t) - 2)
+    h = t[i + 1] - t[i]
+    s = np.clip((at - t[i]) / h, 0, None)
+    inside = (
+        (2 * s**3 - 3 * s**2 + 1) * y[i]
+        + (s**3 - 2 * s**2 + s) * h * slopes[i]
+        + (3 * s**2 - 2 * s**3) * y[i + 1]
+        + (s**3 - s**2) * h * slopes[i + 1]
+    )
+    return np.where(s <= 1, inside, y[-1] + (at - t[-1]) * slopes[-1])
+
+
+def fires(free: float, floor: Piece, clock: np.ndarray, numbers: Numbers) -> float:
+    """s after the touch. `free`: m/s of a thing that nothing holds, `floor`: the cabin."""
+    zero = int(np.argmin(np.abs(clock)))
+    t = np.arange(0.0, clock[-1], 1e-4)
+    ahead = free * t - np.interp(t, clock[zero:], floor.way[zero:, 0] - floor.way[zero, 0])
+    far = np.flatnonzero(ahead >= numbers.fire_way)
+    return float(t[far[0]] - numbers.fire_ahead) if len(far) else float("inf")

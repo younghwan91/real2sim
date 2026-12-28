@@ -1,0 +1,105 @@
+"""The cabin as the big run moves it, cut into a few stiff pieces: what the riders can touch, and where it goes."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..contract import Course, Structure, geom
+
+# What each piece is made of, by the names of the car's parts, and which side of the car it is on: -1 the right, +1 the left, 0 both
+PIECES = {
+    "seat right": (r"seat_cover.*", -1),
+    "seat left": (r"seat_cover.*", 1),
+    "rails right": (r"seatfront(side2?|glide|glideinner)R", -1),
+    "rails left": (r"seatfront(slide2?|glide|gliderinner)", 1),
+    "dashboard": (r"dash(main|uppermain|center|rim|knee|glovecpmt|compartment.*|compart.*|airbagframe)", 0),
+    "wheel": (r"steeringcolm(wheel|airbagcover)", 0),
+    "windscreen": (r"windshield", 0),
+    "door right": (r"doorfronttrim.*", -1),
+    "door left": (r"doorfronttrim.*", 1),
+    "pillars": (r"[ab]pillar(upper)?trim(r|upper)?", 0),
+    "floor": (r"floor(left1|Right|tunnel)|firewall|centerconsol.*", 0),
+}
+FRONT = -2.45  # m, own frame of the car: seats behind it are the rear ones
+TOUCHED = [name for name in PIECES if not name.startswith("rails")]
+
+
+@dataclass
+class Piece:
+    """Something stiff. `turn` (K, 3, 3) and `way` (K, 3) carry it from its place at t = 0 to that at each time: x -> turn (x - centre) + centre + way."""
+
+    name: str
+    x: np.ndarray  # (N, 3) m, at t = 0
+    faces: np.ndarray  # (F, 4) rows of x, a triangle repeats its last corner
+    centre: np.ndarray
+    turn: np.ndarray
+    way: np.ndarray
+    off: np.ndarray  # (K,) m, how far the farthest of the car's own nodes is from where the piece has it
+
+    def at(self, k: int, x: np.ndarray) -> np.ndarray:
+        return (x - self.centre) @ self.turn[k].T + self.centre + self.way[k]
+
+
+def rows(car: Structure, name: str) -> np.ndarray:
+    """The shells that belong to a piece."""
+    pattern, side = PIECES[name]
+    fits = np.array([bool(re.fullmatch(pattern, part.name)) for part in car.parts])
+    its = np.flatnonzero(fits[car.shell_part])
+    middle = car.nodes[car.shells[its]].mean(1)
+    keep = np.ones(len(its), bool) if side == 0 else middle[:, 1] * side > 0
+    if name.startswith("seat"):
+        keep &= middle[:, 0] > FRONT
+    return its[keep]
+
+
+def cut(car: Structure, course: Course, names: list[str], loose: float, most: int = 6) -> list[Piece]:
+    """Every piece, cut in halves until no node is farther than `loose` m from where the stiff piece has it, or `most` parts are reached."""
+    made = []
+    for name in names:
+        shells = car.shells[rows(car, name)]
+        waiting = [shells]
+        done: list[Piece] = []
+        while waiting:
+            faces = waiting.pop()
+            piece = _stiff(name, faces, course)
+            if piece.off.max() > loose and len(waiting) + len(done) + 1 < most and len(faces) > 40:
+                middle = course.nodes(0.0, faces.ravel()).reshape(-1, 4, 3).mean(1)
+                axis = int(np.argmax(np.ptp(middle, axis=0)))
+                low = middle[:, axis] < np.median(middle[:, axis])
+                waiting += [faces[low], faces[~low]]
+            else:
+                done.append(piece)
+        if len(done) > 1:
+            done.sort(key=lambda p: tuple(p.centre))
+            for k, piece in enumerate(done, 1):
+                piece.name = f"{name} {k}"
+        made += done
+    return made
+
+
+def _stiff(name: str, faces: np.ndarray, course: Course) -> Piece:
+    used, number = np.unique(faces, return_inverse=True)
+    x0 = course.nodes(0.0, used).astype(np.float64)
+    centre = x0.mean(0)
+    turn, way, off = [], [], []
+    for t in course.t:
+        x = course.nodes(t, used).astype(np.float64)
+        middle = x.mean(0)
+        u, _, vt = np.linalg.svd((x - middle).T @ (x0 - centre))
+        R = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt
+        turn.append(R)
+        way.append(middle - centre)
+        off.append(np.linalg.norm((x0 - centre) @ R.T + middle - x, axis=1).max())
+    return Piece(name, x0, number.reshape(-1, 4), centre, np.stack(turn), np.stack(way), np.array(off))
+
+
+def spin(piece: Piece, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Times between the pictures of the course and there (K-1, 3) the angular velocity in the room, rad/s."""
+    steps = np.einsum("kij,klj->kil", piece.turn[1:], piece.turn[:-1])
+    q = geom.mat_to_quat(steps)
+    size = 2 * np.arctan2(np.linalg.norm(q[:, 1:], axis=1), q[:, 0])
+    axis = q[:, 1:] / np.maximum(np.linalg.norm(q[:, 1:], axis=1, keepdims=True), 1e-12)
+    return (t[1:] + t[:-1]) / 2, axis * (size / np.diff(t))[:, None]

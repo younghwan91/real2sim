@@ -87,39 +87,50 @@ def placed(solid: Solid, R: np.ndarray, p: np.ndarray) -> Solid:
 
 def skin(solid: Solid, low: Sequence[float], high: Sequence[float], step: float) -> tuple[np.ndarray, np.ndarray]:
     """(V, 3) and (F, 4), corners counterclockwise seen from outside: one corner in every cell of a grid that the surface goes through."""
-    low, high = np.asarray(low, float), np.asarray(high, float)
-    count = np.ceil((high - low) / step).astype(int) + 1
-    grid = np.stack(np.meshgrid(*(low[k] + step * np.arange(count[k]) for k in range(3)), indexing="ij"), -1)
-    far = solid(grid.reshape(-1, 3)).reshape(count)
-    within = far < 0
+    low, far = np.asarray(low, float), _sampled(solid, np.asarray(low, float), np.asarray(high, float), step)
+    within, cells = far < 0, np.array(far.shape) - 1
     if within[1:-1, 1:-1, 1:-1].sum() < within.sum():
         raise ValueError("the solid touches the border of its box")
-    cells = count - 1
-    total, hits = np.zeros((*cells, 3)), np.zeros(cells, int)
     crossings = []
-    for axis in range(3):
+    for axis, own in enumerate(np.eye(3, dtype=int)):
         a, b = _ends(axis)
         cut = np.argwhere(within[a] != within[b])
-        i, j = tuple(cut.T), tuple((cut + np.eye(3, dtype=int)[axis]).T)
-        share = far[i] / (far[i] - far[j])
-        point = grid[i] + share[:, None] * (grid[j] - grid[i])
-        u, v = np.eye(3, dtype=int)[(axis + 1) % 3], np.eye(3, dtype=int)[(axis + 2) % 3]
+        i, j = tuple(cut.T), tuple((cut + own).T)
+        point = low + step * (cut + (far[i] / (far[i] - far[j]))[:, None] * own)
+        u, v = np.roll(own, 1), np.roll(own, 2)
         around = cut[:, None] - np.array([0 * u, u, u + v, v])  # the four cells that share this edge
-        for k in range(4):
-            np.add.at(total, tuple(around[:, k].T), point)
-            np.add.at(hits, tuple(around[:, k].T), 1)
-        crossings.append((around, within[i]))
-    used = hits > 0
-    number = np.full(cells, -1)
-    number[used] = np.arange(used.sum())
-    corners = total[used] / hits[used][:, None]
-    faces = [
-        np.where(
-            out[:, None], number[tuple(np.moveaxis(around, 2, 0))], number[tuple(np.moveaxis(around, 2, 0))][:, ::-1]
-        )
-        for around, out in crossings
-    ]
-    return _pulled(solid, corners, step), np.concatenate(faces)
+        crossings.append((np.ravel_multi_index(tuple(np.moveaxis(around, 2, 0)), cells), point, within[i]))
+    _used, number = np.unique(np.concatenate([c[0].ravel() for c in crossings]), return_inverse=True)
+    points = np.concatenate([np.repeat(c[1], 4, 0) for c in crossings])
+    corners = np.stack([np.bincount(number, points[:, k]) for k in range(3)], 1) / np.bincount(number)[:, None]
+    faces, out = number.reshape(-1, 4), np.concatenate([c[2] for c in crossings])
+    return _pulled(solid, corners, step), np.where(out[:, None], faces, faces[:, ::-1])
+
+
+def _sampled(solid: Solid, low: np.ndarray, high: np.ndarray, step: float, coarse: int = 4) -> np.ndarray:
+    """The solid at every point of the grid, exact near the surface; farther away only the sign is right."""
+    blocks = np.ceil((high - low) / (coarse * step)).astype(int)
+    wide = _on_grid(solid, low, blocks + 1, coarse * step)
+    near = (
+        np.abs(wide) < 2.2 * coarse * step
+    )  # more than the diagonal of a block, because `melt` and `ball` are no true distances
+    near = np.logical_or.reduce(
+        [near[a : a + blocks[0], b : b + blocks[1], c : c + blocks[2]] for a, b, c in np.ndindex(2, 2, 2)]
+    )
+    count = coarse * blocks + 1
+    far = np.kron(wide[:-1, :-1, :-1], np.ones((coarse,) * 3))
+    far = np.pad(far, (0, 1), mode="edge")
+    block = np.argwhere(near)
+    inner = np.stack(np.meshgrid(*[np.arange(coarse + 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    points = np.unique(np.ravel_multi_index(tuple((coarse * block[:, None] + inner).reshape(-1, 3).T), count))
+    at = np.stack(np.unravel_index(points, count), 1)
+    far[tuple(at.T)] = solid(low + step * at)
+    return far
+
+
+def _on_grid(solid: Solid, low: np.ndarray, count: np.ndarray, step: float) -> np.ndarray:
+    grid = np.stack(np.meshgrid(*(low[k] + step * np.arange(count[k]) for k in range(3)), indexing="ij"), -1)
+    return solid(grid.reshape(-1, 3)).reshape(count)
 
 
 def slope(solid: Solid, x: np.ndarray, step: float = 1e-4) -> np.ndarray:
