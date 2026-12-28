@@ -7,3 +7,7 @@ export const onLine = (moments, begins, seconds) =>
 
 /** Below the film of a scene. @param {Pick<import("../api.js").Scene, "film" | "moments">} scene */
 export const onFilm = ({ film, moments }) => onLine(moments, film.t0, film.frames / film.fps);
+
+/** A time of the clip as the clock below its film says it, which begins with the film; any other number as it is.
+ * @template {number | null} T @param {T} value @param {string} unit @param {{t0: number}} film @returns {T} */
+export const onClock = (value, unit, { t0 }) => /** @type {T} */ (value !== null && unit === "s" ? value - t0 : value);

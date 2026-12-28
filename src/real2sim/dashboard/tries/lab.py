@@ -56,6 +56,7 @@ class Lab:
     seconds: float  # that it took
     terms: tuple[str, ...]  # that bind the scene and whatever is made from it
     credit: str | None  # whose film it is
+    begins: float  # s, in the clip: there its film begins, and with it the clock on the page
     key: str  # of everything but the change
 
     @property
@@ -97,7 +98,8 @@ def _lab(runs: Path, scene: str, _: int) -> Lab:
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
     key = hashlib.sha256(json.dumps([made_of, track and content_key(track.resolve()), _code()]).encode()).hexdigest()
     seconds = float(steps.get(computed.partition(".")[0], {}).get("seconds") or 0)
-    return Lab(runs, scene, parts, case, ruler, engine, seconds, tuple(said["terms"]), said["credit"], key)
+    whose, begins = (tuple(said["terms"]), said["credit"]), said["film"]["t0"]
+    return Lab(runs, scene, parts, case, ruler, engine, seconds, *whose, begins, key)
 
 
 def _computed(steps: Mapping[str, Any], shown: str) -> str:
