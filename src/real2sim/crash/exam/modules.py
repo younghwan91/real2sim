@@ -336,14 +336,16 @@ def admit(job: Job) -> None:
         "wall": Archive,
         "other": Archive,
         "before": Report,
+        "nearer": Course,
+        "farther": Course,
     },
+    optional=("nearer", "farther"),
     outputs={"report": Report},
     params={
         "file": "gates-crash-pole.toml",
         "sha256": "",
         "course": "",  # "A" or "B"
         "door_m": [],  # how far the left door was pushed back, above and below: `python -m real2sim.crash.exam.sealed door RECORD`
-        "set_up": "",  # where the pole stood for the engine, from where that is known, and since when
         "remark": "",
     },
     runtime=Runtime(cpu=2.0, memory_gb=6.0),
@@ -352,7 +354,8 @@ def admit(job: Job) -> None:
 def into_pole(job: Job) -> None:
     """The one score of a course on the sealed test with a pole: is it worth more than a guess without computing? `channels` are those of that test,
     `wall` those of test 5677, which the guess is made of, `other` those of test 7144, another car against the same pole. `before` is the last report
-    of `crash.exam.score`: a course that was not scored there with the same settings is refused, and so is a second score."""
+    of `crash.exam.score`: a course that was not scored there with the same settings is refused, and so is a second score. `nearer` and `farther` are the
+    two neighbours, with the pole nearer to the car's middle and farther from it: told, and never counted."""
     from ...contract import media
     from ...evaluate import gates
     from . import after, pole, sheet, verdict
@@ -362,34 +365,47 @@ def into_pole(job: Job) -> None:
     lines = [line | {"clock": 1.0} for line in gates.read(want["file"], want["sha256"], ["pole"])]
     if len(want["door_m"]) != 2:
         raise Refused("no_door", "nobody says how far the left door was pushed back by the record")
-    if not want["set_up"]:
-        raise Refused("no_set_up", "nobody says where the pole stood and from where that is known")
     this = verdict.entry(course, "7145", want["course"], want["remark"])
     earlier = verdict.history(job.load("before").notes)
     verdict.once(earlier, this)
-    rules = pole.Rules.read(want["file"])
-    made = pole.computed(course, car, rules)
-    if made.agrees < 0:  # found before the sealed channels are opened
-        raise Refused(
-            "other_side", "the computed car turns to one side by its sensors ahead and to the other by those across"
-        )
+    rules, opened = pole.Rules.read(want["file"]), pole.opened(want["file"])
+    # all that can be wrong with a course is found before the sealed channels are opened
+    place, turned = opened["pole_left_mm"], opened["turned_deg"]
+    courses = {place[0]: course}
+    for name, mm in zip(("nearer", "farther"), opened["beside_mm"]):
+        if name in job.inputs:
+            courses[mm] = job.load(name)
+    computed, pushed = {}, {}
+    for mm, its in courses.items():
+        verdict.fits(its, car)
+        verdict.alike(its, course)
+        pole.told_right(its, car, mm, turned[0])
+        computed[mm], pushed[mm] = pole.computed(its, car, rules), after.nearer(car, its, pole.DOOR, pole.ENDS)
+        if computed[mm].agrees < 0:
+            raise Refused(
+                "other_side", "the car turns to one side by its sensors ahead and to the other by those across"
+            )
+    made = computed[place[0]]
     channels, others = job.load("channels").file, job.load("other").file
     guess = pole.guessed(job.load("wall").file, rules)
     real = [pole.measured(channels, touch, rules) for touch in (0.0, -rules.clock_s, rules.clock_s)]
-    pushed, door_m = after.nearer(car, course, pole.DOOR, pole.ENDS), want["door_m"]
-    numbers = [pole.compare(truth.sums, made.sums, guess, rules) | pole.door(door_m, pushed, rules) for truth in real]
+    score = lambda truth, its, back: pole.compare(truth.sums, its.sums, guess, rules) | pole.door(door_m, back, rules)
+    door_m = want["door_m"]
+    numbers = [score(truth, made, pushed[place[0]]) for truth in real]
+    near = {mm: score(real[0], its, pushed[mm]) for mm, its in computed.items() if its is not made}
     judged = verdict.judge(lines, *numbers, rules.clock_s, rules.clock_s, {})
     other = pole.measured(others, 0.0, rules)
-    beside = pole.compare(real[0].sums, other.sums, guess, rules) | pole.door(door_m, rules.other_door_m, rules)
+    beside = score(real[0], other, rules.other_door_m)
     said, off = verdict.counted(judged), pole.guess_off(numbers[0])
+    hangs = pole.neighbours(numbers[0], near, opened["apart_most"])
     notes = [
         f"{said}: {want['file']}, sha256 {want['sha256']}",
         *(
-            line + (f"; the guess is {off[name]} off" if (name := its.line["metric"]) in off else "")
+            line + (f"; the guess is {off[name]} off" if (name := its.line["metric"]) in off else "") + hangs[name]
             for line, its in zip(verdict.told(judged, {"other": beside}, {}), judged)
         ),
         "every number is how wrong the computed crash is over how wrong the guess is, which knows test 5677 against a wall and computes nothing",
-        f"the pole: {want['set_up']}",
+        f"by picture 1 of the sealed film the pole passes the front axle {place[0]} mm (sigma {place[1]}) to the left of the car's middle, and the car is turned by {turned[0]} degrees (sigma {turned[1]}). The engine was told the same",
         *verdict.listed(earlier, this | {"verdict": said}),
         *pole.names(channels, rules),
         f"the car turns alike by its sensors ahead and across: {real[0].agrees:.2f} of 1 for the real one, {made.agrees:.2f} for the computed one",
@@ -397,7 +413,13 @@ def into_pole(job: Job) -> None:
     metrics = numbers[0] | {
         f"other/{name.removeprefix('pole/')}": x for name, x in beside.items() if "guess" not in name
     }
-    metrics |= {f"pole/door_{end}_mm": x and x * 1e3 for end, x in zip(("upper", "lower"), pushed)}
+    metrics |= {f"pole/door_{end}_mm": x and x * 1e3 for end, x in zip(("upper", "lower"), pushed[place[0]])}
+    metrics |= {
+        f"at_{mm}/{name.removeprefix('pole/')}": x
+        for mm, its in near.items()
+        for name, x in its.items()
+        if "guess" not in name
+    }
     job.save("report", Report(metrics, [its.gate for its in judged], notes=notes))
     shown = pole.curves({"real": real[0].sums, "computed": made.sums, "guess": guess, "other": other.sums}, rules)
     image = sheet.draw_curves(
@@ -407,6 +429,7 @@ def into_pole(job: Job) -> None:
         judged,
         off,
         beside,
+        list(near.values()),
         1e3 * rules.span_s[1],
     )
     media.write_image(job.outputs["report"] / "exam.png", image)

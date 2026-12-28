@@ -140,8 +140,16 @@ source = "as above"
 # straight edge, towards the same upright pole, which gives the camera's height, tilt and lens. With them the bonnet, the roof and the outermost line of the
 # left side of the car model were laid over picture 1, where they lie within 2 pixels of 4 mm. The pole's place was taken from its outlines and from the slot in the
 # floor in which it stands, which differ by 13 mm. Left out one after the other, none of the things that were measured moves the place by more than 15 mm, but for the
-# side of the car: without it, 580 becomes 550. The same reading puts the pole of test 7144 within 1 cm of where the set-up above has it.
+# side of the car: without it, 580 becomes 550. The same reading puts the pole of test 7144 within 1 cm of where the set-up above has it, with the front track of
+# 1565 mm that is published for that car.
+#
+# TWO NEIGHBOURS, decided by the lead on 28 December 2026 before 18:48, before any of the three was computed. At 580 mm the pole just catches the edge of the rail, so the answer
+# may hang on the 15 mm. The course that counts is the one at 580. Two others, at 550 and at 610 and alike in everything else, are computed when there is room
+# for them, and their numbers stand beside every line without counting. Where one of them is farther than `apart_most` from the course that counts, the report
+# says of that line that it tells more about the place of the pole than about the model of the car.
 
 [opened]
 pole_left_mm = [580, 15]                # of the car's middle, at its front axle, and one sigma
 turned_deg = [7.0, 0.3]                 # the car against its way, its nose to its own right
+beside_mm = [550, 610]                  # the two neighbours
+apart_most = 0.25                       # half of a limit

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ...contract import Course, Refused, Structure
+from ...contract import Course, Impact, Refused, Structure, geom
 from ...evaluate import gates
 from . import channels
 from .lab import BEFORE, DT
@@ -57,6 +57,30 @@ class Seen:
 
     sums: Sums
     agrees: float  # -1 to 1: how the car turns by the sensors ahead against how it does by those across. Below 0 one of them counts the other way round
+
+
+def opened(file: str = FILE) -> dict:
+    """What picture 1 of the sealed film says of the set-up, and which courses are computed for it."""
+    return tomllib.loads((gates.FOLDER / file).read_text())["opened"]
+
+
+def left(impact: Impact, car: Structure) -> float:
+    """m, how far to the left of the car's middle the axis of the pole passes its front axle, along the way of the car."""
+    pole, own = np.asarray(impact.obstacle.T_world), geom.invert(np.asarray(impact.T_world_car))
+    axis = geom.transform(own, pole[:3, 3] + pole[:3, 0] * impact.obstacle.size_m[0] / 2)
+    way, axle = own[:3, :3] @ impact.ahead(), max(axle.place[0] for axle in car.axles)
+    return float(axis[1] + (axle - axis[0]) / way[0] * way[1])
+
+
+def told_right(course: Course, car: Structure, left_mm: float, turned_deg: float) -> None:
+    """Refuses a course whose engine was told another place of the pole or another turn of the car."""
+    its = course.impact if course.told else None
+    if its is None or its.obstacle.kind != "pole":
+        raise Refused("other_place", "the engine was told of no pole")
+    had = left(its, car) * 1e3, float(np.degrees(its.askew))
+    if abs(had[0] - left_mm) > 2 or abs(had[1] - turned_deg) > 0.05:
+        why = f"the engine was told {had[0]:.0f} mm at the front axle and {had[1]:.2f} degrees"
+        raise Refused("other_place", f"{why}, and not {left_mm} and {turned_deg}")
 
 
 def _clock(rules: Rules) -> np.ndarray:
@@ -166,6 +190,20 @@ def guess_off(numbers: Mapping[str, float | None]) -> dict[str, str]:
     """{line: how far off the guess is, in its unit}, of those of which it is known."""
     known = {name: x for name in UNITS if (x := numbers[f"pole/{name}_guess_off"]) is not None}
     return {f"pole/{name}_share": f"{x:.3g} {UNITS[name][1]}" for name, x in known.items()}
+
+
+def neighbours(
+    counted: Mapping[str, float | None], near: Mapping[int, Mapping[str, float | None]], most: float
+) -> dict[str, str]:
+    """{line: what the courses with the pole a little nearer and farther score, and whether the line hangs on that}. `near`: {mm: their numbers}."""
+    out = {}
+    for name in (f"pole/{line}_share" for line in UNITS):
+        known = {mm: its[name] for mm, its in near.items() if its[name] is not None}
+        said = "".join(f"; with the pole at {mm} mm {x:.3g}" for mm, x in known.items())
+        if counted[name] is not None and any(abs(x - counted[name]) > most for x in known.values()):
+            said += ". This line tells more about the place of the pole than about the model of the car"
+        out[name] = said
+    return out
 
 
 def curves(sums: Mapping[str, Sums], rules: Rules) -> dict[str, dict[str, tuple[np.ndarray, np.ndarray]]]:

@@ -112,10 +112,12 @@ def draw_curves(
     judged: Sequence[Line],
     guess: Mapping[str, str],
     other: Mapping[str, float | None],
+    near: Sequence[Mapping[str, float | None]],
     until: float,
 ) -> np.ndarray:
     """(H, W, 3): a row of curves and every line beside its limit, for a test of which nobody looks at a film. `guess`: {line: how far off it is};
-    `other`: what another car in the same set-up scores. The curves are shown `until` that time, ms."""
+    `other`: what another car in the same set-up scores; `near`: what the same car scores when the obstacle stands a little to either side, a stroke for
+    each. The curves are shown `until` that time, ms."""
     panel, charts, row, top = (WIDE - GAP * (len(curves) + 1)) // len(curves), 300, 26, 100
     page = _Page(top + charts + 70 + row * (len(judged) + 2))
     page.text(GAP, 16, title, 26)
@@ -125,7 +127,8 @@ def draw_curves(
         left = GAP + n * (panel + GAP)
         page.chart((left + 46, top, left + panel, top + charts), name, its, until)
     known = lambda name: {} if other.get(name) is None else {"other": other[name]}
-    judged = [replace(its, line=its.line | known(its.line["metric"])) for its in judged]
+    strokes = lambda name: {"near": [x for its in near if (x := its[name]) is not None]}
+    judged = [replace(its, line=its.line | known(its.line["metric"]) | strokes(its.line["metric"])) for its in judged]
     page.lines(top + charts + 60, judged, row, True, {}, guess)
     return page.done()
 
@@ -265,6 +268,8 @@ class _Page:
                 self.pen.rounded_rectangle([bar * BIG, (middle - 6) * BIG, at(line, its.value) * BIG, (middle + 6) * BIG], 4 * BIG, HUES["computed"], corners=(False, True, True, False))  # fmt: skip
                 if its.sigma:
                     self.line(np.array([[at(line, its.value + s * its.sigma), middle] for s in (-1, 1)]), INK, 1.5)
+            for x in line.get("near", ()):
+                self.line(np.array([[at(line, x), middle - 10], [at(line, x), middle + 10]]), HUES["computed"], 2)
             for who in ("second", "makers", "other"):
                 if who in line:
                     self.dot(at(line, line[who]), middle, HUES[who])

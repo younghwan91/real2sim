@@ -11,7 +11,7 @@ import drawn_crash as drawn
 import numpy as np
 import pytest
 
-from real2sim.contract import Archive, Course, Refused, Report, call
+from real2sim.contract import Archive, Course, Impact, Obstacle, Refused, Report, call, geom
 from real2sim.contract.crash import STEP
 from real2sim.crash.exam import after, pole, verdict
 from real2sim.crash.exam.modules import into_pole
@@ -36,11 +36,24 @@ REAL = {  # m/s^2 in the frame of the car, as if a pole on the left had caught i
 FORCE = bump(2.6e5, 0.07, 0.03)  # N
 
 
-def course(crash, share: float = 1.0) -> Course:
+def told(crash, left_mm: float, turned: float = 7.0) -> Impact:
+    """The drawn car, that goes to a pole whose axis passes its front axle so far to the left of its middle."""
+    turn, car = np.radians(turned), np.asarray(crash.impact.T_world_car)
+    way = np.array([np.cos(turn), np.sin(turn), 0.0])
+    axis = geom.transform(car, np.array([-0.8, left_mm / 1e3, 0.0]) + 1.1 * way)
+    face = np.eye(4)
+    face[:3, 0] = car[:3, :3] @ way
+    face[:3, 1] = np.cross([0, 0, 1], face[:3, 0])
+    face[:3, 3] = axis - 0.127 * face[:3, 0]
+    return replace(crash.impact, obstacle=Obstacle("pole", face.tolist(), [0.254, 2.0], 0.6), askew=turn)
+
+
+def course(crash, share: float = 1.0, left_mm: float = 580) -> Course:
     """A course that is right, with everything times `share`."""
     signals = {f"accel:{name}": np.stack([T, share * x]).astype(np.float32) for name, x in REAL.items()}
     signals["wall_force_x"] = np.stack([T, share * FORCE]).astype(np.float32)
-    return replace(crash.course, signals=signals, engine="courant@test", settings={"step_us": 0.5})
+    its = {"engine": "courant@test", "settings": {"step_us": 0.5}, "told": told(crash, left_mm).plain()}
+    return replace(crash.course, signals=signals, **its)
 
 
 def written(path: Path, share: float = 1.0) -> Path:
@@ -73,7 +86,7 @@ def channels(crash, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]
 def scored(crash, went: Course, channels: dict[str, Path], folder: Path, **params: object) -> Path:
     went.save(folder / "course")
     inputs = channels | {"structure": crash.inputs["structure"], "course": folder / "course"}
-    said = {"sha256": SHA, "course": "A", "door_m": [0.0, 0.0], "set_up": "by the paper of the series"} | params
+    said = {"sha256": SHA, "course": "A", "door_m": [0.0, 0.0]} | params
     return call(into_pole, inputs, folder / "out", said).outputs["report"]
 
 
@@ -124,7 +137,7 @@ def test_the_report_says_how_far_off_the_guess_is_in_its_unit(crash, channels: d
     assert said["pole/aside_share"].endswith(f"the guess is {gained:.3g} km/h off")
     assert "another car against the same pole 0.2" in said["pole/aside_share"]
     assert said["pole/door_share"].endswith(f"the guess is {0.2e3 / np.sqrt(2):.3g} mm off")
-    assert "the pole: by the paper of the series" in report.notes
+    assert any("passes the front axle 580 mm" in note for note in report.notes)
     assert "seat_left_x is channel 167, SENSOR 167" in report.notes  # whoever reads it sees what was read
 
 
@@ -163,8 +176,42 @@ def test_it_is_scored_once_and_only_after_the_wall(crash, channels: dict[str, Pa
         scored(crash, replace(course(crash), settings={"step_us": 0.25}), channels, tmp_path / "three")
     with pytest.raises(Refused, match="no_door"):
         scored(crash, course(crash), channels, tmp_path / "four", door_m=[])
-    with pytest.raises(Refused, match="no_set_up"):
-        scored(crash, course(crash), channels, tmp_path / "five", set_up="")
+    for name, other in (
+        ("paper", course(crash, left_mm=615)),
+        ("wall", replace(course(crash), told=crash.impact.plain())),
+    ):
+        with pytest.raises(Refused, match="other_place"):  # not where picture 1 has it
+            scored(crash, other, channels, tmp_path / name)
+
+
+def test_two_neighbours_stand_beside_every_line_and_count_nothing(
+    crash, channels: dict[str, Path], tmp_path: Path
+) -> None:
+    """The pole a little nearer to the middle changes little, a little farther out it halves everything."""
+    course(crash, 0.95, 550).save(tmp_path / "nearer")
+    course(crash, 0.5, 610).save(tmp_path / "farther")
+    both = {name: tmp_path / name for name in ("nearer", "farther")}
+    report = Report.load(scored(crash, course(crash), channels | both, tmp_path / "all"))
+    assert report.passed and report.metrics["at_610/turn_share"] == pytest.approx(0.5, abs=0.01)
+    said = {its.split("  ")[1].split(":")[0]: its for its in report.notes if "  pole/" in its}
+    assert (
+        "at 550 mm 0.05; with the pole at 610 mm 0.5. This line tells more about the place" in said["pole/turn_share"]
+    )
+    assert "tells more" not in said["pole/door_share"]
+    assert sum(note.startswith("scored: ") for note in report.notes) == 2  # the wall before, and this one
+    course(crash, 1.0, 620).save(tmp_path / "farther")
+    with pytest.raises(Refused, match="other_place"):
+        scored(crash, course(crash), channels | both, tmp_path / "wrong")
+    replace(course(crash, 1.0, 610), settings={"step_us": 0.25}).save(tmp_path / "farther")
+    with pytest.raises(Refused, match="other_settings"):
+        scored(crash, course(crash), channels | both, tmp_path / "finer")
+
+
+def test_the_place_of_the_pole_is_said_at_the_front_axle(crash) -> None:
+    its = told(crash, 580)
+    assert pole.left(its, crash.car) == pytest.approx(0.58) and its.check() == []
+    ahead = replace(crash.car, axles=[replace(crash.car.axles[0], place=[0.0, 0.0, 0.3])])
+    assert pole.left(its, ahead) == pytest.approx(0.58 + 0.8 * np.tan(np.radians(7)))  # farther out at the front end
 
 
 def test_every_line_says_what_the_guess_is() -> None:
