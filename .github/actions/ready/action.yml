@@ -30,19 +30,26 @@ runs:
         sudo mkdir -p "$place" && sudo tar -xJf /tmp/blender.tar.xz -C "$place" --strip-components=1
         rm /tmp/blender.tar.xz && "$place/blender" --version
     - if: inputs.superdex == 'true'
-      uses: actions/cache@v4
+      id: kept
+      uses: actions/cache/restore@v4
       with:
         path: keep
         key: superdex-${{ hashFiles('src/real2sim/engines/superdex/*.patch', 'src/real2sim/engines/superdex/*.cpp', 'src/real2sim/engines/superdex/library.sh', 'scripts/dev/superdex_here.sh') }}
+    - if: inputs.superdex == 'true' && steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        base=$(uv run python -c "from real2sim.engines.superdex import image as i; print(i.BASE)")
+        mkdir -p keep
+        docker run --rm -v "$PWD:/repo" -w /repo -v "$PWD/keep:/keep" -v "$(command -v uv):/usr/local/bin/uv:ro" "$base" \
+          bash scripts/dev/superdex_here.sh /keep true
+    - if: inputs.superdex == 'true' && steps.kept.outputs.cache-hit != 'true' # at once: a job that fails later keeps nothing by itself
+      uses: actions/cache/save@v4
+      with:
+        path: keep
+        key: ${{ steps.kept.outputs.cache-primary-key }}
     - if: inputs.superdex == 'true'
       shell: bash
       run: |
-        read -r base version < <(uv run python -c "
-        from real2sim.engines.superdex import image as i
-        print(i.BASE, i.VERSION)")
-        mkdir -p keep
-        [ -f keep/libmochi_physics.so ] || docker run --rm -v "$PWD:/repo" -w /repo -v "$PWD/keep:/keep" \
-          -v "$(command -v uv):/usr/local/bin/uv:ro" "$base" bash scripts/dev/superdex_here.sh /keep true
-        uv pip install "superdex-physics==$version"
-        native=$(uv run python -c "import superdex.physics as s; print(s.__path__[0])")/_native
-        cp keep/libmochi_physics.so "$native/" && uv run python -c "import superdex.physics"
+        uv pip install "superdex-physics==$(uv run python -c "from real2sim.engines.superdex import image as i; print(i.VERSION)")"
+        cp keep/libmochi_physics.so "$(uv run python -c "import superdex.physics as s; print(s.__path__[0])")/_native/"
+        uv run python -c "import superdex.physics"
