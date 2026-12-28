@@ -4,19 +4,38 @@ A camera sees the triangles that are turned towards it. Their rim, the edges bet
 and one that is not, runs along the outline of the thing and through places where one part of it is in front of another. How
 many layers of the thing cover a place of the picture is the winding number of the rim around that place. So one sum along
 the picture rows tells which parts of the rim are the visible outline, holes included, and which pixels the thing covers.
+
+A sharp edge between two sides that are both seen shows as well, as the near rim of a can does. `creases` draws those of a convex thing.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 import numpy as np
 
-from ..contract import Camera, geom, mesh
-from ..register.fit import Lines
+from ..contract import Assets, Camera, geom, mesh
+from ..register.fit import CREASE_ANGLE, Lines, Solid, draw, room, solid_of
 
 BESIDE = 1.5  # px: how far beside the rim the number of layers is looked up
 PIECE = 24.0  # px of outline that are wrong together, so they count as one line of `register.fit.weights`
+
+
+class Look(Protocol):
+    """A thing as a camera sees it."""
+
+    def lines(self, camera: Camera, pos: np.ndarray, quat: np.ndarray) -> Lines: ...
+
+
+@dataclass(frozen=True)
+class Block:
+    """A convex polyhedron with rounded edges."""
+
+    solid: Solid
+
+    def lines(self, camera: Camera, pos: np.ndarray, quat: np.ndarray) -> Lines:
+        return draw(self.solid, camera, pos, quat)
 
 
 @dataclass(frozen=True)
@@ -28,6 +47,12 @@ class Form:
     normals: np.ndarray  # (F, 3) unit, outward
     edges: np.ndarray  # (E, 2) vertex numbers, in the order in which the first face at the edge has them
     sides: np.ndarray  # (E, 2) the faces at the edge; -1 where the second one is missing
+    sharp: bool = False  # convex, with sharp edges that show between two sides
+
+    def lines(self, camera: Camera, pos: np.ndarray, quat: np.ndarray) -> Lines:
+        """All that `camera` sees of it."""
+        outline = rim(self, camera, pos, quat).lines
+        return creases(self, camera, pos, quat, outline) if self.sharp else outline
 
 
 @dataclass
@@ -48,7 +73,7 @@ class Rim:
         return out
 
 
-def form_of(shape: mesh.Mesh) -> Form:
+def form_of(shape: mesh.Mesh, sharp: bool = False) -> Form:
     """Vertices at the same place become one, so that the cuts of a texture are no edges of the surface."""
     place, index = np.unique(np.round(shape.vertices, 7), axis=0, return_inverse=True)
     faces = index.reshape(-1)[shape.faces]
@@ -65,7 +90,15 @@ def form_of(shape: mesh.Mesh) -> Form:
     start = np.flatnonzero(first)
     count = np.diff(np.r_[start, len(key)])
     second = np.where(count > 1, owner[order[np.minimum(start + 1, len(key) - 1)]], -1)
-    return Form(place, faces, normals, ways[order[start]], np.stack([owner[order[start]], second], -1))
+    return Form(place, faces, normals, ways[order[start]], np.stack([owner[order[start]], second], -1), sharp)
+
+
+def look_of(assets: Assets, object_id: str) -> Look:
+    """Of a rigid asset: a box by its edges, everything else by its visual mesh."""
+    kinds = [s.kind for s in assets.get(object_id).collision]
+    if kinds == ["box"]:
+        return Block(solid_of(assets, object_id))
+    return form_of(mesh.read_obj(assets.visual_path(object_id)), sharp=kinds == ["cylinder"])
 
 
 def moved(form: Form, pos: np.ndarray, quat: np.ndarray) -> Form:
@@ -90,7 +123,43 @@ def rim(form: Form, camera: Camera, pos: np.ndarray, quat: np.ndarray, *, spacin
     if not len(pick) or not np.isfinite(tips).all():  # behind the camera, or outside of what the lens model holds for
         return Rim(_empty(), np.zeros((0, 0), int), (0, 0))
     cover, corner = _layers(tips, camera.size)
+    lines = _sampled(form, camera, pos, R, pick, ends, tips, spacing, frame)
+    lines.bend = _bend(lines, spacing)
+    pixel, normal = lines.pixel, lines.normal
+    outline = (_at(cover, corner, pixel + BESIDE * normal) == 0) & (_at(cover, corner, pixel - BESIDE * normal) > 0)
+    return Rim(lines[outline & _inside(camera, pixel)], cover, corner)
 
+
+def creases(
+    form: Form, camera: Camera, pos: np.ndarray, quat: np.ndarray, outline: Lines, spacing: float = 2.0
+) -> Lines:
+    """The `outline` of a convex form and its sharp edges between two sides that are both seen."""
+    R, eye = geom.quat_to_mat(quat), camera.T(0)[:3, 3]
+    facing = np.einsum("fj,fj->f", form.normals, (eye - pos) @ R - form.vertices[form.faces[:, 0]]) > 0
+    one, two = np.moveaxis(form.normals[form.sides], 1, 0)
+    pick = np.flatnonzero(facing[form.sides].all(1) & ((one * two).sum(1) < np.cos(CREASE_ANGLE)))
+    if not len(pick) or not len(outline):
+        return outline
+    along = np.abs(one[pick, 2]) >= np.abs(two[pick, 2])  # one way around a lid, whichever side of an edge comes first
+    ends = np.where(along[:, None], form.edges[pick], form.edges[pick, ::-1])
+    chain = _chained(ends)
+    pick, ends = pick[chain], ends[chain]
+    tips = camera.project(form.vertices[ends] @ R.T + pos)[0]
+    if not np.isfinite(tips).all():
+        return outline
+    lines = _sampled(form, camera, pos, R, pick, ends, tips, spacing, 0)
+    lines = lines[_inside(camera, lines.pixel)]
+    half = spacing / 2 * outline.normal[:, ::-1] * [-1, 1]
+    lines.crease[:] = True
+    lines.room = room(lines, np.stack([outline.pixel - half, outline.pixel + half], 1), np.full(len(outline), -1))
+    lines.edge += outline.edge.max() + 1
+    return Lines(**{k: np.concatenate([v, getattr(lines, k)]) for k, v in vars(outline).items()})
+
+
+def _sampled(
+    form: Form, camera: Camera, pos: np.ndarray, R: np.ndarray, pick: np.ndarray, ends: np.ndarray, tips: np.ndarray, spacing: float, frame: int
+) -> Lines:  # fmt: skip
+    """Places every `spacing` px along edges `pick` of the form, whose `ends` (E, 2) are vertices seen at `tips` (E, 2, 2) px."""
     length = np.linalg.norm(tips[:, 1] - tips[:, 0], axis=1)
     until = np.cumsum(length)
     at = (np.arange(int(until[-1] / spacing)) + 0.5) * spacing
@@ -107,13 +176,23 @@ def rim(form: Form, camera: Camera, pos: np.ndarray, quat: np.ndarray, *, spacin
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
     n = len(e)
     piece = np.arange(n) // max(round(PIECE / spacing), 1)
-    straight = np.zeros(n)  # an outline bends by a fraction of a degree per px: nothing `search` has to know
-    lines = Lines(
-        local, outward, pixel, normal, depth, piece, np.zeros(n, bool), np.zeros(n), np.full(n, np.inf), straight
+    return Lines(
+        local, outward, pixel, normal, depth, piece, np.zeros(n, bool), np.zeros(n), np.full(n, np.inf), np.zeros(n)
     )
-    outline = (_at(cover, corner, pixel + BESIDE * normal) == 0) & (_at(cover, corner, pixel - BESIDE * normal) > 0)
-    inside = ((pixel > 2) & (pixel < np.array(camera.size) - 2)).all(1)
-    return Rim(lines[outline & inside], cover, corner)
+
+
+def _bend(lines: Lines, spacing: float, beside: int = 3) -> np.ndarray:
+    """(N,) 1/px: how much the outline turns between the samples `beside` before and after each one, more than 0 where the thing bulges;
+    0 where the outline does not go on so far."""
+    before, after = (np.roll(lines.normal, by, 0) for by in (beside, -beside))
+    turn = np.arctan2(after[:, 0] * before[:, 1] - after[:, 1] * before[:, 0], (after * before).sum(1))
+    gap = np.linalg.norm(lines.pixel - np.roll(lines.pixel, 1, 0), axis=1) > 2 * spacing
+    broken = np.any([np.roll(gap, by) for by in range(1 - beside, beside + 1)], 0)  # between here and there
+    return np.where(broken, 0.0, turn / (2 * beside * spacing))
+
+
+def _inside(camera: Camera, pixel: np.ndarray) -> np.ndarray:
+    return ((pixel > 2) & (pixel < np.array(camera.size) - 2)).all(1)
 
 
 def through(
@@ -154,12 +233,13 @@ def _straight(camera: Camera, pixel: np.ndarray) -> np.ndarray:
 
 
 def _chained(ends: np.ndarray) -> np.ndarray:
-    """Order of the directed edges (E, 2) in which each goes on where the last one stopped, one closed way after the other."""
+    """Order of the directed edges (E, 2) in which each goes on where the last one stopped, one way after the other: first those
+    that are open, from their beginning."""
     leaves: dict[int, list[int]] = {}
     for e, a in enumerate(ends[:, 0].tolist()):
         leaves.setdefault(a, []).append(e)
     order, stops = [], ends[:, 1].tolist()
-    for first in range(len(ends)):
+    for first in np.argsort(np.isin(ends[:, 0], ends[:, 1]), kind="stable").tolist():
         e = first if leaves.get(int(ends[first, 0])) and first in leaves[int(ends[first, 0])] else None
         while e is not None:
             leaves[int(ends[e, 0])].remove(e)
@@ -174,7 +254,8 @@ def _layers(tips: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, tuple[
     first column and row. The window goes 2 px beyond the way, also beyond the picture."""
     x0, y0 = np.floor(tips.min((0, 1))).astype(int) - 2
     x1, y1 = np.ceil(tips.max((0, 1))).astype(int) + 2
-    x0, y0, x1, y1 = max(x0, -size[0]), max(y0, -size[1]), min(x1, 2 * size[0]), min(y1, 2 * size[1])
+    x0, y0 = min(max(x0, -size[0]), 2 * size[0]), min(max(y0, -size[1]), 2 * size[1])
+    x1, y1 = max(min(x1, 2 * size[0]), x0), max(min(y1, 2 * size[1]), y0)
     a, b = tips[:, 0] - [x0, y0] - 0.5, tips[:, 1] - [x0, y0] - 0.5  # pixel centres at whole numbers
     sign = np.where(b[:, 1] > a[:, 1], 1, -1)
     low, high = np.where(sign[:, None] > 0, a, b), np.where(sign[:, None] > 0, b, a)
@@ -195,6 +276,8 @@ def _layers(tips: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, tuple[
 def _at(cover: np.ndarray, corner: tuple[int, int], pixel: np.ndarray) -> np.ndarray:
     x, y = np.floor(pixel - corner).astype(int).T
     ok = (x >= 0) & (y >= 0) & (x < cover.shape[1]) & (y < cover.shape[0])
+    if not ok.any():
+        return np.zeros(len(pixel), int)
     return np.where(ok, cover[np.clip(y, 0, cover.shape[0] - 1), np.clip(x, 0, cover.shape[1] - 1)], 0)
 
 

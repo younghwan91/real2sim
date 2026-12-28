@@ -1,0 +1,94 @@
+"""The outline of things beside their masks, in a drawn clip whose poses are known: a box slides, a ball falls and bounces."""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from real2sim.contract import geom
+from real2sim.track.outline import Film, Seen, fit, look
+from real2sim.track.rim import look_of
+
+FALL = np.r_[0, 0, -geom.GRAVITY, 0, 0, 0]
+BESIDE = np.array([0.003, 0, 0.002])  # m, how far from the truth the search begins
+PLACE = np.eye(6)[:, :3]  # all that the outline of a ball can tell
+
+
+@pytest.fixture(scope="module")
+def film(truth_slide_bounce) -> Film:
+    clip, masks, camera, poses = (truth_slide_bounce.load(name) for name in ("clip", "masks", "camera", "poses"))
+    return Film(clip, masks, camera, poses.readout_s, last=len(clip) - 1, soft=False)
+
+
+def _found(film: Film, truth, i: str, f: int, **more) -> Seen:
+    """Thing i in frame f, from beside its true place and with its true speed."""
+    poses, rollout, t = truth.load("poses"), truth.load("rollout"), film.clip.t[f] + np.array([-1e-3, 1e-3])
+    pos, quat = rollout.at(i, t)
+    speed = np.r_[pos[1] - pos[0], geom.quat_to_rotvec(geom.quat_mul(quat[1], geom.quat_conj(quat[0])))] / 2e-3
+    begin = poses.pos[i][f] + BESIDE, poses.quat[i][f]
+    return fit(film, i, look_of(truth.load("assets"), i), f, begin, speed, **{"by": "both"} | more)
+
+
+def _off(film: Film, truth, i: str, f: int, seen: Seen) -> tuple[np.ndarray, float]:
+    """px, to the right and down, and by which share too far away."""
+    pixel, depth = film.camera.project(np.stack([seen.pose[0], truth.load("poses").pos[i][f]]))
+    return pixel[0] - pixel[1], depth[0] / depth[1] - 1
+
+
+@pytest.mark.parametrize("frame", [1, 2, 3, 4])
+def test_a_ball_that_falls_is_found_where_it_is(film, truth_slide_bounce, frame):
+    pixel, far = _off(
+        film,
+        truth_slide_bounce,
+        "ball",
+        frame,
+        _found(film, truth_slide_bounce, "ball", frame, change=FALL, free=PLACE),
+    )
+    assert np.abs(pixel).max() < 0.2 and abs(far) < 0.025
+
+
+def test_a_round_thing_leaves_a_smear_that_is_narrower_than_itself(film, truth_slide_bounce):
+    """Who does not know how long the shutter was open takes the ball for one that is smaller, or further away."""
+    unknown = dataclasses.replace(film, clip=dataclasses.replace(film.clip, exposure_s=None))
+    seen = (_found(one, truth_slide_bounce, "ball", 5, change=FALL, free=PLACE) for one in (film, unknown))
+    known, blind = (_off(film, truth_slide_bounce, "ball", 5, one)[1] for one in seen)
+    assert abs(known) < 0.02 and blind > known + 0.02
+
+
+def test_what_falls_goes_faster_while_the_picture_is_read(film, truth_slide_bounce):
+    """The ball is near the upper border, which is read long before the frame's time."""
+    seen = (_found(film, truth_slide_bounce, "ball", 1, change=change, free=PLACE) for change in (FALL, None))
+    with_it, without = (_off(film, truth_slide_bounce, "ball", 1, one)[0][1] for one in seen)
+    assert abs(with_it) < 0.15 and without > with_it + 0.25
+
+
+def test_the_mask_tells_an_edge_in_the_shade(film, truth_slide_bounce):
+    """Under a ball that lies there its own shadow is as dark as it is."""
+    last = len(film.clip) - 2
+    seen = (_found(film, truth_slide_bounce, "ball", last, by=by, free=PLACE) for by in ("both", "picture"))
+    beside, light = (_off(film, truth_slide_bounce, "ball", last, one)[1] for one in seen)
+    assert abs(beside) < 0.08 and light > 0.2
+
+
+@pytest.mark.parametrize("frame", [3, 4, 5, 6])
+def test_an_edge_is_an_outline_even_if_a_crease_lies_beside_it(film, truth_slide_bounce, frame):
+    """The box passes the middle of the picture, where its sides are seen from their edge."""
+    pixel, far = _off(film, truth_slide_bounce, "box", frame, _found(film, truth_slide_bounce, "box", frame))
+    assert np.abs(pixel).max() < 0.5 and abs(far) < 0.01
+
+
+def test_a_thing_that_seems_to_stand_too_far_to_one_side_is_brought_back(film, truth_slide_bounce):
+    """Two of its edges are far off then and all others right, but these two are not mistaken."""
+    poses = truth_slide_bounce.load("poses")
+    begin = poses.pos["box"][40] + [0.012, 0, 0], poses.quat["box"][40]
+    shape = look_of(truth_slide_bounce.load("assets"), "box")
+    seen = fit(film, "box", shape, 40, begin, np.zeros(6), by="both", reach=(6.0, 2.5))
+    assert np.abs(_off(film, truth_slide_bounce, "box", 40, seen)[0]).max() < 0.3
+
+
+def test_beside_a_mask_a_small_thing_keeps_its_whole_outline(film, truth_slide_bounce):
+    """From 12 px away the light alone could take its upper edge for the lower one."""
+    poses, shape = truth_slide_bounce.load("poses"), look_of(truth_slide_bounce.load("assets"), "box")
+    pose = poses.pos["box"][40], poses.quat["box"][40]
+    kept = lambda reach, by: (~look(film, "box", shape, 40, pose, np.zeros(6), reach, by=by).lines.crease).sum()
+    assert kept(12.0, "mask") == kept(12.0, "both") == kept(2.5, "both") > kept(12.0, "picture")

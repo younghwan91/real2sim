@@ -29,6 +29,12 @@ def test_a_ball_shows_the_circle_of_rays_that_touch_it():
     assert (np.sum((seen.lines.pixel - EYE.project(POSE[0][None])[0]) * seen.lines.normal, 1) > 0).all()
 
 
+def test_the_outline_of_a_ball_bends_like_a_circle():
+    lines = rim(form_of(mesh.sphere(BALL, 6000)), EYE, *POSE).lines
+    radius = np.linalg.norm(lines.pixel - EYE.project(POSE[0][None])[0], axis=1).mean()
+    assert np.median(lines.bend) == pytest.approx(1 / radius, rel=0.05) and (lines.bend > 0).all()
+
+
 def test_layers_and_holes_are_those_of_the_drawn_triangles(form):
     seen = rim(form, EYE, *POSE)
     world = form.vertices @ geom.quat_to_mat(POSE[1]).T + POSE[0]
@@ -44,6 +50,23 @@ def test_layers_and_holes_are_those_of_the_drawn_triangles(form):
     inner, outer = (np.floor(seen.lines.pixel + s * 2.5 * seen.lines.normal).astype(int) for s in (-1, 1))
     assert truth[inner[:, 1], inner[:, 0]].mean() > 0.98
     assert truth[outer[:, 1], outer[:, 0]].mean() < 0.03  # in the corners between ball and ring, 2.5 px is far
+
+
+def test_the_near_rim_of_a_lid_shows_inside_the_outline():
+    radius, high = 0.04, 0.09
+    can = form_of(mesh.cylinder(radius, high), sharp=True)
+    pos, quat = np.array([0.02, 0.6, high / 2]), geom.rotvec_to_quat([0, 0, 0.3])
+    lines = can.lines(EYE, pos, quat)
+    lid = lines[lines.crease]
+    assert len(lid) > 20 and len(lines) - len(lid) == len(rim(can, EYE, pos, quat).lines)
+    assert np.hypot(*lid.local[:, :2].T) == pytest.approx(radius, rel=2e-3) and lid.local[:, 2] == pytest.approx(
+        high / 2
+    )
+    to_camera = EYE.T(0)[:3, 3] - (lid.local @ geom.quat_to_mat(quat).T + pos)
+    side = lid.local[:, :2] @ geom.quat_to_mat(quat)[:2, :2].T
+    assert ((side * to_camera[:, :2]).sum(1) > 0).all(), "of the far half the outline is all there is"
+    assert np.linalg.norm(np.diff(lid.pixel, axis=0), axis=1).max() < 2.5, "one place after the other"
+    assert (lid.room < 40).all()
 
 
 def test_what_is_outside_the_picture_has_no_outline(form):
