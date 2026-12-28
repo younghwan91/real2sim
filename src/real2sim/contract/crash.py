@@ -258,6 +258,8 @@ class Impact(Artifact):
     touch_s: Quantity | None = None  # s, the first touch on the clock of the clip; None: there is no film
     # rad, by how much its way over the floor is turned to its left from where its +x points: some tests let a car come askew
     askew: float = _later(default=0.0)
+    # carried: it stands on a platform that is towed, whose top is then z = 0, and its wheels do not turn
+    comes: Literal["rolling", "carried"] = _later(default="rolling")
 
     def since(self, t: np.ndarray | float) -> np.ndarray | float:
         """s since the first touch, of times on the clock of the clip."""
@@ -275,6 +277,11 @@ class Impact(Artifact):
         way = np.arctan2(y, x) + self.askew
         return np.array([np.cos(way), np.sin(way), 0.0])
 
+    def rolled(self, structure: Structure, way: float) -> list[float]:
+        """rad, by how much each axle turns on `way` metres over the floor; with its speed for `way`, rad/s."""
+        ahead = way * np.cos(self.askew) if self.comes == "rolling" else 0.0
+        return [ahead / axle.place[2] for axle in structure.axles]
+
     def standing(self, structure: Structure, angles: Iterable[float]) -> np.ndarray:
         """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles."""
         x = structure.turned(angles)
@@ -283,10 +290,10 @@ class Impact(Artifact):
         return x
 
     def before(self, structure: Structure, t: float) -> np.ndarray:
-        """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls, on tyres that are flat where
-        they stand."""
+        """(N, 3) m, world: the nodes at a time up to the first touch. Nothing acts on the thing yet: it rolls or is carried, on tyres that are
+        flat where they stand."""
         way = self.speed.value * min(t, 0.0)
-        x = self.standing(structure, (way * np.cos(self.askew) / axle.place[2] for axle in structure.axles))
+        x = self.standing(structure, self.rolled(structure, way))
         x = geom.transform(self.T_world_car, x) + way * self.ahead()
         x[:, 2] = np.maximum(x[:, 2], 0.0)
         return x
@@ -380,25 +387,25 @@ class Course(Artifact):
 
     def with_run_up(self, structure: Structure, impact: Impact, times: np.ndarray) -> Course:
         """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
-        then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
+        then the thing comes at its speed as it stands in the first row. Wheels that roll turn about where they are in that row, in their shape
         without a load and flat where they stand."""
         if not len(times):
             return self
         x, ahead, turned = self.x0.astype(np.float64), impact.ahead(), np.asarray(impact.T_world_car)[:3, :3]
         left = np.array([-turned[1, 0], turned[0, 0], 0.0]) / np.hypot(turned[0, 0], turned[1, 0])  # the axles, level
-        wheels = []
-        for axle in structure.axles:
+        wheels, turns = [], impact.rolled(structure, 1.0)
+        for axle, per_m in zip(structure.axles, turns, strict=True) if any(turns) else ():
             both = structure.nodes_of(axle.parts)
             for its in (both[structure.nodes[both, 1] > 0], both[structure.nodes[both, 1] <= 0]):
                 if len(its):
                     spokes = (structure.nodes[its] - axle.place) @ turned.T
-                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), axle.place[2]))
+                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), per_m))
 
         def earlier(t: float) -> np.ndarray:
             way = impact.speed.value * (t - self.t[0])
             now = x + way * ahead
-            for its, spokes, axis, radius in wheels:
-                turn = geom.quat_to_mat(geom.rotvec_to_quat(way * np.cos(impact.askew) / radius * left))
+            for its, spokes, axis, per_m in wheels:
+                turn = geom.quat_to_mat(geom.rotvec_to_quat(way * per_m * left))
                 now[its] = spokes @ turn.T + axis + way * ahead
             now[:, 2] = np.maximum(now[:, 2], 0.0)
             return now

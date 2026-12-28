@@ -167,6 +167,19 @@ def test_it_may_come_askew() -> None:
     np.testing.assert_allclose(run_up.nodes(-0.01), earlier, atol=2e-4)
 
 
+def test_it_may_be_carried() -> None:
+    """On a platform that is towed no wheel turns before the touch, neither here nor in the run-up of an engine's course."""
+    car, impact = cart(), told(comes="carried", askew=np.deg2rad(-7))
+    touch, way = impact.before(car, 0.0), 0.15 * impact.ahead()
+    np.testing.assert_allclose(impact.before(car, -0.01), touch - way, atol=1e-9)
+    assert impact.rolled(car, 15.0) == [0, 0] and told().rolled(car, 15.0) == pytest.approx([50, 50])
+    pressed = touch + np.where(np.arange(len(touch)) == 11, 0.004, 0)[:, None]  # a tyre as an engine flattens it
+    course = Course(np.array([0.0, 0.01]), pressed.astype(np.float32), np.zeros((2, *touch.shape), np.int16))
+    np.testing.assert_allclose(
+        course.with_run_up(car, impact, np.array([-0.01])).nodes(-0.01), pressed - way, atol=1.1e-4
+    )
+
+
 def test_the_film_has_a_clock_of_its_own() -> None:
     touch = Quantity(0.5, "s", 0.001, 0.0, 1.0, "truth", "a test")
     np.testing.assert_allclose(told(touch_s=touch).since(np.array([0.0, 0.6])), [-0.5, 0.1])
@@ -307,6 +320,7 @@ def skin(**change: object) -> Skin:
         (lambda: told(stance=Stance([told().speed], [])), "stance needs both numbers for every axle"),
         (lambda: told(T_world_car=np.eye(4) * 2), "T_world_car is no rigid transform"),
         (lambda: told(askew=7.0), "askew is an angle in radians"),
+        (lambda: told(comes="flying"), "comes is 'flying'"),
         (lambda: told(load=[Load("dummy", 0.0, [0, 0, 0])]), "load dummy: 0.0 kg"),
         (lambda: told(change={"colour:body": 2.0}), "change 'colour:body'"),
         (lambda: crash(t=np.array([0.01, 0.02, 0.03, 0.04])), "0 is the first touch"),

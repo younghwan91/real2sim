@@ -40,7 +40,7 @@ def _differences(told: Impact, here: Impact) -> list[tuple[str, bool, str]]:
     elsewhere = abs(beside - beside_here) > BESIDE or abs(turned - turned_here) > TURNED
     return [
         ("other_obstacle", not alike, f"it met a {had.kind} of {sizes[0]} m, friction {had.friction}, and not a {want.kind} of {sizes[1]} m, {want.friction}"),
-        ("other_way", abs(told.askew - here.askew) > ASKEW, f"it came {np.degrees(told.askew):.1f} degrees askew, and not {np.degrees(here.askew):.1f}"),
+        ("other_way", told.comes != here.comes or abs(told.askew - here.askew) > ASKEW, f"it came {told.comes}, {np.degrees(told.askew):.1f} degrees askew, and not {here.comes}, {np.degrees(here.askew):.1f}"),
         ("other_experiment", told.change != here.change, f"its engine was told {told.change or 'no change'}, and not {here.change or 'none'}"),
         ("other_load", abs(kg[0] - kg[1]) > KG, f"it carried {kg[0]:.1f} kg on top of its deck, and not {kg[1]:.1f}"),
         ("other_speed", abs(faster) > max(3 * speed.sigma, 0.002 * speed.value), f"it came with {told.speed.value:.2f} m/s, and not {speed.value:.2f} ± {speed.sigma:.2f}"),
