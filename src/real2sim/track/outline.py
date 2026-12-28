@@ -50,6 +50,7 @@ RAMP = 3.0  # px: beside a step the light may change evenly over so much on both
 SPREADS = 0.7 * 1.12 ** np.arange(10)  # px, sigmas of a step in a picture that is blurred by `SOFTEN` and by its lens
 SMEARS = np.array([0, 1.5])  # px, by which it is blurred besides, the nearer of the two; in a longer smear it is lost
 FINE = 0.25  # px between the places at which a step is tried
+STREAK = 0.3  # of a smear: how far a mask may reach beyond the thing at both of its ends, or fall short of it
 STEP_SIGMA = 0.3  # px: how far a clear step may be off, because paint ends before the edge does
 
 
@@ -241,11 +242,17 @@ def look(
     found = _edges(film, i, f, lines, smear, reach, by)
     if by != "picture":
         seen = ~_behind(film, i, f, lines, found)
-        lines, vague = lines[seen], vague[seen]
+        lines, smear, vague = lines[seen], smear[seen], vague[seen]
         found = Found(*(getattr(found, name)[seen] for name in Found.__dataclass_fields__))
     found.doubt = np.maximum(found.doubt, MASK_SIGMA * vague)
     own, certain = pose_rows(film.camera, lines, *pose), weights(lines, found)
-    certain = certain * _fair(_left_over(own, found.offset, certain) if by == "both" else found.offset)
+    if by == "both":
+        streak = smear * np.minimum(found.doubt / MASK_SIGMA, 1) ** 2 * ~lines.crease  # as far as the mask has the word
+        left, share = _left_over(own, streak, found.offset, certain)
+        found.offset, certain = found.offset - share * streak, certain * _fair(left)
+        own = _without(streak, certain, own)
+    else:
+        certain = certain * _fair(found.offset)
     rows, residual, weight = [own], [-found.offset], [certain]
     left = np.nan
     if paint is not None and (known := painted(film, i, f, pose, speed, paint)):
@@ -376,14 +383,26 @@ def _fair(offset: np.ndarray, least: float = 0.1) -> np.ndarray:
     return 1 / (1 + (np.nan_to_num(size) / (2.5 * scatter)) ** 2) ** 2
 
 
-def _left_over(rows: np.ndarray, offset: np.ndarray, weight: np.ndarray) -> np.ndarray:
+def _left_over(
+    rows: np.ndarray, streak: np.ndarray, offset: np.ndarray, weight: np.ndarray
+) -> tuple[np.ndarray, float]:
     """(N,) px: how far off the samples stay when the thing goes where most of them want it. The two upright edges of a box that stands too far
-    to the right are few beside all the others, and right."""
-    left, fair = offset, 1.0
+    to the right are few beside all the others, and right. And the share of its smear by which the mask is too large at both ends: a network
+    takes the whole streak of something bright for the thing, and of something dark none of it."""
+    rows, known = np.c_[rows, streak], np.diag(np.r_[np.zeros(6), 1 / STREAK**2])
+    left, best, fair = offset, np.zeros(7), 1.0
     for _ in range(3):
-        left = offset - rows @ solve(rows, -offset, weight * fair)[0]
+        best = solve(rows, -offset, weight * fair, prior=(known, np.zeros(7)))[0]
+        left = offset - rows @ best
         fair = _fair(left)
-    return left
+    return left, float(best[6])
+
+
+def _without(streak: np.ndarray, weight: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """Rows whose squares, with these weights, are those of `rows` when nobody knows how much of its streak the mask holds."""
+    size = float(weight @ streak**2)
+    share = (1 - 1 / np.sqrt(1 + STREAK**2 * size)) / max(size, 1e-9)
+    return rows - share * np.outer(streak, (weight * streak) @ rows)
 
 
 def _flow(film: Film, local: np.ndarray, pose: Pose, speed: np.ndarray) -> np.ndarray:

@@ -77,6 +77,22 @@ def test_what_falls_goes_faster_while_the_picture_is_read(film, truth_slide_boun
     assert abs(with_it) < 0.15 and without > with_it + 0.25
 
 
+@pytest.mark.parametrize("frame", [2, 3, 4])
+def test_a_mask_may_hold_the_whole_streak_of_what_is_bright(film, truth_slide_bounce, frame):
+    """Then it is longer than the ball by as much as the ball falls while the shutter is open, up to half of its size."""
+    ball, speed = _state(film, truth_slide_bounce, "ball", frame)
+    ends = film.camera.project(ball[0] + np.outer([-0.5, 0.5], speed[:3]) * film.clip.exposure_s)[0]
+    streak = np.ones((2 * round(abs(ends[1, 1] - ends[0, 1]) / 2) + 1, 1), np.uint8)
+    masks = truth_slide_bounce.load("masks")
+    bits = masks.bits["ball"].copy()
+    bits[frame] = np.packbits(cv2.dilate(film.mask("ball", frame).astype(np.uint8), streak), axis=-1)
+    long = dataclasses.replace(film, masks=dataclasses.replace(masks, bits=masks.bits | {"ball": bits}))
+    assert long.mask("ball", frame).sum() > 1.2 * film.mask("ball", frame).sum()
+    seen = _found(long, truth_slide_bounce, "ball", frame, change=FALL, free=PLACE)
+    pixel, far = _off(film, truth_slide_bounce, "ball", frame, seen)
+    assert np.abs(pixel).max() < 1.2 and abs(far) < 0.03
+
+
 def test_a_step_is_found_though_the_light_fades_towards_it():
     """The left side is that of a ball, which gets darker towards its rim, the right one a shadow, which gets lighter away from it."""
     x = np.tile((np.arange(800) + 0.5) / 8, (400, 1))
