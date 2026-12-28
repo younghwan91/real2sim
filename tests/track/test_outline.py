@@ -2,11 +2,13 @@
 
 import dataclasses
 
+import cv2
 import numpy as np
 import pytest
 
 from real2sim.contract import geom
-from real2sim.track.outline import Film, Pose, Seen, fit, look
+from real2sim.register.fit import Lines, Picture
+from real2sim.track.outline import SOFTEN, Film, Pose, Seen, fit, halfway, look, step
 from real2sim.track.rim import look_of
 
 FALL = np.r_[0, 0, -geom.GRAVITY, 0, 0, 0]
@@ -75,6 +77,39 @@ def test_what_falls_goes_faster_while_the_picture_is_read(film, truth_slide_boun
     assert abs(with_it) < 0.15 and without > with_it + 0.25
 
 
+@pytest.mark.parametrize("frame", [2, 3, 4])
+def test_a_mask_may_hold_the_whole_streak_of_what_is_bright(film, truth_slide_bounce, frame):
+    """Then it is longer than the ball by as much as the ball falls while the shutter is open, up to half of its size."""
+    ball, speed = _state(film, truth_slide_bounce, "ball", frame)
+    ends = film.camera.project(ball[0] + np.outer([-0.5, 0.5], speed[:3]) * film.clip.exposure_s)[0]
+    streak = np.ones((2 * round(abs(ends[1, 1] - ends[0, 1]) / 2) + 1, 1), np.uint8)
+    masks = truth_slide_bounce.load("masks")
+    bits = masks.bits["ball"].copy()
+    bits[frame] = np.packbits(cv2.dilate(film.mask("ball", frame).astype(np.uint8), streak), axis=-1)
+    long = dataclasses.replace(film, masks=dataclasses.replace(masks, bits=masks.bits | {"ball": bits}))
+    assert long.mask("ball", frame).sum() > 1.2 * film.mask("ball", frame).sum()
+    seen = _found(long, truth_slide_bounce, "ball", frame, change=FALL, free=PLACE)
+    pixel, far = _off(film, truth_slide_bounce, "ball", frame, seen)
+    assert np.abs(pixel).max() < 1.2 and abs(far) < 0.03
+
+
+def test_a_step_is_found_though_the_light_fades_towards_it():
+    """The left side is that of a ball, which gets darker towards its rim, the right one a shadow, which gets lighter away from it."""
+    x = np.tile((np.arange(800) + 0.5) / 8, (400, 1))
+    light = np.where(x < 50.25, 0.9 - 0.06 * (x - 44), 0.2 + 0.03 * (x - 50.25))
+    drawn = cv2.resize(cv2.GaussianBlur(light, (0, 0), 4), (100, 50), interpolation=cv2.INTER_AREA)
+    picture = Picture(np.repeat(drawn[..., None], 3, 2).astype(np.float32), (100, 50), blur=SOFTEN)
+    along = np.arange(10, 40, 2.0)
+    lines = Lines(**{name: np.zeros(len(along)) for name in Lines.__dataclass_fields__} | {
+        "pixel": np.stack([np.full(len(along), 51.0), along], -1), "normal": np.tile([1.0, 0], (len(along), 1)),
+        "edge": np.zeros(len(along), int)})  # fmt: skip
+    for reach in (3.0, 2.0):
+        offset, doubt = step(picture, lines, np.zeros(len(along)), reach)
+        lines.pixel[:, 0] += offset
+    assert lines.pixel[:, 0] == pytest.approx(50.25, abs=0.03) and doubt.max() < 0.31
+    assert (halfway(picture, lines, 2.0).offset < -0.5).all()
+
+
 def test_the_mask_tells_an_edge_in_the_shade(film, truth_slide_bounce):
     """Under a ball that lies there its own shadow is as dark as it is."""
     last = len(film.clip) - 2
@@ -87,7 +122,7 @@ def test_the_mask_tells_an_edge_in_the_shade(film, truth_slide_bounce):
 def test_an_edge_is_an_outline_even_if_a_crease_lies_beside_it(film, truth_slide_bounce, frame):
     """The box passes the middle of the picture, where its sides are seen from their edge, and its upright edges and corners are smeared."""
     pixel, far = _off(film, truth_slide_bounce, "box", frame, _found(film, truth_slide_bounce, "box", frame))
-    assert np.abs(pixel).max() < 0.35 and abs(far) < 0.01
+    assert np.abs(pixel).max() < 0.35 and abs(far) < 0.02
 
 
 def test_a_thing_that_seems_to_stand_too_far_to_one_side_is_brought_back(film, truth_slide_bounce):

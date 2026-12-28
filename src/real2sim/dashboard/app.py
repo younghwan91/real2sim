@@ -20,7 +20,7 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
+from . import Trouble, beside, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -48,6 +48,8 @@ def build(key: str) -> ASGIApp:
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
+        Route("/crash", beside.crash),
+        Route("/crash/{name:path}", beside.crash),
         # Which view it is the page itself knows, and also when there is none
         Route("/{address:path}", _page(key, "index.html")),
     ]

@@ -1,0 +1,103 @@
+name: crash lab
+# The page on which anybody changes the crash: the types of its JavaScript, the page in a real browser with a small car, and the whole way of
+# recipes/crash-lab.toml with the real one: made-up crashes for every run of the plan, their library, the page and pictures of it. By hand, or:
+#   git push origin HEAD:slow/crash-lab && gh run watch -i 60
+# The page is kept as an artifact: unpack it and `python -m real2sim.crash.lab page`.
+# A branch slow/crash-lab-rival* trains the neural rival of recipes/crash-lab-rival.toml instead, a small one, for hours on processors.
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["slow/crash-lab*"]
+  pull_request:
+    paths:
+      - src/real2sim/crash/lab/**
+      - tests/crash_lab/**
+      - .github/workflows/crash-lab.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    if: ${{ !contains(github.ref, 'rival') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: npm ci --no-audit --no-fund --prefix tests/dashboard/types && tests/dashboard/types/node_modules/.bin/tsc -p tests/crash_lab
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4 # the same files as the dashboard's, under the same key
+        with:
+          path: ~/.cache/real2sim/dashboard/lib
+          key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
+      - run: uv sync --all-extras --group browser && uv run --no-sync playwright install --with-deps chromium-headless-shell
+      - run: uv run --no-sync pytest -q -p no:xdist --durations=5 tests/crash_lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-small-car
+          path: .cache/browser
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  whole:
+    if: ${{ github.event_name != 'pull_request' && !contains(github.ref, 'rival') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - uses: actions/cache@v4 # the same files as the dashboard's, under the same key
+        with:
+          path: ~/.cache/real2sim/dashboard/lib
+          key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
+      - run: uv sync --all-extras --group browser && uv run --no-sync playwright install --with-deps chromium-headless-shell
+      - run: uv run --no-sync r2s run crash-lab
+      - run: |
+          mv runs/crash-lab-*/artifacts/page.page/page page
+          uv run --no-sync r2s show "$(basename runs/crash-lab-*)" | tail -40
+          du -sh page/data page/lib && ls -l page/data | sort -n -k5 | tail -5
+      - run: CRASH_LAB_PAGE=page uv run --no-sync pytest -q -p no:xdist tests/crash_lab/browser -k "stage or pictures or turned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page
+          path: |
+            page
+            .cache/browser
+          include-hidden-files: true
+          retention-days: 7
+
+  rival:
+    if: contains(github.ref, 'rival')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: uv sync --all-extras && uv pip install --torch-backend cpu nvidia-physicsnemo==2.3.0 torch==2.13.0
+      - run: uv run --no-sync pytest -q -p no:xdist --durations=3 tests/crash_lab/test_crash_lab_rival.py
+      # The best one by its makers' own ranking, and a fifth of the training that a graphics card would do
+      - run: uv run --no-sync r2s run crash-lab-rival --until rival --local --set rival.solvers='["GeoFLARE"]' --set rival.steps=1200 --set rival.tokens=4096
+      - run: uv run --no-sync r2s show "$(basename runs/crash-lab-rival-*)" | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rival
+          path: runs/crash-lab-rival-*/artifacts
+          retention-days: 14
