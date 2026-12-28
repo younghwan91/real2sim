@@ -5,9 +5,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from real2sim.contract import Asset, Camera, Clip, Masks, Poses, Refused, Shape, geom
+from real2sim.contract import Asset, Camera, Clip, Masks, Poses, Refused, Shape, call, geom
 from real2sim.track.chain import certain
 from real2sim.track.film import form_of
+from real2sim.track.modules import poses as follow
 from real2sim.track.modules import shutter_of
 from real2sim.track.series import Crew, Scene, Track, inside
 from real2sim.track.shot import Shutter
@@ -178,9 +179,10 @@ def test_where_two_blocks_end_is_found_without_being_told(truth_domino):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("knows_the_end", [True, False])
-def test_every_block_is_found_in_every_frame(truth_domino, knows_the_end):
-    clip, masks, camera, assets, true = (truth_domino.load(k) for k in ("clip", "masks", "camera", "assets", "poses"))
-    rng, count, blocks = np.random.default_rng(0), len(clip), [a.id for a in assets.items if a.role == "dynamic"]
+def test_every_block_is_found_in_every_frame(truth_domino, knows_the_end, tmp_path):
+    """As a step of a recipe: in processes of its own with one thread each. Called from here, `solve` had not ended after three hours."""
+    camera, assets, true = (truth_domino.load(k) for k in ("camera", "assets", "poses"))
+    rng, count, blocks = np.random.default_rng(0), len(true.frames), [a.id for a in assets.items if a.role == "dynamic"]
     pos, quat = ({i: np.full_like(x[i], np.nan) for i in x} for x in (true.pos, true.quat))
     for rows in [np.arange(8), np.arange(count - 6, count)][: 1 + knows_the_end]:
         for i in true.pos:
@@ -190,7 +192,10 @@ def test_every_block_is_found_in_every_frame(truth_domino, knows_the_end):
             )
     state = {i: np.where(np.isfinite(pos[i][:, 0]), 0, 3) for i in pos}
     start = Poses(true.frames, true.t, pos, quat, {i: np.zeros((count, 6, 6)) for i in pos}, state, metric=True)
-    out, _ = solve(clip, masks, camera, assets, start, Shutter(clip.exposure_s, clip.readout_s), workers=2)
+    given = {k: truth_domino.dir(k) for k in ("clip", "masks", "camera", "assets")} | {
+        "poses": start.save(tmp_path / "start")
+    }
+    out = Poses.load(call(follow, given, tmp_path / "out").outputs["poses"])
     assert out.check() == []
     rest, moving = [], []
     for i in blocks:
