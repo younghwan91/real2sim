@@ -79,7 +79,5 @@ def paint(job: Job) -> None:
     studio = Studio(worn, impact, camera, look, before, clip.read(0, before[-1] + 1)[before], job.params["samples"])
     picks = np.unique(np.linspace(0, len(before) - 1, job.params["compared"]).round().astype(int))
     found, notes = materials(studio, textures, picks.tolist())
-    for made in textures.glob("*.exr"):  # the renderer's own copies of the lamps' pictures
-        made.unlink()
     job.save("appearance", replace(look, materials=look.materials | found))
     job.note(pictures=len(before), **notes)

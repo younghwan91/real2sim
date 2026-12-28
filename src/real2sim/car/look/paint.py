@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import cached_property
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -19,6 +21,9 @@ from ...contract import Appearance, Camera, Impact, Light, Material, Refused, ge
 from ...contract.look import blur, lens
 from . import film
 from .worn import Worn
+
+if TYPE_CHECKING:
+    from ...render import Paint
 
 TEXEL = 0.0015  # m, of a sticker's picture
 WHEELS = 1024  # texels along the picture of the four wheels
@@ -66,17 +71,22 @@ class Studio:
         self.pictures = [np.maximum(light, 0) for light in shown]
         self.places = [worn.surface(float(t)) for t in self.times]
 
-    def draw(self, look: Appearance, t: float) -> np.ndarray:
+    def draw(self, look: Appearance, t: float, floor: Paint | None = None) -> np.ndarray:
         """(H, W, 3) light of the car alone, as sharp as the film."""
-        from ...render import crash_layers
+        from ...render.crash import crash_layers
 
-        half = tuple(s // 2 for s in self.camera.size)
-        now = crash_layers(
-            self.worn, self.impact, self.camera, look, t, samples=self.samples, size=half, things_only=True
-        )
+        now = crash_layers(self.worn, self.impact, self.camera, look, t, samples=self.samples, things_only=True, paint=floor,
+                           size=tuple(s // 2 for s in self.camera.size))  # fmt: skip
         p = self.look.camera
         light = blur(now.color * lens(p, now.alpha.shape), p.psf_px / 2)
         return cv2.resize(light, self.camera.size, interpolation=cv2.INTER_LINEAR)
+
+    @cached_property
+    def floor(self) -> Paint | None:
+        """What floor and wall are painted with; the lower half of the car mirrors them."""
+        from ...render.crash import floor_paint
+
+        return floor_paint(self.worn, self.impact, self.camera, self.look, samples=self.samples)
 
     def trial(self, name: str, t: float) -> np.ndarray:
         """The car with everything that one sees from outside in one trial material; what lies behind glass stays as it is."""
@@ -84,7 +94,7 @@ class Studio:
             key: m if m.clear or key.removeprefix("car/") in INSIDE else TRIALS[name]
             for key, m in self.look.materials.items()
         }
-        light = self.draw(replace(self.look, materials=its), t)
+        light = self.draw(replace(self.look, materials=its), t, self.floor)
         return light / TRIALS[name].base_color[0] if name == "chalk" else light
 
     def square(self, t: float) -> np.ndarray:
@@ -135,7 +145,9 @@ def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[s
         }
 
     held = _held(look)
-    its = of("paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE))
+    its = of(
+        "paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE) & _even(d["chalk"]) & _even(d["metal"])
+    )
     if len(its["film"]) < FEW:
         raise Refused("no_paint", "the film shows too little of the paint without a lamp in it")
     color, share, off = mixed(its["film"], its["chalk"], its["coat"], its["metal"])
@@ -148,7 +160,7 @@ def materials(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[s
             found[f"car/{group}"] = replace(
                 look.materials[f"car/{group}"], base_color=np.clip(ratio, 0.001, PAPER).tolist()
             )
-    chalk = np.mean([d["chalk"] for d in drawn], 0)
+    chalk = np.median([d["chalk"] for d in drawn], 0)
     for group in groups:
         if group.startswith("sticker_"):
             _save(folder / f"{group}.png", sticker(studio, group, drawn, list(when), held))
@@ -200,11 +212,8 @@ def sticker(
                 )
             )
             near = [(d, n) for d, n in zip(drawn, when) if n in seen] or [(drawn[0], when[0])]
-            lights.append(
-                np.mean(
-                    [film.laid_flat(skin, rows, shape, [studio.places[n]], camera, [d["chalk"]])[0] for d, n in near], 0
-                )
-            )
+            fallen = [film.laid_flat(skin, rows, shape, [studio.places[n]], camera, [d["chalk"]])[0] for d, n in near]
+            lights.append(cv2.GaussianBlur(np.median(fallen, 0).astype(np.float32), (0, 0), film.MARGIN / 3))
     if not views:
         return np.full((*shape, 3), 0.5, np.float32)
     texel = np.array(metres) / shape[::-1]
@@ -261,6 +270,12 @@ def _held(look: Appearance) -> Callable[[np.ndarray], np.ndarray]:
     """What a light takes of the most that each channel of the camera can hold."""
     limit = np.asarray(look.camera.limit or [1.0, 1.0, 1.0], np.float32)
     return lambda light: look.camera.recorded(light.astype(np.float32)) / limit
+
+
+def _even(light: np.ndarray) -> np.ndarray:
+    """(H, W) bool: without the blobs that single stray rays leave in a drawing with few samples."""
+    grey = light.mean(-1)
+    return grey < 4 * np.median(grey[grey > 0.05])
 
 
 def _dull(shown: np.ndarray, coat: np.ndarray) -> np.ndarray:
