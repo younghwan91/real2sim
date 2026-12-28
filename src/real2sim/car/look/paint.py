@@ -1,8 +1,8 @@
 """What the car is painted with, read off the film before the first touch.
 
 The paint is a mirror as well: a picture of it, laid on the car, would freeze the lamps in it. So the car is drawn as it rolls past the
-camera, under the lamps of the hall, in trial materials, one time all of white chalk, one time black under clear coat, one time of rough
-white metal. The light that the film shows on the paint is the coat's plus some share of the other two times the colour of the paint.
+camera, under the lamps of the hall, in trial materials: under clear coat it is black one time, white one time, and of rough metal one time.
+The light that the film shows on the paint is that of the coat plus some share of what the other two add, times the colour of the paint.
 Stickers and wheels get pictures: what the film shows of them, joined from all pictures, over the light that fell on the white car.
 """
 
@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 
 TEXEL = 0.0015  # m, of a sticker's picture
 SPRAY = 0.002  # m, of the picture of the car from below
-DIM = 0.35  # share of the usual light below which a place in a cavity does not tell its colour
+DIM = 0.12  # share of the usual light below which a place in a cavity does not tell its colour
+VEIL = 0.3  # share of the light that a pane may take before what lies behind it is not read
 SMALL = 0.004  # m^2 that a material must show there to get a picture
 WHEELS = 1024  # texels along the picture of the four wheels
 PAPER = 0.85  # what white paper sends back
@@ -38,10 +39,13 @@ SHARES = np.linspace(0, 1, 11)  # metallic shares that are tried
 PLAIN = ("black", "plate", "silver")  # one even colour each, taken from the film when it shows enough of them
 FEW = 150  # pixels
 SQUARE = 0.8  # cosine of the angle at which the paint is seen; beyond it the hall behind the camera is mirrored more than its colour shows
+CLEAR = {"coat": 1.0, "coat_roughness": 0.02}
 TRIALS = {
-    "chalk": Material([0.5, 0.5, 0.5], roughness=1.0, ior=1.0),
-    "coat": Material([0.0, 0.0, 0.0], roughness=1.0, ior=1.0, coat=1.0, coat_roughness=0.02),
-    "metal": Material([1.0, 1.0, 1.0], roughness=METAL, metallic=1.0),
+    "chalk": Material([0.5] * 3, roughness=1.0, ior=1.0),
+    "coat": Material([0.0] * 3, roughness=1.0, ior=1.0, **CLEAR),
+    "white": Material([0.5] * 3, roughness=1.0, ior=1.0, **CLEAR),
+    # Dark, because light that a bright one throws from grain to grain is not in proportion to its colour
+    "metal": Material([0.1] * 3, roughness=METAL, metallic=1.0, **CLEAR),
 }
 Draw = Callable[
     [Appearance, float], tuple[np.ndarray, np.ndarray]
@@ -72,7 +76,9 @@ class Studio:
         shown = (
             look.camera.to_linear(p.astype(np.float32) / 255) / gain for p, gain in zip(pictures, gains, strict=True)
         )
-        self.pictures = [np.maximum(light, 0) for light in shown]
+        if look.front is not None:  # haze and seams of the pane that the camera looks through
+            shown = ((light - look.front[..., :3]) / np.maximum(1 - look.front[..., 3:], 0.1) for light in shown)
+        self.pictures = [np.maximum(light, 0).astype(np.float32) for light in shown]
         self.places = [worn.surface(float(t)) for t in self.times]
 
     def draw(self, look: Appearance, t: float, floor: Paint | None = None) -> np.ndarray:
@@ -99,8 +105,15 @@ class Studio:
             key: m if m.clear or key.removeprefix("car/") in kept else TRIALS[name]
             for key, m in self.look.materials.items()
         }
-        light = self.draw(replace(self.look, materials=its), t, self.floor)
-        return light / TRIALS[name].base_color[0] if name == "chalk" else light
+        return self.draw(replace(self.look, materials=its), t, self.floor)
+
+    def trials(self, t: float) -> dict[str, np.ndarray]:
+        """The light of all trial materials: that of the coat, and what the others send back under it for a colour of 1."""
+        light = {name: self.trial(name, t) for name in TRIALS}
+        return light | {
+            name: (light[name] - under) / TRIALS[name].base_color[0]
+            for name, under in (("chalk", 0.0), ("white", light["coat"]), ("metal", light["coat"]))
+        }
 
     @property
     def below(self) -> bool:
@@ -143,8 +156,8 @@ def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str,
     """What a camera beside the car tells: materials, their pictures in `folder`, and what is to be noted. `when`: the pictures that are
     compared with trial drawings."""
     groups, look = studio.worn.skin.groups, studio.look
-    drawn = [{name: studio.trial(name, float(studio.times[n])) for name in TRIALS} | {"name": studio.names(float(studio.times[n])),
-             "square": studio.square(float(studio.times[n])), "film": studio.pictures[n]} for n in when]  # fmt: skip
+    drawn = [studio.trials(t) | {"name": studio.names(t), "square": studio.square(t), "film": studio.pictures[n]}
+             for n, t in zip(when, studio.times[when].tolist())]  # fmt: skip
     found, notes = {}, {}
 
     def of(group: str, which: Callable[[dict], np.ndarray] = lambda d: True) -> dict[str, np.ndarray]:
@@ -158,7 +171,7 @@ def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str,
     its = of("paint", lambda d: _dull(d["film"], d["coat"]) & (d["square"] > SQUARE))
     if len(its["film"]) < FEW:
         raise Refused("no_paint", "the film shows too little of the paint without a lamp in it")
-    color, share, off = mixed(its["film"], its["chalk"], its["coat"], its["metal"])
+    color, share, off = mixed(its["film"], its["white"], its["coat"], its["metal"])
     found["car/paint"] = replace(look.materials["car/paint"], base_color=color.tolist(), metallic=float(share))
     notes |= {"paint": color.round(4).tolist(), "metallic": round(float(share), 2), "paint_off": round(off, 3)}
     for group in PLAIN:
@@ -201,14 +214,20 @@ def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[
         at, depth = camera.project(shown.places(places[skin.faces].astype(np.float64)))
         free = faces & (depth > 0.1) & (at > 3).all(1) & (at < np.array(camera.size) - 3).all(1)
         if before is not None:
-            free &= film.read(before, at)[:, 0] < 0.02
+            free &= film.read(before, at)[:, 0] < VEIL
         light[on] += np.where(free[:, None], film.read(picture, at), 0)
         count[on] += free
     known = count > 0
     white = np.zeros_like(light)
-    white[on] = np.median(
-        [film.seen(shown, skin, studio.places[n], camera, studio.trial("chalk", float(studio.times[n]))) for n in when],
-        0,
+    white[on] = (
+        np.median(
+            [
+                film.seen(shown, skin, studio.places[n], camera, studio.trial("chalk", float(studio.times[n])))
+                for n in when
+            ],
+            0,
+        )
+        / TRIALS["chalk"].base_color[0]
     )
     lit = white.mean(-1) > DIM * np.median(white[known].mean(-1))
     whole = _filled(light / np.maximum(count, 1)[..., None], known)
@@ -225,7 +244,7 @@ def underneath(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[
     for group in groups:
         its = known & lit & (owner == skin.groups.index(group))
         if its.sum() * SPRAY**2 > SMALL:
-            _save(folder / f"below_{group}.png", np.clip(_filled(share, its), 0.001, PAPER))
+            _save(folder / f"below_{group}.png", _possible(_filled(share, its)))
             found[f"car/{group}"] = replace(look.materials[f"car/{group}"], base_color_texture=f"below_{group}.png",
                                             base_color=share[its].mean(0).tolist())  # fmt: skip
     return found, {
@@ -247,13 +266,13 @@ def _filled(picture: np.ndarray, known: np.ndarray) -> np.ndarray:
     ).astype(np.float32)
 
 
-def mixed(shown: np.ndarray, chalk: np.ndarray, coat: np.ndarray, metal: np.ndarray) -> tuple[np.ndarray, float, float]:
+def mixed(shown: np.ndarray, white: np.ndarray, coat: np.ndarray, metal: np.ndarray) -> tuple[np.ndarray, float, float]:
     """The colour (3,) of a paint and its metallic share, from the light (P, 3) that the film shows and that of the trials: the coat's light plus
-    colour x ((1 - share) x chalk + share x metal). And how far off that is, as a share of the light. Places that differ much, because a
+    colour x ((1 - share) x white + share x metal). And how far off that is, as a share of the light. Places that differ much, because a
     lamp is mirrored a little beside where it is in the film, count little."""
     best = None
     for share in SHARES:
-        base, rest = (1 - share) * chalk + share * metal, shown - coat
+        base, rest = (1 - share) * white + share * metal, shown - coat
         weight = np.ones_like(rest)
         for _ in range(8):
             color = (weight * base * rest).sum(0) / np.maximum((weight * base**2).sum(0), 1e-12)
@@ -298,7 +317,7 @@ def sticker(
     sharp = [film.sharpened(view, *kernels, most=1.15 * view.max((0, 1))) for view in views]
     # Lamps that are mirrored in one of them are not in the others: the middle one of all
     shown = np.median([_paper(s[inner], np.maximum(light[inner], 0.05), held) for s, light in zip(sharp, lights)], 0)
-    return np.clip(shown, 0.001, PAPER)
+    return _possible(shown)
 
 
 def wheels(studio: Studio, chalk: np.ndarray) -> np.ndarray:
@@ -336,8 +355,14 @@ def _paper(light: np.ndarray, white: np.ndarray, held: Callable[[np.ndarray], np
     more it goes with the best of the three."""
     share = light / white
     full = np.clip((held(light) - FULL) / (1 - FULL), 0, 1)
-    best = np.minimum(np.where(full.min(-1, keepdims=True) > 0.5, PAPER, share.max(-1, keepdims=True)), PAPER)
-    return share + full * np.maximum(best - share, 0)
+    best = share.max(-1, keepdims=True)
+    best = np.where(full.min(-1, keepdims=True) > 0.5, np.maximum(best, PAPER), best)
+    return share + full * (best - share)
+
+
+def _possible(share: np.ndarray) -> np.ndarray:
+    """What would send back more than white paper does was lit better than computed: it gets darker as a whole and keeps its hue."""
+    return np.maximum(share * np.minimum(PAPER / np.maximum(share.max(-1, keepdims=True), PAPER), 1), 0.001)
 
 
 def _held(look: Appearance) -> Callable[[np.ndarray], np.ndarray]:

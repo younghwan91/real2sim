@@ -23,11 +23,20 @@ def test_a_channel_that_was_full_goes_with_the_others():
     look = Appearance(camera=CameraProfile(limit=[0.47, 0.93, 0.87]))
     held, white = paint._held(look), np.full((1, 4, 3), 1.09)
     light = np.array([[[0.47, 0.90, 0.85], [0.47, 0.93, 0.87], [0.2, 0.03, 0.05], [0.47, 0.93, 0.55]]])
-    paper, blown, red, yellow = paint._paper(light, white, held)[0]
+    paper, blown, red, yellow = paint._possible(paint._paper(light, white, held))[0]
     assert np.ptp(paper) < 0.09 and paper.min() > 0.75
     assert np.abs(blown - paint.PAPER).max() < 0.01
     assert np.allclose(red, light[0, 2] / 1.09)
     assert yellow[0] > 0.8 and yellow[2] < 0.55
+
+
+def test_white_under_more_light_than_computed_stays_white():
+    grey, red, black = paint._possible(np.array([[1.02, 1.36, 1.7], [0.6, 0.1, 0.05], [0.0, -0.01, 0.0]]))
+    assert (
+        np.allclose(grey, np.array([0.6, 0.8, 1.0]) * paint.PAPER)
+        and np.allclose(red, [0.6, 0.1, 0.05])
+        and black.min() > 0
+    )
 
 
 def test_what_nobody_saw_goes_on_as_it_is_beside_it():
