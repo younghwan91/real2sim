@@ -76,7 +76,7 @@ def test_scrolling_over_a_slider_changes_nothing(phone: Page) -> None:
 def test_the_line_of_time_goes_to_its_moments_and_picture_by_picture(page: Page) -> None:
     page.goto("/ui")
     clock = page.locator(".clock b")
-    page.get_by_role("button", name="first one falls").click()
+    page.get_by_role("button", name="The first one falls").click()
     expect(clock).to_have_text("1.60")
     page.get_by_role("slider", name="Time").press("ArrowRight")
     expect(clock).to_have_text("1.63")

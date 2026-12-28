@@ -689,7 +689,7 @@ main {
 .timeline li {
   position: absolute;
   width: max-content; /* whatever is left of the row beside it */
-  max-width: calc(100% / var(--count));
+  max-width: calc(100% / var(--count) - var(--between)); /* so that all of them and what is between them fit */
 }
 
 .timeline button {

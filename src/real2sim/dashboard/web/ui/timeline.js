@@ -50,7 +50,7 @@ function Names({ moments, step, seconds, fps, onSeek }) {
   const shares = moments.map((moment) => moment.t / seconds);
   const lefts = its.widths.length === shares.length ? spread(shares, its.widths, its.room) : shares.map(() => 0);
   return html`
-    <ol ref=${row} style=${`--count: ${moments.length}; height: ${LEAD_PX + its.high}px`}>
+    <ol ref=${row} style=${`--count: ${moments.length}; --between: ${GAP_PX}px; height: ${LEAD_PX + its.high}px`}>
       <svg aria-hidden="true">
         ${lefts.map((left, i) => html`<path key=${i} d=${`M${shares[i] * its.room} 0v4L${left + (its.widths[i] ?? 0) / 2} ${LEAD_PX}`} />`)}
       </svg>

@@ -176,6 +176,7 @@ STATES = [
     ),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
+    State("parts", "/ui", ".timeline button"),
     State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
     State("compare-beside", "/scene/{scene}/compare?t=1.2&look=beside", FILM_IS_THERE),
     State("compare-difference", "/scene/{scene}/compare?t=1.2&look=difference", FILM_IS_THERE),

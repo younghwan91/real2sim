@@ -11,7 +11,9 @@ import pytest
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page
 
-GOOD = "<h1>Scenes</h1><p>Drop a video here.</p><button style='min-width: 44px; min-height: 44px'>Play</button>"
+GOOD = """<h1>Scenes</h1><p>Drop a video here.</p><button style='min-width: 44px; min-height: 44px'>Play</button>
+<div style='overflow: hidden; width: 60px; white-space: nowrap'><p style='overflow: auto'>One can scroll to it</p>
+<p style='overflow: hidden; text-overflow: ellipsis'>The dots say it</p></div>"""
 BAD = {
     "<p style='width: 500px'>wide</p>": "scrolls sideways by",
     "<button style='width: 44px; height: 44px'></button>": "a button without a name",
@@ -23,6 +25,9 @@ BAD = {
     "<p style='font-size: 11px'>small</p>": "text of 11 px",
     "<p>장면</p>": "Korean on the English page",
     "<h1>Another</h1>": "2 headings of the first order",
+    "<div style='overflow: clip; width: 60px; white-space: nowrap'>Nobody reads the end</div>": "cut off by",
+    "<div style='overflow: hidden'><button style='margin-left: 300px; height: 44px; white-space: nowrap'>Mark it by hand</button></div>": "cut off by",
+    "<p style='overflow: hidden; height: 1.2em; width: 60px'>Only the first line</p>": "at its height",
     "<div style='display: flex; width: 90px'><p style='flex: none'>Too long for it</p><p style='margin: 1em 0 1em -2em'>more</p></div>": "stand on each other",
 }
 
