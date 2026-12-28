@@ -5,7 +5,8 @@
     picture = contract.look.finish(now, look, seed)
 
 The floor, z = 0, and what the car runs into stand in the plate as they were filmed, and take the car's shadow and mirror image. Their materials
-are `support` and `obstacle`, those of the skin `car/<group>`. A camera below the floor looks through glass: nothing of the floor is drawn.
+are `support` and `obstacle`, those of the skin `car/<group>`. Who sits in the car is a second skin with a course of its own, in `riders/<group>`.
+A camera below the floor looks through glass: nothing of the floor is drawn.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 REACH = 1.5  # m of floor around the car where its shadow and mirror image still count
 SMOOTH = 4  # the light on floor and wall gets so many times fewer rays than the car
-CAR = "car"
+CAR, RIDERS = "car", "riders"
 
 
 def crash_layers(
@@ -42,13 +43,15 @@ def crash_layers(
     per_light: bool = False,
     things_only: bool = False,
     paint: Paint | None = None,
+    riders: Worn | None = None,
 ) -> Layers | list[Layers]:
     """The picture `t` s after the first touch. `samples`, `size`, `per_light` and `things_only` as in `layers`. `quick`: with a denoiser in a
     hurry. `paint`: of floor and wall, see `floor_paint`; without it the car mirrors them in the one colour of their material. Runs in the
     image `render`."""
     eye, p = camera if size is None else resized(camera, size), look.camera
-    scene = _hall_with(worn, impact, eye, look, paint)
-    moves = {CAR: _moved(worn, t, p.shutter_s)}
+    moving = {CAR: worn} | ({RIDERS: riders} if riders else {})
+    scene = _hall_with(moving, impact, eye, look, paint)
+    moves = {name: _moved(its, t, p.shutter_s) for name, its in moving.items()}
     crop = _crop(scene, {}, moves=moves, margin=REACH)
     # One seed for all pictures: the light that stands still on floor and wall must not boil
     effort = Effort(samples, max(samples // SMOOTH, 8), quick)
@@ -63,18 +66,21 @@ def floor_paint(worn: Worn, impact: Impact, camera: Camera, look: Appearance, *,
     if look.plate is None or through_the_floor(camera):
         return None
     return painted(
-        lambda paint: _hall_with(worn, impact, camera, look, paint), camera, look, max(samples // SMOOTH, 8)
+        lambda paint: _hall_with({CAR: worn}, impact, camera, look, paint), camera, look, max(samples // SMOOTH, 8)
     )[0]
 
 
-def _hall_with(worn: Worn, impact: Impact, eye: Camera, look: Appearance, paint: Paint | None) -> Scene:
-    materials = [_look_of(f"{CAR}/{group}", look) for group in worn.skin.groups]
+def _hall_with(moving: dict[str, Worn], impact: Impact, eye: Camera, look: Appearance, paint: Paint | None) -> Scene:
+    dressed = {
+        name: (_at_rest(worn), [_look_of(f"{name}/{group}", look) for group in worn.skin.groups])
+        for name, worn in moving.items()
+    }
     surfaces = {"obstacle": (_solid(impact.obstacle), np.asarray(impact.obstacle.T_world, float))}
     if not through_the_floor(eye):
         surfaces["support"] = _ground(eye), np.eye(4)
     painted_as = {name: (*its, _look_of(name, look)) for name, its in surfaces.items()}
     p, lamps = look.camera, [lamp(light, look.textures) for light in look.lights]
-    return scene_of(eye, (_at_rest(worn), materials), painted_as, lamps, p.shutter_s, (p.focus_m, p.aperture_m), paint)
+    return scene_of(eye, dressed, painted_as, lamps, p.shutter_s, (p.focus_m, p.aperture_m), paint)
 
 
 def through_the_floor(camera: Camera) -> bool:
@@ -83,15 +89,18 @@ def through_the_floor(camera: Camera) -> bool:
 
 def scene_of(
     camera: Camera,
-    car: tuple[Part, list[dict[str, Any]]],
+    moving: dict[str, tuple[Part, list[dict[str, Any]]]],
     surfaces: dict[str, tuple[Part, np.ndarray, dict[str, Any]]],
     lamps: list[dict[str, Any]],
     shutter_s: float,
     focus: tuple[float | None, float] = (None, 0.0),
     paint: Paint | None = None,
 ) -> Scene:
-    """A car whose every vertex moves, with its materials, and what stands still: its shape, its pose (4, 4) and its material, or `paint`."""
-    parts = [{"name": CAR, "body": CAR, "plate": False, "soft": False, "mesh": car[0], "material": car[1]}]
+    """Meshes whose every vertex moves, each with its materials, and what stands still: its shape, its pose (4, 4) and its material, or `paint`."""
+    parts = [
+        {"name": name, "body": name, "plate": False, "soft": False, "mesh": shape, "material": materials}
+        for name, (shape, materials) in moving.items()
+    ]
     still = {}
     for name, (shape, T, material) in surfaces.items():
         parts.append({"name": name, "body": name, "plate": True, "soft": False, "mesh": shape, "material": material})
@@ -130,9 +139,9 @@ def _look_of(name: str, look: Appearance) -> dict[str, Any]:
     return _material(material, look, "support" if name == "support" else "dynamic")
 
 
-@functools.lru_cache(2)
+@functools.lru_cache(4)
 def _at_rest(worn: Worn) -> Part:
-    """The mesh, for as long as the same car is drawn. Its normals come from the moved mesh, picture by picture."""
+    """The mesh, for as long as the same car and riders are drawn. Its normals come from the moved mesh, picture by picture."""
     skin = worn.skin
     uv = skin.uv[skin.faces].astype(np.float32)
     return Part(skin.rest, skin.faces, None, uv, index=skin.group, rest=skin.rest)

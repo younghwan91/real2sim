@@ -30,7 +30,7 @@ from real2sim.contract.look import finish
 from real2sim.render import crash_layers
 from real2sim.render.crash import floor_paint, scene_of
 from real2sim.render.cycles import BLENDER
-from real2sim.render.layers import Moment, bend, lamp, plain, whole
+from real2sim.render.layers import Moment, _crop, bend, lamp, plain, whole
 from real2sim.render.parts import Part
 from real2sim.render.plain import Plain
 
@@ -73,7 +73,7 @@ def still(shape: Part, **more: np.ndarray) -> dict[str, np.ndarray]:
 def shown(
     shape: Part, materials: list[dict], camera: Camera, lamps=(), samples: int = 32, shutter: float = 0.0, **moved
 ) -> np.ndarray:
-    scene = scene_of(camera, (shape, materials), {}, list(lamps), shutter)
+    scene = scene_of(camera, {"car": (shape, materials)}, {}, list(lamps), shutter)
     return whole(scene, Moment(scene.still, moves={"car": still(shape) | moved}), samples)
 
 
@@ -89,7 +89,16 @@ def test_a_bent_lens_as_a_polynomial() -> None:
     lands = geom.distort(np.stack([came, 0 * came], -1), np.array([-0.1, 0.01, 0, 0, 0]))[:, 0]
     np.testing.assert_allclose(lands[:, None] ** np.arange(1, 5) @ angles, np.arctan(came), atol=0.05 / FOCAL)
     with pytest.raises(Refused, match="lens_distortion"):
-        scene_of(eye(dist=(-0.1, 0, 0.01, 0, 0)), (panes(upright(0, 0, 1, 1, 2)), [glowing()]), {}, [], 0.0)
+        scene_of(eye(dist=(-0.1, 0, 0.01, 0, 0)), {"car": (panes(upright(0, 0, 1, 1, 2)), [glowing()])}, {}, [], 0.0)
+
+
+def test_what_reaches_beyond_a_bent_lens_is_drawn_in_the_whole_picture() -> None:
+    """Such a lens has no place for the corners of the box around a car close by."""
+    camera = eye(dist=(0.068, -0.14, 0.0, 0.0, 0.0))
+    near = np.array([[-2.0, 1.0, -1.0], [2.0, 1.0, 1.0]])
+    assert np.isnan(camera.project(near)[0]).any()
+    scene = SimpleNamespace(parts=[], camera=camera)
+    assert _crop(scene, {}, moves={"car": {"places": near}}) == (0, 0, *SIZE)
 
 
 @blender
@@ -190,15 +199,17 @@ def test_the_back_of_a_sheet_has_a_look_of_its_own() -> None:
 # ---- a whole crash, of a board that slides towards a wall ----
 
 
-def board() -> tuple[Skin, Course, Impact]:
+BOARD = np.array([[x, 0.0, z] for x in (-1.2, -0.6, 0.0) for z in (0.0, 0.8)], np.float32)
+
+
+def board(rest: np.ndarray = BOARD, groups: tuple[str, str] = ("left", "right")) -> tuple[Skin, Course, Impact]:
     """1.2 m wide and 0.8 high, 5 m ahead of the camera, 10 m/s along +X. Its right half is lost 20 ms after the touch."""
-    rest = np.array([[x, 0.0, z] for x in (-1.2, -0.6, 0.0) for z in (0.0, 0.8)], np.float32)
     faces = np.array([[0, 2, 3], [0, 3, 1], [2, 4, 5], [2, 5, 3]], np.int32)
     never = np.full(4, np.inf, np.float32)
     until = never.copy()
     until[2:] = 0.02
     skin = Skin(
-        rest=rest, faces=faces, uv=np.zeros((6, 2), np.float32), group=np.array([0, 0, 1, 1], np.int16), groups=["left", "right"],
+        rest=rest, faces=faces, uv=np.zeros((6, 2), np.float32), group=np.array([0, 0, 1, 1], np.int16), groups=list(groups),
         element=np.full(4, -1, np.int32), on=np.arange(6, dtype=np.int32)[:, None], shares=np.ones((6, 1), np.float32),
         since=-never, until=until, stiff=np.full(6, -1, np.int16),
     )  # fmt: skip
@@ -247,6 +258,26 @@ def test_the_board_is_where_the_course_has_it_and_throws_a_shadow(low: Camera) -
     np.testing.assert_allclose(alone.alpha, now.alpha, atol=0.02)
     later = crash_layers(worn, impact, low, hall(), 0.03, samples=16, things_only=True)
     assert later.alpha.sum() < 0.6 * now.alpha.sum()  # its right half is lost
+
+
+@blender
+def test_who_rides_in_the_car_is_drawn_with_it(low: Camera) -> None:
+    """A second skin with a course of its own, in the same light: a small green sheet half a metre before the board."""
+    skin, course, impact = board()
+    sheet, ride, _ = board((BOARD * [0.3, 1, 0.3] + [-0.7, -0.5, 0.3]).astype(np.float32), ("shirt", "belt"))
+    look = hall()
+    green = Material([0.02, 0.6, 0.02], roughness=1.0, ior=1.0)
+    look.materials |= {"riders/shirt": green, "riders/belt": green, "car/right": WHITE}
+    worn, riders = Worn(skin, course), Worn(sheet, ride)
+    alone, both = (
+        crash_layers(worn, impact, low, look, 0.01, samples=16, things_only=True, riders=r) for r in (None, riders)
+    )
+    is_green = lambda now: now.color[..., 1] > 3 * np.maximum(now.color[..., 0], 0.005)
+    assert not is_green(alone).any()
+    corners = low.project(riders.surface(0.01)[[0, 4, 5, 1]].astype(float))[0]
+    area = 0.5 * abs(np.linalg.det([corners[2] - corners[0], corners[3] - corners[1]]))
+    assert is_green(both).sum() == pytest.approx(area, rel=0.1)
+    np.testing.assert_allclose(middle(is_green(both)), corners.mean(0), atol=1.0)
 
 
 @blender
@@ -331,7 +362,7 @@ def test_the_paint_goes_on_beside_and_behind_the_camera_that_threw_it(dist: tupl
     paint = SimpleNamespace(seen_from=lambda camera: (first, {"support": its}))
     far = panes(upright(0.0, 0.0, 0.1, 0.1, 50.0))
     floor = panes(np.array([[-9, -9, 0], [9, -9, 0], [9, 9, 0], [-9, 9, 0]], float))
-    scene = scene_of(above, (far, [made(WHITE)]), {"support": (floor, np.eye(4), made(WHITE))}, [lamp(Light("world", [1.0] * 3), None)], 0.0,
+    scene = scene_of(above, {"car": (far, [made(WHITE)])}, {"support": (floor, np.eye(4), made(WHITE))}, [lamp(Light("world", [1.0] * 3), None)], 0.0,
                      paint=paint)  # fmt: skip
     light = whole(scene, Moment(scene.still, moves={"car": still(far)}), 64)[..., :3]
     print(f"from {light.min():.3f} to {light.max():.3f}")

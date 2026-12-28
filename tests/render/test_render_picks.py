@@ -9,15 +9,15 @@ from real2sim.contract import Refused
 from real2sim.render.modules import computed
 
 
-def job(**params: object) -> SimpleNamespace:
+def job(more: dict | None = None, **params: object) -> SimpleNamespace:
     """A film of 100 pictures a second, a touch at 0.02 s, and a course that ends 0.05 s after it."""
     given = {
         "course": SimpleNamespace(t=np.array([-0.03, 0.0, 0.05])),
         "impact": SimpleNamespace(since=lambda t: t - 0.02),
-    }
+    } | (more or {})
     notes: dict[str, object] = {}
     return SimpleNamespace(
-        load=given.get, params={"frames": None, "pick": None} | params, note=notes.update, notes=notes
+        load=given.get, inputs=given, params={"frames": None, "pick": None} | params, note=notes.update, notes=notes
     )
 
 
@@ -31,3 +31,7 @@ def test_after_the_end_of_the_course_nothing_is_drawn() -> None:
     for late in ({"pick": [3, 8]}, {"frames": [0, 11]}):
         with pytest.raises(Refused, match="course_too_short"):
             computed(job(**late), CAMERA)
+
+
+def test_the_pictures_end_with_the_shorter_of_two_courses() -> None:
+    assert computed(job({"ride": SimpleNamespace(t=np.array([-0.03, 0.03]))}), CAMERA) == list(range(6))

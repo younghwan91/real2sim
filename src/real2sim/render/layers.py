@@ -420,7 +420,7 @@ def _crop(
     if not points:
         return None
     pixels, depth = scene.camera.project(np.concatenate(points))
-    if depth.min() < 0.01:  # something is beside or behind the camera
+    if depth.min() < 0.01 or np.isnan(pixels).any():  # beside or behind the camera, or beyond what its lens can see
         return (0, 0, *scene.camera.size)
     x0, y0 = np.clip(np.floor(pixels.min(0)) - FEATHER, 0, scene.camera.size).astype(int)
     x1, y1 = np.clip(np.ceil(pixels.max(0)) + FEATHER, 0, scene.camera.size).astype(int)
