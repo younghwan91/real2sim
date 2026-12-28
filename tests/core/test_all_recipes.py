@@ -17,7 +17,8 @@ from real2sim.core.recipe import RecipeError, load
 
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
-COMING: dict[str, set[str]] = {}  # {recipe: modules that it names and that are still to come}
+# {recipe: modules that it names and that are still to come}
+COMING: dict[str, set[str]] = {"crash": {"crash.camera.solve", "engines.courant.run", "render.plain"}}
 
 
 @pytest.fixture(scope="module")
@@ -27,8 +28,8 @@ def recipes(tmp_path_factory: pytest.TempPathFactory) -> Path:
     shutil.copytree(PROJECT / "recipes", folder)
     for recipe in RECIPES:
         text = recipe.read_text()
-        for video in re.findall(r'"([\w./-]+\.mp4)"', text):
-            _video((folder / video).resolve())
+        for file in re.findall(r'"([\w./-]+\.(?:mp4|avi|zip))"', text):
+            _video((folder / file).resolve())
         for place in re.findall(r'"\.\./(runs/[^"]+)"', text):
             _result(folder.parent / place)
         fetched = re.findall(r'"\.\./(data/clips/[^"]+/([a-z]+)-\d+)"', text)  # results that come with a clip
