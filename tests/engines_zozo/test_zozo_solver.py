@@ -114,4 +114,4 @@ def test_it_goes_on_from_a_sample_of_its_own(scene: tuple[Assets, Rollout]) -> N
     assert len(rest) == 8, why
     apart = np.linalg.norm(rest[-1][0] - whole[-1][0], axis=1)
     print("mm apart at the end: median", 1e3 * np.median(apart), "at most", 1e3 * apart.max())
-    assert np.median(apart) < 2e-4 and apart.max() < 3e-3
+    assert np.median(apart) < 2e-4 and apart.max() < 1e-3
