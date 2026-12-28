@@ -10,7 +10,7 @@ import pytest
 from real2sim.contract import Assets, Clip, Poses, Refused, call, geom
 from real2sim.register.start import WAYS
 from real2sim.things import poses
-from real2sim.things.follow import visible
+from real2sim.things.follow import visible, without_scraps
 from real2sim.things.kinds import Body
 from real2sim.things.modules import track
 from real2sim.track.outline import Film
@@ -93,6 +93,18 @@ def test_what_is_not_seen_has_no_pose_and_says_why(truth_slide_bounce, tmp_path)
     made = _tracked(truth, tmp_path, (37, 42), only="ball")
     assert np.isnan(made.pos["ball"][20:25]).all() and (made.state["ball"][20:25] == 1).all()  # hidden
     assert np.isfinite(made.pos["ball"][25:, 0]).all() and (made.state["ball"][25:] == 0).all()
+
+
+def test_some_pixels_where_a_thing_is_not_yet_are_no_thing(synth):
+    """A segmenter that goes back in time holds on to a gleam where the ball will come from, for most of the clip: 160 px, and the ball has 1500."""
+    masks = synth("roll_into", size=(640, 360), views=(), sun=(298, 18)).load("masks")
+    whole = masks.mask("ball")
+    there = whole.copy()
+    there[:50] = False
+    there[:50, 100:110, 0:16] = True
+    cleaned = without_scraps(dataclasses.replace(masks, bits=masks.bits | {"ball": np.packbits(there, axis=-1)}))
+    assert not cleaned.mask("ball")[:50].any() and (cleaned.mask("ball")[50:] == whole[50:]).all()
+    assert (cleaned.mask("cup") == masks.mask("cup")).all()
 
 
 def test_nobody_knows_how_a_box_is_turned_that_never_lies_still(truth_slide_bounce, tmp_path):

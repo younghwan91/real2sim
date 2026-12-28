@@ -40,9 +40,11 @@ def shapes(job: Job) -> None:
     from ..track.outline import Film
     from .conditions import refused
     from .first import view
+    from .follow import without_scraps
     from .shapes import solve, things_of, told_of, written
 
     clip, masks, first, models, seen = (job.load(name) for name in job.module.inputs)
+    masks = without_scraps(masks)
     want = job.params
     windows = [tuple(w) for w in (want["still"], want["rest"]) if w]
     if not windows:
@@ -76,9 +78,11 @@ def track(job: Job) -> None:
     """Every thing in every frame that shows it, from the `poses` in which `things.shapes` has seen it lie still. For the fit and the scores, and up
     to its first touch for the start."""
     from ..track.modules import shutter_of
+    from .follow import without_scraps
     from .poses import tracked
 
     clip, masks, camera, assets, still = (job.load(name) for name in job.module.inputs)
+    masks = without_scraps(masks)
     shutter = shutter_of(clip, None, None)
     poses, notes = tracked(clip, masks, camera, assets, still, shutter, job.scratch)
     job.save("poses", poses)
@@ -97,9 +101,11 @@ def track(job: Job) -> None:
 def start(job: Job) -> None:
     """How everything sets out: the free way of each thing from `t0` on, told by no frame after its first touch, and the ways of the drivers
     until they touch something. `scene.build` takes the first state from it."""
+    from .follow import without_scraps
     from .start import Start, started
 
     clip, masks, camera, assets, poses = (job.load(name) for name in job.module.inputs)
+    masks = without_scraps(masks)
     first = int(poses.frames[np.searchsorted(poses.t, job.params["t0"] - 1e-6)])
     begin = Start(clip, masks, camera, assets, poses, first, job.scratch)
     begin.set_out()

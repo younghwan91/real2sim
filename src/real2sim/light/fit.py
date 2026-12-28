@@ -151,7 +151,8 @@ def _calm(poses: Poses, camera: Camera, things: Sequence[str], still: tuple[int,
     goes, away = np.zeros(len(lies)), np.zeros(len(lies))
     for places in (camera.project(poses.pos[i])[0] for i in things):
         goes = np.maximum(goes, np.linalg.norm(np.gradient(places, axis=0), axis=1))
-        away = np.fmax(away, np.linalg.norm(places - np.nanmedian(places[lies], axis=0), axis=1))
+        if np.isfinite(places[lies]).any():  # else it has come in since
+            away = np.fmax(away, np.linalg.norm(places - np.nanmedian(places[lies], axis=0), axis=1))
     # 1 px more: what stands is no better than what nearly does
     calm = np.where(lies | (poses.t < since - 1e-6), np.nan, (goes + 1) / np.maximum(away, 1e-3))
     if not np.isfinite(calm).any():
