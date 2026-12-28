@@ -105,6 +105,20 @@ scattered light without them. The plate went through the real lens: no blur, no 
 codec freezes the noise of still areas (`CameraProfile.noise_frozen`), the plate keeps its own noise and gets no new one.
 Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does the same to the drawn things and the pixels beside them.
 
+- **A bent lens** is drawn as `Camera.dist` has it, on the grid of the clip and to 0.05 px; nothing is resampled. A lens that does not bend alike all
+  around (p1, p2) is refused.
+- **A sensor that is full.** `CameraProfile.limit` cuts each thing and the plate before the blur, because the lens and the file soften a picture that the
+  sensor has cut already; only then follow `colors` and `curve`. So lamps turn cyan where red is full first, and white on red gets a dark rim.
+- **Lamps with places.** `Light.picture` lets a lamp shine differently from place to place, so that many small ones in a frame are one light. A thing that
+  passes them sees them move in its paint, which a picture at infinity would get wrong.
+- **What is not alike all over the floor** stands in `Appearance.shine`, a factor on the mirrored light on the plate's grid. `Appearance.front` is what stands
+  still before everything that moves.
+- **A crash** has a function of its own, because each of its vertices goes its own way: `real2sim.render.crash_layers(worn, impact, camera, look, t)` with
+  `t` in s after the first touch, the rest as `layers`. The car's materials are `car/<group>` of its skin, those of floor and wall `support` and `obstacle`.
+  Who sits in the car is a second skin with a course of its own, in `riders/<group>`.
+  While the shutter is open a vertex goes straight. A camera below the floor looks through glass. `Material.clear` is a pane that one sees through, `worn` what
+  shows where paint has flaked off, `inner` the back of a sheet.
+
 ## Objects
 
 The recipe lists the objects (`id`, `label`, `role`, `surface`, known size if any); `segment` gets the same list for
@@ -243,6 +257,10 @@ Its types stand in `contract/crash.py`.
 - **A course by a formula** says so: its engine is `mock@...` and `Course.made_up` is true. It is there for tests and for trying a picture out, and no score takes it
   for a result.
 - **The skin** belongs to one structure and one course: where elements break it holds the surface before and after (`since`, `until`).
+- **The riders** are a second `Structure` with a `Course` of its own, on the clock of their car's and in the same frames; `Course.told` is the same word for word.
+  `riders.source["paint"]` names the paint of every part; `riders.skin` makes a group of each, and `riders.dress` adds their materials, `riders/<paint>`, to an
+  appearance. Their weight is in the run of the car as mass that is fixed to it, so they do not push back on it a second time. Nothing of their motion comes from
+  a film; what was chosen, and from where, stands in `riders/numbers.py`.
 
 ## `scene.xml` and who applies parameters
 
@@ -264,7 +282,8 @@ Its types stand in `contract/crash.py`.
 - An adapter calls `contract.only_simulated` with the names it computes with: what it would pass over in silence is refused (`not_simulated`).
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
   (in MuJoCo: explicit `<pair>`s). `rolling` is a length: the contact holds back the turning of one thing on the other, about every
-  axis that lies in the surface, with `rolling` times its normal force. A ball of radius r that rolls at speed v stops after 0.7 v² r / (g · `rolling`). The adapter refuses an unknown name, a touching pair without friction, and a contact
+  axis that lies in the surface, with `rolling` times its normal force. A ball of radius r that rolls at speed v stops after 0.7 v² r / (g · `rolling`).
+  The world stands level on its table: when that leans, `lean_x` and `lean_y` say which way gravity pulls instead. The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.
 - Start offsets (`dx`, `dy`, `dyaw`), driver delays, how a hand is led and the hands on the ropes belong to one take: the fit needs them, because an
   error of the start would otherwise end up in friction. `contract.placed(scene, values)` applies them for every engine;

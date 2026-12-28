@@ -74,13 +74,19 @@ export class Engine {
     this.hand = this.falling = null;
   }
 
-  /** Other numbers, sizes or things from now on. What was there before keeps its speed and stands on what it stood on. @param {Changes} changes */
-  change(changes) {
+  /** Other numbers, sizes or things from now on. What was there before keeps its speed and stands on what it stood on. What is new comes where it was
+   * put, or when something is there into the first free one of its `places`. @param {Changes} changes @param {Record<string, number[][]>} [places] poses */
+  change(changes, places = {}) {
     const before = Object.fromEntries(this.things.map((thing) => [thing.id, thing]));
     this.adopt(changes, true);
     for (const thing of this.things) {
       const was = before[thing.id];
-      if (!was || was.shapes === thing.shapes) continue;
+      if (!was) {
+        const pose = [[...thing.pos, ...thing.quat], ...(places[thing.id] ?? [])].find((one) => this.fits(thing.id, one));
+        if (pose) this.put(thing.id, pose, ownSpeed(thing));
+        continue;
+      }
+      if (was.shapes === thing.shapes) continue;
       const k = this.at[thing.id];
       const quat = this.data.qpos.slice(7 * k + 3, 7 * k + 7);
       this.data.qpos[7 * k + 2] += lowest(was, quat) - lowest(thing, quat);
@@ -178,13 +184,13 @@ export class Engine {
     Object.assign(this, rest, { left: 0, calm: 0, hand: null, falling: null });
   }
 
-  /** A person did something: what was remembered of the time after now no longer counts, and the course begins anew from here. */
+  /** A person did something: what was remembered of the time from now on no longer counts, and the course begins anew from here. */
   act() {
     if (!this.touched) this.stand(true);
-    this.way = this.way.filter(({ sample }) => sample <= this.sample);
+    this.wake();
     this.acted = this.sample / this.world.engine.hz;
     this.free = this.running ? this.save() : null;
-    this.wake();
+    this.way = [...this.way.filter(({ sample }) => sample < this.sample), ...(this.free ? [this.free] : [])];
   }
 
   /** Undo comes back to now. */
@@ -198,6 +204,20 @@ export class Engine {
     this.restore(before.moment);
     this.way = before.way;
     this.free = before.free;
+  }
+
+  /** What the page keeps for the case that it is loaded again: where the course began that one sees; nothing for the scene of the film. */
+  keep() {
+    return this.touched ? (this.free ?? this.save()) : null;
+  }
+
+  /** Goes on from there. Time stands still until somebody plays. @param {Moment} moment */
+  resume(moment) {
+    this.restore(moment);
+    if (!moment.running) return;
+    this.free = moment;
+    this.way = [moment];
+    this.stopped = this.paused = true;
   }
 
   // --- time ---
@@ -214,14 +234,29 @@ export class Engine {
     return this.hand !== null || this.falling !== null || (!this.stopped && !this.asleep);
   }
 
+  /** The line of time ends with the film, also for what somebody has let go there and still falls. */
+  past() {
+    return this.sample >= Math.round(this.world.seconds * this.world.engine.hz);
+  }
+
   /** The clock runs, and there is still something to see. */
   plays() {
-    return this.running && this.moves() && !this.stopped;
+    return this.running && this.moves() && !this.stopped && !this.past();
+  }
+
+  /** Nothing more comes from here on: who presses Play wants to see it once more. */
+  over() {
+    return this.running && !this.hand && (this.past() || (this.asleep && !this.moves()));
   }
 
   /** The clock runs from here on. */
   play() {
     this.paused = false;
+    if (this.falling) {
+      this.falling = null;
+      if (this.rock) this.harden(false);
+      this.act();
+    }
     if (!this.running) {
       this.way = [this.save()];
       this.running = true;
@@ -231,21 +266,23 @@ export class Engine {
     this.wake();
   }
 
+  /** At the start only a scene that is at rest there goes on living. */
   pause() {
-    this.stopped = this.running;
+    this.stopped = this.running || !this.world.rests;
     this.paused = true;
   }
 
-  /** To a time of the clock, and stop there: back along the way that is remembered, or on as fast as it goes. @param {number} seconds since the start */
+  /** To a time of the clock, and stop there: back along the way that is remembered, as far as it goes, or on as fast as it goes. The end is when all is
+   * at rest, which can be later than the film's, and there is nothing to stop. @param {number} seconds since the start */
   seek(seconds) {
     const sample = Math.max(0, Math.round(seconds * this.world.engine.hz));
-    const from = this.way.findLast((moment) => moment.sample <= sample);
+    const toTheEnd = sample >= Math.round(this.world.seconds * this.world.engine.hz);
+    const from = toTheEnd ? this.way.at(-1) : (this.way.findLast((moment) => moment.sample <= sample) ?? this.way[0]);
     if (from && (sample < this.sample || from.sample > this.sample)) this.restore(from);
-    if (sample > 0) {
-      this.play();
-      while (this.sample < sample) this.step();
-    }
-    this.pause();
+    if (sample > this.sample || (toTheEnd && this.stopped)) this.play();
+    while (this.sample < sample || (toTheEnd && !this.hand && this.moves())) this.step();
+    if (this.running && this.asleep) this.stopped = this.paused = false;
+    else this.pause();
   }
 
   wake() {
@@ -259,12 +296,10 @@ export class Engine {
     this.stepper.step(this.hand && this.pull(this.hand));
     if (this.rock) this.holdStill();
     this.part = (this.part + 1) % this.world.engine.steps;
-    if (this.part === 0 && this.running && !this.stopped) {
-      this.sample++;
-      if (this.sample % Math.round(KEPT_S * this.world.engine.hz) === 0 && !this.hand) this.way.push(this.save());
-    }
+    const kept = this.part === 0 && this.running && !this.stopped && ++this.sample % Math.round(KEPT_S * this.world.engine.hz) === 0;
     if (this.falling) this.settle();
     else if (!this.hand && !this.stopped) this.rest();
+    if (kept && !this.hand) this.way.push(this.save()); // with whether all is at rest then
   }
 
   placeDrivers() {
@@ -357,6 +392,33 @@ export class Engine {
     while (this.falling) this.step(); // one thing after the other
     if (this.hand?.id !== id) this.act();
     this.hand = { id, pos, quat };
+  }
+
+  /** Puts a thing into the first of these poses in which it is in no other thing, and lets go of it there. Undo comes back to before.
+   * @param {string} id @param {number[][]} poses @returns {boolean} whether there was one */
+  place(id, poses) {
+    while (this.falling) this.step(); // one thing after the other
+    const pose = poses.find((one) => this.fits(id, one));
+    if (!pose) return false;
+    this.remember();
+    this.hold(id, pose.slice(0, 3), pose.slice(3));
+    this.put(id, pose, [0, 0, 0, 0, 0, 0]);
+    this.release();
+    return true;
+  }
+
+  /** @param {string} id @param {number[]} pose */
+  fits(id, pose) {
+    const { model, data, mujoco } = this;
+    const k = this.at[id];
+    const now = data.qpos.slice(7 * k, 7 * k + 7);
+    data.qpos.set(pose, 7 * k);
+    mujoco.mj_fwdPosition(model, data);
+    const isIt = (/** @type {number} */ geom) => model.geom_bodyid[geom] === k + 1;
+    const contacts = Array.from({ length: data.ncon }, (_, i) => data.contact.get(i));
+    const free = contacts.every(({ geom1, geom2, dist }) => dist >= 0 || !(isIt(geom1) || isIt(geom2)));
+    data.qpos.set(now, 7 * k);
+    return free;
   }
 
   /** Let go: it falls from where it is, or flies on with `speed` (m/s), and time goes on; in time that somebody has stopped it only falls to its

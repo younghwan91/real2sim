@@ -7,10 +7,12 @@ What is said about a scene is in `about`.
 
 from __future__ import annotations
 
+import datetime
 import functools
-import json
 import logging
-from collections.abc import Iterator
+import re
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,7 @@ from ..contract import Clip, Frames, Poses
 from ..core import PROJECT
 from ..core.recipe import is_draft
 from ..core.store import is_holdout
-from . import Trouble, about, drafts, export, jobs, media
+from . import Trouble, about, drafts, export, jobs, media, notes
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -31,6 +33,8 @@ TITLES = {
     "domino": {"en": "Domino", "ko": "도미노"},
     "pillow": {"en": "Weight on two pillows", "ko": "베개 위에 놓은 추"},
     "mock-pillow": {"en": "Drawn pillow", "ko": "그려서 만든 베개"},
+    "balls": {"en": "Two tennis balls meet", "ko": "마주 굴러와 부딪히는 테니스공"},
+    "ball-train": {"en": "A tennis ball rolls into two others", "ko": "나란한 두 공에 굴러가 부딪히는 테니스공"},
     "synthetic-roll": {"en": "A ball rolls into a cup", "ko": "굴러가 컵에 부딪히는 공"},
     "synthetic-bounce": {"en": "A box slides, a ball bounces", "ko": "미끄러지는 상자와 튀는 공"},
     "synthetic-push": {"en": "A pusher shoves a can on its stand", "ko": "받침대째 밀리는 캔"},
@@ -46,10 +50,11 @@ def listed(runs: Path) -> list[Record]:
     return list(_cards(runs, jobs.running(runs)))
 
 
-def described(runs: Path, scene_id: str) -> Record:
-    """Everything the page says about a scene."""
+def described(runs: Path, scene_id: str, today: Record | None = None) -> Record:
+    """Everything the page says about a scene. `today`: what `tries.own` has of it, whose numbers count then."""
     folder = _open(runs, scene_id)
-    return _ready(folder) | _said(folder, *_stamps(folder))
+    said = _ready(folder) | _said(folder, *_stamps(folder))
+    return said | {"facts": about.of_today(said["facts"], today), "drift": today["drift"]} if today else said
 
 
 def parts(runs: Path, scene_id: str) -> dict[str, Path]:
@@ -74,21 +79,21 @@ def on_its_way(runs: Path, job: str) -> Record:
     }
 
 
-def prepare(runs: Path, made: set[str]) -> None:
-    """Make the films of the scenes that people know and what is drawn of them, so that nobody waits for one; first what the list shows. `made`
-    are the scenes for which that is done, or did not work."""
+def prepare(runs: Path, made: set[str], over: threading.Event, compute: Callable[[Path, str], object]) -> None:
+    """Make the films of the scenes that people know, `compute` them as the engine of today does, and make what is drawn of them, so that nobody
+    waits for it; first what the list shows. `made` are the scenes for which that is done, or did not work; `over`: the server ends."""
     new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
-    for name in ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4"):
+    films = ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4")
+    works = [(name, functools.partial(film, name=name)) for name in films]
+    works += [("numbers", compute), ("3D", lambda runs, scene_id: export.prepare(parts(runs, scene_id)))]
+    for what, make in works:
         for scene_id in new:
+            if over.is_set():
+                return
             try:
-                film(runs, scene_id, name)
+                make(runs, scene_id)
             except Exception as error:  # noqa: BLE001 - one that cannot be read holds up no other
-                LOG.warning("no %s of %s: %r", name, scene_id, error)
-    for scene_id in new:
-        try:
-            export.prepare(parts(runs, scene_id))
-        except Exception as error:  # noqa: BLE001 - as above
-            LOG.warning("no 3D of %s: %r", scene_id, error)
+                LOG.warning("no %s of %s: %r", what, scene_id, error)
     made.update(new)
 
 
@@ -101,7 +106,7 @@ def _open(runs: Path, scene_id: str) -> Path:
 
 @functools.lru_cache(maxsize=32)
 def _said(folder: Path, *stamps: int | None) -> Record:
-    record = json.loads((folder / "run.json").read_text())
+    record = notes.read(folder / "run.json")
     name, step = _beside(record)
     report = folder / "artifacts" / f"{name}.{next(iter(step['outputs']))}"
     return about.scene(folder.name, report, _belonging(folder, *stamps)) | {"terms": step.get("terms") or []}
@@ -109,7 +114,7 @@ def _said(folder: Path, *stamps: int | None) -> Record:
 
 @functools.lru_cache(maxsize=32)
 def _belonging(folder: Path, *stamps: int | None) -> dict[str, Path]:
-    record = json.loads((folder / "run.json").read_text())
+    record = notes.read(folder / "run.json")
     refs = _refs(record)
     followed = _followed(folder, record, refs)
     return {kind: _path(folder, record, ref) for kind, ref in refs.items()} | ({"track": followed} if followed else {})
@@ -139,7 +144,7 @@ def _cards(runs: Path, running: str | None) -> Iterator[Record]:
 def _ready(folder: Path) -> Record | None:
     """The card of a scene, with what it is called now: a person can give it another name."""
     card = _card(folder, *_stamps(folder))
-    return card and card | {"title": _title(folder, card["recipe"])}
+    return card and card | {"title": _title(folder, card["recipe"]) if card["known"] else _trial(card)}
 
 
 def _folders(runs: Path) -> set[Path]:
@@ -162,14 +167,14 @@ def _changed(file: Path) -> int | None:
 def _card(folder: Path, *stamps: int | None) -> Record | None:
     """None: this run is no scene."""
     try:
-        record = json.loads((folder / "run.json").read_text())
+        record = notes.read(folder / "run.json")
         refs = _refs(record)
         if not NEEDED <= set(refs) or any(_kept_back(folder, record, ref) for ref in _shown(record, refs)):
             return None
         with np.load(_path(folder, record, refs["frames"]) / "arrays.npz") as drawn:
             if not media.is_film(drawn["t"]):
                 return None
-        soft = bool(json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text()).get("soft"))
+        soft = bool(notes.read(_path(folder, record, refs["scene"]) / "scene.json").get("soft"))
         return {
             "id": folder.name,
             "recipe": record["recipe"],
@@ -212,10 +217,7 @@ def _job_card(folder: Path, state: str) -> Record:
 
 def _note(folder: Path, name: str) -> Record:
     """What `jobs` wrote beside a run; empty: it wrote nothing, or that cannot be read."""
-    try:
-        return json.loads((folder / name).read_text())
-    except (OSError, ValueError):
-        return {}
+    return notes.found(folder / name) or {}
 
 
 def _progress(folder: Path) -> Record | None:
@@ -235,15 +237,24 @@ def _progress(folder: Path) -> Record | None:
 
 
 def _went_wrong(folder: Path) -> bool:
-    """Whether a job ended without a scene, and nobody wanted it so."""
-    if not (job := _note(folder, "job.json")) or _note(folder, "stopped.json").get("why") == "person":
-        return False
-    return job.get("draft") is None or _given(folder) is not None
+    """Whether a job ended without a scene, and nobody wanted it so. That of a draft is not told here: the draft says it, and one can go on
+    with that."""
+    job = _note(folder, "job.json")
+    return bool(job) and job.get("draft") is None and _note(folder, "stopped.json").get("why") != "person"
 
 
 def _title(folder: Path, recipe: str) -> dict[str, str]:
-    words = recipe.replace("-", " ").replace("_", " ").capitalize()
+    words = re.sub("[-_]", " ", recipe).capitalize()
     return _given(folder) or TITLES.get(recipe) or {"en": words, "ko": words}
+
+
+def _trial(card: Record) -> dict[str, str]:
+    """A run that the project made for itself. The name of its recipe says something only to whoever wrote it, so the day stands beside it."""
+    then, name = datetime.datetime.fromisoformat(card["made"]).astimezone(), re.sub("[-_]", " ", card["recipe"])
+    return {
+        "en": f"Trial “{name}”, {then.day} {then:%B}, {then:%H:%M}",
+        "ko": f"시험 ‘{name}’, {then.month}월 {then.day}일 {then:%H:%M}",
+    }
 
 
 def _given(folder: Path) -> dict[str, str] | None:

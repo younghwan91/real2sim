@@ -21,6 +21,7 @@ TOLD = 3.0  # px up to which somebody may say why it seems to move though the ca
         "start_s": 0.0,
         "duration_s": None,  # None: to the end. 2.7 s at 30 frames per second are 81 frames
         "height": 720,  # the shorter side of the working grid; a smaller video keeps its size
+        "enlarge": False,  # or is brought to that size, too, for a recipe whose numbers in px were read off a larger film of the same view
         "exposure_s": None,  # what is known about the camera; None keeps what the clip says
         "readout_s": None,
         "view": None,
@@ -30,6 +31,8 @@ TOLD = 3.0  # px up to which somebody may say why it seems to move though the ca
         # Why the camera stands although something still seems to move by a pixel or two, in words: "the holder shakes when it lets go".
         # Whoever writes this has looked. It goes into the notes beside what was measured.
         "still_because": None,
+        # The step that finds out whether the camera stands, in words, for a film that a car fills and that nobody may look into. Here it stays open
+        "still_by": None,
     },
 )
 def clip(job: Job) -> None:
@@ -49,7 +52,7 @@ def clip(job: Job) -> None:
     known = {name: want[name] for name in ("exposure_s", "readout_s", "view") if want[name] is not None}
     cut = dataclasses.replace(
         given,
-        size=checks.working_size(video["width"], video["height"], want["height"]),
+        size=checks.working_size(video["width"], video["height"], want["height"], want["enlarge"]),
         t=times[first:stop] - times[first],
         first_frame=given.first_frame + first,
         **known,
@@ -61,20 +64,29 @@ def clip(job: Job) -> None:
         raise Refused(
             "repeated_frames", f"{len(again)} of {len(frames)} frames repeat the one before, first {again[:5]}"
         )
+    job.note(frames=len(frames), even_clock=even, repeated_frames=again)
+    if want["still_by"]:
+        job.note(camera_checked_by=want["still_by"])
+    else:
+        cut.static_camera = _stands(job, frames)
+    job.save("clip", cut)
+
+
+def _stands(job: Job, frames: np.ndarray) -> bool | None:
+    """Whether the camera stands; None: nothing in the pictures tells. One that moves is refused."""
+    from . import checks
+
+    boxes, why, (height, width) = job.params["still_in"], job.params["still_because"], frames.shape[1:3]
+    if any(not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height) for x0, y0, x1, y1 in boxes or ()):
+        raise ValueError(f"still_in: {boxes} do not all lie in the picture of {width} x {height} px")
     picks = np.unique(np.linspace(1, len(frames) - 1, 12).astype(int))
-    boxes = want["still_in"]
-    if any(not (0 <= x0 < x1 <= cut.size[0] and 0 <= y0 < y1 <= cut.size[1]) for x0, y0, x1, y1 in boxes or ()):
-        raise ValueError(f"still_in: {boxes} do not all lie in the picture of {cut.size[0]} x {cut.size[1]} px")
     motion = checks.motion_in(frames, picks, boxes) if boxes else checks.camera_motion(frames, picks)
     if boxes and np.isnan(motion).any():
         raise Refused("nothing_to_hold", "a box of `still_in` shows no edges in two directions; take a corner")
-    moves, why = float(np.nanmax(motion, initial=0)), want["still_because"]
+    moves = float(np.nanmax(motion, initial=0))
     if moves > (TOLD if why else STILL):
         raise Refused("moving_camera", f"the background moves by {moves:.1f} px; put the camera on a stand")
     if moves > STILL:
         job.note(camera_stands_because=why)
-    cut.static_camera = None if np.isnan(motion).any() else True
-    job.save("clip", cut)
-    job.note(
-        frames=len(frames), even_clock=even, repeated_frames=again, camera_moves_px=round(float(np.max(motion)), 2)
-    )
+    job.note(camera_moves_px=round(float(np.max(motion)), 2))
+    return None if np.isnan(motion).any() else True

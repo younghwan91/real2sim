@@ -29,6 +29,11 @@ def surface(name: str) -> Say:
     return _both("table" if name == "support" else name.replace("_", " "))
 
 
+def is_thing(word: str) -> bool:
+    """Whether a word names a thing by itself, as "block" does and "iron" does not."""
+    return word in _TABLE["things"]
+
+
 def _both(en: str) -> Say:
     """In Korean when every word is known, or its colour and the whole rest as a thing that `drafts` offers; as it is otherwise."""
     colour, _, rest = en.partition(" ")

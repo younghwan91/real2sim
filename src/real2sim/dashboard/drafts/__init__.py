@@ -1,6 +1,6 @@
 """A new video: what is checked at once, what was found in it, what somebody has answered, and the recipe that comes out.
 
-    runs/drafts/<id>/about.json    the video's name, when it came, and the job that was started with it last
+    runs/drafts/<id>/about.json    the video's name, the how manieth of this name it is, when it came, and the job that was started with it last
                      video.*       as it was given; clip-*.mp4 is what had to be made of it for the run, film.mp4 the used part for the page
                      found.json    what `look` has found, with frame-*.jpg and a picture of every thing
                      said.json     what somebody has answered
@@ -26,11 +26,9 @@ from starlette.requests import Request
 
 from ...contract import Refused, media
 from ...core import runs
-from .. import Trouble, guard
-from . import answers, common, draft, film, looking, progress, recipes, says, takes
-from .look import cut_out
-from .look import read as _read
-from .look import write as _write
+from .. import Trouble, guard, notes
+from . import answers, common, draft, film, given, looking, progress, recipes, says, takes
+from .look import cut_out, on_its_edges
 
 MOST_BYTES = 2_000_000_000
 LONGEST_NAME = 40
@@ -71,7 +69,7 @@ def _sweep() -> None:
     for folder in _folder("").glob("*"):
         with contextlib.suppress(OSError, ValueError, KeyError):
             old = now - datetime.datetime.fromtimestamp(folder.stat().st_mtime, datetime.UTC) > KEPT
-            refused = _read(folder / "found.json", {}).get("refused") or {}
+            refused = notes.read(folder / "found.json", {}).get("refused") or {}
             useless = refused.get("of") == "film" and refused["code"] not in draft.ASKS_FOR_A_PART
             if old and ID.fullmatch(folder.name) and (useless or not (folder / "about.json").exists()):
                 shutil.rmtree(folder)
@@ -92,7 +90,9 @@ def _ending(name: str) -> str:
 
 def _begin(folder: Path, video: str, name: str | None) -> dict[str, Any]:
     now = datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
-    _write(folder / "about.json", {"video": video, "name": name, "made": now, "job": None})
+    others = (notes.read(other / "about.json", {}) for other in _folder("").glob("*"))
+    number = 1 + max((its.get("number", 1) for its in others if its and its["name"] == name), default=0)
+    notes.write(folder / "about.json", {"video": video, "name": name, "number": number, "made": now, "job": None})
     return read(folder.name)
 
 
@@ -118,7 +118,7 @@ def _made(run: Path) -> bool | None:
 
     if jobs.running(runs()) == run.name:
         return None
-    return _read(run / "run.json", {}).get("status") == "done"
+    return notes.read(run / "run.json", {}).get("status") == "done"
 
 
 @contextlib.contextmanager
@@ -135,7 +135,7 @@ def _alone(draft_id: str) -> Iterator[Path]:
 def read(draft_id: str) -> dict[str, Any]:
     folder = _open(draft_id)
     found = looking.found(folder)
-    return draft.told(folder, _read(folder / "about.json"), found, _read(folder / "said.json", {}))
+    return draft.told(folder, notes.read(folder / "about.json"), found, notes.read(folder / "said.json", {}))
 
 
 def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -149,12 +149,19 @@ def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 "picture": its["film"]["first"]
             }
             refused = its["refused"]
+            stuck = next((one for one in its["obstacles"] if one["final"]), None)
             if its["job"]:
                 if _made(runs() / its["job"]) is not False:
                     continue
                 card["ended"] = progress.told(runs() / its["job"], alive=False)["state"]
-            if refused and not refused["may_go_on"] and refused["code"] not in draft.ASKS_FOR_A_PART:
-                useless.append(card | {"why": refused["say"]})
+            if (
+                refused
+                and (refused.get("final") or not refused["may_go_on"])
+                and refused["code"] not in draft.ASKS_FOR_A_PART
+            ):
+                stuck = refused
+            if stuck:
+                useless.append(card | {"why": stuck["say"]})
             else:
                 begun.append(card | ({"state": "open"} if refused else {}))
     return tuple(sorted(cards, key=lambda card: card["made"], reverse=True) for cards in (begun, useless))
@@ -162,21 +169,32 @@ def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
 def offers() -> dict[str, Any]:
     """What the page needs before there is a draft: what works today, what can be chosen from, and what somebody can go on with."""
-    choices = {"materials": common.MATERIALS, "grounds": common.GROUNDS, "starters": common.STARTERS}
+    choices = {
+        "shapes": common.SHAPES,
+        "materials": common.MATERIALS,
+        "grounds": common.GROUNDS,
+        "starters": common.STARTERS,
+    }
     begun, useless = listed()
     return {
         "drafts": begun,
         "refused": useless,
+        "works": takes.works(),
         "takes": takes.rules(),
-        "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
+        "several": takes.chains()[-1].several,
+        "offers": choices | {"names": common.NAMES},
     }
 
 
 def file(draft_id: str, name: str) -> Path:
     """A picture or the film."""
     path = _open(draft_id) / name
-    if name == "strip.jpg" and not path.exists():  # most people never look at it
-        _write_strip(path, path.parent / _read(path.parent / "about.json")["video"])
+    if (
+        name in ("strip.jpg", "film.mp4") and not path.exists()
+    ):  # most people never look at the strip, nor at a film that was refused
+        video = path.parent / notes.read(path.parent / "about.json")["video"]
+        with contextlib.suppress(Refused, FileNotFoundError):
+            _write_strip(path, video) if name == "strip.jpg" else film.playable(video, path)
     if not SHOWN.fullmatch(name) or not path.is_file():
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
     return path
@@ -184,38 +202,39 @@ def file(draft_id: str, name: str) -> Path:
 
 def _write_strip(path: Path, video: Path) -> None:
     part = path.with_name(f"{secrets.token_hex(8)}.jpg")
-    with contextlib.suppress(Refused, FileNotFoundError):
-        media.write_image(part, film.strip(video))
-        part.replace(path)
+    media.write_image(part, film.strip(video))
+    part.replace(path)
 
 
 # --- what somebody says ----------------------------------------------------------------------------
 
 
 def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """One or more answers, see `answers`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
+    """One or more answers, see `given`. Another part of the film is looked at from the beginning, and what was said about the first one goes."""
     with _alone(draft_id) as folder:
-        found, before = looking.found(folder), _read(folder / "said.json", {})
-        said = answers.taken(found, before, body)
+        found, before = looking.found(folder), notes.read(folder / "said.json", {})
+        said = given.taken(found, before, body)
         if said.get("part") != before.get("part"):
             only = {"part": said["part"]} if "part" in said else {}
-            looking.again(folder, lambda: _write(folder / "said.json", only))
+            looking.again(folder, lambda: notes.write(folder / "said.json", only))
             return read(draft_id)
         if listed := said.get("things", {}).get("list"):
             cut = {_mark(entry): entry for entry in before.get("things", {}).get("list") or ()}
             said["things"] |= {"list": [_shown(folder, found, cut.get(_mark(entry), {}) | entry) for entry in listed]}
-        _write(folder / "said.json", said)
+        if len(said.get("ruler", {}).get("px", ())) == 4:
+            said["ruler"] = on_its_edges(folder, found, said["ruler"], before.get("ruler"))
+        notes.write(folder / "said.json", said)
         return read(draft_id)
 
 
 def _mark(entry: dict[str, Any]) -> tuple[Any, ...]:
-    return entry["id"], tuple(entry.get("pieces", ())), tuple(entry.get("box", ()))
+    return entry["id"], tuple(entry.get("pieces", ())), tuple(entry.get("box", ())), entry.get("frame", 0)
 
 
 def _shown(folder: Path, found: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """With a picture, unless it has one already: a single piece brings its own."""
     alone = len(entry.get("pieces", ())) == 1
-    return entry if alone or "picture" in entry else cut_out(folder, entry, found["pieces"])
+    return entry if alone or "picture" in entry else cut_out(folder, entry, found)
 
 
 # --- for the runs ----------------------------------------------------------------------------------
@@ -223,31 +242,36 @@ def _shown(folder: Path, found: dict[str, Any], entry: dict[str, Any]) -> dict[s
 
 def recipe(draft_id: str, folder: Path) -> Path:
     """The recipe of a draft that is ready, written into the folder of its run: no later answer changes what a run was started with."""
-    its, drafted = read(draft_id), _folder(draft_id)
-    if its["state"] != "ready":
-        en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
-        raise Trouble(409, "not_ready", en, ko)
-    return recipes.write(folder, drafted, _answers(drafted), its["example"])
+    with _alone(draft_id) as drafted:
+        its = read(draft_id)
+        if its["state"] != "ready":
+            en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
+            raise Trouble(409, "not_ready", en, ko)
+        return recipes.write(folder, drafted, _answers(drafted), its["example"])
 
 
 def began(draft_id: str, job_id: str) -> None:
     """A run was started with this draft."""
     with _alone(draft_id) as folder:
-        _write(folder / "about.json", _read(folder / "about.json") | {"job": job_id})
+        notes.write(folder / "about.json", notes.read(folder / "about.json") | {"job": job_id})
 
 
 def title(run_id: str) -> dict[str, str] | None:
-    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads three small files and no more."""
+    """What a scene is called that was made of a draft; None: it was not. Asked for every run, so it reads a few small files and no more."""
     draft_id = run_id.rpartition("-")[0]
     if not ID.fullmatch(draft_id) or not (folder := _folder(draft_id)).is_dir():
         return None
-    return _answers(folder).title() or draft.named(_read(folder / "about.json"))
+    name = draft.named(notes.read(folder / "about.json"), _answers(folder).title())
+    before = [run for run in _runs_of(draft_id) if run.name < run_id]
+    if number := sum(notes.read(run / "run.json", {}).get("status") == "done" for run in before):
+        return {"en": f"{name['en']}, scene {number + 1}", "ko": f"{name['ko']}, 장면 {number + 1}"}
+    return name
 
 
 def _answers(folder: Path) -> answers.Answers:
     """While the film is looked at again, there are none."""
-    found = _read(folder / looking.FOUND, looking.WAITING)
-    return answers.Answers(found, _read(folder / "said.json", {}) if found["stage"] == "over" else {})
+    found = notes.read(folder / looking.FOUND, looking.WAITING)
+    return answers.Answers(found, notes.read(folder / "said.json", {}) if found["stage"] == "over" else {})
 
 
 def _open(draft_id: str) -> Path:

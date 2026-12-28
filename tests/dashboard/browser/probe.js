@@ -42,9 +42,59 @@
     return found;
   }
 
+  /** Words and buttons of which a part is cut off, by the edge of the window or by something around them, where nobody can scroll to it. A line
+   * that ends in dots says so itself. */
+  function cut() {
+    const PRESSED = "a[href], button, input, select, textarea, summary";
+    const found = new Map(); // each once, with the most that is missing of it
+    const range = document.createRange();
+    /** How far a box goes beyond what is shown of it, sideways and downwards. `inside`: the nearest that could cut it off. */
+    const far = (box, inside) => {
+      let { left, right, top, bottom } = box; // of which less and less is left
+      const over = { x: 0, y: 0 };
+      const scrolls = { x: false, y: false };
+      let loose = false; // what is placed by itself is held only by something that is placed as well
+      for (let one = inside; one; one = one.parentElement) {
+        const { display, position, overflowX, overflowY, textOverflow } = getComputedStyle(one);
+        if ((loose && position === "static") || display === "inline") continue;
+        const around = one.getBoundingClientRect();
+        const [x, y] = [around.left + one.clientLeft, around.top + one.clientTop];
+        const [endX, endY] = [x + one.clientWidth, y + one.clientHeight];
+        if (!scrolls.x && /hidden|clip/.test(overflowX)) {
+          if (textOverflow !== "ellipsis") over.x = Math.max(over.x, x - left, right - endX);
+          [left, right] = [Math.max(left, x), Math.min(right, endX)];
+        }
+        if (!scrolls.y && /hidden|clip/.test(overflowY)) {
+          over.y = Math.max(over.y, y - top, bottom - endY);
+          [top, bottom] = [Math.max(top, y), Math.min(bottom, endY)];
+        }
+        scrolls.x ||= /auto|scroll/.test(overflowX);
+        scrolls.y ||= /auto|scroll/.test(overflowY);
+        if (position === "fixed" || one.matches(":modal, :popover-open")) break;
+        loose = position === "absolute";
+      }
+      if (!scrolls.x) over.x = Math.max(over.x, -left, right - root.clientWidth);
+      return over;
+    };
+    const look = (one, box, inside) => {
+      const { x, y } = far(box, inside);
+      const [px, where] = box.width > 1 && x > 1 ? [x, ""] : y > box.height / 4 ? [y, " at its height"] : [0, ""]; // a letter is less high than its line
+      const its = one.closest(PRESSED) ?? one;
+      if (px > (found.get(its)?.px ?? 0)) found.set(its, { px, where });
+    };
+    for (const one of all(PRESSED)) look(one, one.getBoundingClientRect(), one.parentElement);
+    for (const one of all("*"))
+      for (const node of one.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
+        range.selectNodeContents(node);
+        for (const box of range.getClientRects()) look(one, box, one);
+      }
+    return [...found].map(([one, { px, where }]) => `cut off by ${Math.round(px)} px${where}: ${called(one)}`);
+  }
+
   /** What is wrong wherever one has scrolled to, in words. */
   function problems({ language, phone }) {
-    const found = new Set([...beyond(), ...crowded()]);
+    const found = new Set([...beyond(), ...crowded(), ...cut()]);
 
     if (root.lang !== language) found.add(`<html lang> is ${root.lang}, not ${language}`);
     const heads = [...document.querySelectorAll("h1")].filter(visible).length;
@@ -79,7 +129,7 @@
     const lines = [];
     const range = document.createRange();
     const add = (element, { x, y, width, height }) => {
-      const free = [0.05, 0.5, 0.95].every((share) => {
+      const free = [0.02, 0.5, 0.98].every((share) => {
         const top = document.elementFromPoint(x + width / 2, y + height * share); // what stays in the window lies over the edge of a line
         return top && (top === element || element.contains(top) || top.contains(element));
       });
@@ -111,7 +161,8 @@
     if (!one || one === document.body || one.localName === "main") return null;
     const box = (one.closest("label") ?? one).getBoundingClientRect();
     const near = [one, one.firstElementChild, one.nextElementSibling, one.parentElement, one.closest("label"), one.parentElement?.querySelector(".rail-thumb")];
-    const ring = near.some((its) => its && getComputedStyle(its).outlineStyle !== "none" && Number.parseFloat(getComputedStyle(its).outlineWidth) >= 2);
+    const inFilm = one.matches("video[controls]") && !one.matches(":focus-visible"); // on one of its buttons: the browser's own, and so is their ring
+    const ring = inFilm || near.some((its) => its && getComputedStyle(its).outlineStyle !== "none" && Number.parseFloat(getComputedStyle(its).outlineWidth) >= 2);
     const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1;
     return { of: called(one), ring, inside: inside || box.height > innerHeight, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
   }

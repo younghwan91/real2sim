@@ -500,7 +500,8 @@ class Skin(Artifact):
     # (V,) int16, the number of the stiff piece that a vertex belongs to, such as a mirror: it goes as the rigid motion that fits
     # the nodes of its piece best; -1: it bends with its nodes
     stiff: np.ndarray = _array(default=None)
-    source: dict = field(default_factory=dict)  # as in `Structure`
+    # As in `Structure`. For what can come loose, own frame: `pieces` {name: its number in `stiff`}, `hinges` {name: {"at", "axis"}}
+    source: dict = field(default_factory=dict)
 
     def check(self) -> list[str]:
         p: list[str] = []

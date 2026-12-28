@@ -1,0 +1,27 @@
+name: riders
+# Two test dummies with belts and airbags in a cabin of plates, by the engine in its image: src/real2sim/engines/courant/Dockerfile, and the tests
+# that need it. Elsewhere those are skipped. By hand, or:
+#   git push origin HEAD:riders/test && gh run watch -i 60
+permissions:
+  contents: read
+on:
+  push:
+    branches: ["riders/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -t courant src/real2sim/engines/courant
+      - name: The tests that need the engine
+        run: |
+          docker run --rm --shm-size=1g -v "$PWD:/repo" -w /repo -e PYTHONPATH=/repo/src courant sh -c "
+            python -m pip install -q --disable-pip-version-check --root-user-action ignore pytest &&
+            python -m pytest -q -rP --durations=15 -p no:cacheprovider -m 'not modal and not gpu' tests/riders"

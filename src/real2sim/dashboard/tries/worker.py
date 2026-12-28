@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from ...contract import Refused, Rollout, load_engine
+from ..notes import read, write
 from .changes import Case, with_room
-from .lab import Lab, case_of, lab, paced, read, rollout_of, took, write
+from .lab import Lab, case_of, lab, paced, rollout_of, took
 from .words import BROKE, Say
 
 LUCK_S, LUCK_RUNS = 40.0, (4, 16)

@@ -63,6 +63,7 @@ def run(
     values: Mapping[str, float],
     seconds: float,
     bounce: float = 0.0,
+    lean: tuple[float, float] = (0.0, 0.0),
     **settings,
 ) -> Rollout:
     """The free motion of the things. `values` leave out `/pairs/`: {"block__support:friction": 0.3}."""
@@ -71,6 +72,7 @@ def run(
     with tempfile.TemporaryDirectory() as folder:
         scene = build(Path(folder), things, seconds)
         names = {f"/pairs/{k}": Quantity(float(v), "1", 0, 0, 5, "truth", "check") for k, v in values.items()}
+        names |= {f"/tables/support:lean_{k}": Quantity(v, "1", 0, -1, 1, "truth", "check") for k, v in zip("xy", lean)}
         made = load_engine(engine, scene, Params(names), **settings).run([{}])[0]
     assert made is not None, "the simulation blew up"
     assert made.problems() == []

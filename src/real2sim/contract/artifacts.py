@@ -1108,6 +1108,8 @@ PARAMETERS = {
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
     "/pairs/<a>__<b>:rolling": "m; the lever with which the normal force of the contact holds back a thing that rolls, about 0.0005 for "
     "hard things; over the radius it is the usual coefficient of rolling resistance; absent = 0",
+    "/tables/support:lean_x": "1; how far the table goes down per metre towards world x: gravity pulls that way by this share; absent = 0",
+    "/tables/support:lean_y": "1; the same towards y",
     "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
     "/objects/<id>:fluffed_share": "1; stiffness of the loose top of a solid, see `fluffed`, over that of the rest; absent = 1",
     # Of what soft things are made of, `Soft.material`. The first two must be given:
@@ -1142,6 +1144,7 @@ PARAMETERS = {
 }
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution|rolling)"
+    rf"|tables/support:lean_[xy]"
     rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
     rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:(?:delay|leads)|ropes/{_ID}:(?:let_go|stretch)))"
 )
@@ -1685,6 +1688,9 @@ class Appearance(Artifact):
     textures: Path | None = _file(default=None)  # directory named `textures`
     # (H, W) factor on the light that `support` and whatever else the plate shows mirrors, where they are not alike all over; None: 1
     shine: np.ndarray | None = _array(default=None)
+    # (H, W) share of the plate's light that a place gives off by itself, such as lamps below a floor of glass: no shadow takes it away,
+    # and nothing of it is a mirror image. None: 0
+    own: np.ndarray | None = _array(default=None)
     # (H, W, 4) linear, as the camera saw it: light times cover, and cover, of what stands still before everything that moves
     front: np.ndarray | None = _array(default=None)
     # object id -> `Assets.mesh_sha256` of the mesh its textures were painted on: on another mesh every piece of them would lie
@@ -1704,9 +1710,11 @@ class Appearance(Artifact):
         if self.plate is not None:
             _shape(p, "plate", self.plate, None, None, 3)
             _shape(p, "plate_count", self.plate_count, *self.plate.shape[:2])
-            for name, table, more in (("shine", self.shine, ()), ("front", self.front, (4,))):
+            for name, table, more in (("shine", self.shine, ()), ("own", self.own, ()), ("front", self.front, (4,))):
                 if table is not None:
                     _finite(p, name, table, *self.plate.shape[:2], *more)
+            if self.own is not None and not (self.own.min() >= 0 and self.own.max() <= 1):
+                p.append("own is a share, 0 to 1")
         p += [f"bad material name {k!r}" for k in self.materials if not MATERIAL_NAME.fullmatch(k)]
         curve = self.camera.curve
         if curve and (len(curve) != 256 or np.any(np.diff(curve) <= 0)):

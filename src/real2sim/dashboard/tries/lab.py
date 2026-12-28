@@ -18,8 +18,9 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import os
-import uuid
+import re
+import shutil
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -31,13 +32,17 @@ import numpy as np
 from ...contract import Assets, Camera, Params, Poses, Rollout, Scene
 from ...core.store import content_key
 from .. import export, kept, names, scenes
+from ..notes import read, write
 from .changes import Case, standing_apart
+from .knobs import met_in
 from .measures import Ruler
 
 HERE = Path(__file__).resolve().parents[2]
 CODE = ("contract", "engines/mujoco", "evaluate", "scene", "dashboard/tries")  # what decides a result besides the scene
 ENGINES_HERE = ("mujoco",)  # those that compute on any computer
 PACES = 8  # so many runs back the pace is remembered
+NAME = re.compile(r"[0-9a-f]{16}")  # of a try or a range
+LASTS_S = 30 * 86400
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,7 @@ class Lab:
     seconds: float  # that it took
     terms: tuple[str, ...]  # that bind the scene and whatever is made from it
     credit: str | None  # whose film it is
+    begins: float  # s, in the clip: there its film begins, and with it the clock on the page
     key: str  # of everything but the change
 
     @property
@@ -76,22 +82,24 @@ def lab(runs: Path, scene: str) -> Lab:
 @functools.lru_cache(maxsize=8)
 def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts, said = scenes.parts(runs, scene), scenes.described(runs, scene)
-    steps = json.loads((runs / scene / "run.json").read_text())["steps"]
+    steps = read(runs / scene / "run.json")["steps"]
     computed = _computed(steps, parts["rollout"].name)
     parts["rollout"] = parts["rollout"].with_name(computed)
     camera = Camera.load(parts["camera"])
     room = {its["id"]: np.array(its["solid"]) for its in export.room(parts, camera) if its["solid"]}
-    made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
+    made = [kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets)]
     called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
-    engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
+    engine = read(parts["rollout"] / "rollout.json")["engine"]
     if engine.partition("@")[0] not in ENGINES_HERE:
         room = {}  # what is computed elsewhere gets the scene as it is
-    case = standing_apart(Case(*made, called, room))
+    met = met_in(Rollout.load(parts["rollout"]), made[0])
+    case = standing_apart(Case(*made, called, room, met))
     ruler = Ruler(case, camera, Poses.load(track) if (track := parts.get("track")) else None)
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
     key = hashlib.sha256(json.dumps([made_of, track and content_key(track.resolve()), _code()]).encode()).hexdigest()
     seconds = float(steps.get(computed.partition(".")[0], {}).get("seconds") or 0)
-    return Lab(runs, scene, parts, case, ruler, engine, seconds, tuple(said["terms"]), said["credit"], key)
+    whose, begins = (tuple(said["terms"]), said["credit"]), said["film"]["t0"]
+    return Lab(runs, scene, parts, case, ruler, engine, seconds, *whose, begins, key)
 
 
 def _computed(steps: Mapping[str, Any], shown: str) -> str:
@@ -142,23 +150,18 @@ def rollout_of(lab: Lab, name: str) -> Rollout | None:
     return Rollout.load(path) if (path := lab.folder / name / "rollout").exists() else None
 
 
-# --- small files -----------------------------------------------------------------------------------
+def forget() -> None:
+    """Throws away what nobody has kept and nobody has asked for in a while: each run is about a megabyte."""
+    for shelf in kept("tries").glob("*/"):
+        stays = set(read(shelf / "names.json", {}))
+        for sweep in filter(None, (read(shelf / f"{name}.json", None) for name in tuple(stays))):
+            stays |= {one["id"] for one in [sweep["own"], *sweep["tries"]]}
+        for path in shelf.iterdir():
+            if NAME.fullmatch(path.stem) and path.stem not in stays and path.stat().st_mtime < time.time() - LASTS_S:
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
 
 
-def write(path: Path, value: Any) -> None:
-    """Whole or not at all, also when two write at once."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(f".{uuid.uuid4().hex}.part")
-    part.write_text(json.dumps(value, ensure_ascii=False) + "\n")
-    os.replace(part, path)
-
-
-def read(path: Path, missing: Any = None) -> Any:
-    """What `write` wrote. A number that is none is None: the page's JSON knows no NaN."""
-    try:
-        return json.loads(path.read_text(), parse_constant=lambda _: None)
-    except FileNotFoundError:
-        return missing
+# --- how fast it is here ----------------------------------------------------------------------------
 
 
 def paced(lab: Lab) -> float | None:

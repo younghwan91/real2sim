@@ -69,7 +69,8 @@ class Desk:
 
     def state(self, name: str) -> str | None:
         with self._change:
-            return "waiting" if name in self._line else "running" if name in self._running else None
+            going = name in self._running and name not in self._stopped  # its process may still be about to end
+            return "waiting" if name in self._line else "running" if going else None
 
     def stop(self, name: str) -> None:
         with self._change:
@@ -77,7 +78,6 @@ class Desk:
             if name in self._running and name not in self._stopped:
                 self._stopped.add(name)
                 self._running[name][1].stop()
-            self._change.wait_for(lambda: name not in self._running, timeout=5)
 
     def close(self) -> None:
         with self._change:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import re
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -24,7 +25,8 @@ FASTEST = 61.0  # pictures a second; what is faster costs more and shows nothing
 HDR = {"smpte2084", "arib-std-b67"}  # as `contract.media` refuses them, together with the colours of BT.2020
 WHITE_NITS = 203  # where HDR puts what ordinary films call white, ITU-R BT.2408
 SHORTEST_SIDE = 1440  # px; a larger HDR film is made smaller on the way
-PATIENCE_S, ASKED_S = 300, 10  # for reading a whole film, and for what it says of itself
+PLAYED_S, PLAYED_PX = 60, 1280  # of a film that somebody only wants to see: so much of it, and its longer side
+PATIENCE_S, ASKED_S = 300, 30  # for reading a whole film, and for what it says of itself, on a busy computer
 GLANCES_PER_S, GLANCE_PX = 5, 160  # how often and how wide a long film is looked at first
 STRIP, LONG_S = (
     24,
@@ -115,6 +117,33 @@ def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
         f"scale={size[0]}:{size[1]}",
         str(target),
     )
+
+
+def focal_length(video: Path) -> float | None:
+    """mm on a film of 35 mm, as phones write it into their videos; None: it does not say."""
+    asked = ("-show_entries", "format_tags:stream_tags", "-of", "json")
+    said = json.loads(_run("ffprobe", *asked, str(video), patience=ASKED_S))
+    tags = {
+        name: value
+        for part in (said.get("format", {}), *said.get("streams", ()))
+        for name, value in part.get("tags", {}).items()
+    }
+    for name, value in tags.items():
+        if "focal_length.35mm" in name.lower() and re.fullmatch(r"\d+(\.\d+)?", value):
+            return float(value)
+    return None
+
+
+def playable(video: Path, target: Path) -> None:
+    """The first minute of a film as every browser plays it, for somebody who wants to see what was said about it."""
+    its = about(video)
+    share = min(1.0, PLAYED_PX / max(its.width, its.height))
+    small = "scale=" + ":".join(f"2*trunc(i{side}*{share:.6f}/2)" for side in "wh")
+    filters = ",".join([_ordinary(its), small] if its.hdr else [small])
+    coded = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    part = target.with_name(f".{uuid.uuid4().hex}.mp4")
+    _run("ffmpeg", "-i", str(video), "-map", "0:v:0", "-t", str(PLAYED_S), "-vf", filters, *coded, str(part))
+    part.replace(target)
 
 
 def glance(video: Path) -> np.ndarray:
