@@ -217,6 +217,46 @@ void main() {
 }`,
 };
 
+/** Which thing is where, for the line around it. */
+export const MARK = {
+  vertexShader: `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position;
+void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+precision highp float;
+uniform vec4 mark;
+out vec4 pixel;
+void main() { pixel = mark; }`,
+};
+
+/** A line around what is chosen, and a fainter one around what a pointer is over. */
+export const AROUND = {
+  vertexShader: `
+precision highp float;
+in vec3 position;
+out vec2 at;
+void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+precision highp float;
+in vec2 at;
+uniform sampler2D marks;
+uniform vec2 screen;
+uniform vec3 chosen, pointed;
+uniform float wide;
+out vec4 pixel;
+void main() {
+  vec2 here = texture(marks, at).rg, near = vec2(0.0);
+  for (int k = 0; k < 16; k++) {
+    float way = float(k) * 0.3927;
+    near = max(near, texture(marks, at + wide * vec2(cos(way), sin(way)) / screen).rg);
+  }
+  vec2 line = near * (1.0 - here);
+  pixel = line.r > 0.0 ? vec4(chosen, line.r) : vec4(pointed, 0.8 * line.g);
+}`,
+};
+
 /** Only how far away: for what the film's camera could see. */
 export const DEPTH = {
   vertexShader: `

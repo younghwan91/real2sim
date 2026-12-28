@@ -3,8 +3,9 @@
 import * as THREE from "three";
 import { bring } from "./bring.js";
 import { small } from "./lamps.js";
+import { bodies } from "./model.js";
 import { unpack } from "./pack.js";
-import { CASTERS, CHANGE, DEPTH, LAMP_TEXELS, ROOM, SIDE, THING } from "./shaders.js";
+import { AROUND, CASTERS, CHANGE, DEPTH, LAMP_TEXELS, MARK, ROOM, SIDE, THING } from "./shaders.js";
 
 const LAMPS = SIDE * SIDE;
 const SHADE_PX = 256; // of one shadow map
@@ -12,6 +13,8 @@ const CHANGE_PX = 640; // width of the picture that tells how the things change 
 const FLIP = new THREE.Matrix4().makeScale(1, -1, -1); // the film's cameras look along +z with y down
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1);
 const HIT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // never drawn
+const PLAIN = { color: [0.62, 0.6, 0.55], roughness: 0.6, ior: 1.5 }; // what somebody put in: it is not from the film, and looks it
+const LINE_PX = 2.5; // css px, around what is chosen
 
 export class Scene3D {
   /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world @param {AbortSignal} [over] */
@@ -39,9 +42,20 @@ export class Scene3D {
     this.things = new THREE.Scene();
     this.room = new THREE.Scene();
     this.casters = new THREE.Scene();
-    /** @type {Record<string, {thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number}>} `solid` is what a pointer hits */
+    /** @type {Record<string, {thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number, wide: number}>} `solid` is what a pointer
+     * hits, `reach` how far the thing goes from its origin, `wide` the same as large as it is now */
     this.its = {};
     this.pointer = new THREE.Raycaster();
+    this.marked = { chosen: /** @type {string | null} */ (null), pointed: /** @type {string | null} */ (null) };
+    this.marks = new THREE.WebGLRenderTarget(4, 4, { samples: 4 });
+    this.mark = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...MARK, uniforms: { mark: { value: new THREE.Vector4() } }, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+    this.around = new THREE.Scene();
+    const whole = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const line = { marks: { value: this.marks.texture }, screen: { value: new THREE.Vector2(1, 1) }, wide: { value: 2 }, chosen: { value: token("--stage-accent") }, pointed: { value: token("--stage-ink") } };
+    const over = new THREE.Mesh(whole, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...AROUND, uniforms: line, transparent: true, depthTest: false, depthWrite: false }));
+    over.frustumCulled = false;
+    this.around.add(over);
+    this.line = line;
     for (const scene of [this.things, this.room, this.casters]) scene.matrixWorldAutoUpdate = true;
   }
 
@@ -90,7 +104,7 @@ export class Scene3D {
     const table = /** @type {Float32Array} */ (this.table);
     const low = new THREE.Vector3(Infinity, Infinity, Infinity);
     const high = low.clone().negate();
-    const places = Object.values(this.its).map(({ thing, reach }) => ({ at: thing.position, reach }));
+    const places = Object.values(this.its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ at: thing.position, reach: wide }));
     for (const { at, reach } of places) {
       low.min(at.clone().subScalar(reach));
       high.max(at.clone().addScalar(reach));
@@ -133,7 +147,7 @@ export class Scene3D {
       seen: { value: this.seen.depthTexture },
       screen: { value: new THREE.Vector2(1, 1) },
       film: { value: this.lens.clone().multiply(this.film.clone().invert()) },
-      stage: { value: new THREE.Vector3(12 / 255, 13 / 255, 15 / 255) },
+      stage: { value: token("--stage") },
       mirrored: { value: false },
       apart: { value: 0 },
     };
@@ -189,11 +203,36 @@ export class Scene3D {
     this.room.overrideMaterial = null;
   }
 
-  /** @param {any} thing @param {any} mesh */
+  /** What was added is there, what is gone is not, and what was made larger is. @param {import("./model.js").Changes} changes */
+  follow(changes) {
+    const own = new Set(this.world.things.map((/** @type {any} */ { id }) => id));
+    const there = new Set(changes.added.map(({ id }) => id));
+    for (const id of Object.keys(this.its)) if (!own.has(id) && !there.has(id)) this.remove(id);
+    for (const thing of bodies(this.world, { ...changes, things: {} })) if (!this.its[thing.id]) this.add(thing, null);
+    for (const [id, { thing, casts, solid, reach }] of Object.entries(this.its)) {
+      const { scale = 1, gone = false } = changes.things[id] ?? {};
+      for (const one of [thing, casts, solid]) {
+        one.scale.setScalar(scale);
+        one.visible = !gone;
+      }
+      this.its[id].wide = reach * scale;
+    }
+  }
+
+  /** @param {string} id */
+  remove(id) {
+    const { thing, casts } = this.its[id];
+    this.things.remove(thing);
+    this.casters.remove(casts);
+    thing.geometry.dispose();
+    delete this.its[id];
+  }
+
+  /** @param {any} thing @param {any} mesh as `unpack` gives it; null for what somebody put in: it is drawn as the engine has it */
   add(thing, mesh) {
     const { materials } = this.world;
-    const paints = mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? {}));
-    const body = new THREE.Mesh(shape(mesh), paints);
+    const paints = mesh ? mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? {})) : this.paint(PLAIN);
+    const body = new THREE.Mesh(mesh ? shape(mesh) : solid(thing.shapes[0]), paints);
     const [casts, hits] = [new THREE.Group(), new THREE.Group()];
     for (const its of thing.shapes) {
       const geometry = solid(its);
@@ -214,7 +253,8 @@ export class Scene3D {
     this.casters.add(casts);
     body.geometry.computeBoundingSphere();
     const ball = /** @type {THREE.Sphere} */ (body.geometry.boundingSphere);
-    this.its[thing.id] = { thing: body, casts, solid: hits, reach: ball.center.length() + ball.radius };
+    const reach = ball.center.length() + ball.radius;
+    this.its[thing.id] = { thing: body, casts, solid: hits, reach, wide: reach };
     this.place(thing.id, [...thing.pos, ...thing.quat], 0);
   }
 
@@ -281,6 +321,7 @@ export class Scene3D {
     this.sight(x, y);
     let nearest = /** @type {{id: string, point: THREE.Vector3, distance: number} | null} */ (null);
     for (const [id, { solid }] of Object.entries(this.its)) {
+      if (!solid.visible) continue;
       solid.updateMatrixWorld(true);
       const [first] = this.pointer.intersectObject(solid, true);
       if (first && first.distance < (nearest?.distance ?? Infinity)) nearest = { id, point: first.point, distance: first.distance };
@@ -295,6 +336,16 @@ export class Scene3D {
     return Math.max(0, first?.point.z ?? 0);
   }
 
+  /** The part of the stage that a thing takes up. @param {string} id */
+  frame(id) {
+    const { thing } = this.its[id];
+    const box = /** @type {THREE.Box3} */ (thing.geometry.boundingBox ?? (thing.geometry.computeBoundingBox(), thing.geometry.boundingBox));
+    thing.updateMatrixWorld(true);
+    const corners = Array.from({ length: 8 }, (_, k) => new THREE.Vector3(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z));
+    const seen = corners.map((corner) => this.onStage(corner.applyMatrix4(thing.matrixWorld)));
+    return { left: Math.min(...seen.map(({ x }) => x)), right: Math.max(...seen.map(({ x }) => x)), top: Math.min(...seen.map(({ y }) => y)), below: Math.max(...seen.map(({ y }) => y)) };
+  }
+
   /** Where a point of the world is on the stage. @param {THREE.Vector3} point */
   onStage(point) {
     const { x, y } = point.clone().applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
@@ -307,6 +358,9 @@ export class Scene3D {
     this.renderer.setSize(width, height, false);
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.tells?.screen.value.copy(size);
+    this.marks.setSize(size.x, size.y);
+    this.line.screen.value.copy(size);
+    this.line.wide.value = LINE_PX * ratio;
     this.mirror?.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
     const share = Math.min(1, CHANGE_PX / size.x);
     this.change?.setSize(Math.ceil(size.x * share), Math.ceil(size.y * share));
@@ -339,15 +393,45 @@ export class Scene3D {
     this.surfaces?.forEach((its) => (its.mesh.material = its.look));
 
     renderer.setRenderTarget(null);
-    renderer.setClearColor(0x0c0d0f, 1);
+    renderer.setClearColor(new THREE.Color(...tells.stage.value.toArray()), 1);
     renderer.clear();
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
+    this.outline();
+  }
+
+  /** A line around what is chosen and what a pointer is over. */
+  outline() {
+    const { renderer, eye, tells, its } = this;
+    const { chosen, pointed } = this.marked;
+    const both = [its[chosen ?? ""], pointed !== chosen ? its[pointed ?? ""] : undefined];
+    if (!tells || !both.some(Boolean)) return;
+    renderer.setRenderTarget(this.marks);
+    renderer.setClearColor(0, 0);
+    renderer.clear();
+    const all = Object.values(its).map(({ thing }) => ({ thing, seen: thing.visible }));
+    both.forEach((one, k) => {
+      if (!one?.thing.visible) return;
+      for (const { thing } of all) thing.visible = thing === one.thing;
+      this.mark.uniforms.mark.value.set(k === 0 ? 1 : 0, k, 0, 1);
+      this.things.overrideMaterial = this.mark;
+      renderer.render(this.things, eye);
+      for (const { thing, seen } of all) thing.visible = seen;
+    });
+    this.things.overrideMaterial = null;
+    renderer.setRenderTarget(null);
+    renderer.render(this.around, eye);
   }
 
   close() {
     this.renderer.dispose();
   }
+}
+
+/** A colour of the page, as numbers. @param {string} name */
+function token(name) {
+  const color = new THREE.Color().setStyle(getComputedStyle(document.documentElement).getPropertyValue(name).trim(), THREE.LinearSRGBColorSpace);
+  return new THREE.Vector3(color.r, color.g, color.b);
 }
 
 /** How much a surface mirrors when one looks straight at it. @param {number} ior */

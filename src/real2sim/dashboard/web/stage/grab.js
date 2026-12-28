@@ -5,36 +5,41 @@
 
 import { signal } from "@preact/signals";
 import * as THREE from "three";
-import { after, fromVector } from "./turns.js";
+import { bodies, lowest } from "./model.js";
+import { after, back, fromVector, turned } from "./turns.js";
 
 const SURE_PX = 5; // a pointer that went less far has pressed, not pulled
 const REST_MS = 180; // a finger that stayed this long holds on
 const FAT_PX = 14; // a finger hits what is this near
 const HOVER = 2e-3; // m; what is pushed about does not scrape on the table
 const FLING = { least: 0.45, most: 1.2, within_ms: 90 }; // m/s; slower than this it was no throw but a tremor
-const TURN = 0.01; // rad per px, one looks around
-const STEP = { move: 5e-3, fine: 1e-3, lift: 1e-2, turn: Math.PI / 12 }; // m, m, m, rad for one press of a key
-const LET_GO_MS = 500; // after the last key what stands on the table is let go by itself
+const LOOK = 0.01; // rad per px, one looks around
+const SPIN = 0.012; // rad per px, a thing is turned
+const STEP = { move: 5e-3, fine: 1e-3, lift: 5e-3, turn: Math.PI / 12 }; // m, m, m, rad for one press of a key
+const LET_GO_MS = 600; // after the last key what stands on the table is let go by itself
+const RISE_MS = 500; // for what is stood up
 const REACH = 1.6; // times the eye's distance: farther away nothing is put
 
-/** @typedef {{id: string, pos: THREE.Vector3, quat: number[], point: THREE.Vector3, ground: number, lift: number, way: {at: number, pos: THREE.Vector3}[]}} Carried
- * where the hand wants it; `point` is the place on the thing that was taken, `ground` the height of what is below it */
+/** How a pull is meant: along the table, in the upright plane that faces the eye, or as a turn. @typedef {"table" | "upright" | "turn"} Way */
+/** What is held and where the hand wants it. `point`: the place that the pointer has, seen from the thing's origin; `low`: how far its lowest point
+ * is above its origin; `lift`: how high that point is above what lies below.
+ * @typedef {{id: string, way: Way, pos: THREE.Vector3, quat: number[], point: THREE.Vector3, low: number, lift: number, x: number,
+ *   been: {at: number, pos: THREE.Vector3}[]}} Carried */
+/** @typedef {{x: number, y: number, from: {x: number, y: number}, touch: boolean, does: "nothing" | "take" | "look", hit: any, resting: number}} Finger */
 
 export class Grab {
   /** @param {HTMLElement} stage takes the pointers @param {import("./scene3d.js").Scene3D} picture @param {import("./live.js").Live} live
    * @param {import("./orbit.js").Orbit} orbit */
   constructor(stage, picture, live, orbit) {
-    Object.assign(this, { stage, picture, live, orbit });
     this.stage = stage;
     this.picture = picture;
     this.live = live;
     this.orbit = orbit;
     this.pointed = signal(/** @type {string | null} */ (null));
     this.chosen = signal(/** @type {string | null} */ (null));
-    this.held = signal(/** @type {string | null} */ (null));
+    this.held = signal(/** @type {Way | null} */ (null));
     this.carried = /** @type {Carried | null} */ (null);
-    /** @type {Map<number, {x: number, y: number, from: {x: number, y: number}, touch: boolean, does: "nothing" | "take" | "look", hit: any, resting: number}>} */
-    this.pointers = new Map();
+    this.fingers = /** @type {Map<number, Finger>} */ (new Map());
     this.waiting = 0;
     const on = (/** @type {string} */ name, /** @type {(event: any) => void} */ act, /** @type {any} */ how) => stage.addEventListener(name, act.bind(this), how);
     on("pointerdown", this.down);
@@ -43,16 +48,21 @@ export class Grab {
     on("pointercancel", this.cancelled);
     on("pointerleave", () => (this.pointed.value = null));
     on("wheel", this.wheel, { passive: false });
-    on("touchmove", (event) => (this.carried || this.pointers.size > 1) && event.cancelable && event.preventDefault(), { passive: false });
+    on("touchmove", (event) => (this.carried || this.fingers.size > 1) && event.cancelable && event.preventDefault(), { passive: false });
     on("contextmenu", (event) => event.preventDefault());
+  }
+
+  /** The thing as it is now, with its size. @param {string} id */
+  body(id) {
+    return bodies(this.picture.world, this.live.changes.peek()).find((thing) => thing.id === id);
   }
 
   /** Whether the hand may take it: what is moved from outside goes its own way. @param {string} id */
   free(id) {
-    return this.picture.world.things.find((/** @type {any} */ thing) => thing.id === id)?.role !== "driver";
+    return this.body(id)?.role === "dynamic";
   }
 
-  // --- pointers ---
+  // --- pointers on the stage ---
 
   /** @param {{clientX: number, clientY: number}} event @returns {[number, number]} shares of the stage */
   share({ clientX, clientY }) {
@@ -72,152 +82,192 @@ export class Grab {
 
   /** @param {PointerEvent} event */
   down(event) {
-    if (event.button > 0 && event.pointerType === "mouse") return;
-    const touch = event.pointerType === "touch";
+    if (event.button > 0) return;
     const place = { x: event.clientX, y: event.clientY };
-    const hit = this.pointers.size ? null : this.under(event);
-    const pointer = { ...place, from: place, touch, does: /** @type {"nothing" | "take" | "look"} */ ("nothing"), hit, resting: 0 };
-    this.pointers.set(event.pointerId, pointer);
+    const touch = event.pointerType === "touch";
+    const finger = /** @type {Finger} */ ({ ...place, from: place, touch, does: "nothing", hit: this.fingers.size ? null : this.under(event), resting: 0 });
+    this.fingers.set(event.pointerId, finger);
     this.stage.setPointerCapture(event.pointerId);
-    if (touch && hit && this.free(hit.id)) pointer.resting = setTimeout(() => this.take(pointer), REST_MS);
-    if (this.pointers.size > 1) for (const one of this.pointers.values()) clearTimeout(one.resting);
+    if (touch && finger.hit && this.free(finger.hit.id)) finger.resting = setTimeout(() => this.take(finger), REST_MS);
+    if (this.fingers.size > 1) for (const one of this.fingers.values()) clearTimeout(one.resting);
   }
 
   /** @param {PointerEvent} event */
   moved(event) {
-    const pointer = this.pointers.get(event.pointerId);
-    if (!pointer) return this.point(event);
-    const [across, down] = [event.clientX - pointer.x, event.clientY - pointer.y];
-    if (this.pointers.size > 1) this.pinch(event, pointer);
-    else if (pointer.does === "take") this.aim(...this.share(event));
-    else if (pointer.does === "look") this.orbit.turn(-across * TURN, down * TURN);
+    const finger = this.fingers.get(event.pointerId);
+    if (!finger) return this.point(event);
+    const [across, down] = [event.clientX - finger.x, event.clientY - finger.y];
+    if (this.fingers.size > 1) this.pinch(event, finger);
+    else if (finger.does === "take") {
+      if (this.carried && this.carried.way !== (event.shiftKey ? "upright" : "table")) this.pull(event.shiftKey ? "upright" : "table", event);
+      this.aim(event);
+    } else if (finger.does === "look") this.orbit.turn(-across * LOOK, down * LOOK);
     else {
-      const [wide, high] = [Math.abs(event.clientX - pointer.from.x), Math.abs(event.clientY - pointer.from.y)];
+      const [wide, high] = [Math.abs(event.clientX - finger.from.x), Math.abs(event.clientY - finger.from.y)];
       if (Math.hypot(wide, high) < SURE_PX) return;
-      clearTimeout(pointer.resting);
-      if (pointer.touch && high > wide) return; // the page scrolls
-      if (pointer.hit && this.free(pointer.hit.id)) this.take(pointer);
-      else pointer.does = "look";
+      clearTimeout(finger.resting);
+      if (finger.touch && high > wide) return; // the page scrolls
+      if (finger.hit && this.free(finger.hit.id)) this.take(finger);
+      else finger.does = "look";
     }
-    Object.assign(pointer, { x: event.clientX, y: event.clientY });
+    Object.assign(finger, { x: event.clientX, y: event.clientY });
   }
 
-  /** Two fingers: nearer and farther, and around. @param {PointerEvent} event @param {{x: number, y: number}} pointer */
-  pinch(event, pointer) {
-    const other = [...this.pointers.values()].find((one) => one !== pointer);
+  /** Two fingers: nearer and farther, and around. @param {PointerEvent} event @param {Finger} finger */
+  pinch(event, finger) {
+    const other = [...this.fingers.values()].find((one) => one !== finger);
     if (!other || this.carried) return;
     const apart = (/** @type {number} */ x, /** @type {number} */ y) => Math.hypot(x - other.x, y - other.y);
-    this.orbit.zoom(apart(pointer.x, pointer.y) / Math.max(1, apart(event.clientX, event.clientY)));
-    this.orbit.turn((-(event.clientX - pointer.x) * TURN) / 2, ((event.clientY - pointer.y) * TURN) / 2);
+    this.orbit.zoom(apart(finger.x, finger.y) / Math.max(1, apart(event.clientX, event.clientY)));
+    this.orbit.turn((-(event.clientX - finger.x) * LOOK) / 2, ((event.clientY - finger.y) * LOOK) / 2);
   }
 
   /** @param {PointerEvent} event */
   up(event) {
-    const pointer = this.pointers.get(event.pointerId);
-    this.pointers.delete(event.pointerId);
-    if (!pointer) return;
-    clearTimeout(pointer.resting);
-    if (pointer.does === "take") this.letGo();
-    else if (pointer.does === "nothing" && Math.hypot(event.clientX - pointer.from.x, event.clientY - pointer.from.y) < SURE_PX) this.chosen.value = pointer.hit?.id ?? null;
+    const finger = this.fingers.get(event.pointerId);
+    this.fingers.delete(event.pointerId);
+    if (!finger) return;
+    clearTimeout(finger.resting);
+    if (finger.does === "take") this.letGo();
+    else if (finger.does === "nothing" && Math.hypot(event.clientX - finger.from.x, event.clientY - finger.from.y) < SURE_PX) this.chosen.value = finger.hit?.id ?? null;
   }
 
   /** The page took the finger for scrolling. @param {PointerEvent} event */
   cancelled(event) {
-    const pointer = this.pointers.get(event.pointerId);
-    this.pointers.delete(event.pointerId);
-    clearTimeout(pointer?.resting);
-    if (pointer?.does === "take") this.letGo();
+    const finger = this.fingers.get(event.pointerId);
+    this.fingers.delete(event.pointerId);
+    clearTimeout(finger?.resting);
+    if (finger?.does === "take") this.letGo();
   }
 
   /** @param {PointerEvent} event */
   point(event) {
-    if (event.pointerType === "touch") return;
-    const hit = this.picture.hit(...this.share(event));
-    this.pointed.value = hit?.id ?? null;
+    if (event.pointerType !== "touch") this.pointed.value = this.picture.hit(...this.share(event))?.id ?? null;
   }
 
   /** @param {WheelEvent} event */
   wheel(event) {
-    if (this.carried) {
-      event.preventDefault();
-      this.raise(-Math.sign(event.deltaY) * STEP.lift);
-    } else if (event.ctrlKey || !this.orbit.atHome) {
-      event.preventDefault();
-      this.orbit.zoom(Math.exp(event.deltaY * 0.0015));
-    }
+    if (!this.carried && !event.ctrlKey && this.orbit.atHome) return; // the page scrolls
+    event.preventDefault();
+    if (this.carried) this.raise(-Math.sign(event.deltaY) * STEP.lift);
+    else this.orbit.zoom(Math.exp(event.deltaY * 0.0015));
+  }
+
+  /** @param {Finger} finger */
+  take(finger) {
+    finger.does = "take";
+    this.hold(finger.hit.id, "table", finger.hit.point);
+    if (finger.touch) navigator.vibrate?.(10);
+  }
+
+  // --- the two handles beside what is chosen: one lifts, one turns ---
+
+  /** What a handle listens to. @param {Way} way */
+  handle(way) {
+    const pulls = (/** @type {any} */ event) => event.currentTarget.hasPointerCapture(event.pointerId);
+    return {
+      onPointerDown: (/** @type {any} */ event) => {
+        if (event.button > 0 || !this.chosen.peek()) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        this.hold(/** @type {string} */ (this.chosen.peek()), way);
+        this.pull(way, event);
+      },
+      onPointerMove: (/** @type {any} */ event) => pulls(event) && this.aim(event),
+      onPointerUp: (/** @type {any} */ event) => pulls(event) && this.letGo(),
+      onPointerCancel: () => this.letGo(),
+    };
   }
 
   // --- what the hand does ---
 
-  /** @param {{does: string, hit: any, x: number, y: number}} pointer */
-  take(pointer) {
-    pointer.does = "take";
-    this.hold(pointer.hit.id, pointer.hit.point);
-    if (this.pointers.size) navigator.vibrate?.(10);
+  /** @param {string} id @param {Way} [way] @param {THREE.Vector3} [point] where on it, in the world; its middle when nobody says */
+  hold(id, way = "table", point) {
+    const thing = this.body(id);
+    if (!thing) return;
+    clearTimeout(this.waiting);
+    const { position, quaternion } = this.picture.its[id].thing;
+    const [pos, quat] = [position.clone(), [quaternion.w, quaternion.x, quaternion.y, quaternion.z]];
+    this.live.ask("remember");
+    const low = lowest(thing, quat);
+    const lift = Math.max(HOVER, pos.z + low - this.picture.ground(pos.x, pos.y) + HOVER);
+    this.carried = { id, way, pos, quat, point: (point ?? pos).clone().sub(pos), low, lift, x: 0, been: [] };
+    this.chosen.value = id;
+    this.held.value = way;
+    this.settle();
   }
 
-  /** @param {string} id @param {THREE.Vector3} [point] where on it; its middle when nobody says */
-  hold(id, point) {
-    const { thing } = this.picture.its[id];
-    const { x, y, z, w } = thing.quaternion;
-    const pos = thing.position.clone();
-    this.live.remember();
-    this.carried = { id, pos: pos.clone(), quat: [w, x, y, z], point: (point ?? pos).clone().sub(pos), ground: this.ground(pos), lift: HOVER, way: [] };
-    this.carried.pos.z += HOVER;
-    this.chosen.value = this.held.value = id;
-    this.send();
-  }
-
-  /** The height of what stands still below a place. @param {THREE.Vector3} pos */
-  ground(pos) {
-    return this.picture.ground(pos.x, pos.y);
-  }
-
-  send() {
-    const { id, pos, quat } = /** @type {Carried} */ (this.carried);
-    this.live.aim = { id, pos: pos.toArray(), quat };
-  }
-
-  /** Bring it below the pointer, at the height at which it was taken. @param {number} x @param {number} y */
-  aim(x, y) {
+  /** From now on the pointer pulls in this way. @param {Way} way @param {{clientX: number, clientY: number}} event */
+  pull(way, event) {
     const its = this.carried;
     if (!its) return;
-    const sight = this.picture.sight(x, y);
-    const height = its.pos.z + its.point.z;
-    const eye = sight.origin;
-    const far = REACH * this.orbit.home.far;
-    const there = sight.direction.z < -1e-3 ? (height - eye.z) / sight.direction.z : Infinity;
-    const place = eye.clone().addScaledVector(sight.direction, Math.min(there > 0 ? there : Infinity, far));
-    this.bring(place.x - its.point.x, place.y - its.point.y);
+    its.way = this.held.value = way;
+    its.x = event.clientX;
+    its.been = [];
+    if (way === "upright") its.point = this.onUpright(...this.share(event)).sub(its.pos);
+    if (way === "table") its.point = this.onTable(...this.share(event), its.pos.z + its.point.z).sub(its.pos);
+  }
+
+  /** Bring it to where the pointer is. @param {{clientX: number, clientY: number}} event */
+  aim(event) {
+    const its = this.carried;
+    if (!its) return;
+    if (its.way === "turn") {
+      this.spin((event.clientX - its.x) * SPIN);
+      its.x = event.clientX;
+    } else if (its.way === "upright") {
+      const place = this.onUpright(...this.share(event)).sub(its.point);
+      its.lift = Math.max(HOVER, place.z + its.low - this.picture.ground(place.x, place.y));
+      this.bring(place.x, place.y);
+    } else {
+      const place = this.onTable(...this.share(event), its.pos.z + its.point.z).sub(its.point);
+      this.bring(place.x, place.y);
+    }
+  }
+
+  /** Where the line of sight meets the level plane at a height; no farther away than one can see. @param {number} x @param {number} y @param {number} height */
+  onTable(x, y, height) {
+    const { origin, direction } = this.picture.sight(x, y);
+    const far = direction.z < -1e-3 ? (height - origin.z) / direction.z : Infinity;
+    return origin.clone().addScaledVector(direction, Math.min(far > 0 ? far : Infinity, REACH * this.orbit.home.far));
+  }
+
+  /** Where it meets the upright plane through what is held that faces the eye. @param {number} x @param {number} y */
+  onUpright(x, y) {
+    const { origin, direction } = this.picture.sight(x, y);
+    const { pos } = /** @type {Carried} */ (this.carried);
+    const across = pos.clone().sub(origin).setZ(0).normalize();
+    const slope = Math.max(direction.dot(across), 0.05);
+    return origin.clone().addScaledVector(direction, Math.min(pos.clone().sub(origin).dot(across) / slope, REACH * this.orbit.home.far));
   }
 
   /** @param {number} x m @param {number} y m */
   bring(x, y) {
     const its = /** @type {Carried} */ (this.carried);
     its.pos.setX(x).setY(y);
-    const ground = this.ground(its.pos);
-    its.pos.z += ground - its.ground;
-    its.ground = ground;
-    its.way.push({ at: performance.now(), pos: its.pos.clone() });
-    this.send();
+    this.settle();
+    its.been.push({ at: performance.now(), pos: its.pos.clone() });
+  }
+
+  /** As high as it was lifted above what lies below it now, and tells the engine. */
+  settle() {
+    const its = /** @type {Carried} */ (this.carried);
+    its.pos.z = this.picture.ground(its.pos.x, its.pos.y) - its.low + its.lift;
+    this.live.aim = { id: its.id, pos: its.pos.toArray(), quat: its.quat };
   }
 
   /** @param {number} by m */
   raise(by) {
-    const its = this.carried;
-    if (!its) return;
-    const lift = Math.max(HOVER, its.lift + by);
-    its.pos.z += lift - its.lift;
-    its.lift = lift;
-    its.way = [];
-    this.send();
+    if (!this.carried) return;
+    this.carried.lift = Math.max(HOVER, this.carried.lift + by);
+    this.carried.been = [];
+    this.settle();
   }
 
   /** Around the upright line through it. @param {number} by rad */
   spin(by) {
     if (!this.carried) return;
     this.carried.quat = after(fromVector([0, 0, by]), this.carried.quat);
-    this.send();
+    this.settle();
   }
 
   /** What the hand leaves behind flies on only when it was really thrown. */
@@ -226,14 +276,41 @@ export class Grab {
     if (!its) return;
     clearTimeout(this.waiting);
     const now = performance.now();
-    const way = its.way.filter(({ at }) => now - at < FLING.within_ms);
+    const been = its.been.filter(({ at }) => now - at < FLING.within_ms);
     const speed = new THREE.Vector3();
-    if (way.length > 1) speed.copy(way[way.length - 1].pos).sub(way[0].pos).divideScalar(Math.max((now - way[0].at) / 1000, 0.03));
-    speed.setZ(0);
-    const thrown = speed.length() > FLING.least ? speed.clampLength(0, FLING.most).toArray() : [0, 0, 0];
+    if (been.length > 1) speed.copy(been[been.length - 1].pos).sub(been[0].pos).divideScalar(Math.max((now - been[0].at) / 1000, 0.03));
+    if (speed.length() < FLING.least) speed.set(0, 0, 0);
     this.carried = null;
     this.held.value = null;
-    this.live.letGo(thrown);
+    this.live.letGo(speed.clampLength(0, FLING.most).toArray());
+  }
+
+  // --- a thing that fell over ---
+
+  /** How far a thing leans from where it stood in the film, as the sine of the angle; 0 for what is round. @param {string} id */
+  leans(id) {
+    const thing = this.body(id);
+    if (!thing || thing.shapes[0]?.kind === "sphere") return 0;
+    const { w, x, y, z } = this.picture.its[id].thing.quaternion;
+    const up = turned(after([w, x, y, z], back(thing.quat)), [0, 0, 1]);
+    return up[2] < 0 ? 1 : Math.hypot(up[0], up[1]);
+  }
+
+  /** Stands it up where it lies. @param {string} id */
+  stand(id) {
+    this.hold(id);
+    const its = this.carried;
+    const thing = this.body(id);
+    if (!its || !thing) return;
+    const up = turned(after(its.quat, back(thing.quat)), [0, 0, 1]);
+    const angle = Math.acos(Math.min(1, Math.max(-1, up[2])));
+    const [x, y] = Math.hypot(up[0], up[1]) > 1e-6 ? [up[1], -up[0]] : [1, 0];
+    const share = angle / Math.hypot(x, y);
+    its.quat = after(fromVector([x * share, y * share, 0]), its.quat);
+    its.low = lowest(thing, its.quat);
+    its.lift = HOVER;
+    this.settle();
+    this.waiting = setTimeout(() => this.letGo(), RISE_MS);
   }
 
   // --- keys ---
@@ -250,14 +327,14 @@ export class Grab {
     const far = event.shiftKey ? STEP.fine : STEP.move;
     const way = { ArrowLeft: [-far, 0], ArrowRight: [far, 0], ArrowUp: [0, far], ArrowDown: [0, -far] }[event.key];
     const lift = { PageUp: STEP.lift, PageDown: -STEP.lift }[event.key];
-    const turn = { q: STEP.turn, e: -STEP.turn, Q: STEP.turn, E: -STEP.turn }[event.key];
+    const turn = { q: STEP.turn, e: -STEP.turn }[event.key.toLowerCase()];
     if (!way && lift === undefined && turn === undefined) return false;
     if (!this.carried) this.hold(id);
     if (way) this.shift(way[0], way[1]);
     if (lift !== undefined) this.raise(lift);
     if (turn !== undefined) this.spin(turn);
     clearTimeout(this.waiting);
-    if ((this.carried?.lift ?? 0) <= HOVER) this.waiting = setTimeout(() => this.letGo(), LET_GO_MS);
+    if ((this.carried?.lift ?? 0) <= 2 * HOVER) this.waiting = setTimeout(() => this.letGo(), LET_GO_MS);
     return true;
   }
 
@@ -266,6 +343,6 @@ export class Grab {
     const its = /** @type {Carried} */ (this.carried);
     const ahead = new THREE.Vector3(0, 0, -1).transformDirection(this.picture.eye.matrixWorld).setZ(0).normalize();
     this.bring(its.pos.x + ahead.y * right + ahead.x * away, its.pos.y - ahead.x * right + ahead.y * away);
-    its.way = [];
+    its.been = [];
   }
 }

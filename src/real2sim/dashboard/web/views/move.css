@@ -10,6 +10,10 @@
   -webkit-touch-callout: none;
 }
 
+.move-stage:focus-visible {
+  outline-offset: calc(-2 * var(--bold));
+}
+
 .move-stage > canvas {
   width: 100%;
   height: 100%;
@@ -23,17 +27,44 @@
   cursor: grabbing;
 }
 
+/* The two handles beside what is chosen */
+.move-grips {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.move-grips[hidden] {
+  display: none;
+}
+
+.move-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: var(--hair) solid var(--stage-ink-quiet);
+  border-radius: var(--round);
+  background: var(--veil);
+  color: var(--stage-ink);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.move-grip:active {
+  cursor: grabbing;
+}
+
 .move-back {
   position: absolute;
   top: var(--s-3);
   right: var(--s-3);
-}
-
-.move-under {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
 }
 
 .move-hint {
@@ -45,4 +76,5 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-1);
+  margin-inline: calc(-1 * var(--s-3));
 }
