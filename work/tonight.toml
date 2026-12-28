@@ -47,7 +47,7 @@ params = { duration_s = 0.8, height = 480 }
 inputs = { clip = "film", camera = "eye", structure = "car", impact = "touch", empty = "other" }
 
 [steps.hall.params]
-gone = ["doorfrontwindow"]
+gone = "$left_out"
 above_m = 0.13
 letters = [[0, 980, 1036, 1018]]
 black = 0.0145
