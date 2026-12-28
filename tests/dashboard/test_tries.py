@@ -5,17 +5,22 @@ from __future__ import annotations
 import csv
 import io
 import json
+import subprocess
 import time
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from made_up_run import SCENE
+from PIL import Image
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import tries
+from real2sim.contract import Rollout, load_engine, media
+from real2sim.dashboard import kept, tries
+from real2sim.synth.truth import Truth
 
 ON_TABLE = "/pairs/block__support:friction"
 PATIENCE_S = 60
@@ -146,3 +151,83 @@ def test_a_try_can_be_taken_along_as_a_scene_for_mujoco(lab: TestClient, tmp_pat
     assert "ball_1" in names and "yellow" not in names and model.opt.gravity[2] == -3.0
     assert next(tmp_path.rglob("LICENCES.txt")).read_text()
     assert json.loads(next(tmp_path.rglob("numbers.json")).read_text())[ON_TABLE] == pytest.approx(0.251, abs=1e-3)
+
+
+def _packed(pictures: list[bytes]) -> bytes:
+    """As the page sends them: how many, how long each is, then all of them."""
+    return np.array([len(pictures), *map(len, pictures)], "<u4").tobytes() + b"".join(pictures)
+
+
+def _jpeg(shade: int, size: tuple[int, int] = (320, 208)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, (shade, 40, 40)).save(out, "jpeg")
+    return out.getvalue()
+
+
+def test_the_pictures_of_the_page_become_a_film_with_its_licences(lab: TestClient, tmp_path: Path) -> None:
+    name = start(lab, {"gravity": 4.0})
+    finished(lab, name)
+    body = _packed([_jpeg(10 * k) for k in range(12)])
+    answer = lab.post(f"/api/tries/{name}/film", content=body)
+    assert answer.status_code == 201, answer.text
+    film = lab.get(answer.json()["film"])
+    assert film.headers["content-disposition"].startswith("attachment") and film.headers["content-type"] == "video/mp4"
+    (tmp_path / "film.mp4").write_bytes(film.content)
+    info = media.probe(tmp_path / "film.mp4")
+    assert (info["width"], info["height"], len(info["times"])) == (320, 208, 12)
+    said = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format_tags", str(tmp_path / "film.mp4")],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "real2sim (MIT)" in said
+
+
+@pytest.mark.parametrize(
+    "body", [b"", b"\x01", _packed([b"no picture"]), _packed([_jpeg(1)])[:-9], _packed([_jpeg(1), _jpeg(2, (64, 64))])]
+)
+def test_what_is_no_film_is_refused(lab: TestClient, body: bytes) -> None:
+    name = start(lab, {"gravity": 4.0})
+    finished(lab, name)
+    answer = lab.post(f"/api/tries/{name}/film", content=body)
+    assert answer.status_code == 400 and answer.json()["code"] == "no_film"
+    assert lab.get(f"/api/tries/{name}/film.mp4").status_code == 404
+
+
+def test_only_a_try_with_things_of_its_own_needs_its_own_world(lab: TestClient) -> None:
+    ball = {"id": "ball_1", "kind": "ball", "size_m": [0.02], "pos": [0.0, 0.7, 0.1]}
+    own = {"added": [ball]}, {"things": {"red": {"gone": True}}}, {"things": {"red": {"scale": 1.2}}}
+    for changes, needs in [
+        *((change, True) for change in own),
+        ({"gravity": 3.0}, False),
+        ({"things": {"red": {"mass_kg": 0.1}}}, False),
+    ]:
+        assert lab.get(f"/api/tries/{start(lab, changes)}").json()["own_world"] is needs
+
+
+def test_the_scene_as_it_was_is_that_of_its_film_and_tries_are_compared_in_a_room(
+    lab: TestClient, truth_domino: Truth
+) -> None:
+    """The film was computed without the furniture, and so is a try without a change. All others stand in a room that holds things, also the
+    unchanged scene that they are compared with."""
+    alone = lab.get(f"/api/tries/{start(lab, {})}").json()["id"]
+    finished(lab, alone)
+    [run] = load_engine("mujoco", truth_domino.load("scene"), truth_domino.load("params"), threads=1).run([{}])
+    folder = next(kept("tries").glob(f"*/{alone}"))
+    made = Rollout.load(folder / "rollout")
+    assert all(np.array_equal(made.pos[i], run.pos[i]) for i in run.pos)
+    same = {
+        "scene": SCENE,
+        "changes": {},
+        "vary": {"name": ON_TABLE, "low": 0.1, "high": truth_domino.load("params").get(ON_TABLE), "count": 2},
+    }
+    swept = lab.post("/api/tries/sweep", json=same).json()
+    said = until(lab, f"tries/sweep/{swept['id']}", lambda sweep: sweep["state"] == "done")
+    assert said["own"]["id"] == said["tries"][1]["id"] != alone
+    in_room = Rollout.load(folder.parent / said["own"]["id"] / "rollout")
+    assert (
+        "disc" in {name for c in in_room.contacts for name in (c["a"], c["b"])} and "disc" not in in_room.pos
+    )  # purple slides against it
+    other = lab.get(f"/api/tries/{said['tries'][0]['id']}").json()
+    assert other["against"]["original"]["way"] > 0

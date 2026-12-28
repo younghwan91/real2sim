@@ -27,26 +27,12 @@ from .words import Say, named, with_particle
 FLOOR = 1e-4, np.radians(0.1)  # m and rad: no start is known better than this, as `evaluate.physics` has it
 READINGS = 8  # of the film, for each run that measures the luck
 STOOD = 0.02  # s; what touches so soon after the start stood together from the start
-MEASURES: dict[
-    str, dict[str, Say]
-] = {  # what they are called, when measured from the film and from the scene as it was
-    "way": {
-        "film": {"en": "How far from the video, all the way", "ko": "움직이는 내내 영상과 얼마나 다른가"},
-        "original": {
-            "en": "How far from the scene as it was, all the way",
-            "ko": "움직이는 내내 원래 장면과 얼마나 다른가",
-        },
-    },
-    "rest": {
-        "film": {"en": "How far from the video at the end", "ko": "멈춘 자리가 영상과 얼마나 다른가"},
-        "original": {
-            "en": "How far from the scene as it was at the end",
-            "ko": "멈춘 자리가 원래 장면과 얼마나 다른가",
-        },
-    },
-}
+MEASURES = ("way", "rest")
 Far = dict[str, Any]  # {"way": m, "rest": m, "things": {id: m at the end}}; None: this run cannot say
-IN_FILM_AND_RUN = {"en": "the same detector on the film and on the run", "ko": "영상과 시뮬레이션을 같은 방법으로 잼"}
+IN_FILM_AND_RUN = {
+    "en": "measured the same way in the video and in the simulation",
+    "ko": "영상과 시뮬레이션을 같은 방법으로 잼",
+}
 BY_THE_ENGINE = {"en": "the contacts of the physics engine", "ko": "물리 엔진이 계산한 접촉"}
 
 
@@ -249,7 +235,7 @@ def _height(motion: see.Motion, i: str) -> float:
 
 HAPPENS: list[tuple[str, Callable[[see.Motion], Any], Say]] = [
     ("moves", _moves, {"en": "The first thing moves", "ko": "첫 물건이 움직임"}),
-    ("fall", lambda m: len(_falls(m)), {"en": "So many things fall over", "ko": "쓰러지는 물건 수"}),
+    ("fall", lambda m: len(_falls(m)), {"en": "Things that fall over", "ko": "쓰러진 물건"}),
     ("first_falls", lambda m: _time(m, _falls(m).min(initial=np.inf)), {"en": "The first one falls", "ko": "처음 쓰러짐"}),
     ("last_falls", lambda m: _time(m, _falls(m).max(initial=-np.inf)), {"en": "The last one falls", "ko": "마지막으로 쓰러짐"}),
     ("rests", lambda m: _time(m, see.all_rest(m)), {"en": "All are at rest", "ko": "모두 멈춤"}),
