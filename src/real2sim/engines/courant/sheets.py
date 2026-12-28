@@ -7,6 +7,8 @@ for something else, and it matters for how a sheet folds:
   gives the shapes that this point does not feel a small stiffness of type 4, 0.02 of E. QEPH gives them the full stiffness of the metal. The
   engine has the same element with the same kind of control (Ishell 1); of a square its coefficient is half of LS-DYNA's: h E t / 8 against
   QH E t / 4 in the plane, h k G t^3 / 12 A against QH k G t^3 / 6 A out of it (LS-DYNA Theory Manual R14, equations 9.36 to 9.38).
+  Its control has some viscosity, though, and LS-DYNA's has none: the four tyres lost 100 J/ms while they rolled at 56 km/h, as if the brakes were
+  half on. So sheets that only bend back, tyres and covers, get the fully integrated element, which has no such shapes.
 - **Points through the thickness.** LS-DYNA takes three Gauss points, the engine three with one on each surface. A sheet that yields all through
   then carries 0.215 and 0.167 of sigma t^2 in bending (exact: 0.25). Five of the engine's points give 0.229.
 - **Thickness.** It stays as it is: `*CONTROL_SHELL` leaves ISTUPD off.
@@ -72,10 +74,12 @@ def _section(sheet: Sheet, card: Card, elastic: bool, hold: float, factor: float
     _, form, shear, points = (lsdyna.number(card.lines[0], k) for k in range(4))
     if form not in (2, 9, 16) or points not in POINTS:
         raise Refused("unknown_shell", f"part {sheet.part} has shells of type {form:g} with {points:g} points")
-    mine = BELYTSCHKO_TSAY if form == 2 else FULLY_INTEGRATED
+    mine = FULLY_INTEGRATED if form != 2 or elastic else BELYTSCHKO_TSAY
     through = 0 if elastic else POINTS[int(points)]  # what only bends back needs no points
     thick = factor * lsdyna.number(card.lines[1], 0)
-    return native.sheet(sheet.section, sheet.title, thick, through, mine, hold if form == 2 else 0.0, shear or 1.0)
+    return native.sheet(
+        sheet.section, sheet.title, thick, through, mine, hold if mine == BELYTSCHKO_TSAY else 0.0, shear or 1.0
+    )
 
 
 def _law(sheet: Sheet, card: Card, factor: float) -> str:

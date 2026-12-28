@@ -12,6 +12,7 @@ from typing import IO
 from ...contract import Refused
 from .deck import RUN
 
+TELL = 60.0  # s between two lines that say how far the engine is
 PRECISION = "_sp"  # single where it does no harm. Double took a quarter longer and agreed to four digits over the first 500 steps
 # One thread for each process, which speak to each other through shared memory alone
 SURROUNDINGS = {
@@ -43,21 +44,40 @@ def orders(folder: Path, run: int, end: float, first_picture: float, every: floa
 
 
 def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
-    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state, though not before there
-    are two pictures. Its listing says the same of both. When it breaks off by itself this is what it says, otherwise nothing."""
+    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. Its listing says the
+    same of both. When it breaks off by itself this is what it says, otherwise nothing."""
     engine = f"engine_ompi{PRECISION}"
     line = ["mpiexec", "--oversubscribe", "--bind-to", "none", "-np", str(ranks), engine, "-i", f"{RUN}_{run:04d}.rad"]
     patient = {"OMPI_MCA_mpi_yield_when_idle": str(int(ranks > os.cpu_count()))}  # who waits lets others work
-    ends = time.monotonic() + seconds
-    with open(folder / f"engine-{run}.log", "wb") as output:
+    began, log = time.monotonic(), folder / f"engine-{run}.log"
+    with open(log, "wb") as output:
         process = _begin(folder, line, output, patient)
-        while process.poll() is None and (time.monotonic() < ends or len(pictures(folder)) < 2):
+        told, before = 0, (0.0, 0)
+        while process.poll() is None and (spent := time.monotonic() - began) < seconds:
+            if spent > (told + 1) * TELL:
+                told, before = told + 1, _tell(log, spent, before)
             time.sleep(0.05)
         if process.poll() is None:
             (folder / f"{RUN}_{run:04d}.ctl").write_text("/STOP\n")
         status = process.wait()
+    _tell(log, time.monotonic() - began, before)
     said = "".join(file.read_text("latin-1")[-2000:] for file in folder.glob(f"{RUN}_{run:04d}.out"))
     return "" if status == 0 and "NORMAL TERMINATION" in said else f"status {status}: {said}"
+
+
+def _tell(log: Path, spent: float, before: tuple[float, int]) -> tuple[float, int]:
+    """Prints how far the engine is, from the line that it writes every 1000 steps, and returns the seconds and the step of it."""
+    last = re.findall(r"NC= *(\d+) T= *(\S+) .*?ERR= *(\S+) DM/M= *(\S+)", log.read_text("latin-1"))[-1:]
+    if not last:
+        print(f"{spent / 60:.1f} min: no step yet", flush=True)
+        return before
+    [(step, at, off, heavier)] = last
+    speed = (int(step) - before[1]) / (spent - before[0])
+    print(
+        f"{spent / 60:.1f} min: step {step}, {1e3 * float(at):.1f} ms, {speed:.1f} steps/s, energy off by {off}, "
+        f"{100 * float(heavier):.2f} % heavier", flush=True,
+    )  # fmt: skip
+    return spent, int(step)
 
 
 def pictures(folder: Path) -> list[Path]:

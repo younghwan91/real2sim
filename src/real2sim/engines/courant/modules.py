@@ -26,7 +26,7 @@ RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
         "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
         "step_us": None,  # None: the makers'. With a smaller one fewer nodes are made heavier, and it takes longer
         "ranks": 64,  # processes, two on each core of `runtime`, for each has two threads
-        "hours": 0.75,  # after so long it stops, once it has two pictures; `course` ends there, and `state` goes on
+        "hours": 0.75,  # after so long it stops where it is; `course` ends there, and `state` goes on
     },
     uses=("car",),
     runtime=Runtime(where="modal", image="engines.courant", cpu=32, memory_gb=16, timeout_s=3200),
