@@ -101,6 +101,18 @@ def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
     np.testing.assert_allclose(course.mass(h), 1980.0, rtol=1e-6)
 
 
+def test_energy_that_comes_from_nowhere_is_told_from_energy_that_is_booked_wrongly():
+    """What contact and friction take may only grow, whatever the engine books as theirs."""
+    t = np.linspace(0, 0.1, 101)
+    taken = np.interp(t, [0, 0.05, 0.1], [0, 5e3, 4.6e3])  # J: a contact gives back a little of what its springs held
+    level = {"internal": 9e4 * t / 0.1, "hourglass": 0 * t, "external": 0 * t}
+    level["kinetic"] = 1e5 - level["internal"] - taken
+    signals = {f"energy:{name}": np.stack([t, value]) for name, value in level.items()}
+    assert course.made(signals) == pytest.approx(0.004, abs=1e-4)
+    signals["energy:internal"][1, t > 0.06] += 3e4
+    assert course.made(signals) == pytest.approx(0.30, abs=0.01)
+
+
 def test_histories_of_two_runs_are_one(tmp_path):
     written(tmp_path, "runT01", np.arange(0, 0.0101, 2e-5), push=4e5)
     written(tmp_path, "runT02", np.arange(0.01, 0.02, 2e-5), push=4e5)

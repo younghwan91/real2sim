@@ -93,9 +93,18 @@ def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
         float(np.abs(signals[f"energy:{name}"][1]).max() / begun) for name in ("contact", "hourglass")
     )
     return {
-        "energy_off": round(float(np.abs(total / begun - 1).max()), 5), "energy_contact": round(contact, 5),
+        "energy_off": round(float(np.abs(total / begun - 1).max()), 5), "energy_made": round(made(signals), 5), "energy_contact": round(contact, 5),
         "energy_hourglass": round(hourglass, 5), "added_mass": round(float(signals["added_mass"][1].max()), 5),
     }  # fmt: skip
+
+
+def made(signals: dict[str, np.ndarray]) -> float:
+    """The share of its energy that a run has got from nowhere. What is gone from motion and sheets went into contact and friction, and those only
+    take, but for the little that their springs give back. The engine's own book of friction is not asked: it grows where nothing moves."""
+    level = sum(signals[f"energy:{name}"][1].astype(np.float64) for name in ("internal", "kinetic", "hourglass"))
+    level = level - signals["energy:external"][1]
+    taken = level[0] - level
+    return float((np.maximum.accumulate(taken) - taken).max() / level[0])
 
 
 def _of(histories: Histories, number: int) -> np.ndarray:

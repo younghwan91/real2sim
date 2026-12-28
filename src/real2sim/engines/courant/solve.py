@@ -44,8 +44,8 @@ def orders(folder: Path, run: int, end: float, first_picture: float, every: floa
 
 
 def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
-    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. Its listing says the
-    same of both. When it breaks off by itself this is what it says, otherwise nothing."""
+    """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. When it breaks off by
+    itself this is what it says, otherwise nothing. Its listing ends with NORMAL TERMINATION in all three cases."""
     engine = f"engine_ompi{PRECISION}"
     line = ["mpiexec", "--oversubscribe", "--bind-to", "none", "-np", str(ranks), engine, "-i", f"{RUN}_{run:04d}.rad"]
     patient = {"OMPI_MCA_mpi_yield_when_idle": str(int(ranks > os.cpu_count()))}  # who waits lets others work
@@ -62,7 +62,9 @@ def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
         status = process.wait()
     _tell(log, time.monotonic() - began, before)
     said = "".join(file.read_text("latin-1")[-2000:] for file in folder.glob(f"{RUN}_{run:04d}.out"))
-    return "" if status == 0 and "NORMAL TERMINATION" in said else f"status {status}: {said}"
+    if status or "NORMAL TERMINATION" not in said:
+        return f"status {status}: {said}"
+    return "; ".join(re.findall(r"ERROR ?:.*|.*RUN KILLED.*|.*LIMIT REACHED.*", log.read_text("latin-1")))
 
 
 def _tell(log: Path, spent: float, before: tuple[float, int]) -> tuple[float, int]:

@@ -42,6 +42,15 @@ def test_an_engine_that_breaks_off_says_why(play, tmp_path):
     assert "ENERGY ERROR LIMIT" in solve.go(tmp_path, 1, 4, seconds=5)
 
 
+def test_an_engine_that_gives_up_and_calls_it_normal_is_not_believed(play, tmp_path):
+    words = "ERROR: NODAL VELOCITY IS TOO HIGH FOR INTERFACE         2"
+    play(
+        "mpiexec",
+        f'echo " NC=   99000 T= 9.8E-02 DT= 9.9E-07 ERR= 10.7% DM/M= 2.3E-03"; echo "{words}"; echo "NORMAL TERMINATION" > run_0001.out',
+    )
+    assert solve.go(tmp_path, 1, 4, seconds=5) == words
+
+
 def test_a_deck_that_is_not_read_is_refused_with_the_starters_words(play, tmp_path):
     words = "ERROR ID :         33\\n** ERROR IN NODE\\n DESCRIPTION :\\n NODE 7 IS MISSING\\n     1 ERROR(S)\\n     0 WARNING(S)"
     play("starter_sp", f'printf "{words}" > run_0000.out')

@@ -17,6 +17,7 @@ from .state import State, keep, take_up
 EVERY, SAMPLE = 1e-3, 2e-5  # s between two pictures of the mesh, and between two samples of a history
 HAND_OUT = 400.0  # s for all that comes after the engine: reading its pictures, and writing course and state
 RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
+MADE = 0.02  # share of its energy that a run may get from nowhere: two sound ones of the car got 0.003 and 0.005
 INPUTS = {"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive}
 PARAMS = {
     "springs": {},  # N by the number of its curve in the deck: what a spring bears as the deck draws it, see `deck.springs`
@@ -84,10 +85,16 @@ def run(job: Job) -> None:
     np.savez(folder / course.ROWS, **rows)
     _keep(job, done.state, over=finished or bool(done.broke_off))
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
+    balance = course.balance(made.signals)
     job.note(
-        terms=made.terms, finished=finished, reached_s=round(reached, 4), **course.balance(made.signals), **settings,
+        terms=made.terms, finished=finished, reached_s=round(reached, 4), **balance, **settings,
         **_held(job, planned),
     )  # fmt: skip
+    if balance["energy_made"] > MADE:
+        raise Refused(
+            "energy_made",
+            f"{100 * balance['energy_made']:.0f} % of its energy came from nowhere: {done.broke_off or 'unstable'}",
+        )
 
 
 @dataclass(frozen=True)
