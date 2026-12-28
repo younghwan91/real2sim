@@ -1,32 +1,66 @@
-/* Lane dash-design. Only names that begin with `home-`; colours and sizes from css/tokens.css. */
+/* Only names that begin with `home-`; values from css/tokens.css. */
 
-.home-scenes {
+.home-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
   gap: var(--s-5);
-  margin: var(--s-5) 0;
-  padding: 0;
-  list-style: none;
+  margin-block: var(--s-5);
 }
 
-.home-scenes a {
+.home-card {
   display: grid;
   gap: var(--s-2);
-  font-weight: var(--fw-strong);
+  border-radius: var(--r-2);
   text-decoration: none;
 }
 
-.home-scenes video,
-.home-new {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--r-2);
-  background: var(--stage);
-  object-fit: contain;
+.home-card > strong {
+  padding-inline: var(--s-1);
+  font-weight: var(--fw-strong);
 }
 
-.home-scenes .home-new {
-  place-items: center;
-  border: 2px dashed var(--line);
-  background: none;
+.home-film {
+  aspect-ratio: 16 / 9;
+}
+
+.home-film > canvas,
+.home-film > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* each side ends at the line, and so does the word that names it */
+.home-half {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--line) * 100%) 0 0);
+}
+
+.home-half.simulated {
+  border-left: var(--bold) solid var(--stage-ink);
+  clip-path: none;
+  left: calc(var(--line) * 100% - var(--bold) / 2);
+}
+
+.home-making > img {
+  opacity: 0.4;
+}
+
+.home-making > p,
+.home-failed > p {
+  position: absolute;
+  inset: auto var(--s-4) var(--s-4);
+  display: grid;
+  gap: var(--s-1);
+}
+
+.home-film span:not(.stage-tag) {
+  color: var(--stage-ink-quiet);
+}
+
+@media (hover: hover) {
+  .home-card:hover > strong {
+    color: var(--accent);
+  }
 }

@@ -8,8 +8,11 @@ import { Timeline } from "./timeline.js";
  * @typedef {{at: import("@preact/signals").Signal<number>, playing: import("@preact/signals").Signal<boolean>, speed: import("@preact/signals").Signal<number>,
  *   seconds: number, fps: number, play: () => void, pause: () => void, seek: (t: number) => void}} Player */
 
-const SPEEDS = [1, 0.5, 0.25];
-const SAID = { 1: "1\u00d7", 0.5: "\u00bd\u00d7", 0.25: "\u00bc\u00d7" };
+const SPEEDS = [
+  { value: 1, say: "1\u00d7" },
+  { value: 0.5, say: "\u00bd\u00d7" },
+  { value: 0.25, say: "\u00bc\u00d7" },
+];
 
 /** Play, picture by picture, the line of time and how fast: the same below every stage. What only one view needs goes in as children.
  * @param {{player: Player, moments?: import("../api.js").Moment[], children?: any}} props */
@@ -27,8 +30,7 @@ export function Transport({ player, moments, children }) {
       <${Timeline} at=${at} seconds=${seconds} fps=${fps} moments=${moments} onSeek=${seek} onHold=${hold} />
       <${Clock} at=${at} seconds=${seconds} />
       <div class="transport-more">
-        <${Segmented} label=${t("ui.speed")} value=${speed.value} onChange=${(/** @type {number} */ to) => (speed.value = to)}
-          options=${SPEEDS.map((value) => ({ value, say: SAID[value] }))} />
+        <${Segmented} label=${t("ui.speed")} options=${SPEEDS} value=${speed.value} onChange=${(/** @type {number} */ to) => (speed.value = to)} />
         <span class="steps">
           <${Button} kind="quiet" icon="back" label=${t("ui.step_back")} onPress=${() => step(-1)} />
           <${Button} kind="quiet" icon="next" label=${t("ui.step_on")} onPress=${() => step(1)} />
