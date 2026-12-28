@@ -86,6 +86,8 @@ def _sentence(its: Line, beside: Mapping[str, Numbers]) -> str:
 
 # Settings of a course that follow from how fast and how heavy its car is. Another test has another speed and weight, and the engine is still the same
 FOLLOW = ("gap_mm", "touch_after_start_ms", "mass_kg")
+# The makers' own switches for the two dummies of their deck, among its `parameters`: in another test other dummies sit in the car
+DUMMIES = ("DUM_1", "DUM_2")
 SCORED = "scored: "  # begins the line of `notes` for every course that was ever scored
 
 
@@ -119,9 +121,11 @@ def once(earlier: Sequence[dict], this: dict) -> None:
     same = [its for its in earlier if its["course"] == this["course"]]
     if any(its["test"] == this["test"] for its in same):
         raise Refused("scored_already", f"course {this['course']} has had its one score on {this['test']}")
+    without = lambda table, names: {name: x for name, x in table.items() if name not in names}
     how = lambda its: (
         its["engine"],
-        {name: x for name, x in its["settings"].items() if name not in FOLLOW},
+        without(its["settings"], (*FOLLOW, "parameters")),
+        without(its["settings"].get("parameters", {}), DUMMIES),
         its.get("told", {}).get("change"),
     )
     if how(this) not in map(how, same):
