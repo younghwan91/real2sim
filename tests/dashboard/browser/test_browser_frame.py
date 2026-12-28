@@ -9,7 +9,7 @@ import look
 import pytest
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Page, Route
 
 WITH_LAYERS = """async () => {
   const { html, render } = await import("htm/preact");
@@ -115,6 +115,22 @@ def test_loaded_anew_the_layer_is_gone_with_its_step(layered: Page) -> None:
     look.until(layered, "document.querySelector('h1') && history.state === null")
     layered.go_back()
     look.until(layered, "location.href === document.baseURI")
+
+
+def test_a_view_that_comes_when_somebody_has_gone_back_stays_away(page: Page) -> None:
+    held: list[Route] = []
+    page.route("**/web/views/make.js", lambda route: held.append(route))
+    page.goto("/")
+    page.get_by_role("link", name="What works today").click()
+    page.wait_for_url("**/new")
+    page.go_back()
+    page.wait_for_timeout(50)
+    held.pop().continue_()
+    page.evaluate("import('./web/views/make.js').then(() => {})")  # by then it has come
+    page.wait_for_timeout(50)
+    assert (
+        page.locator(".drop").count() == 1 and page.locator("main h1").inner_text() == "Turn a video into a simulation"
+    )
 
 
 def test_back_leads_to_where_somebody_was_on_the_page(phone: Page, scene: str) -> None:
