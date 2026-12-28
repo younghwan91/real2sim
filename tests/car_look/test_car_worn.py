@@ -1,5 +1,7 @@
 """A skin that goes with a course."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from test_car_surface import sheet
@@ -123,3 +125,11 @@ def test_the_mirror_of_a_car_that_nothing_has_happened_to_is_its_own(worn):
     worn, _, _ = worn
     places = worn.surface(-0.01)
     assert np.abs(worn.normals(places) - upright(places, worn.skin.faces)).max() < 2e-3
+
+
+def test_who_has_no_paint_keeps_the_normals_of_the_places(worn):
+    """A driver in a shirt is a skin on its way, too."""
+    worn, _, _ = worn
+    dressed = Worn(replace(worn.skin, groups=["shirt", "belt"]), worn.course)
+    places = dressed.surface(0.03)
+    assert np.array_equal(dressed.normals(places), upright(places, dressed.skin.faces))
