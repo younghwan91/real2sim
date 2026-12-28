@@ -64,11 +64,11 @@ def staged(job: Job) -> None:
     runtime=Runtime(cpu=2.0, memory_gb=8.0, timeout_s=1800),
 )
 def draw(job: Job) -> None:
-    """Flat colours in an empty hall, in a second a picture and without a graphics card: for drawn films and a quick look."""
+    """Plain colours in a hall, in a second a picture and without a graphics card: for drawn films and a quick look."""
     import time
 
     from ..contract import media
-    from .canvas import Drawing
+    from .drawing import Drawing
 
     camera, impact = job.load("camera"), job.load("impact")
     times = camera.t if job.params["pick"] is None else camera.t[sorted(set(job.params["pick"]))]
@@ -79,7 +79,7 @@ def draw(job: Job) -> None:
         media.write_image(images / f"{k:06d}.png", drawing.at(float(impact.since(t))))
     drawing.canvas.close()
     each = (time.perf_counter() - began) / len(times)
-    job.save("frames", Frames(images, camera.size, times, "full", renderer="crash.canvas@1", seconds_per_frame=each))
+    job.save("frames", Frames(images, camera.size, times, "full", renderer="crash.drawing@1", seconds_per_frame=each))
 
 
 @module(

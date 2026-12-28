@@ -63,7 +63,7 @@ def test_a_picture_shows_every_thing_where_the_camera_sees_it(film: Path) -> Non
 
 
 def test_what_broke_away_is_not_drawn(film: Path) -> None:
-    from real2sim.crash.canvas import Drawing
+    from real2sim.crash.drawing import Drawing
 
     car, impact, camera, course = (kind.load(film / kind.TYPE) for kind in (Structure, Impact, Camera, Course))
     course.gone[:] = 0.0
