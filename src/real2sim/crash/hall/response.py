@@ -26,6 +26,11 @@ FINE = 4  # places per pixel at which a smear is made
 LEFT = 0.05  # share of a patch that a smear may leave unexplained: mirror images of lamps run over the paint
 
 
+def curve(black: float) -> list[float]:
+    """`CameraProfile.curve` of a file in which scene light up to `black` has level 0 and white is where it was."""
+    return (black + (1 - black) * geom.srgb_to_linear(np.arange(256) / 255)).tolist() if black else []
+
+
 def response(
     light: np.ndarray, greys: Sequence[np.ndarray], full: np.ndarray
 ) -> tuple[list[float], list[list[float]], float]:

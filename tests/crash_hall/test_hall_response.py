@@ -40,6 +40,14 @@ def test_limits_and_matrix_come_back_from_grey_surfaces():
         np.testing.assert_allclose(shown, 255 * geom.linear_to_srgb(filmed(np.array([scene]))), atol=7)
 
 
+def test_a_file_that_drowns_the_dark():
+    camera = CameraProfile(curve=response.curve(0.015))
+    np.testing.assert_allclose(camera.to_linear(np.array([0.0, 1.0])), [0.015, 1.0], rtol=1e-6)
+    np.testing.assert_allclose(camera.to_display(np.array([0.004, 0.015], np.float32)), 0)
+    np.testing.assert_allclose(camera.to_linear(camera.to_display(np.array([0.1, 0.6], np.float32))), [0.1, 0.6], rtol=1e-3)  # fmt: skip
+    assert response.curve(0.0) == []
+
+
 def test_without_a_ramp_nothing_is_guessed():
     light, greys = ramps()
     with pytest.raises(Refused, match="no_grey_ramp"):

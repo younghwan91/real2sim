@@ -20,6 +20,7 @@ WINDOW = 8  # pictures of a state of the hall
 GRID = 16  # px of the picture per place at which the car's shade is asked for
 FLOOR, WALL = 1, 2  # surfaces of the hall, as `facing.places` counts them
 DIM = 0.004  # scene light of the black curtains, from wherever nothing else is known
+PATCHES = 4  # places at which the noise is measured
 CLEAN = 0.11  # share of its height by which the edge of a colour may miss the fit
 
 
@@ -31,6 +32,7 @@ class Facts:
     gone: Sequence[str] = ()  # names of parts that the model has and the filmed car does not show
     above_m: float = 0.0  # so high over the car's outline something is fixed on it
     letters: Sequence[Sequence[int]] = ()  # boxes with lines that a player burnt into the film
+    black: float = 0.0  # scene light up to which the file is black
 
 
 @dataclass
@@ -99,7 +101,8 @@ class Hall:
 
     def profile(self) -> CameraProfile:
         first = np.mean(self.film[:WINDOW], 0, dtype=np.float32)
-        file = geom.srgb_to_linear(first / 255)
+        curve = response.curve(self.facts.black)
+        file = CameraProfile(curve=curve).to_linear(first / 255)
         floor, free = self.table["floor"], ~grow(self.first.car, 5)
         y = self.place[..., 1]
         strip = [np.abs(y) > max(map(abs, floor["steel"])) + 0.1, np.abs(y) < max(map(abs, floor["steel"])) + 0.8]
@@ -107,7 +110,7 @@ class Hall:
         top = facing.ways(self.camera)[..., 2] > 0
         white = top & (file[..., 1] >= 0.98 * np.percentile(file[top][:, 1], 99.5))
         limit, colors, miss = response.response(file, greys, np.median(file[white], 0))
-        made = CameraProfile(limit=limit, colors=colors)
+        made = CameraProfile(limit=limit, colors=colors, curve=curve)
         moving = range(2, self.touch, max(1, self.touch // 5))
         resting = range(self.farthest - 5, self.farthest + 6)
         share, spread = response.shutter(self.film, self.maps, moving, resting, self.last.tail(), made)
@@ -156,18 +159,23 @@ class Hall:
         return (car == 0) & (printed == 0) & (self.surface == 0) & (light < 0.9 * np.asarray(camera.limit)).all(-1)
 
     def _noise(self, first: np.ndarray) -> tuple[list[float], float, bool]:
-        """On the most even patch of the hall that is neither dark nor cut at white."""
+        """On the most even patches of the hall that are neither dark nor cut at white, side by side: a codec may hold one of them still."""
         level = cv2.cvtColor(first, cv2.COLOR_RGB2GRAY)
-        size = (112, 80)
-        rough = cv2.boxFilter(level**2, -1, size) - cv2.boxFilter(level, -1, size) ** 2
-        whole = cv2.boxFilter(self.usable.astype(np.float32), -1, size) > 0.999
-        whole &= cv2.boxFilter(level, -1, size) > 60
-        if not whole.any():
+        high, wide = 80, 112
+        mean = lambda x: cv2.boxFilter(np.asarray(x, np.float32), -1, (wide, high), borderType=cv2.BORDER_CONSTANT)
+        rough = np.where((mean(self.usable) > 0.999) & (mean(level) > 60), mean(level**2) - mean(level) ** 2, np.inf)
+        found = []
+        while len(found) < PATCHES and np.isfinite(rough).any():
+            y, x = np.unravel_index(int(np.argmin(rough)), rough.shape)
+            found.append(self.film[: self.touch, y - high // 2 : y + high // 2, x - wide // 2 : x + wide // 2])
+            rough[max(y - high, 0) : y + high, max(x - wide, 0) : x + wide] = np.inf
+        if not found:
             return [0.0, 0.0], 0.0, False
-        y, x = np.unravel_index(int(np.argmin(np.where(whole, rough, np.inf))), rough.shape)
-        patch = self.film[: self.touch, y - 40 : y + 40, x - 56 : x + 56]
-        found = grain(np.asarray(patch), np.ones(patch.shape[1:3], bool), range(self.touch), {})
-        return [float(n) for n in found.noise], found.corr_px, found.frozen
+        beside = np.concatenate(found, 2)
+        still = np.ones(beside.shape[1:3], bool)
+        still[:, ::wide] = still[:, wide - 1 :: wide] = False
+        grains = grain(beside, still, range(self.touch), {0: still})
+        return [float(n) for n in grains.noise], grains.corr_px, grains.frozen
 
     # ---- the lamps ----
 

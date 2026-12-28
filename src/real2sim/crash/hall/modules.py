@@ -16,6 +16,7 @@ from ...contract import Appearance, Camera, Clip, Impact, Job, Refused, Runtime,
         "gone": [],  # names of parts that the model has and the filmed car does not show, such as a window that is lowered
         "above_m": 0.0,  # so high over the car's outline something is fixed on it that the model does not have
         "letters": [],  # [[x0, y0, x1, y1], ...] px: lines that a player burnt into the film
+        "black": 0.0,  # scene light up to which the file is black: things of known colours tell it, the hall does not
         # `empty`: a film of the hall without the car, from the other side. Its pictures [first, last + 1] in which the car has not come yet,
         # places of the hall in it, [px, py, x, y, z] with the hall's own numbers (nan for one that nobody knows), and the width of its
         # pixels over their height
@@ -35,7 +36,7 @@ def build(job: Job) -> None:
             "other_clip",
             f"the film has {len(clip)} pictures of {clip.size}, the camera {len(camera.t)} of {camera.size}",
         )
-    facts = Facts(want["hall"], want["gone"], want["above_m"], want["letters"])
+    facts = Facts(want["hall"], want["gone"], want["above_m"], want["letters"], want["black"])
     hall = Hall(clip.read(), camera, job.load("structure"), impact, facts)
     hall.outlines()
     profile = hall.profile()
