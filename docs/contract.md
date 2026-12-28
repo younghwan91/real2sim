@@ -104,6 +104,19 @@ scattered light without them. The plate went through the real lens: no blur, no 
 codec freezes the noise of still areas (`CameraProfile.noise_frozen`), the plate keeps its own noise and gets no new one.
 Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does the same to the drawn things and the pixels beside them.
 
+- **A bent lens** is drawn as `Camera.dist` has it, on the grid of the clip and to 0.05 px; nothing is resampled. A lens that does not bend alike all
+  around (p1, p2) is refused.
+- **A sensor that is full.** `CameraProfile.limit` cuts each thing and the plate before the blur, because the lens and the file soften a picture that the
+  sensor has cut already; only then follow `colors` and `curve`. So lamps turn cyan where red is full first, and white on red gets a dark rim.
+- **Lamps with places.** `Light.picture` lets a lamp shine differently from place to place, so that many small ones in a frame are one light. A thing that
+  passes them sees them move in its paint, which a picture at infinity would get wrong.
+- **What is not alike all over the floor** stands in `Appearance.shine`, a factor on the mirrored light on the plate's grid. `Appearance.front` is what stands
+  still before everything that moves.
+- **A crash** has a function of its own, because each of its vertices goes its own way: `real2sim.render.crash_layers(worn, impact, camera, look, t)` with
+  `t` in s after the first touch, the rest as `layers`. The car's materials are `car/<group>` of its skin, those of floor and wall `support` and `obstacle`.
+  While the shutter is open a vertex goes straight. A camera below the floor looks through glass. `Material.clear` is a pane that one sees through, `worn` what
+  shows where paint has flaked off, `inner` the back of a sheet.
+
 ## Objects
 
 The recipe lists the objects (`id`, `label`, `role`, `surface`, known size if any); `segment` gets the same list for
