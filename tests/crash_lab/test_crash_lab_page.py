@@ -147,7 +147,10 @@ def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_
     impact, course = crash(15.0)
     computed = replace(course, engine="opencourant@1", terms="to be named wherever it is shown. A car of plates")
     car.save(tmp_path / "structure"), impact.save(tmp_path / "impact"), computed.save(tmp_path / "course")
-    params = {"reduce": {"names": {"run01": "film"}}, "export": {"credit": ["A car of plates."]}}
+    sprayed = [{"color": "white", "parts": ["floor.*"]}]
+    params = {
+        "reduce": {"names": {"run01": "film"}}, "export": {"credit": ["A car of plates."], "sprayed": sprayed},
+    }  # fmt: skip
 
     def run(module, **inputs):
         its = {name: tmp_path / (of if of else name) for name, of in inputs.items()}
@@ -162,6 +165,7 @@ def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_
     assert not said["made_up"] and [run["name"] for run in said["runs"]] == ["film"]
     assert said["credit"] == ["A car of plates.", "Computed with opencourant@1."]
     assert [test["sealed"] for test in said["tests"]] == [False, True, True]
+    assert {part["name"]: part["spray"] for part in said["parts"] if "spray" in part} == {"floorrear": "white"}
 
 
 def test_computed_and_made_up_crashes_never_share_a_page(car, runs):
