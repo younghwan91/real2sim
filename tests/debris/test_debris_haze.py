@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Light, geom
+from real2sim.contract import Camera, Light, Structure, geom
 from real2sim.debris import haze
 from real2sim.debris.air import Grid
 
@@ -77,3 +77,17 @@ def test_a_small_lamp_far_away_lights_as_its_formula_says():
         for back in (0.0, 0.1)
     )
     assert dark.max() == 0 and dim == pytest.approx(0.1 * given, rel=0.01)
+
+
+def test_what_unfolds_has_no_holes_when_it_is_open(eye):
+    """A sheet that is folded to a hundredth at rest. Its samples have to be dense when it is open, too."""
+    line = np.linspace(-0.4, 0.4, 5)
+    a, b = np.meshgrid(line, line, indexing="ij")
+    k = np.arange(25).reshape(5, 5)
+    open_ = np.stack([a.ravel(), 0 * a.ravel(), 0.5 + b.ravel()], 1).astype(np.float32)
+    faces = np.stack([k[:-1, :-1], k[1:, :-1], k[1:, 1:], k[:-1, 1:]], -1).reshape(-1, 4)
+    folded = Structure(nodes=open_ * [0.01, 1, 0.01], shells=faces)
+    spread = haze.Spread.over(folded, 0.005, np.ones(16, bool), [open_])
+    places = sum(spread.shares[:, k : k + 1] * open_[spread.nodes[:, k]] for k in range(4))
+    middle = eye.depth(places)[30:66, 40:88]
+    assert np.isfinite(middle).all() and middle == pytest.approx(4.0, abs=1e-3)

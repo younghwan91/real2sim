@@ -26,6 +26,7 @@ BEHIND, BEYOND, FLOOR, OVER = (
 SOLID, SEEN = 0.02, 0.005  # m between two places of a sheet that stops the air, and of one that hides smoke
 BENDS, LAMPS = 0.005, 0.010  # s after which it is asked again what is solid, and what the lamps reach
 SOON, LATER = 0.090, 0.004  # s: until then a picture every millisecond, from then on after so many
+SHAKES, SEED = 0.15, 5677  # how much a jet sways when it leaves its hole: a turbulent one does by about 15 %
 KG_MOL = 0.0247  # of the bags' gas, as in the run of the riders
 ABOUT = "Smoke: how much gas leaves the bags and how the air carries it was computed. How much smoke is in it was measured on such inflators, not on these."
 
@@ -42,8 +43,8 @@ def smoky(
     frame, holes = _Frame(car, course), _Holes(riders, ride, n)
     there = np.array([not any(re.fullmatch(its, part.name) for its in opened) for part in car.parts])
     glass = np.array([part.look == "glass" for part in car.parts])
-    stops = [(Spread.over(car, SOLID, there[car.shell_part]), course), (_of(riders, SOLID), ride)]
-    hides = [(Spread.over(car, SEEN, (there & ~glass)[car.shell_part]), course), (_of(riders, SEEN), ride)]
+    stops = [(Spread.over(car, SOLID, there[car.shell_part]), course), (_of(riders, ride, SOLID), ride)]
+    hides = [(Spread.over(car, SEEN, (there & ~glass)[car.shell_part]), course), (_of(riders, ride, SEEN), ride)]
     grid = _around(car, holes.middle)
     R, shift = frame.at(begins)
     solid = _solid(grid, stops, begins, R, shift)
@@ -116,6 +117,7 @@ class _Holes:
         self.middle = float(riders.rest[:, 0].mean())
         sides = riders.rest[self.shown].mean(1)[:, 1]
         self.vents = [self.shown[sides < np.median(sides)], self.shown[sides >= np.median(sides)]]
+        self.chance = np.random.default_rng(SEED)
 
     def blow(self, t: float, frame: _Frame, vents: dict, grams: dict[str, float]) -> list[Blow]:
         R, shift = frame.at(t)
@@ -132,6 +134,11 @@ class _Holes:
                     Blow(place, way, kg_s / len(found[who]), mps, kelvin, KG_MOL, share) for place, way in found[who]
                 ]
         return made
+
+    def _shaken(self, way: np.ndarray) -> np.ndarray:
+        """A jet comes out of a hole full of eddies, which the grid does not know of: its way sways."""
+        way = way + self.chance.normal(0, SHAKES, 3)
+        return way / np.linalg.norm(way)
 
     def _sides(self, x: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
         bag = x[self.pink].mean(0)
@@ -164,10 +171,11 @@ def _hole(x: np.ndarray, faces: np.ndarray, bag: np.ndarray) -> tuple[np.ndarray
     return place, way / max(np.linalg.norm(way), 1e-12)
 
 
-def _of(riders: Skin, apart: float) -> Spread:
+def _of(riders: Skin, ride: Course, apart: float) -> Spread:
+    """Over the skin of the riders, as far as it stretches on their ride: a bag is folded when it begins."""
     faces = riders.faces[:, [0, 1, 2, 2]]
-    held = Structure(nodes=riders.rest, shells=faces)
-    return Spread.over(held, apart, np.ones(len(faces), bool))
+    shapes = [ride.nodes(t) for t in np.linspace(0, ride.t[-1], 9)]
+    return Spread.over(Structure(nodes=riders.rest, shells=faces), apart, np.ones(len(faces), bool), shapes)
 
 
 def _around(car: Structure, riders: float) -> Grid:

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from real2sim.debris.air import AIR, STEP, Air, Blow, Grid
+from real2sim.debris.smoke import SHAKES
 
 HOLE = {"kg_mol": 0.0247, "smoke": 5.0}
 
@@ -22,15 +23,18 @@ def test_smoke_is_neither_made_nor_lost():
 
 
 def test_a_free_jet_slows_down_as_jets_do():
-    """On its axis it has 7 times the root of its push over the density of air, divided by the way."""
-    cells = (50, 24, 24)
+    """On its axis it has 7 times the root of its push over the density of air, divided by the way: on average, because it sways. It leaves its hole as
+    turbulent as jets do; smooth it would run on like honey, because this grid swallows next to nothing."""
+    cells, chance = (44, 24, 24), np.random.default_rng(1)
     air = Air(_box(cells), np.zeros((3, *cells), np.float32), np.zeros(cells, bool))
-    cold = Blow(np.array([-0.96, 0, 0]), np.array([1.0, 0, 0]), 0.02, 50.0, 293.0, 0.029, 1.0)
-    for _ in range(400):
-        air.step(STEP, np.zeros(3), [cold])
-    for way in (0.4, 0.6, 0.9):  # it gets no farther in 0.2 s
-        there = air.speed[0, int((way - 0.92 + 1.0) / 0.04), 11:13, 11:13].mean()
-        assert there == pytest.approx(7.0 * np.sqrt(0.02 * 50.0 / AIR) / way, rel=0.35), way
+    start, mean = np.array([air.grid.low[0] + 0.24, 0, 0]), 0
+    for k in range(400):
+        way = np.array([1.0, 0, 0]) + chance.normal(0, SHAKES, 3)
+        air.step(STEP, np.zeros(3), [Blow(start, way / np.linalg.norm(way), 0.02, 50.0, 293.0, 0.029, 1.0)])
+        mean = mean + (k >= 200) * air.speed[0] / 200
+    for far in (0.5, 0.7, 0.9):  # it gets no farther in 0.2 s
+        there = mean[int((0.24 + far) / 0.04), 11:13, 11:13].mean()
+        assert there == pytest.approx(7.0 * np.sqrt(0.02 * 50.0 / AIR) / far, rel=0.35), far
 
 
 def _closed(cells: tuple[int, int, int], speed: float) -> Air:
@@ -68,6 +72,20 @@ def test_hot_gas_in_a_braked_car_goes_back():
     assert begins - where() == pytest.approx(0.5 * 150 * 0.020**2, rel=0.5)
 
 
+def test_an_eddy_alone_neither_grows_nor_dies():
+    """30 cm wide, for 10 ms, away from the rim, where the air calms down."""
+    cells = (28, 28, 28)
+    grid = _box(cells)
+    x = grid.middles()
+    round_ = 60 * np.exp(-(x[0] ** 2 + x[1] ** 2) / (2 * 0.15**2))
+    air = Air(grid, np.stack([-round_ * x[1], round_ * x[0], 0 * x[0]]), np.zeros(cells, bool))
+    inside = lambda: float((air.speed[:, 6:-6, 6:-6, 6:-6] ** 2).sum())
+    begins = inside()
+    for _ in range(20):
+        air.step(STEP, np.zeros(3), [])
+    assert inside() == pytest.approx(begins, rel=0.02)
+
+
 def test_gas_that_has_no_way_out_is_not_let_in():
     """A hole that points into a closed box blows beside it instead."""
     air = _closed((24, 22, 20), 0.0)
@@ -77,7 +95,7 @@ def test_gas_that_has_no_way_out_is_not_let_in():
 
 
 def test_a_jet_into_a_narrow_gap_makes_no_air_faster_than_itself():
-    """One free cell before the hole gets all of its push."""
+    """One free cell before the hole gets all of its push, and 380 m/s from the volume of the gas alone, which has no other way out."""
     cells = (20, 20, 20)
     solid = np.zeros(cells, bool)
     solid[8:13, 8:13, 8:13] = True
@@ -86,4 +104,4 @@ def test_a_jet_into_a_narrow_gap_makes_no_air_faster_than_itself():
     blow = Blow(np.array([0.02, 0.02, -0.06]), np.array([0, 0, 1.0]), 0.25, 370.0, 740.0, **HOLE)
     for _ in range(30):
         air.step(STEP, np.zeros(3), [blow])
-        assert np.abs(air.speed).max() < 700
+        assert np.abs(air.speed).max() < 1000

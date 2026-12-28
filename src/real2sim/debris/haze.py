@@ -6,6 +6,7 @@ takes of the lamps' own light is left out.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,16 +30,14 @@ class Spread:
     shares: np.ndarray  # (P, 4)
 
     @classmethod
-    def over(cls, structure: Structure, apart: float, keep: np.ndarray) -> Spread:
-        """`keep`: (F,) bool, which shells; no two places are farther `apart`, m."""
-        shells = structure.shells[keep]
-        corners = structure.nodes[shells]
-        wide = np.maximum(
-            *(
-                np.linalg.norm(corners[:, [a, c]] - corners[:, [b, d]], axis=2).max(1)
-                for a, b, c, d in ((0, 1, 2, 3), (1, 2, 3, 0))
-            )
-        )
+    def over(cls, structure: Structure, apart: float, keep: np.ndarray, shapes: Sequence[np.ndarray] = ()) -> Spread:
+        """`keep`: (F,) bool, which shells; no two places are farther `apart`, m. `shapes`: places (N, 3) of the nodes at other times, for what is folded at
+        rest."""
+        shells, wide = structure.shells[keep], 0.0
+        for x in (structure.nodes, *shapes):
+            a, b, c, d = (x[shells[:, k]] for k in range(4))
+            for one, other in (((a, b), (d, c)), ((b, c), (a, d))):
+                wide = np.maximum(wide, np.maximum(*(np.linalg.norm(q - p, axis=1) for p, q in (one, other))))
         count, nodes, shares = np.clip(np.ceil(wide / apart), 1, 64).astype(int), [], []
         for n in np.unique(count):
             u, v = (k.ravel() for k in np.meshgrid(*[(np.arange(n) + 0.5) / n] * 2))

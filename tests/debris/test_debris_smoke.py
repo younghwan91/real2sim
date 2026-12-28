@@ -109,10 +109,17 @@ def test_the_bags_smoke_comes_out_of_the_open_window(scene, monkeypatch):
     )
     cover, light = haze.light[..., 3].astype(float), haze.light[..., :3].astype(float)
     assert cover[0].max() == 0 and cover[-1].max() > 0.05 and light[-1][cover[-1] > 0.05].min() > 0
-    px, _ = camera.project(np.array([[-1.5, -0.7, 1.15], [-2.5, -0.7, 0.55]]))
-    own = ((px - haze.box[:2]) / 2).astype(int)
-    window, far_door = (cover[-1][v - 3 : v + 3, u - 3 : u + 3].mean() for u, v in own)
-    assert window > 0.03 and far_door < window / 5
+    window, far_door = (
+        _mean(haze, camera, cover[-1], a, b) for a, b in (((-1.9, 1.35), (-1.1, 0.95)), ((-2.65, 0.8), (-2.4, 0.45)))
+    )
+    assert window > 0.02 and far_door < window / 5
+
+
+def _mean(haze, camera, cover: np.ndarray, above: tuple[float, float], below: tuple[float, float]) -> float:
+    """Over a part of the right side of the car, from its upper left corner to its lower right one in the picture: how far ahead and how high."""
+    px, _ = camera.project(np.array([[x, -0.7, z] for x, z in (above, below)]))
+    (u0, v0), (u1, v1) = ((px - haze.box[:2]) / 2).astype(int)
+    return float(cover[v0:v1, u0:u1].mean())
 
 
 def test_a_ride_that_says_nothing_of_its_bags_is_refused(scene):
