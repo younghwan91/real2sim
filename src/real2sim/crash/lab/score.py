@@ -108,7 +108,7 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
             asked[name] = off(car, truth, others)
     counted = [its for name, its in asked.items() if not checks or name in checks] or list(asked.values())
     far = np.array([its["far"] for its in counted])
-    names = ("shorter", "hardest", "feet", "stopped", "car") if counted else ()
+    names = ("pushed", "hardest", "feet", "stopped", "car") if counted else ()
     most = {name: _grows(far, np.array([its["numbers"][name] for its in counted])) for name in names}
     return {"left_out": asked, "off": most, "times_ms": (TIMES * 1000).round().astype(int).tolist()}
 

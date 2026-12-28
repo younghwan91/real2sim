@@ -103,4 +103,4 @@ def test_mixing_at_equal_ways_beats_mixing_at_equal_times(car, runs):
         < worst["mixed at equal times"]
         < worst["nearest run"]
     ), worst
-    assert set(said["off"]) == {"shorter", "hardest", "feet", "stopped", "car"}
+    assert set(said["off"]) == {"pushed", "hardest", "feet", "stopped", "car"}

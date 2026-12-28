@@ -39,7 +39,7 @@ export function Changes() {
       <header><h2>${t("change")}</h2>${!like_film() && html`<${Button} kind="quiet" icon="undo" onPress=${() => set(home.value)}>${t("like_film")}<//>`}</header>
       <${Slider} label=${t("speed")} value=${kmh(now.speed_mps)} low=${kmh(speed.low)} high=${kmh(speed.high)} step=${0.1} says=${t("speed_unit", { n: Math.round(kmh(now.speed_mps)) })}
         onInput=${(/** @type {number} */ to) => slide("speed_mps", to / 3.6)} under=${html`<${Known} along="speed_mps" ...${speed} />`} off=${alone} />
-      ${alone && html`<p class="note">${t("only_one")}</p>`}
+      ${alone && html`<p class="note">${t("only_one", { speed: t("speed_unit", { n: Math.round(kmh(speeds.low)) }) })}</p>`}
       ${its.runs.some(({ setting }) => setting.obstacle === "pole") && html`
         <${Segmented} label=${t("obstacle")} options=${[{ value: "wall", say: t("wall") }, { value: "pole", say: t("pole") }]} value=${now.obstacle} onChange=${against} />`}
       ${overlap.high > overlap.low && html`
@@ -69,7 +69,7 @@ function Known({ along, low, high }) {
   const family = its.family(now);
   const colors = Array.from({ length: PARTS + 1 }, (_, i) => {
     const { far } = its.weights(family, { ...now, [along]: low + ((high - low) * i) / PARTS });
-    const sure = Math.round(100 * Math.max(0, 1 - far / about.value.unknown));
+    const sure = family.length > 1 ? Math.round(100 * Math.max(0, 1 - far / about.value.unknown)) : 0;
     return `color-mix(in oklab, var(--accent) ${sure}%, var(--rim)) ${(100 * i) / PARTS}%`;
   });
   const at = (/** @type {number} */ value) => `--at: ${(value - low) / (high - low)}`;

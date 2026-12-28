@@ -13,7 +13,8 @@ import http.server
 import io
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +24,7 @@ from PIL import Image
 from real2sim.crash.lab import page as writer
 from real2sim.crash.lab.__main__ import Quiet
 from real2sim.crash.lab.library import build
+from real2sim.crash.lab.types import Setting
 
 playwright = pytest.importorskip("playwright.sync_api")
 PICTURES = Path(__file__).parents[3] / ".cache" / "browser"
@@ -31,34 +33,37 @@ SIZES = {"desk": (1440, 900), "phone": (390, 844), "narrow": (360, 740)}
 
 
 @pytest.fixture(scope="module")
-def address(car, digested, tmp_path_factory) -> Iterator[str]:
-    folder = os.environ.get("CRASH_LAB_PAGE")
-    if not folder:
-        folder = tmp_path_factory.mktemp("page")
-        runs = {
-            "film": digested(15.0),
-            "fast": digested(22.0),
-            "narrow": digested(15.0, 0.4),
-            "narrow-fast": digested(22.0, 0.4),
-        }
-        tests = [
-            {
-                "id": "1",
-                "speed_mps": 15.0,
-                "overlap": 1.0,
-                "obstacle": "wall",
-                "thickness": 1.0,
-                "kg": 1200.0,
-                "sealed": True,
-                "measured": None,
-            }
-        ]
-        writer.write(folder, car, build(car, runs), {"tests": tests, "credit": ["a car of plates"]})
-    serve = functools.partial(Quiet, directory=str(folder))
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        yield f"http://127.0.0.1:{server.server_address[1]}/"
+def served(car, tmp_path_factory) -> Iterator[Callable[[dict | str], str]]:
+    """The address of a page: of a folder, or of these runs."""
+    servers = []
+
+    def at(its: dict | str) -> str:
+        folder = its if isinstance(its, str) else tmp_path_factory.mktemp("page")
+        if not isinstance(its, str):
+            tests = [
+                {**asdict(Setting(speed, 1.0, "wall", 1.0, 1200.0)), "id": str(speed), "sealed": True, "measured": None}
+                for speed in (15.0, 11.0)
+            ]
+            writer.write(folder, car, build(car, its), {"tests": tests, "credit": ["a car of plates"]})
+        servers.append(http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder)))
+        threading.Thread(target=servers[-1].serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{servers[-1].server_address[1]}/"
+
+    yield at
+    for server in servers:
         server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture(scope="module")
+def address(digested, served) -> str:
+    several = {
+        "film": digested(15.0),
+        "fast": digested(22.0),
+        "narrow": digested(15.0, 0.4),
+        "narrow-fast": digested(22.0, 0.4),
+    }
+    return served(os.environ.get("CRASH_LAB_PAGE") or several)
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +79,7 @@ def opened(browser, address):
     """A page in a window of some size and language, whole; whatever it reports as an error fails the test."""
     contexts, errors = [], []
 
-    def go(size: str = "desk", asked: str = "", locale: str = "en-US", theme: str = "light"):
+    def go(size: str = "desk", asked: str = "", locale: str = "en-US", theme: str = "light", at: str = address):
         wide, high = SIZES[size]
         touched = size != "desk"
         context = browser.new_context(
@@ -90,7 +95,7 @@ def opened(browser, address):
         page = context.new_page()
         page.on("console", lambda said: said.type == "error" and errors.append(said.text))
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(address + asked)
+        page.goto(at + asked)
         page.wait_for_function(WHOLE)
         stand_at(page, 0.05)
         return page
@@ -133,7 +138,7 @@ def test_the_speed_slider_crumples_the_car_and_says_what_comes_of_it(opened):
     slider.fill(str(float(slider.get_attribute("max")) - 4))
     settle(page)
     assert np.abs(car_of(page) - before).mean() > 0.3
-    assert "shorter" in page.locator(".lab-said").inner_text()
+    assert "pushed in" in page.locator(".lab-said").inner_text()
 
 
 def test_it_can_be_turned_taken_apart_and_cut_open(opened):
@@ -151,6 +156,16 @@ def test_it_can_be_turned_taken_apart_and_cut_open(opened):
 def test_far_from_all_runs_it_does_not_know(opened):
     page = opened(asked="?speed=99")
     assert page.locator(".lab-numbers dd b").all_inner_texts() == ["?"] * 4
+
+
+def test_one_crash_alone_does_not_answer_for_another_speed(opened, digested, served):
+    page = opened(at=served({"film": digested(15.0)}))
+    speed = page.get_by_role("slider", name="Speed")
+    assert speed.is_disabled() and page.locator(".lab-numbers dd b").first.inner_text() != "?"
+    page.locator(".tests button").nth(1).click()
+    assert page.locator(".lab-numbers dd b").all_inner_texts() == ["?"] * 4
+    page.locator(".tests button").first.click()
+    assert "?" not in page.locator(".lab-numbers dd b").all_inner_texts()
 
 
 @pytest.mark.parametrize("size", ["phone", "narrow"])

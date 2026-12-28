@@ -36,7 +36,7 @@ def test_what_the_page_would_be_set_to(digested):
 def test_the_numbers_are_those_of_the_laboratory(digested):
     its = digested(15.0)
     crush = its.way.max()
-    assert its.curves["shorter"].max() == pytest.approx(crush, abs=2e-3)  # the front end goes as far as the cabin
+    assert its.curves["pushed"].max() == pytest.approx(crush, abs=2e-3)  # the front end goes as far as the cabin
     assert its.curves["feet"][0] == pytest.approx(0.65, abs=1e-3)  # from the seat to the firewall
     assert its.curves["feet"].min() < 0.65  # which is pushed a little towards the feet
     felt = its.curves["decel"][: int(its.t[its.stop] * 2000)]

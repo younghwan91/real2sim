@@ -1,9 +1,9 @@
 // The line of time, and above it how hard the cabin is braked.
 
 import { html } from "htm/preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "./parts.js";
-import { at, BEFORE_S, crash, playing, SLOWER, slower, t, told } from "./state.js";
+import { at, BEFORE_S, crash, known, playing, SLOWER, slower, t, told } from "./state.js";
 
 const GRAVITY = 9.81;
 const AFTER_S = 0.05; // the car springs back and comes to rest
@@ -16,7 +16,7 @@ const over = () => (crash.value ? Math.min(crash.value.stopped + AFTER_S, crash.
 
 export function Time() {
   useEffect(run, []);
-  const now = crash.value;
+  const now = known() === "unknown" ? null : crash.value;
   const [begins, ends] = [-BEFORE_S, over()];
   const says = t("moment", { n: String(Math.round(at.value * 1000)).replace("-", "\u2212") });
   const moments = now ? [{ t: 0, say: "touches" }, { t: now.hardest().t, say: "hardest_moment" }, { t: now.stopped, say: "stands" }] : [];
@@ -62,11 +62,11 @@ function run() {
 
 /** @param {{now: import("./model.js").Crash, begins: number, ends: number}} props */
 function Pulse({ now, begins, ends }) {
-  const points = Array.from({ length: WIDE + 1 }, (_, i) => {
+  const points = useMemo(() => Array.from({ length: WIDE + 1 }, (_, i) => {
     const when = begins + ((ends - begins) * i) / WIDE;
     const share = when < 0 ? 0 : Math.min(1, Math.max(0, now.value("decel", when)) / MOST);
     return `${i},${(HIGH * (1 - share)).toFixed(2)}`;
-  }).join("L");
+  }).join("L"), [now, begins, ends]);
   return html`
     <svg class="lab-pulse" viewBox=${`0 0 ${WIDE} ${HIGH}`} preserveAspectRatio="none" aria-hidden="true">
       <path class="fill" d=${`M0,${HIGH}L${points}L${WIDE},${HIGH}Z`} /><path class="line" d=${`M${points}`} />

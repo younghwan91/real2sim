@@ -1,6 +1,6 @@
 """What people ask about a crash, read off a computed one the way the laboratory measures it on the car.
 
-shorter   m, how far the front is pushed in where it is most: the front end of the outline seen from above, in strips across the car. The
+pushed    m, how far the front is pushed in where it is most: the front end of the outline seen from above, in strips across the car. The
           laboratory's "total length at centerline", and its crush profile C1 to C6 beside it
 feet      m, from the front of the driver's seat rail to the sheet in front of the feet, at its nearest place: "foot rest to X"
 decel     m/s^2, of the cabin, filtered as crash tests are (CFC 60)
@@ -37,7 +37,7 @@ def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) ->
     every = max(1, hz // 500)
     made |= {
         name: np.interp(clock, clock[::every], [measure(seen, t) for t in clock[::every]])
-        for name, measure in (("shorter", _Front(seen)), ("feet", _Feet(seen)))
+        for name, measure in (("pushed", _Front(seen)), ("feet", _Feet(seen)))
     }
     return {name: values.astype(np.float32) for name, values in made.items()}
 

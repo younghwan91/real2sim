@@ -37,14 +37,27 @@ def library(car, runs):
 
 
 @pytest.fixture(scope="module")
-def folder(car, library, tmp_path_factory):
-    whole = tmp_path_factory.mktemp("page")
-    with pytest.MonkeyPatch.context() as patch:  # no network in the tests
-        patch.setattr(libraries, "into", lambda _: {"three": "./lib/three.js"})
-        page.write(
-            whole, car, library, {"tests": [], "credit": ["whose car it is"], "pole": {"size_m": 0.25, "y": 0.0}}
-        )
-    return whole
+def written(car, tmp_path_factory):
+    def made(library):
+        whole = tmp_path_factory.mktemp("page")
+        with pytest.MonkeyPatch.context() as patch:  # no network in the tests
+            patch.setattr(libraries, "into", lambda _: {"three": "./lib/three.js"})
+            page.write(whole, car, library, {"tests": [], "credit": ["whose car it is"]})
+        return whole
+
+    return made
+
+
+@pytest.fixture(scope="module")
+def folder(written, library):
+    return written(library)
+
+
+def answers(folder: Path, asked: list[Setting]) -> dict:
+    """What the page's own small model says."""
+    script, asked = Path(__file__).with_name("answers.mjs"), json.dumps([asdict(one) for one in asked])
+    told = subprocess.run(["node", script, WEB, folder / "data", asked], check=True, capture_output=True, text=True)
+    return json.loads(told.stdout)
 
 
 def test_the_folder_is_whole(folder, library):
@@ -63,11 +76,7 @@ def test_the_page_says_what_python_says(folder, library, runs):
         Setting(16.0, 1.0, "wall", 1.0, 1400.0),
         Setting(25.0, 0.8, "block", 1.0, KG),
     ]
-    script = Path(__file__).with_name("answers.mjs")
-    told = subprocess.run(
-        ["node", script, WEB, folder / "data", json.dumps([asdict(one) for one in asked])], check=True, capture_output=True, text=True
-    )  # fmt: skip
-    said = json.loads(told.stdout)
+    said = answers(folder, asked)
     small = Small(list(runs.values()))
     for setting, its in zip(asked, said["answers"]):
         crash = small.at(setting)
@@ -81,9 +90,18 @@ def test_the_page_says_what_python_says(folder, library, runs):
             both = terms.keys() | mine.keys()
             assert max(abs(terms.get(key, 0) - mine.get(key, 0)) for key in both) < 3e-3
             assert decel == pytest.approx(crash.value("decel", t), rel=5e-3, abs=0.5)
+    assert [its["computed"] for its in said["answers"]] == ["film", None, None, None]
     first = library.moves["film"][:, :2, 0].T.ravel()
     assert said["knots"] == first.tolist()
     assert said["vertices"] == int(library.count[library.piece == 0].sum())
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_one_crash_is_no_answer_for_another_speed(car, runs, written):
+    asked = [Setting(15.0, 1.0, "wall", 1.0, KG), Setting(11.0, 1.0, "wall", 1.0, KG)]
+    said = answers(written(build(car, {"film": runs["film"]})), asked)["answers"]
+    assert [its["computed"] for its in said] == ["film", None]
+    assert [its["alone"] for its in said] == [False, True]
 
 
 def test_both_languages_have_the_same_words():

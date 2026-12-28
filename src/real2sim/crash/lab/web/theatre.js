@@ -67,16 +67,14 @@ function dress() {
   stage.ask();
 }
 
-const BLOCK_M = 1.8; // width of a block that only a part of the front hits
-const POLE_M = 1.8; // height
-
+/** The obstacle as the engine has it; the wall as it stands in the film. */
 function stand() {
-  const [stage, now] = [open.value, setting.value];
+  const [stage, { obstacle, overlap }] = [open.value, setting.value];
   if (!stage) return;
-  const { front, left, right, pole } = about.value.car;
-  if (now.obstacle === "pole") stage.stand({ kind: "pole", size_m: [pole, POLE_M], x: front, y: now.overlap * left });
-  else if (now.overlap >= 1) stage.stand({ kind: "wall", size_m: [0.5, 3.6, 1.5], x: front, y: 0 });
-  else stage.stand({ kind: "block", size_m: [0.5, BLOCK_M, 1.5], x: front, y: left - now.overlap * (left - right) + BLOCK_M / 2 });
+  const { car, sizes, film } = about.value;
+  if (obstacle === "pole") stage.stand({ kind: "pole", size_m: sizes.pole, x: car.front, y: overlap * car.left });
+  else if (overlap >= 1) stage.stand({ kind: "wall", x: car.front, ...(film?.wall ?? { size_m: sizes.wall, y: 0 }) });
+  else stage.stand({ kind: "block", size_m: sizes.block, x: car.front, y: car.left - overlap * (car.left - car.right) + sizes.block[1] / 2 });
 }
 
 function look() {
@@ -97,9 +95,9 @@ function Sentence() {
   const speed = t("speed_unit", { n: Math.round(speed_mps * 3.6) });
   const how = obstacle === "pole" ? t("into_pole", { speed }) : overlap < 1 ? t("into_block", { speed, share: Math.round(overlap * 100) }) : t("into_wall", { speed });
   if (known() === "unknown") return html`<p class="lab-said" role="status">${how} ${t("said_unknown")}</p>`;
-  const { shorter, feet } = now.numbers();
-  const [cm, left, all] = [shorter, feet, now.value("feet", 0)].map((m) => Math.round(m * 100));
-  return html`<p class="lab-said" role="status">${how} ${t("said_shorter", { cm })} ${left < all ? t("said_feet", { left, all }) : t("said_feet_whole")}</p>`;
+  const { pushed, feet } = now.numbers();
+  const [cm, left, all] = [pushed, feet, now.value("feet", 0)].map((m) => Math.round(m * 100));
+  return html`<p class="lab-said" role="status">${how} ${t("said_pushed", { cm })} ${left < all ? t("said_feet", { left, all }) : t("said_feet_whole")}</p>`;
 }
 
 const STEPS = [0, 5, 20, 40]; // percent

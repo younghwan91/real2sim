@@ -25,12 +25,13 @@ from .digest import HZ
 from .drawn import depths, drawn
 from .library import PIECES
 from .patches import STEP_M, VALUE_M, Patches
-from .plan import POLE_M
+from .plan import BLOCK_M, POLE_M
 from .small import REACH
 from .types import Library
 
 WEB = Path(__file__).with_name("web")
 UNKNOWN = 0.75  # `far` from which on the page says that it does not know
+WALL_M = 0.5, 3.6, 1.5  # depth, width and height, where no film shows it
 
 
 def write(folder: Path, car: Structure, library: Library, about: dict[str, Any]) -> dict[str, Any]:
@@ -54,7 +55,8 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
         "reach": REACH,
         "unknown": UNKNOWN,
         "off": library.errors.get("off", {}),
-        "car": {"front": front, "left": left, "right": right, "pole": POLE_M[0]},
+        "car": {"front": front, "left": left, "right": right},
+        "sizes": {"wall": WALL_M, "block": BLOCK_M, "pole": POLE_M},
         "bytes": sizes,
     } | about
     (data / "lab.json").write_text(json.dumps(said, indent=1) + "\n")

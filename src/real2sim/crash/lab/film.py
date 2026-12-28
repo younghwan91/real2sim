@@ -28,24 +28,11 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
     straight = [cv2.remap(picture, *maps, cv2.INTER_AREA) for picture in clip.read()]
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         media.write_video(Path(scratch) / "whole.mp4", straight, SHOWN_HZ, crf=10)
-        again = [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            f"{scratch}/whole.mp4",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "slow",
-            "-crf",
-            str(CRF),
-            "-g",
-            str(KEY),
-        ]
-        subprocess.run([*again, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / "film.mp4")], check=True)
-    since = impact.since(camera.t)
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", f"{scratch}/whole.mp4", "-c:v", "libx264", "-preset", "slow",
+            "-crf", str(CRF), "-g", str(KEY), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(folder / "film.mp4"),
+        ], check=True)  # fmt: skip
+    since, to_car = impact.since(camera.t), geom.invert(impact.T_world_car)
     still = straight[int(np.argmin(np.abs(since - STILL_S)))]
     media.write_image(
         folder / "film.jpg",
@@ -58,5 +45,6 @@ def write(folder: Path, clip: Clip, camera: Camera, impact: Impact) -> dict[str,
         "shown_hz": SHOWN_HZ,
         "t": [round(float(t), 5) for t in since],
         "K": K.tolist(),
-        "T_car_cam": (geom.invert(impact.T_world_car) @ camera.T()).tolist(),
+        "T_car_cam": (to_car @ camera.T()).tolist(),
+        "wall": {"size_m": impact.obstacle.size_m, "y": round(float((to_car @ impact.obstacle.T_world)[1, 3]), 3)},
     }

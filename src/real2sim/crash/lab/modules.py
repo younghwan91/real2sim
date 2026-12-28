@@ -137,7 +137,7 @@ def rehearse(job: Job) -> None:
     optional=("clip", "camera", "impact"),
     params={
         "film": "5677",  # the number of the real crash that the clip shows
-        "measured": {},  # {number: {shorter, hardest, feet, stopped}} of the real crashes that somebody here has looked at
+        "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
         "credit": [],  # lines that name whose car and film it is
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),

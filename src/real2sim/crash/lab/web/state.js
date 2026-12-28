@@ -63,7 +63,7 @@ export const like_film = () => alike(setting.value, home.value);
 /** How we know what is shown. @returns {"computed" | "between" | "unknown" | "made_up"} */
 export function known() {
   const now = crash.value;
-  if (!now || now.beyond || now.far > about.value.unknown) return "unknown";
+  if (!now || now.beyond || now.alone || now.far > about.value.unknown) return "unknown";
   if (about.value.made_up) return "made_up";
   return now.computed ? "computed" : "between";
 }
@@ -74,10 +74,12 @@ export const tests = () => about.value?.tests ?? [];
 /** The one at this setting, if there is one. */
 export const tested = () => tests().find((test) => alike(test, setting.value));
 
-/** Another crash. A real car weighed what it weighed; every other one weighs as much as that of the film. @param {Partial<import("./model.js").Setting>} change */
+/** Another crash. Beside a computed or a real one it is that one, with the weight of its car; else the car weighs as much as that of the film.
+ * @param {Partial<import("./model.js").Setting>} change */
 export function set(change) {
-  const next = { ...setting.value, ...change };
-  setting.value = { ...next, kg: tests().find((test) => alike(test, next))?.kg ?? home.value.kg };
+  const next = { ...setting.value, kg: home.value.kg, ...change };
+  const { speed_mps, overlap, thickness, kg } = [...(small.value?.runs ?? []).map((run) => run.setting), ...tests()].find((one) => alike(one, next)) ?? next;
+  setting.value = { ...next, speed_mps, overlap, thickness, kg };
   told.value = true;
   const stopped = crash.value?.stopped ?? 0;
   // A car that has not touched yet looks the same at every speed: show what the change does

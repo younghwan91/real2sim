@@ -7,10 +7,11 @@
 const STEP = 0.002; // m between two rows of the tables over the way
 const LEAST = 1e-3; // a weight below this is none
 const SHARES = 50; // parts of the way until the standstill
+const AT_A_RUN = 0.02; // nearer than this to a run it is that run
 const [OVER_M, OVER_S] = [0.04, 0.004]; // in which what brakes the cabin goes over from the runs that have ended to the others
 
 /** @typedef {{speed_mps: number, overlap: number, obstacle: string, thickness: number, kg: number}} Setting */
-/** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, speed: Float32Array, decel: Float32Array, shorter: Float32Array, feet: Float32Array, force: Float32Array}} Table */
+/** Rows of a run: `t`, `way`, `cabin`; and its curves. @typedef {{t: Float32Array, way: Float32Array, cabin: Float32Array, ahead: Float32Array, speed: Float32Array, decel: Float32Array, pushed: Float32Array, feet: Float32Array, force: Float32Array}} Table */
 /** @typedef {{run: number, row: number, weight: number}} Term one stored row of one run and how much of it counts */
 /** @typedef {{run: Run, i: number, weight: number}} Weighed */
 
@@ -63,12 +64,12 @@ export class Run {
     return Math.max(this.setting.stop, inverse(this.table.t, null, this.stopped + after, this.table.t.length));
   }
 
-  /** A curve when the cabin had gone so far. @param {"speed" | "decel" | "shorter" | "feet" | "force"} name @param {number} way */
+  /** A curve when the cabin had gone so far. @param {"speed" | "decel" | "pushed" | "feet" | "force"} name @param {number} way */
   atWay(name, way) {
     return line(this.table[name], this.hz * line(this.when, this.step(way)));
   }
 
-  /** @param {"speed" | "decel" | "shorter" | "feet" | "force"} name @param {number} after s since the standstill */
+  /** @param {"speed" | "decel" | "pushed" | "feet" | "force"} name @param {number} after s since the standstill */
   atAfter(name, after) {
     return line(this.table[name], this.hz * (this.stopped + after));
   }
@@ -209,7 +210,9 @@ export class Crash {
     this.top = 0; // where it stands still
     this.stopped = 0; // and when
     this.seconds = 0; // how long something is known
-    this.computed = this.last.length === 1 && Math.abs(this.last[0].weight - 1) < 1e-3 ? this.last[0].run : null;
+    this.computed = this.last.length === 1 && this.far < AT_A_RUN ? this.last[0].run : null;
+    this.alone = !this.computed && all.length === 1; // one crash says nothing of another
+    this.most = /** @type {{t: number, decel: number} | null} */ (null);
     this.walk();
   }
 
@@ -269,7 +272,7 @@ export class Crash {
     return [...made].filter(([, weight]) => Math.abs(weight) > LEAST).map(([key, weight]) => ({ run: Math.floor(key / 4096), row: key % 4096, weight }));
   }
 
-  /** A curve at a time. @param {"decel" | "shorter" | "feet" | "force" | "speed"} name @param {number} t */
+  /** A curve at a time. @param {"decel" | "pushed" | "feet" | "force" | "speed"} name @param {number} t */
   value(name, t) {
     const { way, after } = this.where(t);
     if (name === "decel" || name === "force") return this.acts(name, way, after);
@@ -302,17 +305,18 @@ export class Crash {
 
   /** The moment at which the cabin is braked hardest. */
   hardest() {
-    let best = { t: 0, decel: 0 };
+    if (this.most) return this.most;
+    this.most = { t: 0, decel: 0 };
     for (let k = 0; k * 0.0005 < this.stopped + 0.01; k++) {
       const decel = this.value("decel", k * 0.0005);
-      if (decel > best.decel) best = { t: k * 0.0005, decel };
+      if (decel > this.most.decel) this.most = { t: k * 0.0005, decel };
     }
-    return best;
+    return this.most;
   }
 
   /** What the page says about a crash. */
   numbers() {
-    return { shorter: this.value("shorter", this.seconds), hardest: this.hardest().decel, feet: this.value("feet", this.seconds), stopped: this.stopped };
+    return { pushed: this.value("pushed", this.seconds), hardest: this.hardest().decel, feet: this.value("feet", this.seconds), stopped: this.stopped };
   }
 
   /** The place of the cabin: 12 numbers, three rows of four. Ahead it is where the way says. @param {number} t */

@@ -240,7 +240,7 @@ class Crash:
         decel = [self.value("decel", t) for t in np.arange(0, self.stopped + 0.01, 0.0005)]
         end = self.seconds
         return {
-            "shorter": self.value("shorter", end),
+            "pushed": self.value("pushed", end),
             "hardest": max(decel),
             "feet": self.value("feet", end),
             "stopped": self.stopped,
