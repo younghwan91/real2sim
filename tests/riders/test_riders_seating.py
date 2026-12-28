@@ -1,5 +1,7 @@
 """Two dummies on their seats, against distances that the laboratory measured before the test."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -72,3 +74,14 @@ def test_hands_that_hold_nothing_lie_beside_the_thighs_and_not_in_them():
         R, p = at[name]
         deep = body(x @ R.T + p)
         assert 0.002 < deep.min() < 0.03, name  # clear of it, and close to it
+
+
+def test_an_elbow_is_as_far_out_as_the_door_lets_it():
+    """The left arm of who sits on the left is the one beside the door. The other one, and the hands, do not care."""
+    asked = seating.Seated((-1.93, 0.33, 0.53), 24.0, -12.3, -4.0, 20.1, 48.5, 0.320, 0.320, 30.0, HOLD)
+    free, held = seating.posture(asked), seating.posture(replace(asked, room=0.62))
+    outer = lambda at: joint(at, "elbow_l")[1]
+    assert outer(free) > 0.62 - seating.ELBOW and 0.55 - seating.ELBOW < outer(held) <= 0.62 - seating.ELBOW
+    assert joint(held, "elbow_r") == pytest.approx(joint(free, "elbow_r")) and held["hand_l"][1] == pytest.approx(
+        free["hand_l"][1]
+    )

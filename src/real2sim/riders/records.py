@@ -30,10 +30,8 @@ VOLUME, PRESSURE, HEAT, HOLES, SPEED = (
 )  # columns of a bag's history: m3, Pa, K, and m2 and m/s of the gas that leaves it
 PULL, LONGER = 1, 7  # and of a spring's
 SMOOTH = 0.0005  # s over which a slope is taken
-FIRST, STILL = (
-    0.002,
-    1.5,
-)  # s after the touch, when a rider feels nothing yet but his weight, and how many times this may hold him up at most
+FIRST = 0.002  # s after the touch: until then a rider feels nothing but his weight
+STILL = (0.5, 1.5)  # how many times it that may be which holds him up
 ENERGIES = ("internal", "contact", "hourglass", "springs", "external", "total")
 
 
@@ -87,12 +85,12 @@ def held_up(taken: Histories, handles: Handles) -> dict[str, tuple[np.ndarray, n
 
 
 def at_the_touch(taken: Histories, handles: Handles) -> dict[str, float]:
-    """The same before the crash reaches them. Refuses a run that throws a rider off his seat."""
+    """The same before the crash reaches them. Refuses a run that throws a rider off his seat, or in which something knocks at him that he sits in."""
     made = {
         who: round(float(share[clock < FIRST].mean()), 2) for who, (clock, share) in held_up(taken, handles).items()
     }
-    if max(made.values()) > STILL:
-        raise Refused("thrown_off", f"at the touch the riders are pushed up with {made} times their weight")
+    if not all(STILL[0] <= share <= STILL[1] for share in made.values()):
+        raise Refused("not_at_rest", f"at the touch the riders are held up with {made} times their weight")
     return made
 
 

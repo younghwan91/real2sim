@@ -100,7 +100,7 @@ def test_a_rider_who_is_thrown_off_his_seat_is_refused(made):
     assert records.at_the_touch(taken, handles) == {"driver": pytest.approx(1.0)}
     for main in (7, 8, 9):
         taken.things["bodies", main][:, 2] = 7 * T
-    with pytest.raises(Refused, match="thrown_off: .*1.71"):
+    with pytest.raises(Refused, match="not_at_rest: .*1.71"):
         records.at_the_touch(taken, handles)
 
 

@@ -30,6 +30,7 @@ class Seated:
     hands: (
         tuple[np.ndarray, np.ndarray] | None
     )  # where the right and the left one hold on to something, (3,) each; None: on the thighs
+    room: float = np.inf  # from the middle of the car to the door beside him
 
 
 def posture(s: Seated) -> Placed:
@@ -39,7 +40,8 @@ def posture(s: Seated) -> Placed:
         turns |= _leg(s, side, sign)
     placed = assemble(turns, np.array(s.hip))
     for k, (side, sign) in enumerate((("r", -1.0), ("l", 1.0))):
-        turns |= _arm(placed, side, sign, None if s.hands is None else s.hands[k])
+        room = s.room if sign * s.hip[1] > 0 else np.inf
+        turns |= _arm(placed, side, sign, None if s.hands is None else s.hands[k], room)
     return assemble(turns, np.array(s.hip))
 
 
@@ -70,11 +72,12 @@ def _frame(z: np.ndarray, x_near: np.ndarray) -> np.ndarray:
     return np.stack([x, np.cross(z, x), z], 1)
 
 
+ELBOW = 0.065  # m from its middle to the door: the arm is 0.048 thick, and the engine feels a door 0.012 before it
 GRIP = np.array([0.028, 0.0, -0.052])  # m, own frame of a hand: the middle of a rim that lies in it
 
 
-def _arm(placed: Placed, side: str, sign: float, hold: np.ndarray | None) -> dict[str, np.ndarray]:
-    """Two sticks from the shoulder to the wrist, the elbow low and outwards."""
+def _arm(placed: Placed, side: str, sign: float, hold: np.ndarray | None, room: float) -> dict[str, np.ndarray]:
+    """Two sticks from the shoulder to the wrist, the elbow low and as far out as in the pictures, if there is `room` for it."""
     R, p = placed["chest"]
     shoulder = p + R @ JOINTS[f"shoulder_{side}"].in_parent
     upper = np.linalg.norm(JOINTS["shoulder_r"].in_child - JOINTS["elbow_r"].in_parent)
@@ -91,7 +94,10 @@ def _arm(placed: Placed, side: str, sign: float, hold: np.ndarray | None) -> dic
             -_unit([0.97, sign * 0.05, -0.12]), np.array([0.10, -sign, -0.10])
         )  # the fingers level around the rim
         wrist = hold - hand @ GRIP + hand @ wrist_own
-        elbow = _bent(shoulder, wrist, upper, lower, np.array([-0.1, sign * 1.5, -0.95]))
+        for out in np.arange(1.5, -0.6, -0.1):
+            elbow = _bent(shoulder, wrist, upper, lower, np.array([-0.1, sign * out, -0.95]))
+            if sign * elbow[1] + ELBOW <= room:
+                break
     along = _unit(wrist - elbow)
     return {
         f"arm_{side}": _frame(_unit(shoulder - elbow), along),

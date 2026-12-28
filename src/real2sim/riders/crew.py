@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
@@ -12,11 +12,13 @@ from . import belt, model
 from .bag import Sewn, driver_bag, passenger_bag
 from .cabin import rows
 from .dressed import DRIVER, PASSENGER, Outfit
+from .hybrid3 import JOINTS
 from .numbers import Numbers
 from .seating import Placed, Seated, posture
 
 STEP = 0.012  # m, edges of the cloth of the bags
 REEL = 0.06  # m of the belt at its ring that are a spring
+BESIDE = 0.12  # m around an elbow, ahead and up, where the door may be in its way
 RIM = 72.0  # degrees from the top of the wheel to either hand, as the pictures before the touch and the photographs show them
 
 
@@ -43,7 +45,7 @@ class Member:
 def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Member]:
     """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands; and of the load cell on the shoulder belt `cell`, m from the
     ring along the belt, `axis`, (3,) towards its front end, and `roof`, (3,) m, where the tape sticks that holds it up."""
-    asked = {field.name for field in fields(Seated)} - {"hands"} | {"cell", "axis", "roof"}
+    asked = {field.name for field in fields(Seated)} - {"hands", "room"} | {"cell", "axis", "roof"}
     for name in ("driver", "passenger"):
         if missing := asked - set(seated.get(name, ())):
             raise Refused(
@@ -55,7 +57,8 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
         hands = tuple(wheel.on_rim(side_ * RIM) for side_ in (-1, 1)) if name == "driver" else None
         holds = {} if hands is None else dict(zip(("hand_r", "hand_l"), hands))
         its = seated[name]
-        at = posture(Seated(**{k: v for k, v in its.items() if k not in ("cell", "axis", "roof")}, hands=hands))
+        sits = Seated(**{k: v for k, v in its.items() if k not in ("cell", "axis", "roof")}, hands=hands)
+        at = posture(replace(sits, room=_room(car, posture(sits), side)))
         hip = np.array(its["hip"])
         chest_turn, chest = at["chest"]
         solid = model.body_solid(at)
@@ -77,6 +80,15 @@ def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Memb
         )
         members.append(Member(name, side, at, outfit, *belts, *bag, place, cell, np.array(its["roof"], float), holds))
     return members
+
+
+def _room(car: Structure, at: Placed, side: int) -> float:
+    """m from the middle of the car to the trim of the door beside the outer elbow."""
+    R, p = at["arm_l" if side > 0 else "arm_r"]
+    elbow = p + R @ JOINTS["elbow_l" if side > 0 else "elbow_r"].in_parent
+    x = car.nodes[np.unique(car.shells[rows(car, "door left" if side > 0 else "door right")])]
+    near = np.abs(x[:, [0, 2]] - elbow[[0, 2]]).max(1) < BESIDE
+    return float(np.abs(x[near, 1]).min(initial=np.inf))
 
 
 @dataclass(frozen=True)
