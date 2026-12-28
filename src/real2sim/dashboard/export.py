@@ -234,13 +234,14 @@ def _table(parts: Parts, camera: Camera) -> dict[str, Any] | None:
 
 
 def room(parts: Parts, camera: Camera) -> list[dict[str, Any]]:
-    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself. `chart`: which row and
-    column of `picture` shows a place (x, y, z, 1) of something flat, as shares. `plain`: the mean of the linear light of anything else."""
+    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself; what is behind the end of a
+    table nobody knows, so its picture holds nothing. `chart`: which row and column of `picture` shows a place (x, y, z, 1) of something flat,
+    as shares. `plain`: the mean of the linear light of anything else."""
     made, plate = [], Appearance.load(parts["appearance"]).plate
     for i, path in _things(parts).items():
         if _role(parts, i) == "background":
             shape = mesh.read_obj(path)
-            its = {"id": i, "solid": _solid(shape, camera.T()[:3, 3])}
+            its = {"id": i, "solid": None if i == BEHIND else _solid(shape, camera.T()[:3, 3])}
             if (chart := _chart(shape.vertices)) is not None:
                 its |= {"picture": f"room/{i}.jpg", "chart": chart.tolist()}
             elif plate is not None and (shows := _shows(parts, i)).any():
@@ -306,7 +307,9 @@ def _role(parts: Parts, thing: str) -> str:
 
 
 def _behind(parts: Parts, _: str, target: Path) -> None:
-    """What stands at the end of the table when nobody has measured it; an empty file when somebody has."""
+    """What stands at the end of the table when nobody has measured it; an empty file when somebody has, or nobody knows where the things go."""
+    if "rollout" not in parts:
+        return target.touch()
     look, rollout = Appearance.load(parts["appearance"]), Rollout.load(parts["rollout"])
     around = [mesh.read_obj(path) for i, path in _measured(parts).items() if _role(parts, i) == "background"]
     walls = [shape for shape in around if _stands(shape)]

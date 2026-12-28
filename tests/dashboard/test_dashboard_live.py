@@ -93,7 +93,9 @@ def test_every_file_that_the_world_names_is_there(page: TestClient) -> None:
     ]
     names += [f"mesh/{its['id']}.bin" for its in [*things, *around]] + ["motion.bin", "model/model.xml"]
     assert {name: page.get(f"{FILES}/{name}").status_code for name in names} == dict.fromkeys(names, 200)
-    assert {its["id"] for its in around} == {"disc", "wall"} and page.get(f"{FILES}/engine.json").json()["rests"]
+    # the drawn table ends a hand's breadth before the wall: there its picture stands
+    assert {its["id"] for its in around} == {"disc", "wall", "behind"}
+    assert page.get(f"{FILES}/engine.json").json()["rests"]
 
 
 def test_a_scene_that_no_browser_can_compute_is_drawn_all_the_same(
