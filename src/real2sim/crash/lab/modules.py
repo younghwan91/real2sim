@@ -150,10 +150,11 @@ def rehearse(job: Job) -> None:
         "film": "5677",  # the number of the real crash that the clip shows
         "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
         "credit": [],  # lines that name whose car and film it is, beside the terms of the runs
+        "sprayed": [],  # {color, parts}: with what the underside was painted for the test, as in `car.look.skin`
         "other": "",  # address of a second page: made-up crashes to try out beside computed ones, or the other way round
     },
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
-    uses=("dashboard",),
+    uses=("dashboard", "car.look"),
 )
 def export(job: Job) -> None:
     from dataclasses import asdict
@@ -178,7 +179,7 @@ def export(job: Job) -> None:
         if clip := job.load(f"clip{which}"):
             about[name] = film.write(folder / "data", name, clip, job.load(f"camera{which}"), job.load("impact"))
             about[name]["test"] = want["film"]
-    said = page.write(folder, job.load("structure"), library, about)
+    said = page.write(folder, job.load("structure"), library, about, want["sprayed"])
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])
 

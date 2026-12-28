@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from ...car.look.parts import materials
 from ...contract import Structure
 from . import libraries, pack
 from .digest import HZ
@@ -31,11 +32,14 @@ from .types import Library
 
 WEB = Path(__file__).with_name("web")
 UNKNOWN = 0.75  # `far` from which on the page says that it does not know
+SPRAY = "spray_"  # how `materials` calls a part that was painted for the test
 WALL_M = 0.5, 3.6, 1.5  # depth, width and height, where no film shows it
 
 
-def write(folder: Path, car: Structure, library: Library, about: dict[str, Any]) -> dict[str, Any]:
-    """`about` goes into lab.json as it is: `credit`, `tests`, `film`."""
+def write(
+    folder: Path, car: Structure, library: Library, about: dict[str, Any], sprayed: list[dict] = ()
+) -> dict[str, Any]:
+    """`about` goes into lab.json as it is: `credit`, `tests`, `film`. `sprayed`: see `car.look.parts.materials`."""
     shutil.copytree(WEB, folder, dirs_exist_ok=True)
     (folder / "index.html").write_text(
         (WEB / "index.html").read_text().replace("%imports%", json.dumps({"imports": libraries.into(folder)}))
@@ -49,7 +53,11 @@ def write(folder: Path, car: Structure, library: Library, about: dict[str, Any])
     said = {
         "made_up": any(run["engine"].startswith("mock@") for run in library.runs),
         "pieces": [{"name": name, "file": f"patches-{name}.bin"} for name in PIECES],
-        "parts": [{"name": its.name, "look": its.look, "depth": int(deep[row])} for row, its in enumerate(car.parts)],
+        "parts": [
+            {"name": its.name, "look": its.look, "depth": int(depth)}
+            | ({"spray": material.removeprefix(SPRAY)} if material.startswith(SPRAY) else {})
+            for its, depth, material in zip(car.parts, deep, materials(car, sprayed))
+        ],
         "runs": library.runs,
         "curves_hz": HZ,
         "reach": REACH,

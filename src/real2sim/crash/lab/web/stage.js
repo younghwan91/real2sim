@@ -19,6 +19,17 @@ export const LOOKS = {
   below: { around: -90 * RAD, up: -62 * RAD, far: 8.2, at: [-1.6, 0, 0.3] },
 };
 
+/** With what the laboratory sprayed the underside for its camera in the pit; linear. */
+const SPRAY = /** @type {Record<string, [number, number, number]>} */ ({
+  white: [0.5, 0.5, 0.53],
+  green: [0.02, 0.11, 0.08],
+  gold: [0.42, 0.27, 0.16],
+  yellow: [0.36, 0.3, 0.04],
+  orange: [0.62, 0.13, 0.02],
+  blue: [0.015, 0.045, 0.25],
+  red: [0.45, 0.015, 0.02],
+});
+
 /** What each look is made of: colour (linear), metal, rough, clear coat. */
 const FINISH = /** @type {Record<string, [number, number, number, number, number, number]>} */ ({
   paint: [0.36, 0.008, 0.016, 0.0, 0.42, 1],
@@ -34,7 +45,7 @@ const FINISH = /** @type {Record<string, [number, number, number, number, number
 });
 
 export class Stage {
-  /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas @param {{name: string, look: string, depth: number}[]} parts */
+  /** @param {HTMLElement} place @param {HTMLCanvasElement} canvas @param {{name: string, look: string, depth: number, spray?: string}[]} parts */
   constructor(place, canvas, parts) {
     this.place = place;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -74,17 +85,18 @@ export class Stage {
     this.fit();
   }
 
-  /** @param {{look: string, depth: number}[]} parts */
+  /** A row of colours, one of finishes, and one of the colours seen from below. @param {{look: string, depth: number, spray?: string}[]} parts */
   finishes(parts) {
     const wide = parts.length;
-    const data = new Float32Array(2 * 4 * wide);
-    parts.forEach(({ look, depth }, i) => {
+    const data = new Float32Array(3 * 4 * wide);
+    parts.forEach(({ look, depth, spray }, i) => {
       const [red, green, blue, metal, rough, coat] = FINISH[look];
       data.set([red, green, blue, metal], 4 * i);
       const rolls = look === "rubber" || look === "wheel"; // seen from outside, although it stays to the end
       data.set([rough, coat, Number(look === "glass"), depth + (rolls ? 0.5 : 0)], 4 * (wide + i));
+      if (spray) data.set([...SPRAY[spray], 1], 4 * (2 * wide + i));
     });
-    const texture = new THREE.DataTexture(data, wide, 2, THREE.RGBAFormat, THREE.FloatType);
+    const texture = new THREE.DataTexture(data, wide, 3, THREE.RGBAFormat, THREE.FloatType);
     texture.needsUpdate = true;
     return texture;
   }

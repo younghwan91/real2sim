@@ -56,7 +56,7 @@ uniform mat4 seen; // world -> picture
 /** `depth` of a part: 0 outside, 1 cabin, 2 body, 3 what carries and drives it. `peel` takes them away one after the other. */
 export const CAR_VERTEX = `${HEAD}${SCENE}
 uniform isampler2D places, normals;
-uniform sampler2D parts; // a row of colours and one of finishes
+uniform sampler2D parts; // a row of colours, one of finishes, and one of the colours seen from below
 uniform float peel;
 in vec3 position; // at rest, as a share of the box
 in float part;
@@ -64,12 +64,13 @@ in vec2 open; // how much light comes to either side
 out vec3 rest, world, across;
 out float strain, there;
 out vec2 light;
-flat out vec4 paint, finish;
+flat out vec4 paint, finish, spray;
 uniform vec3 low, high;
 void main() {
   vec4 its = intBitsToFloat(texelFetch(places, at(gl_VertexID), 0));
   paint = texelFetch(parts, ivec2(int(part), 0), 0);
   finish = texelFetch(parts, ivec2(int(part), 1), 0);
+  spray = texelFetch(parts, ivec2(int(part), 2), 0);
   rest = mix(low, high, position);
   strain = its.w;
   light = open;
@@ -133,6 +134,7 @@ in vec3 rest, world, across;
 in float strain, there;
 in vec2 light;
 flat in vec4 paint, finish; // colour, metal; rough, clear coat, see-through, depth
+flat in vec4 spray; // colour of the underside, and whether it has one
 layout(location = 0) out vec4 color;
 `;
 
@@ -151,8 +153,10 @@ void main() {
   n = normalize(mix(flat_across, n, smoothstep(0.55, 0.8, dot(n, flat_across)))); // a crease stays sharp
   float facing = max(dot(n, to_eye), 0.02);
   vec3 mirror = reflect(-to_eye, n);
-  vec3 base = mix(paint.rgb, glow(strain), bent);
-  float metal = mix(paint.a, 0.0, bent), rough = mix(finish.x, 0.55, bent), coat = mix(finish.y, 0.0, bent);
+  float under = spray.a * smoothstep(0.1, 0.4, -to_eye.z);
+  vec3 base = mix(mix(paint.rgb, spray.rgb, under), glow(strain), bent);
+  float matte = max(under, bent);
+  float metal = mix(paint.a, 0.0, matte), rough = mix(finish.x, 0.55, matte), coat = mix(finish.y, 0.0, matte);
   vec3 straight = mix(vec3(0.04), base, metal);
   float grazing = pow(1.0 - facing, 5.0);
   bool open = cut.xyz != vec3(0.0); // the light comes in where the car is cut
