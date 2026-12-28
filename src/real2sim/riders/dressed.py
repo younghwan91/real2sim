@@ -190,7 +190,7 @@ def _neck(at: Placed) -> list[Piece]:
         (0.022, 0.078),
         (0.0, 0.078),
     ]
-    collar = [(0.036, low + 0.012), (0.050, low + 0.018), (0.064, low + 0.012), (0.080, low - 0.010)]
+    collar = [(0.036, low + 0.012), (0.046, low + 0.016), (0.056, low + 0.010), (0.060, low - 0.004)]
     pieces = [
         _turned("neck rubber", "rubber", (0.05, 0.05, 0.055), rubber, at),
         _turned("neck plates", "bare", (0.72, 0.73, 0.74), plates, at),
@@ -247,8 +247,8 @@ def _shirt(at: Placed, outfit: Outfit) -> Piece:
     R, p = at["pelvis"]
     hem = placed(below([0.0, 0, 0.020], [-0.10, 0, 1.0]), R, p)
     body = melt(0.07, *trunk.values())
-    whole = carve(0.008, melt(0.035, lambda x: body(x) - 0.006, *sleeves.values()), neck, hem)
-    x, faces = _around(whole, [at["chest"][1], at["abdomen"][1], at["pelvis"][1]], 0.38, 0.010)
+    uncut = melt(0.035, lambda x: body(x) - 0.006, *sleeves.values())
+    x, faces = _around(carve(0.001, uncut, neck, hem), [at[n][1] for n in trunk], 0.38, 0.010, uncut)
     return Piece(
         "shirt", "cloth", outfit.shirt, x, faces, [*trunk, *sleeves], _shares(x, [*trunk.values(), *sleeves.values()])
     )
@@ -261,12 +261,17 @@ def _shorts(at: Placed) -> Piece:
     one = melt(0.05, *parts)
     legs = [placed(below([0, 0, knee + 0.30], [0, 0, 1]), *at[n]) for n in names[1:]]
     cut = lambda x: np.minimum(np.maximum(ends[0](x), legs[0](x)), np.maximum(ends[1](x), legs[1](x)))
-    x, faces = _around(carve(0.006, lambda x: one(x) - 0.005, cut), [at[n][1] for n in names], 0.36, 0.014)
+    uncut = lambda x: one(x) - 0.005
+    x, faces = _around(carve(0.001, uncut, cut), [at[n][1] for n in names], 0.36, 0.014, uncut)
     return Piece("shorts", "cloth", (0.90, 0.80, 0.79), x, faces, list(names), _shares(x, parts))
 
 
-def _around(solid: Solid, middles: list[np.ndarray], spare: float, step: float) -> tuple[np.ndarray, np.ndarray]:
-    return skin(solid, np.min(middles, 0) - spare, np.max(middles, 0) + spare, step)
+def _around(
+    solid: Solid, middles: list[np.ndarray], spare: float, step: float, uncut: Solid
+) -> tuple[np.ndarray, np.ndarray]:
+    """Cloth is open where it was cut: only what lies on the uncut solid stays."""
+    x, faces = skin(solid, np.min(middles, 0) - spare, np.max(middles, 0) + spare, step)
+    return _only(x, faces[(uncut(x) > -0.004)[faces].all(1)])
 
 
 def _shares(x: np.ndarray, solids: list[Solid]) -> np.ndarray:

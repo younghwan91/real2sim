@@ -67,8 +67,8 @@ def parts(members: list[Member], wheel: Wheel) -> list[Piece | Sheet | Fixed]:
 
 
 def _kept(title: str, line: np.ndarray) -> int:
-    """How many rows of the belt the engine has: its first 6 cm at the ring are a spring there."""
-    return int((np.linalg.norm(line - line[0], axis=1) > 0.06).sum()) if title == "shoulder" else len(line)
+    """How many rows of the belt there are: its first 6 cm at the ring are a spring in the engine, and drawn as one row at the ring."""
+    return int((np.linalg.norm(line - line[0], axis=1) > 0.06).sum()) + 1 if title == "shoulder" else len(line)
 
 
 def _rows_of_a_band(rows: int, across: int = 4) -> np.ndarray:

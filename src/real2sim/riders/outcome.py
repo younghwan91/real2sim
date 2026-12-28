@@ -19,10 +19,11 @@ from .seen import Bodies
 
 HIDDEN, DEPTH, OPENS = 0.15, 0.070, 0.003  # its size behind the lid, m that it lies below it, s in which it comes out
 UNDER, SIDE, REACH = (
-    0.0025,
+    0.004,
     0.8,
     0.075,
 )  # m from the belt to the shirt below it, slope of the shirt beside it, m that this goes
+CELL = 0.009  # m, what lies under a belt is no farther than this from one of its corners
 CLOTHES = {"shirt": ("shoulder", "lap"), "shorts": ("lap",)}  # what gives way under which belt
 
 
@@ -85,8 +86,11 @@ def _shown(parts: list, members: list[Member], made: Composed, went: Went, t: fl
     x, cloth, now = went.at(t), {}, {}
     for m in members:
         now[m.name] = bodies(x, made.handles.axes[m.name])
-        for belt in ("shoulder", "lap"):
-            cloth[f"belt {m.name} {belt}"] = x[made.handles.cloth[f"belt {m.name} {belt}"] - 1]
+        shoulder, lap = (made.handles.cloth[f"belt {m.name} {belt}"] - 1 for belt in ("shoulder", "lap"))
+        pillar = made.carried("pillars", m.shoulder[0], row) @ geom.invert(made.turn)
+        ring = geom.transform(made.turn, m.shoulder[0])
+        cloth[f"belt {m.name} shoulder"] = to_the_ring(x[shoulder], went.x[0][shoulder], ring, pillar)
+        cloth[f"belt {m.name} lap"] = x[lap]
         lid = made.carried(m.bag_piece, m.bag_place[:3, 3], row) @ m.bag_place
         cloth[f"bag {m.name}"] = behind(x[made.handles.cloth[f"bag {m.name}"] - 1], lid, t, made.gas)
     cabin = {p.piece: made.carried(p.piece, p.x[0], row) for p in parts if isinstance(p, seen.Fixed)}
@@ -95,9 +99,7 @@ def _shown(parts: list, members: list[Member], made: Composed, went: Went, t: fl
         who, _, what = part.name.partition(" ")
         its = seen.placed(part, start.get(who), now.get(who), cloth, cabin)
         if what in CLOTHES:
-            spine = np.stack([now[who][body][1] for body in ("chest", "pelvis")])
-            for belt in CLOTHES[what]:
-                its = tucked(its, cloth[f"belt {who} {belt}"], spine)
+            its = tucked(its, part.faces, np.concatenate([cloth[f"belt {who} {belt}"] for belt in CLOTHES[what]]))
         shown.append(its)
     return shown
 
@@ -124,31 +126,33 @@ def behind(x: np.ndarray, lid: np.ndarray, t: float, gas: float) -> np.ndarray:
     return geom.transform(lid, (HIDDEN + (1 - HIDDEN) * out) * here - np.array([0, 0, DEPTH * (1 - out)]))
 
 
-def tucked(x: np.ndarray, belt: np.ndarray, axis: np.ndarray) -> np.ndarray:
-    """Corners of a shirt. Where the belt lies deeper than the shirt this gives way, down to just below the belt and in a slope beside it.
-    `belt`: its corners row by row, five across; `axis`: (2, 3) two points in the middle of the body, by which it is known where inside is."""
+def to_the_ring(band: np.ndarray, first: np.ndarray, ring: np.ndarray, gone: np.ndarray) -> np.ndarray:
+    """Corners of a shoulder belt with one more row at the ring on the pillar: in the run the piece from there on is a spring that lets out belt.
+    `first`: its corners at the touch, `ring`: the place of the ring then, `gone`: (4, 4) where the pillar has taken it."""
+    return np.concatenate([geom.transform(gone, ring + first[:5] - first[:5].mean(0)), band])
+
+
+def tucked(x: np.ndarray, faces: np.ndarray, belt: np.ndarray) -> np.ndarray:
+    """Corners of a shirt, `faces` with their front outwards. Where a belt lies deeper than the shirt this gives way along its own normal, down to
+    just below the belt and in a slope beside it. `belt`: corners."""
     from scipy.spatial import cKDTree
 
-    rows = belt.reshape(-1, 5, 3)
-    out = np.cross(np.gradient(rows, axis=0), np.gradient(rows, axis=1)).reshape(-1, 3)
-    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
-    way = axis[1] - axis[0]
-    share = np.clip((belt - axis[0]) @ way / (way @ way), 0, 1)
-    if ((belt - axis[0] - share[:, None] * way) * out).sum() < 0:
-        out = -out
-    far, nearest = cKDTree(belt).query(x, distance_upper_bound=2 * REACH)
-    near = np.flatnonzero(np.isfinite(far))
-    its = nearest[near]
-    height = ((x[near] - belt[its]) * out[its]).sum(1)
-    beside = np.linalg.norm(x[near] - belt[its] - height[:, None] * out[its], axis=1)
-    cell = (
-        np.linalg.norm(np.diff(rows, axis=0), axis=2).max() / 2 + 1e-3
-    )  # what lies on the belt is no farther than this from a corner
-    on = (beside < cell) & (np.abs(height) < REACH)
-    deep = np.zeros(len(belt))
-    np.maximum.at(deep, its[on], height[on] + UNDER)
-    deep = np.maximum.reduce([np.roll(np.pad(deep.reshape(-1, 5).max(1), 1), k)[1:-1] for k in (-1, 0, 1)])
-    down = np.maximum(deep[its // 5] - SIDE * np.maximum(beside - cell, 0), 0) * (np.abs(height) < REACH)
+    near = np.flatnonzero(cKDTree(belt).query(x, distance_upper_bound=2 * REACH)[0] < np.inf)
+    if not len(near):
+        return x
+    out = _normals(x, faces)[near]
+    many = min(48, len(belt))
+    far, its = cKDTree(belt).query(x[near], many)
+    way = x[near, None] - belt[its]
+    height = (way * out[:, None]).sum(2)
+    beside = np.sqrt(np.maximum(far**2 - height**2, 0))
+    down = np.where(np.abs(height) < REACH, height + UNDER - SIDE * np.maximum(beside - CELL, 0), 0).max(1)
     made = x.copy()
-    made[near] -= down[:, None] * out[its]
+    made[near] -= np.maximum(down, 0)[:, None] * out
     return made
+
+
+def _normals(x: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    across = np.cross(x[faces[:, 2]] - x[faces[:, 0]], x[faces[:, 3]] - x[faces[:, 1]])
+    out = np.stack([np.bincount(faces.ravel(), np.repeat(across[:, k], 4), len(x)) for k in range(3)], 1)
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)

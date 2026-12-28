@@ -8,8 +8,6 @@ from real2sim.contract.crash import Obstacle
 from real2sim.riders import outcome
 from real2sim.riders.hybrid3 import turn
 
-BODY = np.array([[-0.3, 0, -0.5], [0.3, 0, -0.5]])  # its axis, below the sheet
-
 
 def _band(height: float, wide: float = 0.047, rows: int = 60) -> np.ndarray:
     """A belt along x, `height` above the plane z = 0."""
@@ -24,9 +22,11 @@ def _frame(R: np.ndarray, p: list[float]) -> np.ndarray:
     return T
 
 
-def _sheet() -> np.ndarray:
+def _sheet() -> tuple[np.ndarray, np.ndarray]:
+    """A shirt spread out on the plane z = 0, its outside up."""
     x, y = np.meshgrid(np.linspace(-0.2, 0.2, 81), np.linspace(-0.2, 0.2, 81), indexing="ij")
-    return np.stack([x.ravel(), y.ravel(), 0 * x.ravel()], 1)
+    k = (81 * np.arange(80)[:, None] + np.arange(80)).ravel()
+    return np.stack([x.ravel(), y.ravel(), 0 * x.ravel()], 1), np.stack([k, k + 81, k + 82, k + 1], 1)
 
 
 def test_a_body_is_found_from_its_three_nodes():
@@ -37,31 +37,41 @@ def test_a_body_is_found_from_its_three_nodes():
 
 
 def test_a_shirt_lies_under_the_belt_that_presses_on_it_and_is_left_alone_farther_away():
-    sheet = _sheet()
-    pressed = outcome.tucked(sheet, _band(-0.03), BODY)
+    sheet, faces = _sheet()
+    pressed = outcome.tucked(sheet, faces, _band(-0.03))
     under = np.abs(sheet[:, 1]) < 0.0235
-    assert (pressed[under, 2] <= -0.03).all() and (pressed[under, 2] > -0.036).all()
+    assert (pressed[under, 2] < -0.03).all() and (pressed[under, 2] > -0.036).all()
     away = np.abs(sheet[:, 1]) > 0.12
     assert np.array_equal(pressed[away], sheet[away])
     assert np.abs(np.diff(pressed[:, 2].reshape(81, 81), axis=1)).max() < 0.0065  # a slope, not a step
 
 
 def test_a_belt_in_the_air_leaves_the_shirt_alone():
-    sheet = _sheet()
-    assert np.array_equal(outcome.tucked(sheet, _band(0.02), BODY), sheet)
+    sheet, faces = _sheet()
+    assert np.array_equal(outcome.tucked(sheet, faces, _band(0.02)), sheet)
 
 
 def test_a_belt_in_a_corner_leaves_what_rises_beside_it_alone():
     """The lap belt lies where the belly meets the thighs: they rise beside it, and it has not sunk in."""
-    sheet = _sheet()
+    sheet, faces = _sheet()
     sheet[:, 2] = np.maximum(np.abs(sheet[:, 1]) - 0.03, 0) * 1.2
-    assert np.array_equal(outcome.tucked(sheet, _band(0.004), BODY), sheet)
+    assert np.abs(outcome.tucked(sheet, faces, _band(0.006)) - sheet).max() < 1e-3
 
 
-def test_it_does_not_matter_which_side_of_the_belt_is_its_front():
-    sheet, belt = _sheet(), _band(-0.02)
-    other = belt.reshape(-1, 5, 3)[:, ::-1].reshape(-1, 3)
-    assert np.allclose(outcome.tucked(sheet, belt, BODY)[:, 2], outcome.tucked(sheet, other, BODY)[:, 2], atol=1e-3)
+def test_a_belt_that_stands_on_its_edge_does_not_tear_the_shirt():
+    sheet, faces = _sheet()
+    belt = _band(0.0)
+    belt[:, 1:] = np.stack([0 * belt[:, 1], belt[:, 1] - 0.005], 1)  # across is now up and down
+    pressed = outcome.tucked(sheet, faces, belt)
+    assert np.allclose(pressed[:, :2], sheet[:, :2]) and pressed[:, 2].min() > -0.034
+
+
+def test_a_drawn_belt_reaches_its_ring_however_much_the_reel_has_let_out():
+    band, ring = _band(0.0, rows=10), np.array([-0.5, 0.0, 0.2])
+    whole = outcome.to_the_ring(band, band, ring, _frame(np.eye(3), [0.1, 0, 0]))
+    assert len(whole) == len(band) + 5 and np.array_equal(whole[5:], band)
+    assert np.allclose(whole[:5].mean(0), ring + [0.1, 0, 0])
+    assert np.allclose(whole[4] - whole[0], band[4] - band[0])
 
 
 def test_a_bag_waits_behind_its_lid_until_its_gas_comes():
