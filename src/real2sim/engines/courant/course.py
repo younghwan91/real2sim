@@ -104,9 +104,10 @@ def made(h: Histories) -> tuple[float, float, float]:
     from motion and sheets went into contact and friction, and those only take, but for the little that their springs give back. The spring of a
     wall is in no book at all: what it held at the first touch comes back as up to 0.0106 on a tube that meets it with its whole front at once.
 
-    Two of the engine's own books are too full, in proportion to the step: that of friction, which is not asked (a plate that lies still under
-    pressure costs 3.3 J a millisecond at 1 us), and that of hourglass shapes, which is (a folded rail that floats keeps its motion, and the book
-    fills by as much every millisecond at 1.4 us). What sheets absorb while they fold hides the second: half the step changed nothing there."""
+    Two of the engine's own books are too full. That of friction, which is not asked: a plate that lies still under pressure costs 3.3 J a
+    millisecond, less with a smaller step; in 43 ms of a car it had 3.9 kJ too much and with half the step 3.1, while what was really lost stayed
+    the same to 0.2 %. And that of hourglass shapes, which is asked: a folded rail that floats keeps its motion, and at 1.4 us the book fills by as
+    much every millisecond. Beside what sheets absorb while they fold that is nothing: half the step left the book of a tube as it was."""
     level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
     level = level - h.whole["external"]
     taken = level[0] - level
