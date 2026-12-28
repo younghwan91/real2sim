@@ -113,9 +113,11 @@ class Air:
             self.thin[where] += dt * share * (1 - density / AIR)
             self.smoke[where] += dt * its.kg_s * its.smoke / (len(where[0]) * volume)
             heavy = AIR * (1 - np.minimum(self.thin[where], THINNEST))
-            push = its.kg_s * its.mps / (len(where[0]) * volume) / heavy
+            push = dt * its.kg_s * its.mps / (len(where[0]) * volume) / heavy
+            along = sum(self.speed[k][where] * its.way[k] for k in range(3))
+            push = np.clip(its.mps - along, 0, push)  # no jet makes the air before it faster than it is itself
             for k in range(3):
-                self.speed[k][where] += dt * push * its.way[k]
+                self.speed[k][where] += push * its.way[k]
         return makes
 
     def shut(self, solid: np.ndarray) -> None:

@@ -74,3 +74,16 @@ def test_gas_that_has_no_way_out_is_not_let_in():
     for _ in range(4):
         air.step(STEP, np.zeros(3), [Blow(np.zeros(3), np.array([1.0, 0, 0]), 0.02, 100.0, 700.0, **HOLE)])
     assert air.smoke[4:-4, 4:-4, 4:-4].max() == 0 and air.smoke.sum() > 0
+
+
+def test_a_jet_into_a_narrow_gap_makes_no_air_faster_than_itself():
+    """One free cell before the hole gets all of its push."""
+    cells = (20, 20, 20)
+    solid = np.zeros(cells, bool)
+    solid[8:13, 8:13, 8:13] = True
+    solid[10, 10, 9:14] = False  # a pipe of one cell
+    air = Air(_box(cells), np.zeros((3, *cells), np.float32), solid)
+    blow = Blow(np.array([0.02, 0.02, -0.06]), np.array([0, 0, 1.0]), 0.25, 370.0, 740.0, **HOLE)
+    for _ in range(30):
+        air.step(STEP, np.zeros(3), [blow])
+        assert np.abs(air.speed).max() < 700
