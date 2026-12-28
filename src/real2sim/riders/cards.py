@@ -108,7 +108,11 @@ class Deck:
     def history(self, kind: str, title: str, values: str, things: Iterable[int]) -> None:
         if not (things := list(things)):  # the engine would write a group of nothing
             return
-        lines = [whole(thing, 0) for thing in things] if kind in ("SPRING", "NODE") else _tens(things)
+        alone = {
+            "SPRING": lambda thing: whole(thing),
+            "NODE": lambda thing: whole(thing, 0),
+        }  # one in a line; a node with its axes
+        lines = [alone[kind](thing) for thing in things] if kind in alone else _tens(things)
         self.add(f"/TH/{kind}", title, f"{values:<10}", *lines)
 
     def wall(self, title: str, at: Sequence[float], normal: Sequence[float], curve: int, group: int) -> None:

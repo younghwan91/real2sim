@@ -56,8 +56,10 @@ def _numbers(text: str, keyword: str) -> set[int]:
 
 def _asked(text: str, kind: str) -> list[int]:
     blocks = re.findall(rf"^/TH/{kind}/\d+\n.*\n.*\n((?:[ \d]+\n)+)", text, re.MULTILINE)
-    if kind in ("SPRING", "NODE"):  # one in a line, with the number of its axes behind it
-        return [int(line.split()[0]) for block in blocks for line in block.strip().split("\n")]
+    if kind in ("SPRING", "NODE"):  # one in a line, a node with the number of its axes behind it
+        rows = [line.split() for block in blocks for line in block.strip().split("\n")]
+        assert {len(row) for row in rows} == {1 if kind == "SPRING" else 2}
+        return [int(row[0]) for row in rows]
     return [int(n) for block in blocks for n in block.split()]
 
 
