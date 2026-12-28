@@ -21,6 +21,7 @@ class Plan:
     shells: np.ndarray  # the deck's numbers of the structure's shells
     sensors: dict[int, str]  # the engine's number of an accelerometer -> its name in the structure
     step: float  # s, the makers'
+    gravity: float  # mm/s^2, the deck's
     still_kg: float  # of the obstacle
     settings: dict  # what changes the result beside what the engine was told
     settled: settling.Times | None
@@ -61,6 +62,7 @@ def write(
         car.shells[:, 0],
         {deck.SENSORS + number: names[nodes[0]] for number, nodes in car.accelerometers.items()},
         car.step,
+        car.gravity,
         its_kg,
         {"gap_mm": round(speed * touch, 3), "touch_after_start_ms": round(1e3 * touch, 4), "settled": bool(impact.stance),
          "springs_n": {str(number): force for number, force in springs.items()}, "parameters": parameters},

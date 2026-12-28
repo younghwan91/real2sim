@@ -29,6 +29,7 @@ RUN, MAKERS = "run", "car.key"  # names of the main file and of the cards that s
 UNITS = Card("*CONTROL_UNITS", ["mm        sec       mtrc_ton  K"])
 OWN = 90_000_000  # the numbers of what this area adds begin here, far above those of the car
 SENSORS, WELDS, FLOOR = OWN + 5_000_000, OWN + 100_000, OWN + 70_000
+TYRES = "tyres"  # title of the history of what the floor takes up under them
 # Of the makers' combining file: the options, the contacts and gravity. The rest is this run's own
 AROUND = (
     "*PARAMETER", "*CONTROL_TIMESTEP", "*CONTROL_CONTACT", "*CONTROL_SHELL", "*CONTROL_SOLID", "*CONTROL_OUTPUT", "*CONTROL_ENERGY",
@@ -209,6 +210,13 @@ class Car:
         return {int(line[:8]): lsdyna.number(line[8:], 0, 16) for line in lines}
 
     @property
+    def gravity(self) -> float:
+        """mm/s^2, downwards: what the makers let pull at all times."""
+        cards = [card for card in self.around if card.keyword == "*LOAD_BODY_Z"]
+        curves = {int(card.lines[0][:10]): card.lines[1] for card in self.around if card.keyword == "*DEFINE_CURVE"}
+        return sum(lsdyna.number(c.lines[0], 1) * lsdyna.number(curves[int(c.lines[0][:10])], 1, 20) for c in cards)
+
+    @property
     def step(self) -> float:
         """s: at least so long are the makers' steps, because nodes that would need a smaller one are made heavier."""
         [control] = [card for card in self.around if card.keyword == "*CONTROL_TIMESTEP"]
@@ -319,7 +327,7 @@ def floor(car: Car, going: Going) -> str:
         text += native.node_group(FLOOR + k, f"tyre {k}", car.nodes_of(parts)) + native.floor(
             FLOOR + k, f"under tyre {k}", FLOOR + k, friction
         )
-    return text + native.history("RWALL", FLOOR, "tyres", "DEF", [FLOOR + k for k in range(1, len(wheels) + 1)])
+    return text + native.history("RWALL", FLOOR, TYRES, "DEF", [FLOOR + k for k in range(1, len(wheels) + 1)])
 
 
 def _accelerometers(car: Car) -> str:

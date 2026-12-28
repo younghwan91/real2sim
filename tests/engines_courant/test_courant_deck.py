@@ -69,3 +69,9 @@ def test_masses_on_nodes_and_on_parts_count_with_the_decks_own_expressions():
     )
     assert car.on_nodes == {5001828: pytest.approx(0.022), 8: pytest.approx(3.5e-3)}
     assert car.on_parts == {2000317: pytest.approx(0.011)}
+
+
+def test_gravity_is_the_decks():
+    pull = Card("*LOAD_BODY_Z", [f"{1000001:10d}{9806.0:10.1f}"])
+    curve = Card("*DEFINE_CURVE", [f"{1000001:10d}", f"{0.0:20.4f}{1.0:20.4f}", f"{5.0:20.4f}{1.0:20.4f}"])
+    assert Car([], [pull, curve]).gravity == 9806.0 and Car([], []).gravity == 0.0

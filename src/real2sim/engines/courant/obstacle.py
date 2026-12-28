@@ -1,12 +1,15 @@
 """What the car runs into, in the engine's cards, and how hard.
 
 A wall that is wider than the car is one of the engine's plane walls with a penalty, `/RWALL/PARAL`. A pole and a block that only a part of the car
-meets are a mesh of steel, held by one node, in a contact of its own like the one of the car with itself. Two things of the engine are not used:
+meets are a mesh of steel, held by one node, in a contact of its own like the one of the car with itself. The engine's round wall is not used: it
+takes the root of r^2 - d^2 for how deep a node is in it, at d from the axis, and not r - d, so that 0.015 mm in a pole of 254 mm would push as hard
+as 2 mm.
 
-- its round wall takes the root of r^2 - d^2 for how deep a node is in it, at d from the axis, and not r - d: 0.015 mm in a pole of 254 mm would
-  push as hard as 2 mm;
-- the history of a contact between two surfaces adds friction without looking on which side the pushing face is: 4 to 6 % of the force were missing
-  on a tube. The node that holds the mesh gets all of it.
+**How hard the car pushes is read off its momentum**, which the engine writes for all nodes at every sample. Its own books of that force are wrong:
+
+- it applies what a plane wall with a penalty does after it has gathered the pushes on rigid bodies and tied nodes. Those 4 % of the nodes are
+  not held by the wall, only by their neighbours, some 5 mm deep, but the book has their pushes: a third too much in a crash of the car;
+- the history of a contact between two surfaces adds friction without looking on which side the pushing face is: 4 to 6 % were missing on a tube.
 
 What slides along a plane wall rubs as it should, but the engine writes the work of it nowhere: `energy:total` falls by that much, 3 % for a tube
 that meets a wall at 0.5 rad with friction 0.2.
@@ -21,11 +24,10 @@ import numpy as np
 from ...car.build import areas
 from ...contract import Impact, Obstacle, Refused, geom
 from . import native
-from .deck import OWN, Car
+from .deck import OWN, TYRES, Car
 from .files import Histories
 
 NUMBER = OWN + 80_000  # of the wall, or of the mesh and all that goes with it
-WALL, MESH = "the wall", "the obstacle"  # titles of their histories
 NODES, ELEMENTS = OWN + 200_000, OWN + 300_000
 EDGE = 0.02  # m of an element; around a pole half of it
 SHEET, STEEL = 0.002, 7890.0  # m and kg/m^3 of the mesh
@@ -67,8 +69,7 @@ def _wall(its: Obstacle, there: np.ndarray, x: np.ndarray, x_world: np.ndarray, 
     _, width, height = its.size_m
     corners = np.array([[0, width / 2, 0], [0, -width / 2, 0], [0, width / 2, height]])
     corners, reach = 1e3 * geom.transform(there, corners), -1e3 * geom.transform(geom.invert(there), x)[:, 0].min()
-    text = native.flat_wall(NUMBER, WALL, *corners, its.friction, reach)
-    return text + native.history("RWALL", NUMBER, WALL, "DEF", [NUMBER])
+    return native.flat_wall(NUMBER, "the wall", *corners, its.friction, reach)
 
 
 def _mesh(places: np.ndarray, corners: np.ndarray, its: Obstacle, car: Car) -> str:
@@ -80,16 +81,19 @@ def _mesh(places: np.ndarray, corners: np.ndarray, its: Obstacle, car: Car) -> s
     text += native.node_group(NUMBER, title, nodes) + native.rigid_body(NUMBER, title, NUMBER, NUMBER)
     text += native.node_group(NUMBER + 1, "what holds it", [NUMBER]) + native.fixed(NUMBER, title, NUMBER + 1)
     text += native.surface(NUMBER, title, [NUMBER]) + native.surface(NUMBER + 1, "the car", car.touching)
-    text += native.contact(NUMBER, title, NUMBER + 1, NUMBER, its.friction)
-    return text + native.history("RBODY", NUMBER, MESH, "DEF", [NUMBER])
+    return text + native.contact(NUMBER, title, NUMBER + 1, NUMBER, its.friction)
 
 
-def taken_up(h: Histories, at: np.ndarray, its: Obstacle) -> np.ndarray:
-    """(M, 3) N s since the start, along the axes of the obstacle. Of a wall the engine writes pushes and friction apart, of a body the sum, and
-    then its moment."""
-    of_wall = h.things.get((WALL, NUMBER))
-    impulse = h.things[MESH, NUMBER][:, :3] if of_wall is None else of_wall[:, :3] + of_wall[:, 3:6]
-    return impulse @ np.asarray(at)[:3, :3].T @ np.asarray(its.T_world)[:3, :3]
+def taken_up(h: Histories, at: np.ndarray, its: Obstacle, since: float, gravity: float, still_kg: float) -> np.ndarray:
+    """(M, 3) N s from `since` on, along the axes of the obstacle: what the car has lost of its momentum, less what the floor has taken and gravity
+    has given. `gravity` in mm/s^2; the obstacle weighs `still_kg`, which the engine counts with the car but which does not fall."""
+    t, whole = h.time, h.whole
+    momentum = np.stack([whole[f"momentum_{axis}"] for axis in "xyz"], 1)
+    floor = sum((v[:, :3] + v[:, 3:6] for (title, _), v in h.things.items() if title == TYRES), np.zeros_like(momentum))
+    falls = np.outer((whole["mass"] - still_kg / 1e3) * gravity * t, [0.0, 0.0, 1.0])
+    gone = -(momentum + floor + falls)
+    gone -= [np.interp(since, t, column) for column in gone.T]
+    return np.where(t[:, None] < since, 0.0, gone) @ np.asarray(at)[:3, :3].T @ np.asarray(its.T_world)[:3, :3]
 
 
 def pole(diameter: float, height: float) -> tuple[np.ndarray, np.ndarray]:

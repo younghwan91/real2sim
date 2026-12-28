@@ -63,7 +63,8 @@ def run(job: Job) -> None:
     structure, impact, planned, folder = done.structure, done.impact, done.planned, job.scratch
     taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
-    pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle)
+    free = planned.settled.release + EVERY if planned.settled else 0.0  # until then something else drives the car
+    pushed = obstacle.taken_up(taken, planned.to_world, impact.obstacle, free, planned.gravity, planned.still_kg)
     reached, credit = float(rows["t"][-1]), structure.source.get("credit")
     finished = reached > impact.end_s - EVERY
     settings = planned.settings | {
