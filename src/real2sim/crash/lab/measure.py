@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..exam.channels import low_pass
+
 if TYPE_CHECKING:
     from .digest import Seen
 
@@ -20,28 +22,22 @@ STRIPS = np.linspace(-0.75, 0.75, 16)  # m across the car, the borders of the st
 FEET = {"y": (0.15, 0.55), "z": (0.28, 0.42)}  # m, where the driver's feet stand against the sheet
 SEAT = "driver_seat_front"
 SENSORS = ("left_rear_seat", "right_rear_seat")
-CFC = 60
-RISE = 2.0775  # SAE J211: the filter's own frequency over its class
+CFC = 60  # channel class for what brakes a car as a whole
 
 
 def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) -> dict[str, np.ndarray]:
     signals = seen.course.signals
     felt = [signals[name] for sensor in SENSORS if (name := f"accel:{sensor}:x") in signals]
     felt = felt or [np.stack([clock, np.gradient(speed, clock)])]
-    made = {"ahead": way, "decel": -np.mean([np.interp(clock, *filtered(*one)) for one in felt], 0)}
+    # Each on its own clock: what is thinned out before it is filtered turns fast shaking into slow
+    calm = [low_pass(values, float(t[-1] - t[0]) / (len(t) - 1), CFC) for t, values in felt]
+    made = {"ahead": way, "decel": -np.mean([np.interp(clock, t, its) for (t, _), its in zip(felt, calm)], 0)}
     every = max(1, round(0.002 / (clock[1] - clock[0])))
     made |= {
         name: np.interp(clock, clock[::every], [measure(seen, t) for t in clock[::every]])
         for name, measure in (("pushed", _Front(seen)), ("feet", _Feet(seen)))
     }
     return {name: values.astype(np.float32) for name, values in made.items()}
-
-
-def filtered(clock: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """On its own clock: what is thinned out first turns fast shaking into slow."""
-    from scipy.signal import butter, filtfilt
-
-    return clock, filtfilt(*butter(2, CFC * RISE, fs=(len(clock) - 1) / float(clock[-1] - clock[0])), values)
 
 
 class _Front:

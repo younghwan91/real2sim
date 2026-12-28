@@ -63,6 +63,7 @@ def impact(job: Job) -> None:
     outputs={"digest": Digest},
     optional=("impact",),  # for a course that does not say what its engine was told
     runtime=Runtime(cpu=2.0, memory_gb=8.0),
+    uses=("crash.exam",),
 )
 def digest(job: Job) -> None:
     from .digest import digest
@@ -106,7 +107,7 @@ def reduce(job: Job) -> None:
     outputs={"library": Library},
     params={"rows_hz": 500.0},
     runtime=Runtime(cpu=4.0, memory_gb=16.0, timeout_s=3600),
-    uses=("crash",),
+    uses=("crash", "crash.exam"),
 )
 def rehearse(job: Job) -> None:
     from dataclasses import replace
