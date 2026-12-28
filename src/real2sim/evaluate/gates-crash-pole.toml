@@ -18,14 +18,15 @@
 #   guess      what stands for "without computing" in this line
 #   expect     what we expect of our first course, said before it exists
 #
-# WHAT TEST 7144 TOLD, and 7145 did not. It is the test that the paper describes: the same laboratory, pole, platform and list of 197 channels one week earlier,
-# with a Ford Taurus. It is not sealed. Its record, channels, report and film from above were opened on 28 December 2026 from 17:47 on, only to learn how this
-# laboratory measures, after the lines had been written and before they were frozen. Four of the six were changed by it:
-#   - the two sensors that tell the turning sit on the cross-member below the rear seat, though the record says "sill". Over a distance of 1 m they turn that car
-#     as the film from above shows it, by 0.8 degrees after 0.1 s where the film has 0.9, by 4.0 where it has 4.0 after 0.15 s, and by 9.3 where it has 10.8
-#     after 0.2 s
+# WHAT TEST 7144 TOLD, and 7145 did not. It is the test that the paper describes: by the records the same laboratory, the Medical College of Wisconsin, one week
+# earlier, with a Ford Taurus and the same list of 197 channels. It is not sealed. Its record, channels, report and film from above were opened on 28 December
+# 2026 from 17:47 on, only to learn how this laboratory measures, after the lines had been written and before they were frozen. Four of the six were changed by
+# it, and the time that all of them look at:
+#   - the two sensors that tell the turning sit on the cross-member below the rear seat, though the record says "sill". Taken as 0.97 m apart they turn that car
+#     by 0.8, 4.1 and 9.5 degrees after 0.1, 0.15 and 0.2 s. In the film from above two targets on its roof turn by 0.9, 4.0 and 10.8. Other pairs of targets,
+#     which lie at different heights, turn by up to 2.6 degrees less
 #   - across, this laboratory counts to the right, and we count to the left
-#   - the sensor at the bottom of the engine fails after 90 ms, so the engine is the one at its top alone
+#   - the sensor at the bottom of the engine fails after 83 ms, so the engine is the one at its top alone
 #   - the record's "largest static crush", 435 mm, is neither what the report calls so, 319, nor what its tape measure says at any place. No line uses it. The
 #     lengths that are measured before and after stand in the record as in the report
 #   - 13 % of the pole's push come after 0.15 s and 1 % after 0.2 s, so the lines look at 0.2 s
@@ -49,14 +50,15 @@
 # It counts as predicted when at least five of the six lines hold.
 #
 # OPENED OF 7145 SO FAR, all on 28 December 2026: the set-up from the record by the filter of the lane that makes the page; make, model, year, test weight and
-# length by the lead, before 15:28; the whole set-up through `told`, before 16:31, and the list of channels through `channels`, at 16:35, by the lead.
+# length by the lead, before 15:28; the whole set-up through `told`, before 16:31, and the list of channels through `channels`, at 16:35, by the lead; which
+# laboratory did the test, through `told`, at 18:08, by whoever wrote this.
 
 [clip]
 span_s = [0.0, 0.2]                     # after the touch
 clock_s = 0.001
 speed_class = 180                       # SAE J211, as in gates-crash.toml
 force_class = 60
-seats_apart_m = 0.97                    # between the two sensors that tell the turning, as in the car model; good to 15 %, see above
+seats_apart_m = 0.97                    # between the two sensors that tell the turning, as in the car model; good to about 15 %, see above
 door_least_m = 0.05                     # the guess for the door counts as at least so wrong, or a lucky guess would ask for millimetres
 other_door_m = [0.020, 0.170]           # test 7144: its left door was pushed back so far at the upper and at the lower end of its front edge
 

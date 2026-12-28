@@ -71,6 +71,8 @@ def test_the_first_picture_is_shown_and_no_other(film: Path, tmp_path: Path) -> 
     assert sealed.DAYS["6059"] in Report.load(folder).notes[0]
     pole = call(first, {"clip": film}, tmp_path / "pole", {"test": "7145"}).outputs["report"]
     assert "19 October 2010" in Report.load(pole).notes[0]
+    sealed.main("first", str(Clip.load(film).video), str(tmp_path / "one.png"))  # the same without a step around it
+    assert np.array_equal(media.read_image(tmp_path / "one.png"), media.read_image(folder / "picture-1.png"))
 
 
 def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Path) -> None:
