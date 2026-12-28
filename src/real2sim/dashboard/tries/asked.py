@@ -6,8 +6,10 @@
      "gravity": m/s^2, "at": s, "seconds": s}
 
 Places and speeds are those at the start of the run, in the world. A thing that is turned or enlarged and not placed keeps its lowest
-point where it was, so that it stands on what it stood on. `speed` is for what is driven or let down by a hand: 2 is twice as fast.
-`size_m` is that of `contract.Shape`; an added thing touches others as the thing `like` it does, or as the first one that can move.
+point where it was, so that it stands on what it stood on. `speed` is for what is driven, let down by a hand, or on its way at the start: 2 is
+twice as fast.
+`size_m` is that of `contract.Shape`; an added thing touches others as the thing `like` it does, or as the first one that can move. One that is
+round comes to rest besides.
 
 `at` starts in the middle of the film, at that clip time: the drivers are where the film has them, and of everything that can move the
 change has to say where it is, because only a run knows. `seconds` counts from there.
@@ -41,6 +43,7 @@ LIMITS: dict[str, tuple[float, float, str, Say]] = {
 WORDS: dict[str, Say] = {  # by the end of a parameter's name
     "friction": {"en": "friction", "ko": "마찰"},
     "restitution": {"en": "bounce", "ko": "튀는 정도"},
+    "rolling": {"en": "rolling resistance", "ko": "구름 저항"},
     "density": {"en": "density", "ko": "밀도"},
     "young": {"en": "stiffness", "ko": "단단함"},
 }
@@ -48,6 +51,7 @@ SPEEDS = ("linvel", "angvel")
 LENGTHS = {"box": 3, "ball": 1, "cylinder": 2}  # how many of them say its size
 MOST_ADDED = 20
 FAR = 10.0  # m; what is further away than this is out of the scene
+CREEP = 0.02  # m/s; what is slower at the start lies still
 
 
 def plain(raw: Mapping[str, Any], case: Case) -> dict[str, Any]:
@@ -122,9 +126,9 @@ def _thing(i: str, its: Any, case: Case, now: Mapping[str, Pose]) -> dict[str, A
         return {"gone": True}
     subject = with_particle(ko, "은", "는")
     driven = i in ropes or scene.roles[i] == "driver"
-    if "speed" in its and not driven:
-        said = f"{subject} 밖에서 움직이는 물건이 아니어서 빠르기를 정할 수 없습니다."
-        raise impossible("not_driven", f"Nothing outside the scene moves the {en}: it has no speed to set.", said)
+    if "speed" in its and not driven and not (now and comes_in(scene, i)):
+        said = f"{with_particle(ko, '이', '가')} 멈춘 채로 시작해서 빠르기를 정할 수 없습니다."
+        raise impossible("not_driven", f"The {en} lies still at the start: it has no speed to set.", said)
     if "mass_kg" in its and driven:
         said = f"{subject} 밖에서 움직이므로 무게를 바꾸어도 달라지는 것이 없습니다."
         raise impossible("driven", f"The {en} is moved from outside: its weight would change nothing.", said)
@@ -144,6 +148,11 @@ def _thing(i: str, its: Any, case: Case, now: Mapping[str, Pose]) -> dict[str, A
         made["quat"] = np.round(_turn(its["quat"]), 7).tolist()
     was = {"linvel": scene.linvel0, "angvel": scene.angvel0} if now else {}
     return made | {name: v for name, v in _speeds(its).items() if v != was.get(name, {}).get(i, np.zeros(3)).tolist()}
+
+
+def comes_in(scene: Scene, i: str) -> bool:
+    """Whether a thing is on its way already when the run begins."""
+    return i in scene.linvel0 and bool(np.linalg.norm(scene.linvel0[i]) > CREEP)
 
 
 def _speeds(its: Mapping[str, Any]) -> dict[str, list[float]]:

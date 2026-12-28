@@ -25,11 +25,11 @@ def clip(folder: Path, grey: int) -> Path:
     return Clip(folder / "real.mp4", (W, H), np.arange(N) / 1000).save(folder / "clip")
 
 
-def frames(folder: Path, grey: int) -> Path:
+def frames(folder: Path, grey: int, count: int = N) -> Path:
     (folder / "images").mkdir(parents=True)
-    for k in range(N):
+    for k in range(count):
         media.write_image(folder / "images" / f"{k:06d}.png", np.full((H, W, 3), grey, np.uint8))
-    return Frames(folder / "images", (W, H), np.arange(N) / 1000, "full", renderer="test@1").save(folder / "frames")
+    return Frames(folder / "images", (W, H), np.arange(count) / 1000, "full", renderer="test@1").save(folder / "frames")
 
 
 def crash(folder: Path, engine: str) -> tuple[Path, Path]:
@@ -78,14 +78,19 @@ def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 # On a page that is four times smaller
 HEAD, END, HALF = shown.HEAD // 4, (shown.HEAD + shown.HIGH) // 4, shown.page.WIDTH // 8
+# Pages of the first part: nine pictures slowly, two that go on faster; and of the second one
+FIRST = round((0.009 * shown.SLOW + 0.002 * shown.ON + shown.FIRST + shown.LAST) * shown.RATE)
+LINE = round((0.009 * shown.BRISK + shown.FIRST + shown.LAST) * shown.RATE)
 
 
 def test_every_picture_of_the_event_stays_as_long_as_the_others(given: dict[str, Path], pages) -> None:
-    """The film begins with it, fifty times slower: three pages each at sixty a second; the first and the last one are held."""
+    """The film begins with it, fifty times slower: three pages each at sixty a second, the first one held. What comes after it is over at
+    once, and the last picture is held."""
     film = pages({k: given[k] for k in ("impact", "course", "right", "right_drawn")})
-    left = film[:, (HEAD + END) // 2, HALF // 2, 1].astype(int)
+    left = film[:FIRST, (HEAD + END) // 2, HALF // 2, 1].astype(int)
     steps = np.flatnonzero(np.abs(np.diff(left)) > 2)
-    assert steps[0] == round(shown.FIRST * shown.RATE) + 2 and np.diff(steps)[:7].tolist() == [3] * 7
+    assert steps[0] == round(shown.FIRST * shown.RATE) + 2 and np.diff(steps).tolist() == [3] * 8 + [1]
+    assert FIRST - steps[-1] - 1 >= round(shown.LAST * shown.RATE)
 
 
 def test_a_wide_pair_lies_above_each_other_and_is_as_high_as_the_page(given: dict[str, Path], pages) -> None:
@@ -103,12 +108,21 @@ def test_the_line_comes_right_after_the_first_pair_in_a_picture_that_fills_its_p
 ) -> None:
     """The pair shows only the car; alone there is room for the hall above and below it, but not for what is written into the film."""
     film = pages(given, crop=[0, 30, W, 50], clear=[0, 0, W, 90]).astype(int)
-    slow = round((9 / 1000 * shown.SLOWER + shown.FIRST + shown.LAST) * shown.RATE)
     white = (film > 235).all(-1)
     line = white[:, HEAD + 1 : END - 1].all(1).any(1)  # it is 3 px wide, and only every fourth pixel is looked at
-    assert line[slow + 5 : 2 * slow - 5].mean() > 0.6 and not line[: slow - 5].any()
+    assert line[FIRST : FIRST + LINE].mean() > 0.6 and not line[:FIRST].any()
     assert white[line][:, HEAD:END].sum((1, 2)).max() <= END - HEAD
-    assert film[slow + 5, HEAD + 1 : END - 1].min() > shown.page.DARK + 4
+    assert film[FIRST + 5, HEAD + 1 : END - 1].min() > shown.page.DARK + 4
+
+
+def test_the_other_camera_is_seen_small_beside_the_first(given: dict[str, Path], tmp_path: Path, pages) -> None:
+    """Real below the title of the real one, computed below that of the computed one, and never a picture that is long over."""
+    given |= {"below_drawn": frames(tmp_path / "few", 170, 4)}
+    film = pages(given, crop=[0, 0, W, 60])[:FIRST].astype(int)
+    column = film[:, :, 12 : 420 // 4 - 12, 1]
+    seen = lambda page, half, grey: (np.abs(np.split(page, 2)[half] - grey) < 9).mean()
+    assert seen(column[0], 0, 62) > 0.2 and seen(column[0], 1, 170) > 0.2
+    assert seen(column[-1], 1, 170) < 0.01 and seen(column[-1], 0, 72) < 0.01
 
 
 def test_nothing_of_what_is_written_into_the_film_is_seen(given: dict[str, Path], pages) -> None:
@@ -133,8 +147,7 @@ def test_a_film_that_was_drawn_is_never_called_real(given: dict[str, Path], tmp_
     """The synthetic truth goes through the same steps as the recording of a test."""
     recording = Clip.load(given["right"])
     drawn = replace(recording, source={"drawn_by": "crash.filmed"}).save(tmp_path / "drawn")
-    with_a_line = round((9 / 1000 * shown.SLOWER + shown.FIRST + shown.LAST) * shown.RATE) + 5
-    for page in (0, with_a_line):
+    for page in (0, FIRST + 5):
         real, other = (pages(some)[page, :HEAD].astype(int) for some in (given, given | {"right": drawn}))
         assert np.abs(real - other)[:, :HALF].max() > 100
     assert "real" not in shown.DRAWN.lower().replace("not a real one", "")

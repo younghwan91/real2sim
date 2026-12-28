@@ -4,40 +4,21 @@ import { bring } from "../../stage/bring.js";
 import { unpack } from "../../stage/pack.js";
 import { Scene3D } from "../../stage/scene3d.js";
 import { t } from "../../state.js";
+import { Motion } from "./motion.js";
 
-/** Where everything is at any moment of a run. */
-export class Motion {
-  /** @param {string} address of `motion.bin` @param {AbortSignal} over */
-  static async of(address, over) {
-    const { head, arrays } = unpack(await (await bring(address, over)).arrayBuffer());
-    return new Motion(head, arrays.poses);
-  }
-
-  /** @param {{things: string[], t0: number, step: number}} head @param {Float32Array} poses seven numbers for each thing at each sample */
-  constructor({ things, t0, step }, poses) {
-    this.t0 = t0;
-    this.step = step;
-    this.poses = poses;
-    this.row = 7 * things.length;
-    this.count = poses.length / this.row;
-    this.now = { ids: things, poses: new Float32Array(this.row) };
-  }
-
-  /** @param {number} t clip time, s; before the first and after the last sample nothing moves */
-  at(t) {
-    const place = Math.min(this.count - 1, Math.max(0, (t - this.t0) / this.step));
-    const first = Math.min(this.count - 2, Math.floor(place));
-    const share = place - first;
-    const [a, b] = [first * this.row, (first + 1) * this.row];
-    for (let k = 0; k < this.row; k++) this.now.poses[k] = this.poses[a + k] + share * (this.poses[b + k] - this.poses[a + k]);
-    return this.now; // samples lie so close that a turn between two of them needs no more than this
-  }
+/** @param {string} address of `motion.bin` @param {AbortSignal} over */
+export async function motionOf(address, over) {
+  const { head, arrays } = unpack(await (await bring(address, over)).arrayBuffer());
+  return new Motion(head, arrays.poses);
 }
 
 // Until the next picture, times as long as the last one took: without a graphics card the pictures are made by the processor that also has to
 // compute the runs, and while it does they come first.
 const BREATH = { resting: 1.5, computing: 8 };
 const SWIFT_MS = 8; // a picture that takes no longer needs no pause
+// While a film plays there, its pictures are only so fine that one takes about this long; what stands still is always sharp.
+const PLAYS_MS = 40;
+const COARSEST = 0.4;
 
 /** Draws one scene, as large as it is shown and as often as this computer can. */
 export class Painter {
@@ -57,14 +38,26 @@ export class Painter {
     this.canvas = canvas;
     this.scene = scene;
     this.kept = document.createElement("canvas"); // the scene draws nothing when nothing has moved, and its own canvas does not keep a picture
-    this.took = /** @type {number | null} */ (null); // ms, for one picture of this size
+    this.took = /** @type {number | null} */ (null); // ms, for one picture as fine as they are now
+    this.sharp = /** @type {number | null} */ (null); // ms, for one as fine as it can be
+    this.size = /** @type {[number, number]} */ ([1, 1]);
+    this.share = 1; // of that fineness, along each side
     this.last = 0;
   }
 
   /** @param {[number, number]} size px */
-  resize([width, height]) {
+  resize(size) {
+    this.size = size;
+    this.sharp = null;
+    this.fit(1);
+  }
+
+  /** @param {number} share */
+  fit(share) {
+    const [width, height] = this.size.map((long) => Math.round(long * share));
     this.scene.resize(width, height, 1);
     Object.assign(this.kept, { width, height });
+    this.share = share;
     this.took = null;
   }
 
@@ -74,8 +67,10 @@ export class Painter {
     return performance.now() - this.last >= pause;
   }
 
-  /** The picture of a moment; it stays until the next one. @param {Motion} motion @param {number} t */
-  draw(motion, t) {
+  /** The picture of a moment; it stays until the next one. @param {Motion} motion @param {number} t @param {boolean} [plays] whether others follow at once */
+  draw(motion, t, plays = false) {
+    const share = plays && this.sharp !== null ? Math.min(1, Math.max(COARSEST, Math.sqrt(PLAYS_MS / this.sharp))) : 1;
+    if (share !== this.share) this.fit(share);
     const begin = performance.now();
     this.scene.show(/** @type {any} */ (motion.at(t)));
     if (/** @type {any} */ (this.scene.draw()) === false) return this.kept;
@@ -85,6 +80,7 @@ export class Painter {
       probe.drawImage(this.kept, 0, 0);
       probe.getImageData(0, 0, 1, 1); // waits until the picture is there: only so one learns how long it takes
       this.took = performance.now() - begin;
+      if (this.share === 1) this.sharp = this.took;
     }
     this.last = performance.now();
     return this.kept;

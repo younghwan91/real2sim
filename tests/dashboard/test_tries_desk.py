@@ -19,6 +19,7 @@ class Hand:
 
     log: ClassVar[list[str]] = []
     let_go: ClassVar[dict[str, threading.Event]] = {}
+    dies_after = 0.0  # s
 
     def __init__(self) -> None:
         self.stopped = threading.Event()
@@ -29,6 +30,7 @@ class Hand:
         end = Hand.let_go.setdefault(task["name"], threading.Event())
         while not end.wait(0.005):
             if self.stopped.is_set():
+                time.sleep(Hand.dies_after)
                 return False
         return True
 
@@ -121,7 +123,7 @@ def test_what_can_wait_makes_way_and_is_done_afterwards(desk: Desk, ended: list)
         let_go(name)
     soon(lambda: Hand.log.count("luck") == 2)
     let_go("luck")
-    soon(lambda: ("luck", True) in ended)
+    soon(lambda: len(ended) == 4)
     assert sorted(ended) == [("a", True), ("b", True), ("c", True), ("luck", True)]
 
 
@@ -144,6 +146,19 @@ def test_what_runs_can_be_stopped_and_the_next_goes_on(desk: Desk, ended: list) 
     ask(desk, "a")  # and it can be asked for again
     let_go("c")
     soon(lambda: Hand.log.count("a") == 2)
+
+
+def test_stopped_is_stopped_however_long_its_process_takes_to_die(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a busy computer that can be seconds."""
+    monkeypatch.setattr(Hand, "dies_after", 0.3)
+    ask(desk, "a")
+    soon(lambda: desk.state("a") == "running")
+    begin = time.monotonic()
+    desk.stop("a")
+    assert desk.state("a") is None and time.monotonic() - begin < 0.1
+    ask(desk, "a")
+    assert desk.state("a") == "waiting" and Hand.log == ["a"]  # never twice at the same time
+    soon(lambda: Hand.log == ["a", "a"] and desk.state("a") == "running")
 
 
 def test_a_hand_that_breaks_is_told(desk: Desk, ended: list) -> None:
