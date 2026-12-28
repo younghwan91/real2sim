@@ -73,6 +73,22 @@ def test_the_mouse_takes_the_line_along(page: Page, scene: str) -> None:
     assert line(page) == 0, "and stays where it was let go"
 
 
+def test_a_button_that_was_let_go_unheard_holds_nothing(page: Page, scene: str) -> None:
+    """Outside of the window, or while another program was in front."""
+    box = opened(page, scene)
+    page.mouse.move(box["x"] + 0.5 * box["width"], box["y"] + 40)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 0.3 * box["width"], box["y"] + 40, steps=3)
+    before = line(page)
+    page.evaluate(
+        """(x) => { for (const buttons of [0, 0]) document.querySelector(".compare-hands").dispatchEvent(
+        new PointerEvent("pointermove", {pointerId: 1, pointerType: "mouse", buttons, clientX: x, clientY: 200, bubbles: true})); }""",
+        box["x"] + 0.8 * box["width"],
+    )
+    page.wait_for_timeout(100)
+    assert line(page) == before
+
+
 def test_the_line_goes_by_keys(page: Page, scene: str) -> None:
     opened(page, scene)
     page.locator(LINE).focus()
