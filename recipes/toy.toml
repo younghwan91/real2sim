@@ -17,10 +17,25 @@
 #
 # ANOTHER RECIPE AS THE START:   extends = "domino.toml"
 # A step in the new file that says `use` replaces the step of the same name. One that does not say `use` changes only the
-# params, inputs, runtime or seed that it names; `use = false` leaves the step out. An input or a result replaces the one of
-# its name, `objects` the list.
+# params, inputs, runtime or seed that it names; `use = false` leaves the step out. A fact, an input or a result replaces the one
+# of its name, `objects` the list.
 
 seed = 7 # for every step that has none of its own; 0 when it is left out
+
+# A CHAIN AND ITS CLIPS are two files: what is done, and what it is done to. A chain, recipes/chains/<name>.toml, has the steps. What
+# they have to be told about a clip stands in their params as "$name", also inside of a list or a table, and under [asks] in words. The
+# recipe of a clip extends the chain, brings its things and its video, and answers each question once, under [facts]. Where most
+# clips are alike the chain answers itself, and a clip may still say something else.
+#
+# A fact is a value and nothing more: it cannot be computed from others. What a step needs and nobody has answered is a mistake, and so
+# is an answer that nobody asked for. `r2s check` names them all, in the words of the chain.
+[asks]
+far = "how far the thing goes, in metres"
+samples = "how many samples the motion has"
+
+[facts]
+far = 2.0 # for one run: --set facts.far=3
+samples = 4
 
 # OBJECTS that are known to be in the picture. The list reaches every module that has a param called `objects`. An id, a
 # label and a role are needed; whatever else is written here is passed on.
@@ -63,7 +78,7 @@ inputs = { report = "watch" }
 
 [steps.make]
 use = "toy.make"
-params = { x = 2.0 }
+params = { x = "$far", samples = "$samples" }
 seed = 1
 
 [steps.twice]
