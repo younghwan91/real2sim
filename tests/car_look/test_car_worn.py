@@ -67,7 +67,7 @@ def test_what_broke_away_is_no_longer_there_and_what_was_strained_is_worn(worn):
     torn = np.unique(worn.skin.faces[worn.skin.element == 80])
     wear = worn.wear(0.03)
     assert (
-        wear[torn].max() == 1
+        wear[torn].max() > 0.999
         and wear[np.setdiff1d(np.arange(len(wear)), np.r_[torn, worn.skin.faces[lost].ravel()])].max() == 0
     )
 

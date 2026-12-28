@@ -13,8 +13,9 @@ from scipy import sparse
 
 from ...contract import Course, Impact, Skin, Structure
 
-# Plastic strain at which the first cracks show in the paint, and at which it has come off
-CRACKS, BARE = 0.10, 0.45
+# Plastic strain at which the first cracks show in the paint, and at which it has come off. Baked paint on steel is tough: in the film the
+# sharpest folds of the bonnet stay red and shining, and only torn edges are bare
+CRACKS, BARE = 0.6, 1.0
 
 
 class Worn:
