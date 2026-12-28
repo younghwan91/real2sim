@@ -83,3 +83,11 @@ def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
             f"{name} in the bag",
         } <= set(titles)
         assert len(made.handles.bodies[name]) == 17
+
+
+def test_nobody_guesses_how_they_sat(all_of_it):
+    with pytest.raises(Refused, match="not_seated"):
+        crew(all_of_it[0], {"driver": toys.SEATED["driver"]}, Numbers())
+    left_out = {name: {k: v for k, v in its.items() if k != "roof"} for name, its in toys.SEATED.items()}
+    with pytest.raises(Refused, match="roof"):
+        crew(all_of_it[0], left_out, Numbers())

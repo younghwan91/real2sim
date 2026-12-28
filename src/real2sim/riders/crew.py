@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import numpy as np
 
@@ -42,6 +42,12 @@ class Member:
 def crew(car: Structure, seated: dict[str, dict], numbers: Numbers) -> list[Member]:
     """`seated`: for "driver" and "passenger" what `Seated` asks, but for the hands; and of the load cell on the shoulder belt `cell`, m from the
     ring along the belt, `axis`, (3,) towards its front end, and `roof`, (3,) m, where the tape sticks that holds it up."""
+    asked = {field.name for field in fields(Seated)} - {"hands"} | {"cell", "axis", "roof"}
+    for name in ("driver", "passenger"):
+        if missing := asked - set(seated.get(name, ())):
+            raise Refused(
+                "not_seated", f"the recipe has to say of the {name} before the touch: {', '.join(sorted(missing))}"
+            )
     wheel = steering_wheel(car)
     members = []
     for name, side, outfit in (("driver", 1, DRIVER), ("passenger", -1, PASSENGER)):
