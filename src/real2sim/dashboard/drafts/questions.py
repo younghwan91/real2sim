@@ -29,7 +29,8 @@ HAPPENS = {  # by the moments that are known
 
 
 def asked(its: Answers) -> list[Question]:
-    """All of them. One that is `quiet` need not be shown: it is answered, and there is nothing to say about it."""
+    """All of them. One that is `quiet` need not be shown: it is answered, and there is nothing to say about it. `free`: from when on nothing is held or
+    touched is a moment of its own, because something comes in, is let go, or was pushed by a hand."""
     if its.refused:
         return []
     several, pushed = its.chain.several, [thing["id"] for thing in its.things if thing["role"] == "driver"]
@@ -39,8 +40,11 @@ def asked(its: Answers) -> list[Question]:
     if pushed:
         made += [_starter(its), *(_size(its, name, None) for name in pushed if several)]
     made.append(_ground(its))
-    if _asks_when(its):
-        made.append(_question("when", "when" in its.said, _in_seconds(its), answer=its.when))
+    free = several and its.free_from != 0
+    if free or not _is_seen(its):
+        made.append(
+            _question("when", "when" in its.said, _in_seconds(its), answer=its.when, free=free, by_hand=its.by_hand)
+        )
     return made
 
 
@@ -152,14 +156,11 @@ def _ground(its: Answers) -> Question:
     return _question("ground", its.example or settled, line, answer=ground)
 
 
-def _asks_when(its: Answers) -> bool:
-    """Not when the program has found it, unless something comes in later: then nobody can see from when on it is left alone."""
+def _is_seen(its: Answers) -> bool:
+    """Whether the program has found the moments in which all lies still that the chain wants."""
     still, rest = (tuple(its.found[name] or (0, 0)) for name in ("still", "rest"))
     scene = dataclasses.replace(its.scene, still=still, rest=rest)
-    if not its.chain.several:
-        return not all(scene.windows)
-    others = scene.role("dynamic", "static")
-    return any(thing.comes_later for thing in others) or not all(map(scene.lies, others))
+    return all(map(scene.lies, scene.role("dynamic", "static"))) if its.chain.several else all(scene.windows)
 
 
 def _in_seconds(its: Answers) -> dict[str, str]:

@@ -40,7 +40,7 @@ from ...synth.cache import cached
 from ...synth.truth import Truth
 from .. import media as films
 from ..notes import read, write
-from . import common, drawn, film, recipes, sheet, things
+from . import common, drawn, ends, film, recipes, sheet, takes, things
 from .takes import LEAST
 
 SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ingest.clip`
@@ -56,6 +56,7 @@ EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is t
 BEFORE_HIT_S = 0.5  # so long the stick has to be seen turning before it hits something
 ENDS = 5  # pictures at either end that show what was there first and what is there last
 SAME_SIZE = 0.4, 2.5  # a thing that has come nearer or gone away covers so much of what it covered before
+SET_GOING = {"hand", "already_moving"}  # refusals of the finder that are about who has set it all going
 LOOKS = 12  # pictures in which `ingest.clip` looks whether the camera stands still
 WOOD = (8, 48), 0.18  # hue in degrees and least saturation of a table that is probably of wood
 
@@ -80,12 +81,18 @@ def look(folder: Path) -> None:
         found |= {"stage": "over", "refused": {"code": refusal.code, "detail": refusal.detail, "of": "film"}}
         return write(folder / "found.json", found)
     write(folder / "found.json", found | {"stage": "looking"})
-    event = None
+    event = late = None
     try:
         event = drawn.event(truth, seen) if truth else _rolled_in(seen, find_event(seen.small, seen.fps))
+        late = _begun_late(seen, event)
     except Refused as refusal:
-        found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
-    if late := event and _begun_late(seen, event):
+        if refusal.code in SET_GOING and takes.chains()[-1].several:  # which does not mind who has set it all going
+            event = ends.by_both_ends(seen)
+        if event is None:
+            found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
+        elif refusal.code == "hand":
+            found["changes"].append("hand")
+    if late:
         begin, event = late
         seen = dataclasses.replace(seen, first=seen.first + begin, frames=seen.frames[begin:], small=seen.small[begin:])
         found |= {"first": found["first"] + begin, "count": len(seen.frames), "late_s": round(begin / seen.fps, 1)}
@@ -237,6 +244,7 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
                 "role": thing.role if thing else "dynamic",
                 "small": thing is None,
                 "comes_later": bool(thing and thing.hidden),
+                "alone": ends.alone_from(seen.small, thing) if thing and thing.hidden else None,  # from this picture on
                 "gone": bool(thing and thing.fate == "gone"),  # at the end
                 "many_colours": bool(thing and len(thing.paints) > 1),
                 "cut_off": bool(thing and thing.cut and thing.role != "driver"),

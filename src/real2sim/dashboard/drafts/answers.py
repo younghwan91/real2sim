@@ -207,11 +207,31 @@ class Answers:
 
     @property
     def when(self) -> dict[str, int | None]:
-        """See `when` above. None: there is no such moment, or nobody knows it."""
+        """See `given.py`. None: there is no such moment, or nobody knows it."""
         still, rest = self.found["still"], self.found["rest"]
-        begins = max((thing["frame"] for thing in self.things if thing["comes_later"]), default=0)
-        guess = {"still": still[1] or None if still else None, "rest": rest[0] if rest else None, "start": begins}
+        guess = {
+            "still": still[1] or None if still else None,
+            "rest": rest[0] if rest else None,
+            "start": self.free_from,
+        }
         return guess | self.said.get("when", {})
+
+    @property
+    def free_from(self) -> int | None:
+        """The picture from which on nothing is held or touched any more, as far as the program can tell: whatever comes in is alone, or else the first
+        thing sets out by itself. 0 when something from outside pushes. None: nobody can tell."""
+        alone = [thing["alone"] for thing in self.things if thing["comes_later"]]
+        if alone or any(thing["role"] == "driver" for thing in self.things):
+            return None if None in alone else max(alone, default=0)
+        sets_out = [
+            thing["begins"] for thing in self.things if thing["role"] == "dynamic" and thing["begins"] is not None
+        ]
+        return None if self.by_hand else min(sets_out, default=None)
+
+    @property
+    def by_hand(self) -> bool:
+        """A hand has set it all going."""
+        return "hand" in self.found.get("changes", ())
 
     def label(self, name: str) -> dict[str, str]:
         """What a thing is called: by its colour and its name."""
@@ -293,8 +313,9 @@ class Answers:
                 )
             )
         rest = None if when["rest"] is None else (when["rest"], count)
+        start = count if when["start"] is None else when["start"]
         lens = bool(self.found.get("focal_px")) or (ruler is not None and len(ruler["px"]) == 4)
-        return Scene(made, (0, when["still"] or 0), rest, when["start"], bool(self.ground["falls"]), lens)
+        return Scene(made, (0, when["still"] or 0), rest, start, bool(self.ground["falls"]), lens)
 
 
 def _fits(size: dict[str, Any], shape: str) -> bool:
@@ -326,6 +347,7 @@ def _thing(entry: dict[str, Any], pieces: dict[str, Found]) -> dict[str, Any]:
         "outline": [],
         "picture": None,
         "begins": None,
+        "alone": (own[0] if own else entry).get("frame", 0),
     }
     its |= own[0] if own else {}
     its |= {key: any(piece.get(key) for piece in own) for key in ("comes_later", "many_colours", "cut_off", "gone")}

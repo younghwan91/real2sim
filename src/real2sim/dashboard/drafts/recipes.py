@@ -71,8 +71,8 @@ def _digest(video: Path, changed: int) -> str:
     return digest(video)
 
 
-def length(found: dict[str, Any]) -> prices.Clip:
-    return prices.Clip(found["count"], tuple(found["size"]))
+def length(answers: Answers) -> prices.Clip:
+    return prices.Clip(answers.found["count"], tuple(answers.found["size"]), len(answers.things))
 
 
 def write(folder: Path, drafted: Path, answers: Answers, example: bool) -> Path:
@@ -87,8 +87,8 @@ def write(folder: Path, drafted: Path, answers: Answers, example: bool) -> Path:
     if not example:
         lines += ["", "[steps.film.params]", *_rows(_part(clip, found))]
         lines += ["", "[steps.prior.params.materials]", *_rows(_materials(answers))]
-    for step, limit in price(chain, clip, length(found)).limits.items():
-        lines += ["", f"[steps.{step}.runtime]", *_rows({"timeout_s": limit})]
+    for step, runtime in price(chain, clip, length(answers)).runtimes.items():
+        lines += ["", f"[steps.{step}.runtime]", *_rows(runtime)]
     path = folder / f"{drafted.name}.toml"
     path.write_text("\n".join(lines) + "\n")
     return path

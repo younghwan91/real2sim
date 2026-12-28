@@ -41,6 +41,7 @@ STATES = {  # name -> address, what has to be there, and what is pressed then
     "on": ("/new/kinds-0002?ask=on", ".make-on", ()),
     "ground": ("/new/kinds-0006?ask=ground", ".segmented", ()),
     "when": ("/new/kinds-0002?ask=when", ".timeline", ()),
+    "hand": ("/new/kinds-0009?ask=when", ".timeline", ()),
     "can": ("/new/kinds-0006?ask=what.blue", INSIDE, (f"{INSIDE} label:last-child",)),
     "sheet": ("/new/kinds-0006?ask=ruler", ".make-corner", ()),
     "length": ("/new/kinds-0002?ask=ruler", ".make-corner", (".make-open .chips label:nth-last-child(2)",)),
@@ -78,6 +79,7 @@ def address(truth_domino: Truth, runs: Path) -> Iterator[str]:
         made_up_draft.several(runs, truth_domino, name, said)
     for name in ("kinds-0006", "kinds-0007", "kinds-0008"):
         media.write_image(runs / "drafts" / name / "frame-0.jpg", made_up_sheet.drawn(PAPER, size=SIZE))
+    made_up_draft.several(runs, truth_domino, "kinds-0009", NAMED, changes=["hand"])
     found = notes.read(runs / "drafts" / "kinds-0006" / "found.json")
     found["pieces"][-2]["gone"] = True
     found["sheet"] = {"of": "A4 paper", "px": PAPER.round(2).tolist()}
@@ -219,3 +221,25 @@ def _pull(page: Page, corner: int, x: float, y: float) -> None:
     page.mouse.down()
     page.mouse.move(board["x"] + x / SIZE[0] * board["width"], board["y"] + y / SIZE[1] * board["height"], steps=4)
     page.mouse.up()
+
+
+def test_the_video_stands_where_the_hand_has_let_go(browser: Browser, address: str) -> None:
+    with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.goto("/new/kinds-0009?ask=when")
+        page.get_by_text("A hand is in the picture.").wait_for()
+        look.until(page, "() => Math.abs(document.querySelector('.make-picture > video').currentTime - 7 / 30) < 0.02")
+        page.get_by_role("button", name="1.7 s").click()
+        look.until(page, "() => Math.abs(document.querySelector('.make-picture > video').currentTime - 50 / 30) < 0.02")
+        assert not errors
+
+
+def test_every_question_brings_its_own_tools_to_the_stage(browser: Browser, address: str) -> None:
+    """Whatever the one before it takes away, and however fast somebody goes back and forth."""
+    with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.goto("/new/kinds-0005?ask=size.purple")
+        for _ in range(12):
+            page.get_by_role("button", name="I cannot measure it").click()
+            page.locator(".make-corner").first.wait_for(timeout=3000)
+            page.get_by_role("button", name="How large is it?").click()
+            page.locator(".make-edges").wait_for()
+        assert not errors

@@ -81,6 +81,12 @@ def _at_rest(scene: Scene) -> Broken:
     return _those([t for t in scene.role("dynamic", "static") if not scene.lies(t)]) if any(scene.windows) else []
 
 
+def _sets_out(scene: Scene) -> Broken:
+    """Something pushes from outside, or moves when the simulation begins: else nothing would ever happen in it."""
+    moving = [t for t in scene.role("dynamic") if t.comes_later or t.begins is None or t.begins <= scene.start]
+    return _unless(bool(scene.role("driver") or moving or not scene.role("dynamic")))
+
+
 def _one_size(scene: Scene) -> Broken:
     sized = [thing for thing in scene.role("dynamic", "static") if thing.size_m]
     odd = [thing for thing in sized if sorted(thing.size_m) != sorted(sized[0].size_m)]
@@ -104,6 +110,7 @@ CONDITIONS: dict[str, Condition] = {
     "still_before": lambda scene: _unless(scene.windows[0]),
     "still_after": lambda scene: _unless(scene.windows[1]),
     "never_at_rest": _at_rest,
+    "sets_out": _sets_out,
     "over_the_edge": lambda scene: _unless(not scene.falls),
     "seen_through": lambda scene: _those([t for t in scene.role("dynamic", "static") if t.material == "glass"]),
     "lens": lambda scene: _unless(scene.lens),
@@ -144,7 +151,7 @@ THINGS = Chain(
     "chains/things.toml",
     works="things",
     conditions=(
-        "pushed", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "never_at_rest",
+        "pushed", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "sets_out", "never_at_rest",
     ),
     better=("lens",),
     shown=("shapes", "stiff", "one_known", "never_at_rest", "untouched", "over_the_edge"),

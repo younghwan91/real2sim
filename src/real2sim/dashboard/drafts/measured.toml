@@ -1,5 +1,5 @@
-# How long a step took on the computer it asks for, in seconds: `start` whatever the clip, `picture` more for each picture of 1280 x 720. With
-# `by_area` a smaller picture takes so much less. `items` are the seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28
+# How long a step took on the computer it asks for, in seconds: `start` whatever the clip, `picture` more for each picture of 1280 x 720, `thing` more
+# for each thing in each picture. With `by_area` a smaller picture takes so much less. `items` are the seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28
 # December 2026 with 60 to 240 pictures and off their bills; what only an estimate stands for says so. A step that runs here costs nothing.
 
 ["ingest.clip"]
@@ -7,9 +7,10 @@ start = 1
 picture = 0.01
 by_area = true
 
-["segment.track"] # 60 pictures 54 to 82, 240 pictures 150
+["segment.track"] # 60 pictures 54 to 82, 240 pictures 150, all with 7 things; how it divides between picture and things is a guess
 start = 35
-picture = 0.48
+picture = 0.2
+thing = 0.04
 
 ["register.solve"] # 16 to 34, and 55 for 240 pictures
 start = 20
@@ -51,6 +52,22 @@ by_area = true
 start = 3
 picture = 0.15
 by_area = true
+
+# ---- things of any shape: estimates, nobody has run these at Modal yet ----
+#
+# From other computers with four cores, and clips of 42 to 240 pictures with one to three things.
+
+["things.shapes"] # 6 to 10 the first time, 8 to 38 the second
+start = 10
+thing = 0.06
+
+["things.track"] # 33 to 41 for two things on four cores. It works on each in a process of its own: more cores only for more things than `things` each
+start = 5
+thing = 0.25
+cores = { things = 3, least = 4, most = 16, memory_gb = 6 }
+
+["things.start"] # 2 to 11
+start = 12
 
 # ---- a weight on something soft ----
 

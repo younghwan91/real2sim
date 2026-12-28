@@ -53,6 +53,8 @@ FOUND = {  # a ball rolls in, hits a block in front and a can that stands on a b
     "shutter": {"exposure_s": 0.0167, "readout_s": 0.02},
     "focal_px": [270.0, 8.1],
 }
+STICK = piece("driver", [300, 80, 380, 100], role="driver", begins=0)
+PUSHED = [STICK, *FOUND["pieces"][1:]]  # nothing comes in later, and a stick pushes
 BALL = {"what": {"of": "orange", "name": "rubber ball", "material": "rubber", "shape": "sphere"}}
 BLOCK = {"what": {"of": "blue", "name": "Jenga block"}}
 CAN = {"what": {"of": "white", "name": "tin", "material": "metal", "shape": "cylinder"}}
@@ -77,10 +79,9 @@ def asked(its: Answers) -> dict[str, dict[str, Any]]:
 
 
 def test_what_is_asked_hangs_on_what_the_things_are() -> None:
-    stick = piece("driver", [300, 80, 380, 100], role="driver", begins=0)
-    row = said(pieces=[stick, *FOUND["pieces"][1:]])
+    row = said(pieces=PUSHED)
     assert not row.chain.several and "wall" in row.chain.asks  # as long as nothing speaks against it
-    its = said(CAN, pieces=[stick, *FOUND["pieces"][1:]])
+    its = said(CAN, pieces=PUSHED)
     assert its.chain.several and [name.partition(".")[0] for name in asked(its)].count("starter") == 1
     its = said(BALL)
     assert its.chain.several and "wall" not in its.chain.asks
@@ -166,18 +167,31 @@ def test_when_nobody_touches_anything_any_more_is_asked_if_something_comes_in() 
     assert not takes.choose(its.scene)[1]
     early = said(BALL, {"when": {"still": 6, "rest": 50, "start": 2}})
     assert [obstacle["code"] for obstacle in takes.choose(early.scene)[1]] == ["there_at_start"]
-    assert "when" not in asked(said(CAN, pieces=FOUND["pieces"][1:]))
+    assert "when" not in asked(said(CAN, pieces=PUSHED))
+
+
+def test_the_simulation_begins_when_the_first_thing_sets_out() -> None:
+    """Something is let go, or a finger pushes: nothing comes in, and no motor is among the things."""
+    lying = [piece | {"begins": 30 + n} for n, piece in enumerate(FOUND["pieces"][1:])]
+    its = said(CAN, pieces=lying)
+    assert its.when["start"] == 30 and asked(its)["when"]["free"] and not takes.choose(its.scene)[1]
+    early = said(CAN, {"when": {"still": 6, "rest": 50, "start": 0}}, pieces=lying)
+    [obstacle] = takes.choose(early.scene)[1]
+    assert (obstacle["code"], obstacle["ask"]) == ("sets_out", "when")  # nothing would ever happen
+    rolling = [lying[0] | {"begins": 0}, *lying[1:]]
+    assert "when" not in asked(said(CAN, pieces=rolling)) and said(CAN, pieces=rolling).when["start"] == 0
+    by_hand = said(CAN, pieces=lying, changes=["hand"])
+    assert by_hand.when["start"] is None and asked(by_hand)["when"]["by_hand"]  # nobody can see when it has let go
 
 
 def test_only_its_own_size_tells_how_far_away_what_pushes_is(tmp_path: Path, truth_domino: Truth) -> None:
-    pieces = [piece("driver", [300, 80, 380, 100], role="driver", begins=0), *FOUND["pieces"][1:]]
     line = {"ruler": {"px": [[100, 180], [160, 180]], "length_m": 0.0856}}
     its = said(
-        CAN, BLOCK, line, {"starter": {"kind": "other", "material": "metal", "shape": "cylinder"}}, pieces=pieces
+        CAN, BLOCK, line, {"starter": {"kind": "other", "material": "metal", "shape": "cylinder"}}, pieces=PUSHED
     )
     size = asked(its)["size.driver"]
     assert not size["answered"] and size["shape"] == "cylinder" and asked(its)["size.white"]["answered"]
-    its = said(CAN, BLOCK, line, {"size": {"of": "driver", "size_m": [0.006, 0.08, 0.01]}}, pieces=pieces)
+    its = said(CAN, BLOCK, line, {"size": {"of": "driver", "size_m": [0.006, 0.08, 0.01]}}, pieces=PUSHED)
     assert asked(its)["size.driver"]["said"]["en"] == "8 × 1 × 0.6 cm"
     drafted = tmp_path / "stick-0001"
     drafted.mkdir()
@@ -187,18 +201,16 @@ def test_only_its_own_size_tells_how_far_away_what_pushes_is(tmp_path: Path, tru
 
 
 def test_one_of_two_moments_is_enough_if_every_thing_lies_there_in_it() -> None:
-    lying = FOUND["pieces"][1:]  # none that comes in later
-    assert "when" not in asked(said(CAN, pieces=lying, rest=None)) and "when" not in asked(
-        said(CAN, pieces=lying, still=[0, 0])
-    )
-    its = said(CAN, pieces=lying, still=[0, 3], rest=None)
+    assert "when" not in asked(said(CAN, pieces=PUSHED, rest=None))
+    assert "when" not in asked(said(CAN, pieces=PUSHED, still=[0, 0]))
+    its = said(CAN, pieces=PUSHED, still=[0, 3], rest=None)
     assert not asked(its)["when"]["answered"] and its.when["still"] == 3
     assert [obstacle["code"] for obstacle in takes.choose(its.scene)[1]] == ["never_at_rest"]
-    told = said(CAN, {"when": {"still": None, "rest": 40}}, pieces=lying, still=[0, 3], rest=None)
+    told = said(CAN, {"when": {"still": None, "rest": 40}}, pieces=PUSHED, still=[0, 3], rest=None)
     assert asked(told)["when"]["said"]["en"] == "All lies still from 1.3 s on" and not takes.choose(told.scene)[1]
     later = said(BALL, rest=None)  # it is seen lying at the end or never
     assert [(one["code"], one["things"]) for one in takes.choose(later.scene)[1]] == [("never_at_rest", ["orange"])]
-    away = [piece | {"gone": piece["id"] == "blue"} for piece in lying]
+    away = [piece | {"gone": piece["id"] == "blue"} for piece in PUSHED]
     assert not takes.choose(said(CAN, pieces=away).scene)[1]
     [obstacle] = takes.choose(said(CAN, pieces=away, still=[0, 0]).scene)[1]
     assert obstacle["things"] == ["blue"] and obstacle["ask"] == "when"

@@ -441,24 +441,30 @@ function When({ its, question, tell, onward }) {
   const { fps, count } = its.film;
   const [marks, setMarks] = useState(its.when);
   const now = Math.round(clock.value * fps);
-  const comes = its.several && its.things.some((thing) => thing.comes_later);
+  const free = question.free; // from when on nobody touches anything is a moment of its own
   const { still, rest, start } = marks;
-  const ordered = (still ?? 0) < (rest ?? count) && start < (rest ?? count);
+  const ordered = (still ?? 0) < (rest ?? count) && (!free || (start !== null && start < (rest ?? count)));
   const right = ordered && (its.several ? still !== null || rest !== null : still !== null && rest !== null);
+  useEffect(() => {
+    if (free && start !== null) clock.value = start / fps; // one look at it tells whether anybody still holds something
+  }, []);
   const next = async () => {
     const after = await tell({ when: marks });
     if (after) onward(after);
   };
   /** `least`: the first picture that it can be. @type {{name: "still" | "start" | "rest", says: string, least: number}[]} */
-  const rows = [
-    { name: "still", says: t(comes ? "make.when_comes" : "make.when_begins"), least: 1 },
+  const every = [
+    { name: "still", says: t(free ? "make.when_comes" : "make.when_begins"), least: 1 },
     { name: "start", says: t("make.when_free"), least: 0 },
     { name: "rest", says: t("make.when_rests"), least: 1 },
   ];
+  const rows = every.filter(({ name }) => free || name !== "start");
+  const all = rows.every(({ name }) => marks[name] !== null);
   return html`
-    <${Head} its=${its} question=${question} ask=${t("make.when")}>${t("make.when_how")} ${its.several && !comes && t("make.when_one")}<//>
+    <${Head} its=${its} question=${question} ask=${t("make.when")}>${t(all ? "make.when_found" : "make.when_how")} ${its.several && !free && !all && t("make.when_one")}<//>
+    ${question.by_hand && html`<${Note}>${t(its.when.start === null ? "make.when_let_go" : "make.when_by_hand")}<//>`}
     <${Timeline} at=${clock} seconds=${(count - 1) / fps} fps=${fps} onSeek=${(/** @type {number} */ to) => (clock.value = to)} />
-    ${rows.filter(({ name }) => comes || name !== "start").map(({ name, says, least }) => {
+    ${rows.map(({ name, says, least }) => {
       const mark = marks[name];
       return html`
         <p class="make-edge" key=${name}><span>${says}</span>

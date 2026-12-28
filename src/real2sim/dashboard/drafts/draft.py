@@ -50,7 +50,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         return its | {"state": "refused", "refused": _refused(found)}
     answers = Answers(found, said)
     if answers.refused:
-        return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
+        return its | {"state": "refused", "refused": _refused(found, answers) | {"may_go_on": True}}
     chain, obstacles = takes.choose(answers.scene)
     asked = questions.asked(answers)
     still_open = questions.first_open(asked)
@@ -74,7 +74,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
 def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
     """What the run would cost, without the steps that an earlier one has done with the same answers."""
     chain, found = recipes.base(answers, its["example"]), answers.found
-    asked = chain, folder / found["clip"], recipes.length(found)
+    asked = chain, folder / found["clip"], recipes.length(answers)
     whole = left = recipes.price(*asked)
     kept: frozenset[str] = frozenset()
     if ready and its["job"]:
@@ -83,7 +83,7 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
         left = recipes.price(*asked, kept)
     return {
         "usd": round(left.usd, 2),
-        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.limits else 0.0,
+        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.runtimes else 0.0,
         "minutes": round(left.seconds / 60, 1),
         "kept": len(kept),
     }
@@ -154,8 +154,9 @@ def _numbers(found: Found) -> Found:
     }
 
 
-def _refused(found: Found) -> Found:
-    return says.refusal(found["refused"]["code"], found["refused"]["detail"]) | {"may_go_on": False}
+def _refused(found: Found, answers: Answers | None = None) -> Found:
+    area = "things" if answers and answers.chain.several else ""  # what to film instead hangs on the chain
+    return says.refusal(found["refused"]["code"], found["refused"]["detail"], area) | {"may_go_on": False}
 
 
 def _thing(folder: Path, answers: Answers, thing: Found) -> Found:

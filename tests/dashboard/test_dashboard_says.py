@@ -38,11 +38,11 @@ INSIDE = {
     "no_still_patch", "no_such_frames", "no_such_number", "no_such_thing", "not_measured", "not_metric", "nothing_to_hold",
     "other_camera", "out_of_range", "sizes_differ", "soft_thing_moves", "soft_things", "still_unknown", "unknown_colors",
 }  # fmt: skip
-OURS = {"look_broke"}  # of the first look at a video, see drafts
+OURS = {"look_broke", "things_hand"}  # of the first look at a video, see drafts
 # Of the chain for any things, whose words are here before it is.
 AWAITED = {
     "things_no_start", "things_too_few_frames", "on_a_slope", "no_kind", "outline_off", "no_scale", "nothing_there", "never_at_rest",
-    "comes_in_later", "things_driver_not_steady",
+    "comes_in_later", "things_driver_not_steady", "over_the_edge",
 }  # fmt: skip
 
 
