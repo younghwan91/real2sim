@@ -10,6 +10,8 @@ crash.lab.rival     what a neural solver makes of the same runs, beside the smal
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from ...contract import Camera, Clip, Course, Impact, Job, Refused, Report, Runtime, Structure, module
@@ -188,7 +190,8 @@ def _credit(lines: list[str], runs: list[dict]) -> list[str]:
     """What stands at the foot of the page: these lines, what the runs ask for beside them, and what they were computed with."""
     terms = sorted({run["terms"] for run in runs} - {""})
     engines = sorted({run["engine"] for run in runs if not run["engine"].startswith("mock@")})
-    more = [one for one in terms if not any(part in line for part in one.split(". ") for line in lines)]
+    named = " ".join(lines).lower()
+    more = [one for one in terms if not any(part in named for part in re.split(r"[.;] ", one.lower()))]
     return [*lines, *more, *([f"Computed with {', '.join(engines)}."] if engines else [])]
 
 

@@ -109,7 +109,7 @@ function Sentence() {
   return html`<p class="lab-said" role="status">${how} ${t("said_pushed", { cm })} ${left < all ? t("said_feet", { left, all }) : t("said_feet_whole")}</p>`;
 }
 
-const STEPS = [0, 5, 20, 40]; // percent
+const STEPS = [0, 1, 5, 25]; // percent, at the quarters of the ramp, see `glow` in shaders.js
 function Scale() {
   return html`
     <figure class="lab-scale">

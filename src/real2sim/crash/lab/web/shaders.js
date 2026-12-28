@@ -116,11 +116,11 @@ vec3 shown(vec3 light) { // to what a screen can show
 }
 `;
 
-/** Steel that glows the more it was bent. */
+/** Steel that glows the more it was bent: a quarter of the scale at 1 percent, and one more for every five times as much. What the patches of a page make up
+ * where nothing was bent stays dark. */
 const GLOW = `
 vec3 glow(float strain) {
-  float s = clamp(strain / 0.5, 0.0, 1.0);
-  s = pow(s, 0.6);
+  float s = strain < 0.01 ? 0.25 * smoothstep(0.003, 0.01, strain) : min(1.0, 0.25 + 0.25 * log(100.0 * strain) / log(5.0));
   vec3 a = vec3(0.10, 0.105, 0.115), b = vec3(0.45, 0.035, 0.02), c = vec3(0.95, 0.22, 0.02), d = vec3(1.0, 0.62, 0.10), e = vec3(1.0, 0.95, 0.75);
   return s < 0.25 ? mix(a, b, s / 0.25) : s < 0.5 ? mix(b, c, (s - 0.25) / 0.25) : s < 0.75 ? mix(c, d, (s - 0.5) / 0.25) : mix(d, e, (s - 0.75) / 0.25);
 }
@@ -166,7 +166,7 @@ void main() {
   vec3 seen_light = base * (1.0 - metal) * around(n) * sky + (straight + (1.0 - straight) * grazing * (1.0 - rough)) * hall(world, mirror, rough) * clear;
   float film = coat * (0.045 + 0.955 * grazing);
   seen_light = seen_light * (1.0 - film) + film * hall(world, mirror, 0.012) * clear;
-  seen_light += bent * glow(strain) * smoothstep(0.02, 0.4, strain) * 0.9;
+  seen_light += bent * glow(strain) * smoothstep(0.01, 0.25, strain) * 0.9;
   float edge = 1.0 - smoothstep(0.0, 1.8, -beyond / max(fwidth(beyond), 1e-6));
   if (open) seen_light = mix(seen_light, vec3(0.5, 0.72, 1.0) * 1.4, edge);
   color = vec4(shown(seen_light), 1.0);
