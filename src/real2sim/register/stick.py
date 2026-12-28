@@ -1,4 +1,4 @@
-"""The driver: a straight square stick with a tapered end that turns about a fixed vertical axis at a constant rate.
+"""The driver: a straight square stick, pointed or cut off square, that turns about a fixed vertical axis at a constant rate.
 
 Its motion is two numbers per take, the angle at the first frame and the rate, fitted on the frames before it touches
 anything and carried on from there. Its form is shared by all takes: where the axis stands, how high and how steep the
@@ -25,6 +25,7 @@ from .disc import Disc
 from .fit import LINE_SIGMA, Picture, Solid, convex, draw, search, slopes, weights
 
 TIP = 0.3  # thickness of the blunt end of the taper, as a share of the stick's thickness
+SQUARE = 0.002  # m, the shortest taper: that of a stick which was cut off square
 FORM = 9  # numbers of a `Form`; behind them come the angle and the rate of each group
 END_SIGMA = 0.5  # px; how far the end of the stick lies off its true place in one frame
 END_REACH = (
@@ -251,7 +252,10 @@ def turning(
                 line,
             ):  # its crease taken for its outline fits well too, but the other outline is missing
                 best = max(best, tried(best.numbers + way * np.eye(len(best.numbers))[column]), key=_lock)
-        start = best.numbers
+        # Cut off where the taper began: a point that is not there is found on any line of the table behind the end
+        square = best.numbers.copy()
+        square[FORM - 2 : FORM] = best.form.tip - best.form.taper + SQUARE, SQUARE
+        start = max(best, tried(square), key=_lock).numbers
     best = _refined(seen, camera, start, known, lies_on, readout_s, (3.0, 1.5, 1.5))
     if best.coverage < 0.5:
         raise Refused("driver_not_found", f"only {best.coverage:.0%} of the samples on the stick found an edge")
@@ -337,7 +341,7 @@ def steady(seen: list[Sight], values: np.ndarray) -> tuple[np.ndarray, np.ndarra
 
 def changed(values: np.ndarray, step: np.ndarray) -> np.ndarray:
     values = values + step
-    values[5:FORM] = np.clip(values[5:FORM], [0.001, 0.001, 0.03, 0.002], [0.02, 0.02, 0.5, 0.05])
+    values[5:FORM] = np.clip(values[5:FORM], [0.001, 0.001, 0.03, SQUARE], [0.02, 0.02, 0.5, 0.05])
     return values
 
 

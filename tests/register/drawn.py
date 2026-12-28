@@ -25,8 +25,9 @@ def state(lid: disc.Disc | None = None) -> calibrate.State:
                            disc=None if lid is None else np.array([*vars(lid).values()], float))  # fmt: skip
 
 
-def photo(scene: calibrate.State, fine: int = 6) -> np.ndarray:
-    """(H, W, 3) linear light. Shaded by the way a face looks, the farthest body painted first."""
+def photo(scene: calibrate.State, fine: int = 6, on_top: tuple[mesh.Mesh, np.ndarray] | None = None) -> np.ndarray:
+    """(H, W, 3) linear light. Shaded by the way a face looks, the farthest body painted first, and `on_top`, a convex body in the
+    world with its colour, last."""
     camera = scene.view()
     eye = camera.T()[:3, 3]
     bodies = []
@@ -36,8 +37,11 @@ def photo(scene: calibrate.State, fine: int = 6) -> np.ndarray:
     if scene.disc is not None:
         made = disc.solid(disc.Disc(*scene.disc))
         bodies.append((made.vertices.mean(0), made.vertices, made.faces, BLACK))
+    bodies.sort(key=lambda body: -np.linalg.norm(body[0] - eye))
+    if on_top is not None:
+        bodies.append((None, on_top[0].vertices, on_top[0].faces, on_top[1]))
     out = np.full((camera.size[1] * fine, camera.size[0] * fine, 3), WOOD, np.float32)
-    for _, world, faces, color in sorted(bodies, key=lambda body: -np.linalg.norm(body[0] - eye)):
+    for _, world, faces, color in bodies:
         pixel = np.round((camera.project(world)[0] * fine - 0.5) * 16).astype(np.int32)
         a, b, c = (world[faces[:, k]] for k in range(3))
         normal = np.cross(b - a, c - a)
