@@ -12,9 +12,9 @@ import numpy as np
 
 from ...contract import Appearance, Camera, CameraProfile, Impact, Light, Material, Refused, Structure, geom
 from ...plate.edges import colour_blur, edges
-from ...plate.fill import grow
+from ...plate.fill import away_from, grow
 from ...plate.grain import LUMA, grain
-from . import before, cover, facing, lamps, paint, plate, response, room, shade
+from . import before, cover, facing, lamps, paint, plate, response, room, shade, strips
 
 WINDOW = 8  # pictures of a state of the hall
 GRID = 16  # px of the picture per place at which the car's shade is asked for
@@ -88,6 +88,13 @@ class Hall:
             "picture": self.farthest,
             "metres": round(self.run[self.farthest] / self.last.metre, 3),
         }
+
+    def strips(self) -> None:
+        """The edges of the strips on the floor, from where the table has them to where the picture shows them."""
+        picture = np.mean(self.film[:WINDOW], 0, dtype=np.float32)
+        found = strips.placed(self.table["floor"], picture, away_from(self.first.car), self.camera, self.frame)
+        self.table = {**self.table, "floor": {**self.table["floor"], **found}}
+        self.note["strips"] = {name: np.round(y, 3).tolist() for name, y in found.items()}
 
     def windows(self) -> list[tuple[range, list[np.ndarray], float]]:
         """The states of the hall that are put together: pictures, what each of them shows of it, and how far the car is beyond the first touch in

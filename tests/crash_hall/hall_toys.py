@@ -84,6 +84,7 @@ class Film:
             if bank["name"].endswith(("low", "high")):
                 bank["start"] = [bank["start"][0] + 0.03, bank["start"][1] + 0.12 * side, bank["start"][2] - 0.08]
                 bank["up"] += 3.0
+        self.table["floor"] |= {"glass": [-0.70, 0.69], "steel": [-1.16, 1.12]}  # and so do the strips
         self.frame = room.frame(self.impact.obstacle.T_world)
         self.panes = room.banks(self.table, self.frame, STRENGTH)
         self.hull = cover.Hull.of(self.car)
@@ -107,6 +108,7 @@ class Film:
         stains = np.clip(0.55 + 0.32 * stains / stains.std(), 0.12, 1.1)
         light = np.full((*surface.shape, 3), DARK, np.float32)
         light[:, 640:] = 0.15  # a curtain that some light falls on
+        stains[surface == FLOOR] *= self._strips[surface == FLOOR]
         for kind, up, albedo in ((FLOOR, [0, 0, 1.0], 0.55), (WALL, self.frame[:3, 0], 0.75)):
             at = surface == kind
             falls = self._on_grid(lambda some, up=up: shade.falling(self.panes, some, np.tile(up, (len(some), 1))), at)
@@ -118,6 +120,15 @@ class Film:
         behind = surface == 0
         light[behind] = np.maximum(light, lamps)[behind]
         return light
+
+    @cached_property
+    def _strips(self) -> np.ndarray:
+        """(H, W) how much darker glass and steel are than concrete."""
+        y = geom.transform(geom.invert(self.frame), self.places[0])[..., 1]
+        glass, steel = (
+            (y > low) & (y < high) for low, high in (self.table["floor"][name] for name in ("glass", "steel"))
+        )
+        return np.where(glass, 0.8, np.where(steel, 0.45, 1.0)).astype(np.float32)
 
     def _on_grid(self, value, at: np.ndarray, step: int = 8) -> np.ndarray:
         """(H, W) something that changes slowly, asked for at every so many pixels of `at`."""

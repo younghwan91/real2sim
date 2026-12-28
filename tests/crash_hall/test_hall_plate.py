@@ -40,6 +40,22 @@ def test_a_state_is_what_most_free_pictures_show():
     assert np.quantile(off, 0.95) < 0.02
 
 
+def test_what_hangs_below_the_car_is_not_the_hall():
+    """In its shade the last rows beside it still show the car; beyond the shade nothing hides them."""
+    true, chance, arrives = hall(), np.random.default_rng(1), np.ones(SIZE)
+    arrives[:, :120] = 0.1
+    light, open_ = true.copy(), np.ones(SIZE, bool)
+    open_[:60] = False
+    light[:64] = 0.02
+    film = np.array([levels(light, chance) for _ in range(8)])
+    made = plate.state(film, range(8), [open_] * 8, np.ones(8), CAMERA, arrives)
+    assert (
+        (made.count[60:66, :118] == 0).all()
+        and (made.count[68:, :118] == 8).all()
+        and (made.count[60:, 130:] == 8).all()
+    )
+
+
 def test_two_states_give_the_hall_without_the_shade():
     true = hall()
     x = np.linspace(0, 1, SIZE[1])[None, :].repeat(SIZE[0], 0)

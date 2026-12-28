@@ -72,6 +72,17 @@ def test_only_what_is_on_the_roof_needs_room_above_it():
     assert np.abs(higher[front]).max() == 0 and np.abs(higher[back] - 0.2).max() < 0.03
 
 
+def test_an_open_window_does_not_show_the_hall():
+    car = pane(0.0)
+    middle = car.nodes[car.shells].mean(1)
+    window = (np.abs(middle[:, 0] + 1) < 0.4) & (np.abs(middle[:, 2] - 1.1) < 0.2)
+    open_ = replace(car, shells=car.shells[~window], shell_part=car.shell_part[~window])
+    whole, seen = (
+        cover.Outline.at(camera(0.0), one, told(), cover.Hull.of(one), 0.02, 0.0).car for one in (car, open_)
+    )
+    np.testing.assert_array_equal(seen, whole)
+
+
 def test_normals_between_the_nodes_follow_the_bend():
     car, eye = pane(0.3, bend=0.4), camera()
     found = paint.mirror(eye, car, told(), cover.Hull.of(car), 0.02)

@@ -21,6 +21,9 @@ from ...plate.fill import away_from, continued, grow, smooth
 
 SAME = 6  # levels: pictures of one pixel that differ by less show the same thing
 LEAST = 3  # so many of them have to show a place on which the car's shade falls; elsewhere one is enough
+HANGS = (
+    7  # px that a car's lower edge may be lower than its model's: so much of the deep shade beside it does not count
+)
 FEATHER = 24.0  # px over which one state gives way to the other
 PREFER = 8  # how strongly the state counts that the car shades less
 FULL = 0.97  # share of a channel's limit from which on it may have been cut
@@ -59,6 +62,8 @@ def state(
         votes = agree.sum(0)[..., None]
         level[rows] = np.where(votes > 0, (values * agree[..., None]).sum(0) / np.maximum(votes, 1), near[0])
         count[rows] = np.where(many >= np.where(arrives[rows] < 0.95, LEAST, 1), many, 0)
+    near_the_car = (arrives < 0.5) & (away_from(count == 0) < HANGS)
+    count[near_the_car] = 0
     light = camera.to_linear(level / 255) / float(np.mean(gain[list(frames)]))
     return State(np.maximum(light, 0).astype(np.float32), count, arrives)
 

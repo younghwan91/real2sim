@@ -35,6 +35,7 @@ def build(job: Job) -> None:
     facts = Facts(want["hall"], want["gone"], want["above_m"], want["letters"], want["black"])
     hall = Hall(clip.read(), camera, job.load("structure"), impact, facts)
     hall.outlines()
+    hall.strips()
     profile = hall.profile()
     panes = hall.light(profile)
     light, count = hall.empty(profile, panes, _empty(job, hall))

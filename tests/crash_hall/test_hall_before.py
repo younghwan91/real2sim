@@ -47,6 +47,7 @@ def test_dirt_seams_ropes_and_haze_come_back(passed):
             assert off[place].mean() < 0.02
     faint = 1 - front[130:170, 101:104, 3]
     np.testing.assert_allclose(np.median(faint, 0), 0.9 * 0.98, atol=0.03)  # a seam goes on, and there is some haze
+    assert front[60:90, 201:205, 3].max() < 0.06  # between a speck and what lies below it nothing goes on
     clean = front[150:190, 120:190]
     np.testing.assert_allclose(np.median(clean[..., :3]), toys.HAZE, atol=0.01)
     assert np.median(clean[..., 3]) < 0.06

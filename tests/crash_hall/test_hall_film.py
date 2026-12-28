@@ -40,6 +40,13 @@ def test_the_lamps_are_where_the_car_mirrors_them(made):
     assert len(look.lights) == len(room.read("mga")["banks"]) + 1  # and the dark of the hall
 
 
+def test_the_strips_on_the_floor_are_found(made):
+    """Those before the car, 2 cm beside where the table has them; it hides the others."""
+    true, _, note = made
+    for name in ("glass", "steel"):
+        assert note["strips"][name][1] == pytest.approx(true.table["floor"][name][1], abs=0.005)
+
+
 def test_the_hall_is_seen_without_the_car(made):
     true, look, _ = made
     seen, surface = look.plate_count > 0, true.places[1]

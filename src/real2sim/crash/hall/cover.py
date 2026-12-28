@@ -61,17 +61,17 @@ class Outline:
     def at(cls, camera: Camera, structure: Structure, impact: Impact, hull: Hull, t: float, above_m: float) -> Outline:
         """At a clip time up to the first touch. `above_m`: so high over its roof something is fixed on it."""
         shown = view(camera, impact.before(structure, float(impact.since(t)))[hull.nodes], hull.faces)
-        on = shown.face >= 0
+        on = _without_holes(shown.face >= 0)
         if not on.any():
             raise Refused("no_car", f"the camera does not see the car at {t:.3f} s")
-        metre = camera.K[0, 0] / float(np.median(shown.depth[on]))
+        metre = camera.K[0, 0] / float(np.median(shown.depth[shown.face >= 0]))
         high = structure.nodes[hull.nodes, 2]
-        roof = on & (high > high.max() - ROOF)[hull.faces].all(1)[shown.face]
+        roof = (shown.face >= 0) & (high > high.max() - ROOF)[hull.faces].all(1)[shown.face]
         load = cv2.dilate(roof.astype(np.uint8), np.ones((round(above_m * metre) + 1, 1), np.uint8), anchor=(0, 0))
         car = cv2.dilate(load | on, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * MARGIN + 1,) * 2)) > 0
         own = structure.nodes[hull.nodes, 0]
         behind = (own < own.min() + TAIL * np.ptp(own))[hull.faces].all(1)
-        columns = np.flatnonzero((on & behind[shown.face]).any(0))
+        columns = np.flatnonzero(((shown.face >= 0) & behind[shown.face]).any(0))
         return cls(car, int(columns.max()) if len(columns) else 0, metre)
 
     def before(self, metres: float) -> np.ndarray:
@@ -99,6 +99,12 @@ class Outline:
             behind = ~np.maximum.accumulate(car, axis=1) & (down >= rows.min())
             free &= behind | (~car & (down > np.median(rows)))
         return free
+
+
+def _without_holes(mask: np.ndarray) -> np.ndarray:
+    """Through a window that is down one sees the cabin, and in it dummies, bags and a wheel that the model does not have."""
+    rim, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return cv2.drawContours(np.zeros(mask.shape, np.uint8), rim, -1, 1, cv2.FILLED) > 0
 
 
 def _to_the_left(mask: np.ndarray, pixels: float) -> np.ndarray:
