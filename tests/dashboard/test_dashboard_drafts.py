@@ -312,6 +312,16 @@ def test_a_film_is_used_from_when_the_stick_turns(
 
 
 @pytest.mark.usefixtures("at_once")
+def test_what_a_test_has_changed_about_a_look_is_for_itself_alone(page: TestClient, video: Path, monkeypatch) -> None:
+    """A look is kept for the other tests of this process, whichever of them comes first."""
+    with monkeypatch.context() as patch:
+        patch.setattr(look, "LONGEST_S", 1.0)
+        assert filmed.upload(page, video)["refused"]["code"] == "too_long"
+    its = filmed.upload(page, video)
+    assert (its["refused"] or {}).get("code") != "too_long" and page.get(its["film"]["film"]).status_code == 200
+
+
+@pytest.mark.usefixtures("at_once")
 def test_somebody_chooses_the_part_of_a_film(
     page: TestClient, video: Path, tmp_path: Path, runs: Path, monkeypatch
 ) -> None:

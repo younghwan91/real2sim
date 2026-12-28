@@ -40,6 +40,11 @@ def fit(file: str = FILE) -> dict:
     return tomllib.loads((gates.FOLDER / file).read_text())["fit"]
 
 
+def admitted(file: str = FILE) -> dict:
+    """What the sealed film has to show before anything is computed for it."""
+    return tomllib.loads((gates.FOLDER / file).read_text())["admitted"]
+
+
 def every_line(file: str = FILE) -> list[dict]:
     """The lines of the first test, whichever of their sets are asked for."""
     return [line for name in ("film", "crash", "lab", "run") for line in gates.lines(file, name)]
