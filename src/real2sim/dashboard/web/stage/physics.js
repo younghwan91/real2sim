@@ -30,6 +30,7 @@ onmessage = async ({ data: { call, args } }) => {
     const value = call === "open" ? undefined : /** @type {any} */ (engine)[call](...args);
     const state = now();
     postMessage({ value, now: state }, { transfer: [state.poses.buffer] });
+    if (call === "open") engine.warm();
   } catch (error) {
     postMessage({ error: String(error) });
   }

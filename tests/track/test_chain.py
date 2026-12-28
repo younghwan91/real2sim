@@ -73,3 +73,17 @@ def test_a_blow_makes_the_belief_wide():
 
 def test_nothing_near_says_nothing():
     assert expect(_seen(_tipping(3)), 40, DT) is None
+
+
+def test_what_falls_is_expected_further_down():
+    """Three frames of a ball in the air say where the fourth has it, and three before a gap what lies in it."""
+    fall = lambda t: (np.array([0.4 * t, 0, 1.0 - geom.GRAVITY * t**2 / 2]), np.array([1.0, 0, 0, 0]))
+    truth = [(*fall(f * DT), Motion()) for f in range(8)]
+    blind = {
+        f: Belief(one.pose, one.motion, np.diag(np.r_[np.diag(one.info)[:6], np.zeros(6)]))
+        for f, one in _seen(truth).items()
+    }
+    for known, f in (((0, 1, 2), 3), ((0, 1, 2, 5, 6, 7), 3)):
+        some = {k: blind[k] for k in known}
+        with_it, without = (_off(expect(some, f, DT, falling), truth[f])[0] for falling in (range(8), ()))
+        assert with_it < 1.0 and without > 2 * with_it
