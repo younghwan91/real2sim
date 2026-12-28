@@ -105,7 +105,8 @@ export class Small {
     const n = among.length;
     const middle = AXES.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / n);
     const at = among.map(({ run }) => this.place(run.setting, middle));
-    const back = inverted(Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i < n && j < n ? alike(at[i], at[j]) + (i === j ? 1e-6 : 0) : Number(i !== j)))));
+    const shared = (/** @type {number} */ i, /** @type {number} */ j) => (i < n && j < n ? alike(at[i], at[j]) + (i === j ? 1e-6 : 0) : Number(i !== j));
+    const back = inverted(Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => shared(i, j))));
     const its = { middle, at, back };
     this.solved.set(key, its);
     return its;
@@ -285,8 +286,9 @@ export class Crash {
   /** What the page says about a crash: when it stands still, or how fast it still goes at the end.
    * @returns {{pushed: number, hardest: number, feet: number, stopped?: number, speed?: number}} */
   numbers() {
-    const speed = (this.value("ahead", this.stopped) - this.value("ahead", this.stopped - LATE_S)) / LATE_S;
-    return { pushed: this.value("pushed", this.rests), hardest: this.hardest().decel, feet: this.value("feet", this.rests), ...(this.goesOn ? { speed } : { stopped: this.stopped }) };
+    const its = { pushed: this.value("pushed", this.rests), hardest: this.hardest().decel, feet: this.value("feet", this.rests) };
+    if (!this.goesOn) return { ...its, stopped: this.stopped };
+    return { ...its, speed: (this.value("ahead", this.stopped) - this.value("ahead", this.stopped - LATE_S)) / LATE_S };
   }
 
   /** The place of the cabin: 12 numbers, three rows of four. @param {number} t */
