@@ -46,11 +46,12 @@ export function Both({ film, view, sides, onPlayer }) {
   };
 
   useEffect(() => {
+    const on = /** @type {HTMLCanvasElement} */ (canvas.current);
     let picture = /** @type {CanvasImageSource | null} */ (null);
     let asked = 0;
     const draw = () => {
       asked = 0;
-      if (picture && canvas.current.width) paint(canvas.current, picture, film.size, { look: look.peek(), line: line.peek(), eye: eye.peek() });
+      if (picture && on.width) paint(on, picture, film.size, { look: look.peek(), line: line.peek(), eye: eye.peek() });
     };
     const soon = () => (asked ||= requestAnimationFrame(draw));
 
@@ -72,13 +73,12 @@ export function Both({ film, view, sides, onPlayer }) {
     }
 
     const sized = new ResizeObserver(() => {
-      const { clientWidth, clientHeight } = canvas.current;
-      canvas.current.width = Math.round(clientWidth * devicePixelRatio);
-      canvas.current.height = Math.round(clientHeight * devicePixelRatio);
-      room.value = [clientWidth, clientHeight];
+      on.width = Math.round(on.clientWidth * devicePixelRatio);
+      on.height = Math.round(on.clientHeight * devicePixelRatio);
+      room.value = [on.clientWidth, on.clientHeight];
       draw();
     });
-    sized.observe(canvas.current);
+    sized.observe(on);
     const looked = effect(() => {
       [look, line, eye].forEach((one) => one.value);
       soon();
@@ -86,6 +86,7 @@ export function Both({ film, view, sides, onPlayer }) {
     return () => {
       looked();
       sized.disconnect();
+      first.onload = null; // it may still be on its way
       cancelAnimationFrame(asked);
       player.current?.end();
       player.current = null;
@@ -134,7 +135,7 @@ export function Both({ film, view, sides, onPlayer }) {
     <canvas ref=${canvas} class=${`compare-picture ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("both.picture")}
       onKeyDown=${press} ...${hands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 })}></canvas>
     ${sides && width > 0 && look.value !== "difference" && named(sides)}
-    ${look.value === "difference" && html`<span class="stage-tag">${t("both.stronger", { n: STRONGER })}</span>`}
+    ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
     ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
     <div class="compare-closer">
       ${zoom > 1 && html`
@@ -143,7 +144,7 @@ export function Both({ film, view, sides, onPlayer }) {
       `}
       <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
     </div>
-    ${!there && !trouble && html`<p class="stage-tag compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
+    ${!there && !trouble && html`<p class="compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
     ${trouble && html`<div class="compare-lost"><${Lost} trouble=${trouble} again=${again} /></div>`}
   `;
 

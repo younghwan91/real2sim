@@ -67,6 +67,8 @@ export default {
     compare: "비교",
     move: "움직이기",
     lab: "실험",
+    reading: "장면을 읽고 있습니다",
+    terms: "이 결과에는 다음 조건이 붙습니다: {terms}",
   },
   both: {
     picture: "영상과 시뮬레이션입니다. 더하기와 빼기로 확대하고 화살표 키로 옮깁니다.",

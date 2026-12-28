@@ -96,13 +96,15 @@ export function Quiz({ scene, onClose, onShow }) {
   return html`
     <${Dialog} full title=${answers ? score(answers) : t("quiz.ask")} onClose=${onClose}
       actions=${answers ? html`<${After} onShow=${() => onShow(/** @type {Answer} */ (truth).t)} onAgain=${again} />` : html`<${Choice} ready=${Boolean(picture)} onChoose=${answer} />`}>
-      <${Marks} count=${round?.pairs.length ?? 0} now=${now} answers=${answers} goTo=${goTo} />
-      <div class="stage compare-pair">
-        ${trouble
-          ? html`<${Lost} trouble=${trouble} again=${again} />`
-          : pair && picture
-            ? html`<${Both} key=${picture} film=${shown(pair, picture, scene.film.size)} view=${view} sides=${truth && names(truth)} onPlayer=${(/** @type {any} */ its) => its?.play()} />`
-            : html`<${Waiting} what=${t("quiz.loading")} />`}
+      <div class="compare-quiz">
+        <${Marks} count=${round?.pairs.length ?? 0} now=${now} answers=${answers} goTo=${goTo} />
+        <div class="stage">
+          ${trouble
+            ? html`<${Lost} trouble=${trouble} again=${again} />`
+            : pair && picture
+              ? html`<${Both} key=${picture} film=${shown(pair, picture, scene.film.size)} view=${view} sides=${truth && names(truth)} onPlayer=${(/** @type {any} */ its) => its?.play()} />`
+              : html`<${Waiting} what=${t("quiz.loading")} />`}
+        </div>
       </div>
     <//>
   `;

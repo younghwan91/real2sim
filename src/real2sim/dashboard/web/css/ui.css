@@ -116,6 +116,10 @@ img {
   min-width: 0;
 }
 
+main:focus {
+  outline: none;
+}
+
 main {
   padding-bottom: calc(var(--s-6) + env(safe-area-inset-bottom));
 }
