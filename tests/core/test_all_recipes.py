@@ -4,6 +4,7 @@ neither is in the repository."""
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ from real2sim.core.discover import discover
 from real2sim.core.recipe import RecipeError, load
 
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
+CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
 COMING: dict[str, set[str]] = {}  # {recipe: modules that it names and that are still to come}
 
 
@@ -29,9 +31,11 @@ def recipes(tmp_path_factory: pytest.TempPathFactory) -> Path:
             _video((folder / video).resolve())
         for place in re.findall(r'"\.\./(runs/[^"]+)"', text):
             _result(folder.parent / place)
-        for place in re.findall(r'"\.\./(data/clips/[^"]+/prediction-\d+)"', text):  # sealed, and fetched with its clip
+        for place, kind in re.findall(
+            r'"\.\./(data/clips/[^"]+/([a-z]+)-\d+)"', text
+        ):  # a result that is fetched with its clip
             (folder.parent / place).mkdir(parents=True, exist_ok=True)
-            (folder.parent / place / "report.json").write_text("{}")
+            (folder.parent / place / f"{'report' if kind == 'prediction' else kind}.json").write_text("{}")
         for place in re.findall(r'"stage:([^"]+)"', text):
             _result(folder.parent / "runs" / "stage" / place)
     return folder
@@ -73,3 +77,11 @@ def test_a_recipe_is_wired(recipes: Path, name: str, monkeypatch: pytest.MonkeyP
     coming = {found[1] for line in problems if (found := re.search(r": unknown module ([\w.]+);", line))}
     assert coming == COMING.get(name, set()), "take a module out of COMING when it is there"
     assert not [line for line in problems if ": unknown module" not in line], said
+
+
+@pytest.mark.parametrize("chain", CHAINS, ids=lambda chain: chain.stem)
+def test_a_chain_asks_for_what_its_steps_take_and_holds_nothing_of_a_clip(chain: Path) -> None:
+    text = chain.read_text()
+    raw = tomllib.loads(text)
+    assert set(raw["asks"]) == set(re.findall(r'"\$([\w-]+)"', text)) >= set(raw["facts"])
+    assert not {"extends", "inputs", "objects"} & set(raw)

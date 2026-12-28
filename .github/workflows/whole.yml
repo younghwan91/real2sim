@@ -2,8 +2,8 @@ name: whole runs
 # Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
 # CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
 #   git push origin HEAD:whole/all && gh run watch
-# whole/synthetic, whole/pillow and whole/domino run that one alone, with or without another word behind it: whole/domino/2. A branch that is
-# pushed again goes on from what its last run has finished; a new one begins with an empty store.
+# whole/pillow runs the recipe with that word in its name alone, whole/pillow/2 as well. A branch that is pushed again goes on from what its last
+# run has finished; a new one begins with an empty store.
 permissions:
   contents: read
 on:
@@ -23,9 +23,9 @@ jobs:
     steps:
       - id: which
         run: |
-          name=$(cut -d/ -f2 <<< "$GITHUB_REF_NAME")
-          case $name in synthetic | pillow | domino) all="\"$name\"" ;; *) all='"synthetic", "pillow", "domino"' ;; esac
-          echo "recipes=[$all]" >> "$GITHUB_OUTPUT"
+          all="synthetic mock-pillow domino-cpu" word=$(cut -d/ -f2 <<< "$GITHUB_REF_NAME")
+          mine=$(tr ' ' '\n' <<< "$all" | grep -- "$word" || tr ' ' '\n' <<< "$all")
+          echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
 
   whole:
     needs: which
@@ -42,15 +42,13 @@ jobs:
       - uses: ./.github/actions/ready
         with:
           blender: true
-          superdex: ${{ matrix.recipe == 'pillow' }}
-      - if: matrix.recipe == 'domino'
-        run: uv run python scripts/dev/fetch_clip.py physiq-block-domino
+          superdex: ${{ matrix.recipe == 'mock-pillow' }}
       - uses: actions/cache/restore@v4
         with:
           path: ${{ env.R2S_STORE }}
           key: store-${{ matrix.recipe }}-${{ github.run_id }}
           restore-keys: store-${{ matrix.recipe }}-
-      - run: uv run r2s run "recipes/whole-${{ matrix.recipe }}.toml" --local
+      - run: uv run r2s run ${{ matrix.recipe }} --local --set 'frames.pick=$sheet'
       - if: always()
         uses: actions/cache/save@v4
         with:

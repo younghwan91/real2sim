@@ -1,10 +1,25 @@
-# The steps of the domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
+# The domino on a clip whose truth is known: `synth.film` makes the video and everything that is true about it.
 #
-# Only what belongs to the clip is said here; modules, inputs and objects are those of domino.toml. It needs a Modal account, and it has not
-# run since the last stand-ins gave way to modules. offline.toml puts stand-ins that hand on the truth in the place of whatever needs an
-# account or a graphics card; tests/e2e runs that one and compares what every step made with the truth.
+#     r2s run synthetic
+#
+# Things, steps and scores are those of domino-score.toml, and `against` says how far each step is from the truth. Whatever a processor can do is
+# done by the real module; only the network that finds the things needs a graphics card, and a stand-in hands the true masks on. With `--local`
+# everything runs on this computer, which then needs Blender, and `--set 'frames.pick=$sheet'` draws eight pictures instead of all.
+#
+# offline.toml is the same in 20 seconds and without an account: stand-ins in the place of everything slow. tests/e2e runs that one.
 
-extends = "domino.toml"
+extends = "domino-score.toml"
+
+[facts] # the stick arrives in frame 9, and all lies still from 54 on
+exposure_s = 0.015
+readout_s = 0.030
+still = [0, 8]
+driver = [0, 8]
+rest = [54, 60]
+wall = false
+event = [8, 48]
+sheet = [8, 10, 12, 14, 17, 20, 30, 59]
+credit = "Not a real video: a drawn film whose truth is known"
 
 [steps.truth]
 use = "synth.film"
@@ -12,27 +27,20 @@ use = "synth.film"
 [steps.film]
 inputs = { clip = "truth" }
 
-[steps.register]
-params = { still = [0, 8], driver = [0, 8], rest = [54, 60], wall = false } # the stick arrives at frame 9, all rests from 54 on
-
-[steps.track]
-params = { still = [0, 8], driver = [0, 8], rest = [54, 60], exposure_s = 0.015, readout_s = 0.030 }
-
-[steps.scene]
-params = { driver_frames = [0, 8] }
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
 
 [steps.dress] # no tape holds this stick
 use = false
 
 [steps.light]
 inputs = { assets = "register" }
-params = { still = [[0, 8], [54, 60]] }
 
-[steps.compare]
-params = { sheet = [8, 10, 12, 14, 17, 20, 30, 59], event = [8, 48], credit = "Not a real video: a drawn film whose truth is known" }
-
-[steps.audit]
-params = { driver_frames = [0, 8] }
+[steps.against]
+use = "synth.against"
+inputs = { true_masks = "truth", made_masks = "masks", true_camera = "truth", made_camera = "register", true_assets = "truth", made_assets = "register", true_poses = "truth", made_poses = "track", true_tracks = false, made_tracks = false, true_scene = "truth", made_scene = "scene", true_params = "truth", made_params = "fit.params", true_rollout = "truth", made_rollout = "roll", true_appearance = "truth", made_appearance = "plate", true_frames = "truth", made_frames = "frames" }
+params = { readout_s = "$readout_s" }
 
 # ---- the second take, held out: predicted from its first 0.3 s ----
 # Take 6, because its end does not hang on a hair. In take 1 purple falls flat or stays leaning on blue when the blocks start a
@@ -46,11 +54,9 @@ params = { take = 6 }
 inputs = { clip = "truth2" }
 params = { duration_s = 0.3 }
 
-[steps.place2]
-params = { still = [0, 8], driver = [0, 8] }
-
-[steps.scene2]
-params = { driver_frames = [0, 8] }
+[steps.masks2]
+use = "synth.segment"
+inputs = { masks = "truth2", clip = "start2" }
 
 # ---- its score: from here on the whole take, for the evaluation alone. These steps move to domino-exam.toml ----
 
@@ -68,4 +74,5 @@ inputs = { physics = "physics2" }
 params = { gates = ["physics"], take = "predicted", sha256 = "6653f2c5acdf80b39bc7ea1dd8bf6336c0a806fe8924cae947c80f7ce8f317c8" }
 
 [results]
+against = "against"
 report2 = "summary2"

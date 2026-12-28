@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import graphlib
 import json
+import os
 import re
 import tomllib
 from collections.abc import Iterable
@@ -15,16 +16,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, get_args
 
-from ..contract import Artifact, Clip, Module, Runtime
+from ..contract import TYPES, Artifact, Clip, Module, Runtime
 from ..contract.artifacts import OBJECT_ID, Role
-from . import stage
+from . import clips, stage
 from .discover import find, image_module
 from .store import artifact_type, code_key, digest, is_holdout
 
-TOP = {"extends": str, "seed": int, "inputs": dict, "objects": list, "steps": dict, "results": dict}
+TOP = {
+    "extends": str,
+    "asks": dict,
+    "facts": dict,
+    "seed": int,
+    "inputs": dict,
+    "objects": list,
+    "steps": dict,
+    "results": dict,
+}
 STEP = {"use": str, "params": dict, "inputs": dict, "runtime": dict, "seed": int}
 INPUT = {"path": str, "holdout": bool}
 NAME = r"[A-Za-z0-9_-]+"
+FACT = re.compile(rf"\$({NAME})")  # in a param, also inside of a list or a table: the fact of that name
 SHIELDED = {"params", "appearance", "camera", "assets"}  # never made from held-out data (docs/contract.md, rule 3)
 EXEMPT = {"plate.regain"}  # three colour gains, see rule 3
 
@@ -64,11 +75,14 @@ def load(
     path: str | Path, clip: str | Path | None = None, sets: Iterable[str] = (), until: str | None = None
 ) -> Recipe:
     """`clip` replaces the input of that name, `sets` holds `step.param=value`, `until` drops what it does not need."""
-    raw = _read(Path(path).resolve())
+    raw = read(Path(path))
     if clip is not None:
         raw = _merge(raw, {"inputs": {"clip": _input(str(clip), Path.cwd(), "--clip")}}, "--clip")
     for text in sets:
         raw = _merge(raw, _assignment(text), f"--set {text}")
+    if wrong := [str(info) for info in raw["objects"] if not _is_whole(info)]:
+        needs = f"an object needs an id, a label and a role {get_args(Role)}, not"
+        raise RecipeError("\n  ".join([f"{path}: {needs}", *wrong]))
     if until is not None and until not in raw["steps"]:
         raise RecipeError(f"--until {until}: there is no such step; there are {', '.join(raw['steps'])}")
 
@@ -79,10 +93,8 @@ def load(
     for name, entry in (raw["inputs"] | {ref: {"path": ref} for ref in staged}).items():
         gives[name] = None
         try:
-            place, holdout = _locate(entry.get("path", ""))
-            kind = artifact_type(place)
+            sources[name], kind = _source(entry)
             gives[name] = {kind.TYPE: kind}
-            sources[name] = Source(place, holdout or entry.get("holdout", False) or is_holdout(place))
         except (LookupError, ValueError) as error:
             problems.append((name, str(error)))
     problems += _twins(sources)
@@ -124,6 +136,7 @@ def load(
     problems += stage.mixed({name: source.path for name, source in sources.items() if name in needed})
     listed = [f"  {name}: {text}" for place in gives for name, text in problems if name == place and name in needed]
     listed += [] if until else unclear
+    listed += _open(raw, needed)
     if listed:
         raise RecipeError("\n".join([f"{path}:", *listed]))
     graph = {name: graph[name] for name in steps if name in needed}
@@ -144,8 +157,9 @@ def shielded(mod: Module) -> str:
 # --- the file --------------------------------------------------------------------------------------
 
 
-def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
-    """The recipe on top of the one it extends, with absolute paths."""
+def read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """The tables of a recipe on top of those that it extends, with absolute paths. Whether they make sense is up to `load`."""
+    path = path.resolve()
     if path in seen:
         raise RecipeError(f"{path} extends itself")
     try:
@@ -153,9 +167,9 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise RecipeError(f"{path}: {error}") from None
     _check(new, TOP, str(path))
-    base = {"seed": 0, "inputs": {}, "objects": [], "steps": {}, "results": {}}
+    base = {"asks": {}, "facts": {}, "seed": 0, "inputs": {}, "objects": [], "steps": {}, "results": {}}
     if "extends" in new:
-        base = _read((path.parent / new["extends"]).resolve(), (*seen, path))
+        base = read(path.parent / new["extends"], (*seen, path))
     places = new.get("inputs", {}).items()
     return _merge(
         base, new | {"inputs": {n: _input(e, path.parent, f"{path}: input {n}") for n, e in places}}, str(path)
@@ -166,10 +180,9 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
     """`new` over `base`. A step that says `use` replaces the one in `base`, one that does not changes it, and `use = false`
     leaves it out."""
     _check(new, TOP, where)
-    for info in new.get("objects", []):
-        whole = isinstance(info, dict) and {"id", "label", "role"} <= set(info)
-        if not whole or info["role"] not in get_args(Role) or not OBJECT_ID.fullmatch(str(info["id"])):
-            raise RecipeError(f"{where}: an object needs an id, a label and a role {get_args(Role)}, not {info}")
+    for name, words in new.get("asks", {}).items():
+        if not re.fullmatch(NAME, name) or not isinstance(words, str) or not words:
+            raise RecipeError(f"{where}: [asks] {name} must say in words what it is, and have a plain name")
     steps = dict(base["steps"])
     for name, step in new.get("steps", {}).items():
         if isinstance(step, dict) and step.get("use") is False:
@@ -189,6 +202,8 @@ def _merge(base: dict[str, Any], new: dict[str, Any], where: str) -> dict[str, A
     # Another path does not set a held-out input free: only `holdout = false` does.
     inputs = {name: base["inputs"].get(name, {}) | entry for name, entry in new.get("inputs", {}).items()}
     return {
+        "asks": base["asks"] | new.get("asks", {}),
+        "facts": base["facts"] | new.get("facts", {}),
         "seed": new.get("seed", base["seed"]),
         "objects": new.get("objects", base["objects"]),
         "inputs": base["inputs"] | inputs,
@@ -212,7 +227,8 @@ def _assignment(text: str) -> dict[str, Any]:
     target, _, value = text.partition("=")
     step, _, key = target.strip().partition(".")
     if not key and step not in ("seed", "objects"):
-        raise RecipeError(f"--set {text}: write STEP.PARAM=VALUE, seed=... or objects=...; for the clip, --clip PATH")
+        ways = "STEP.PARAM=VALUE, facts.NAME=VALUE, seed=... or objects=..."
+        raise RecipeError(f"--set {text}: write {ways}; for the clip, --clip PATH")
     parsed: Any = value.strip()
     try:
         parsed = tomllib.loads(f"value = {value}")["value"]
@@ -220,7 +236,16 @@ def _assignment(text: str) -> dict[str, Any]:
         pass
     if not key:
         return {step: parsed}
+    if step == "facts":
+        return {"facts": {key: parsed}}
     return {"steps": {step: {key: parsed} if key in ("use", "seed") else {"params": {key: parsed}}}}
+
+
+def _is_whole(info: Any) -> bool:
+    """Whether an entry of `objects` has what every one needs."""
+    if not isinstance(info, dict) or not {"id", "label", "role"} <= set(info):
+        return False
+    return info["role"] in get_args(Role) and OBJECT_ID.fullmatch(str(info["id"])) is not None
 
 
 def _input(entry: Any, folder: Path, where: str) -> dict[str, Any]:
@@ -230,11 +255,24 @@ def _input(entry: Any, folder: Path, where: str) -> dict[str, Any]:
     place = entry.get("path")
     if not place or _on_stage(place):
         return entry
-    return entry | {"path": str(folder / Path(place).expanduser())}
+    return entry | {"path": os.path.normpath(folder / Path(place).expanduser())}
 
 
 def _on_stage(ref: Any) -> bool:
     return isinstance(ref, str) and ref.startswith("stage:")
+
+
+def _source(entry: dict[str, Any]) -> tuple[Source, type[Artifact]]:
+    """Where an input is and of what type. What `r2s run` can fetch counts as there."""
+    place, holdout = _locate(entry.get("path", ""))
+    source = Source(place, holdout or entry.get("holdout", False) or is_holdout(place))
+    away = {file.path: file for file in clips.away(place)}
+    if any(file.held_out for file in away.values()) and not source.holdout:
+        raise LookupError("is a second take, held out for scoring: write `holdout = true` and it is fetched")
+    if place in away:
+        return source, Clip
+    coming = [kind for name, kind in TYPES.items() if place / f"{name}.json" in away]
+    return source, coming[0] if coming else artifact_type(place)
 
 
 def _locate(place: str) -> tuple[Path, bool]:
@@ -248,17 +286,63 @@ def _locate(place: str) -> tuple[Path, bool]:
 
 
 def _twins(sources: dict[str, Source]) -> list[tuple[str, str]]:
-    """The inputs that are, byte for byte, a video that another input holds out."""
+    """The inputs that are, byte for byte, a video that another input holds out. `r2s run` asks again when all are here."""
     videos = {
         name: Clip.load(source.path).video if source.path.is_dir() else source.path
         for name, source in sources.items()
-        if artifact_type(source.path) is Clip
+        if source.path.exists() and artifact_type(source.path) is Clip
     }
     held = {digest(video): name for name, video in videos.items() if sources[name].holdout}
     if not held:
         return []
     found = {name: held.get(digest(video)) for name, video in videos.items() if not sources[name].holdout}
     return [(name, f"is the same video as {twin}, which is held out") for name, twin in found.items() if twin]
+
+
+# --- facts -----------------------------------------------------------------------------------------
+
+
+def _filled(value: Any, facts: dict[str, Any], missing: set[str]) -> Any:
+    """A param with the fact in the place of every `"$name"`. Names that are no facts go into `missing`."""
+    if isinstance(value, dict):
+        return {key: _filled(part, facts, missing) for key, part in value.items()}
+    if isinstance(value, list):
+        return [_filled(part, facts, missing) for part in value]
+    if not isinstance(value, str) or not (named := FACT.fullmatch(value)):
+        return value
+    if named[1] not in facts:
+        missing.add(named[1])
+    return facts.get(named[1])
+
+
+def _told(params: dict[str, Any], raw: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """The params with their facts. One that waits for an answer is left out: `_open` names the answer."""
+    told = {}
+    for key, value in params.items():
+        missing: set[str] = set()
+        filled = _filled(value, raw["facts"], missing)
+        if not missing:
+            told[key] = filled
+        for name in sorted(missing - set(raw["asks"])):
+            problems.append(f"param {key} takes ${name}, and nobody asks for that; there are {_names(raw['asks'])}")
+    return told
+
+
+def _open(raw: dict[str, Any], needed: set[str]) -> list[str]:
+    """What the needed steps ask for and nobody has answered, and answers to what nobody has asked."""
+    asks, facts, missing = raw["asks"], raw["facts"], set()
+    for name in needed & set(raw["steps"]):
+        _filled(raw["steps"][name]["params"], facts, missing)
+    lines = [f"{name} is not answered: {words}" for name, words in asks.items() if name in missing]
+    lines += [f"{name}: nobody asks for it; there are {_names(asks)}" for name in facts if name not in asks]
+    for name, value in facts.items():
+        _filled(value, {}, others := set())
+        lines += [f"{name} is made of other facts, and it can only be a value"] if others else []
+    return [f"  [facts] {line}" for line in lines]
+
+
+def _names(table: dict[str, Any]) -> str:
+    return ", ".join(table) or "none"
 
 
 # --- one step --------------------------------------------------------------------------------------
@@ -274,7 +358,7 @@ def _step(
     problems: list[str],
 ) -> Step:
     objects = {"objects": raw["objects"]} if raw["objects"] and "objects" in mod.params else {}
-    params = _values("param", mod.params, objects | table["params"], problems)
+    params = _values("param", mod.params, objects | _told(table["params"], raw, problems), problems)
     if mod.reads and params.get("objects"):  # a key that it does not look at must not make it run again
         params["objects"] = [{k: v for k, v in thing.items() if k in mod.reads} for thing in params["objects"]]
     runtime = dataclasses.replace(mod.runtime, **_values("runtime", vars(Runtime()), table["runtime"], problems))

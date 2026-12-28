@@ -60,14 +60,14 @@ def folder(task: str) -> Path:
 
 
 def recordings(task: str, material: str) -> list[Path]:
-    """Their files, in order. None before `scripts/dev/fetch_clip.py gauge-foam-<task>` has brought them: the folder itself is always there."""
+    """Their files, in order. None before `r2s fetch gauge-foam-<task>` has brought them: the folder itself is always there."""
     files = (folder(task) / f"data/deformable/foam_{task}/json/{material}").glob("*.json")
     return sorted(files, key=lambda f: int(f.stem))
 
 
 def takes(task: str, material: str) -> list[Take]:
     if not (files := recordings(task, material)):
-        raise FileNotFoundError(f"no recordings in {folder(task)}: run scripts/dev/fetch_clip.py {folder(task).name}")
+        raise FileNotFoundError(f"no recordings in {folder(task)}: uv run r2s fetch {folder(task).name}")
     return [_take(json.loads(f.read_text())) for f in files]
 
 
