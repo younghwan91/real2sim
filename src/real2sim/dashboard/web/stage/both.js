@@ -29,8 +29,9 @@ export const newView = (look) => ({ look: signal(look), line: signal(0.5), eye: 
 
 /** @typedef {"real" | "drawn" | "simulated"} Side */
 
-/** @param {{film: Pictures, view: View, sides?: [Side, Side], onPick?: (side: 0 | 1) => void, onPlayer?: (player: FilmPlayer | null) => void}} props
- *   `sides`: what the two are; without that nothing says it. `onPick`: a press on a picture chooses it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
+/** `sides`: what the two are; without that nothing says it. `onPick`: a press on a picture chooses it. `onPlayer` gets the player of a film once it
+ * can be told to go somewhere, and null at the end.
+ * @param {{film: Pictures, view: View, sides?: [Side, Side], onPick?: (side: 0 | 1) => void, onPlayer?: (player: FilmPlayer | null) => void}} props */
 export function Both({ film, view, sides, onPick, onPlayer }) {
   const { look, line, eye, room } = view;
   const [width, height] = room.value;
@@ -166,7 +167,9 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
   /** What each side is, on its picture and nowhere else: at the line a word is cut off. @param {[Side, Side]} sides */
   function named([left, right]) {
     const panes = laid(look.value, room.value, film.size, eye.value).map(({ pane }) => pane);
-    const boxes = over ? [{ ...panes[0], width: at }, { ...panes[0], x: at, width: width - at }] : panes;
+    const [{ x, width: wide, ...its }] = panes;
+    const line = Math.min(x + wide, Math.max(x, at));
+    const boxes = over ? [{ x, width: line - x, ...its }, { x: line, width: x + wide - line, ...its }] : panes;
     return boxes.map((box, side) => html`
       <div class="compare-side" style=${placed(box)}>
         <${Tag} is=${side ? right : left} right=${over && side === 1} />
