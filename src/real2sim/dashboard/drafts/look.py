@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import os
 import resource
@@ -28,9 +29,11 @@ import numpy as np
 from ...contract import Refused, media
 from ...ingest import checks
 from ...ingest.modules import STILL
-from ...intake.event import Event, find_event
+from ...intake.event import LEAST_THING, Event, Thing, find_event
 from ...intake.film import Film, open_film
 from ...intake.names import ids, word
+from ...intake.places import ALIKE, CHANGED, alike, far, new_places, opened, times
+from ...intake.places import LEAST as LEAST_PX
 from ...register.fit import Picture
 from ...register.wall import foot_line
 from ...synth.cache import cached
@@ -46,9 +49,12 @@ LONGEST_S = 180.0
 MOST_BYTES = 8 * 2**30  # of memory; a film of twelve seconds with 60 pictures each takes half of it
 BROKE = {"stage": "over", "refused": {"code": "look_broke", "detail": "", "of": "film"}}
 EXPOSURE_S, READOUT_S = 1 / 60, 0.02  # what a phone does indoors, a guess: nothing in the file says it
+WIDTH_35MM, LENS_SIGMA = 36.0, 0.03  # of such a film; a phone that steadies its video cuts a little off
 PAGE_CRF = 20  # of the film that the page shows while somebody looks for a moment
 EVEN_S = 1.0, 1.5, 0.5  # after so long a turntable turns evenly; the first is the best guess
 BEFORE_HIT_S = 0.5  # so long the stick has to be seen turning before it hits something
+ENDS = 5  # pictures at either end that show what was there first and what is there last
+SAME_SIZE = 0.4, 2.5  # a thing that has come nearer or gone away covers so much of what it covered before
 LOOKS = 12  # pictures in which `ingest.clip` looks whether the camera stands still
 WOOD = (8, 48), 0.18  # hue in degrees and least saturation of a table that is probably of wood
 
@@ -75,7 +81,7 @@ def look(folder: Path) -> None:
     write(folder / "found.json", found | {"stage": "looking"})
     event = None
     try:
-        event = drawn.event(truth, seen) if truth else find_event(seen.small, seen.fps)
+        event = drawn.event(truth, seen) if truth else _rolled_in(seen, find_event(seen.small, seen.fps))
     except Refused as refusal:
         found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
     if late := event and _begun_late(seen, event):
@@ -109,6 +115,9 @@ def _opened(video: Path, folder: Path, found: Found, part: film.Part | None) -> 
     size = checks.working_size(its.width, its.height, SHORT_SIDE)
     film.first_picture(video, size, folder / "first.jpg")
     found["size"] = list(size)
+    if lens := film.focal_length(video):
+        focal = lens / WIDTH_35MM * max(size)
+        found["focal_px"] = [round(focal, 1), round(LENS_SIGMA * focal, 1)]
     found["shutter"] = {"exposure_s": round(min(EXPOSURE_S, 0.5 / its.fps), 4), "readout_s": READOUT_S}
     write(folder / "found.json", found)
     if its.seconds > LONGEST_S and not part:
@@ -150,10 +159,36 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
         if hit - begin < BEFORE_HIT_S * seen.fps:
             continue
         with contextlib.suppress(Refused):
-            again = find_event(seen.small[begin:], seen.fps)
+            later = dataclasses.replace(seen, small=seen.small[begin:])
+            again = _rolled_in(later, find_event(later.small, seen.fps))
             if [thing.role for thing in again.things].count("driver") == 1 and len(again.things) == len(event.things):
                 return begin, again
     return None
+
+
+def _rolled_in(seen: Film, event: Event) -> Event:
+    """What moves from the first picture on and has a place of its own in the last one was moved by no motor: it is a thing like the others, only that
+    there is no moment before it in which all is still."""
+    film = seen.small[: event.count]
+    if any((far(now, then) > ALIKE).sum() > LEAST_PX for now, then in itertools.pairwise(film[-ENDS - 1 :])):
+        return event  # it goes on until the end
+    first, last = (np.median(part, 0).astype(np.uint8) for part in (film[:ENDS], film[-ENDS:]))
+    changed = opened(far(first, last) > CHANGED)
+    lying = new_places(last, changed, times(film, first, last, changed)[1], seen.fps)
+
+    def lies(thing: Thing) -> bool:
+        least, most = SAME_SIZE
+        sizes = [place.mask.sum() for place in lying if alike(place.color, thing.color)]
+        return any(size > LEAST_THING and least < size / thing.mask.sum() < most for size in sizes)
+
+    rolled = [thing.role == "driver" and lies(thing) for thing in event.things]
+    if not any(rolled):
+        return event
+    things = [
+        dataclasses.replace(thing, role="dynamic", hidden=thing.cut > 0) if free else thing
+        for thing, free in zip(event.things, rolled, strict=True)
+    ]
+    return dataclasses.replace(event, things=things, still=(0, 0))
 
 
 def _happens(event: Event | None, seen: Film) -> Found:
@@ -182,7 +217,9 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
         media.write_image(folder / f"frame-{frame}.jpg", np.ascontiguousarray(seen.frames[frame]))
     rows = []
     for (name, mask, frame), thing in zip(moving + small, [*(event.things if event else ()), *(None for _ in small)]):
-        made = things.cut(seen.frames[frame], things.refined(seen.frames[frame], mask))
+        bare = seen.frames[0] if thing and (thing.hidden or thing.role == "driver") and frame else None
+        fine = things.refined(seen.frames[frame], mask, bare)
+        made = things.cut(seen.frames[frame], fine)
         write_picture(folder / f"{name}.png", made.picture)
         colour = thing.color if thing else np.median(seen.small[0][mask], 0)
         rows.append(
@@ -193,7 +230,7 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
                 "box": made.box,
                 "outline": made.outline,
                 "colour": word(colour),
-                "shape": things.shape(mask),
+                "shape": things.shape(fine),
                 "role": thing.role if thing else "dynamic",
                 "small": thing is None,
                 "comes_later": bool(thing and thing.hidden),
@@ -205,14 +242,14 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
     return rows
 
 
-def cut_out(folder: Path, entry: Found, pieces: list[Found]) -> Found:
+def cut_out(folder: Path, entry: Found, found: Found) -> Found:
     """An entry of the list of things with an outline and a picture of its own: of pieces that somebody has joined, or of a box that somebody has
     drawn. Pieces that are seen in different pictures are shown in that of the largest."""
-    rows = {piece["id"]: piece for piece in pieces if piece["id"] in entry.get("pieces", ())}
+    rows = {piece["id"]: piece for piece in found["pieces"] if piece["id"] in entry.get("pieces", ())}
     with np.load(folder / "pieces.npz") as kept:
         masks = {name: kept[name] for name in rows}
-    frame = rows[max(masks, key=lambda name: masks[name].sum())]["frame"] if masks else 0
-    picture = media.read_image(folder / f"frame-{frame}.jpg")
+    frame = rows[max(masks, key=lambda name: masks[name].sum())]["frame"] if masks else entry.get("frame", 0)
+    picture = _picture(folder, found, frame)
     if masks:
         mask = things.refined(
             picture, np.any([mask for name, mask in masks.items() if rows[name]["frame"] == frame], 0)
@@ -223,6 +260,16 @@ def cut_out(folder: Path, entry: Found, pieces: list[Found]) -> Found:
     write_picture(folder / name, made.picture)
     its = {"frame": frame, "outline": made.outline, "picture": name, "shape": things.shape(mask)}
     return its | {"colour": word(np.median(picture[mask], 0)), "box": made.box} | entry
+
+
+def _picture(folder: Path, found: Found, frame: int) -> np.ndarray:
+    """(H, W, 3) uint8: one of the used part. The page gets it as well."""
+    file = folder / f"frame-{frame}.jpg"
+    if not file.exists():
+        at = found["first"] + frame
+        [picture] = media.read_video(folder / found["clip"], tuple(found["size"]), at, at + 1)
+        media.write_image(file, np.ascontiguousarray(picture))
+    return media.read_image(file)
 
 
 def _ground(seen: Film, event: Event | None) -> Found:

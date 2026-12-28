@@ -52,6 +52,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
     _, obstacles = takes.choose(answers.scene())
+    asks = answers.chain.asks
     ready = answers.open() is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],
@@ -63,7 +64,8 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         "obstacles": obstacles,
         "line": said.get("line"),
         "when": answers.when,
-        "ground": found["ground"],
+        "ground": {"wall": found["ground"]["wall"] if "wall" in asks else None},
+        "several": answers.chain.several,
         "price": _price(folder, answers, its, ready),
     }
 

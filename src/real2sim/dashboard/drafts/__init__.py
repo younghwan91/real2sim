@@ -162,13 +162,19 @@ def listed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
 def offers() -> dict[str, Any]:
     """What the page needs before there is a draft: what works today, what can be chosen from, and what somebody can go on with."""
-    choices = {"materials": common.MATERIALS, "grounds": common.GROUNDS, "starters": common.STARTERS}
+    choices = {
+        "shapes": common.SHAPES,
+        "materials": common.MATERIALS,
+        "grounds": common.GROUNDS,
+        "starters": common.STARTERS,
+    }
     begun, useless = listed()
     return {
         "drafts": begun,
         "refused": useless,
         "works": takes.works(),
         "takes": takes.rules(),
+        "several": takes.chains()[-1].several,
         "offers": choices | {"lengths": common.LENGTHS, "names": common.NAMES},
     }
 
@@ -213,13 +219,13 @@ def answer(draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _mark(entry: dict[str, Any]) -> tuple[Any, ...]:
-    return entry["id"], tuple(entry.get("pieces", ())), tuple(entry.get("box", ()))
+    return entry["id"], tuple(entry.get("pieces", ())), tuple(entry.get("box", ())), entry.get("frame", 0)
 
 
 def _shown(folder: Path, found: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """With a picture, unless it has one already: a single piece brings its own."""
     alone = len(entry.get("pieces", ())) == 1
-    return entry if alone or "picture" in entry else cut_out(folder, entry, found["pieces"])
+    return entry if alone or "picture" in entry else cut_out(folder, entry, found)
 
 
 # --- for the runs ----------------------------------------------------------------------------------
@@ -227,11 +233,12 @@ def _shown(folder: Path, found: dict[str, Any], entry: dict[str, Any]) -> dict[s
 
 def recipe(draft_id: str, folder: Path) -> Path:
     """The recipe of a draft that is ready, written into the folder of its run: no later answer changes what a run was started with."""
-    its, drafted = read(draft_id), _folder(draft_id)
-    if its["state"] != "ready":
-        en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
-        raise Trouble(409, "not_ready", en, ko)
-    return recipes.write(folder, drafted, _answers(drafted), its["example"])
+    with _alone(draft_id) as drafted:
+        its = read(draft_id)
+        if its["state"] != "ready":
+            en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
+            raise Trouble(409, "not_ready", en, ko)
+        return recipes.write(folder, drafted, _answers(drafted), its["example"])
 
 
 def began(draft_id: str, job_id: str) -> None:

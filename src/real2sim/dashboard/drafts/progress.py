@@ -147,7 +147,8 @@ def _trouble(
     for step in steps:
         row = record["steps"][step["step"]]
         if step["state"] == "refused":
-            refusal = says.refusal(row["refusal"]["code"], _public(row["refusal"]["detail"]))
+            area = row["module"].partition(".")[0]
+            refusal = says.refusal(row["refusal"]["code"], _public(row["refusal"]["detail"]), area)
             return refusal | {"state": "refused", "step": step["step"]}
         if step["state"] == "failed":
             how, values = _whose(row["error"])
