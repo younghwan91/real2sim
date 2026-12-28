@@ -1,6 +1,7 @@
 """The module in its image, on a square tube that folds in front of a heavy block: the force has a formula from outside of any engine, and what
 moves has to keep its energy and its momentum. The limits were written before the engine had computed the tube once."""
 
+import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from courant_toys import MASS, SHEET, STRENGTH, WIDTH, tube
 
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
+from real2sim.engines.courant import cards, deck, native, solve
 from real2sim.engines.courant.modules import run
 
 pytestmark = pytest.mark.skipif(
@@ -145,3 +147,18 @@ def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp
     np.testing.assert_allclose(way(second, END), way(whole, END), rtol=0.01)
     np.testing.assert_allclose(force(second), force(whole), rtol=0.03)
     assert len(second.notes["spent"]) == 2 and " and " in course.origin
+
+
+def test_a_brake_is_read_as_one_up_and_down(tmp_path):
+    """The reader says nothing when it leaves out the lines of the directions."""
+    text = native.nodes([1, 2, 3, 4], [[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]]) + native.part(1, "plate", 1, 1)
+    text += native.sheet(1, "plate", 1.0, 0, 1, 0.0, 1.0) + native.elastic(1, "plate", 7.89e-9, 2.1e5, 0.3)
+    text += native.shells(1, [[1, 1, 2, 3, 4]]) + native.node_group(1, "plate", [1, 2, 3, 4])
+    (tmp_path / f"{deck.RUN}_0000.rad").write_text(
+        native.file(deck.RUN, deck.MAKERS, text, native.brake(1, "brake", 1, 200.0, 0.06))
+    )
+    (tmp_path / deck.MAKERS).write_text(cards.write([cards.Card("*KEYWORD"), deck.UNITS, cards.Card("*END")]))
+    solve.start(tmp_path, 1)
+    listing = (tmp_path / f"{deck.RUN}_0000.out").read_text("latin-1")
+    found = dict(re.findall(r"ALPHA IN (\w+)-DIRECTION[ .]+([\d.]+)", listing))
+    assert float(found["Z"]) == 200 and float(found["X"]) == float(found["RY"]) == 0
