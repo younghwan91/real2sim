@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import signal
 import subprocess
-import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +15,6 @@ import made_up_draft
 import pytest
 from made_up_draft import SAID
 
-from real2sim.dashboard import app, jobs, libraries
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
@@ -45,12 +42,7 @@ class Dashboard:
 @pytest.fixture(scope="module")
 def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Dashboard]:
     """A server of its own: a draft for every state, a run on its way, one that was refused, and one that is through."""
-    import uvicorn
-
-    libraries.fetch()
-    there, root = libraries.folder(), tmp_path_factory.mktemp("make")
-    (root / "cache" / "dashboard").mkdir(parents=True)
-    (root / "cache" / "dashboard" / "lib").symlink_to(there)
+    root = tmp_path_factory.mktemp("make")
     runs = root / "runs"
 
     def draft(name: str, said: dict[str, Any] | None = None, **found: Any) -> Path:
@@ -70,23 +62,8 @@ def dashboard(truth_domino: Truth, tmp_path_factory: pytest.TempPathFactory) -> 
     going = run("going-000a", "roll", "running", status="running")
     refused = run("refused-000b", "register", "incomplete", status="refused", refusal=REFUSED, cost_usd=0.004)
     done = run("done-000c", None, "done")
-    with pytest.MonkeyPatch.context() as patch, open(runs / jobs.LOCK, "w") as lock:
-        lock.write(going.name)
-        lock.flush()
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        patch.setenv("R2S_RUNS", str(runs))
-        patch.setenv("R2S_CACHE", str(root / "cache"))
-        patch.setattr(jobs, "account", lambda: False)
-        patch.setattr(jobs, "start", lambda *_: pytest.fail("nothing may be started here"))
-        server = uvicorn.Server(uvicorn.Config(app.build("key"), host="127.0.0.1", port=0, log_level="warning"))
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        while not server.started:
-            thread.join(0.02)
-        address = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/key/"
+    with made_up_draft.served(root, going.name) as address:
         yield Dashboard(address, runs, going.name, refused.name, done.name)
-        server.should_exit = True
-        thread.join(5)
 
 
 def press(name: str) -> Callable[[Page], None]:
@@ -133,9 +110,9 @@ def test_nothing_is_wrong_with(name: str, browser: Browser, dashboard: Dashboard
             page.emulate_media(color_scheme=theme)
             _open(page, dashboard, name)
             picture = taken[theme, width] = pictures / f"make-{name}-{language}-{width}-{theme}.png"
-            wrong += [
-                f"{language} {width} {theme}: {what}" for what in [*look.problems(page, language, picture), *errors]
-            ]
+            found = look.problems(page, language, picture)
+            found += look.sticks_out(page) if width == 390 else look.lost_focus(page) if width == 1440 else []
+            wrong += [f"{language} {width} {theme}: {what}" for what in [*found, *errors]]
     look.sheet(taken, pictures / f"make-{name}.jpg")
     assert not wrong, "\n".join(wrong)
 
@@ -215,7 +192,7 @@ def test_a_box_is_drawn_around_a_thing(how: str, page: Page, phone: Page, dashbo
             page.keyboard.press(key)
     page.get_by_role("button", name="This is it").click()
     look.until(page, f"document.querySelectorAll('.make-things:not(.small) > button').length === {before + 1}")
-    page.get_by_role("heading", name="What does it do?").wait_for()
+    page.get_by_role("heading", name="How does it move?").wait_for()
     drawn = said(dashboard, "box-0008")["things"]["list"][-1]
     assert drawn["id"].startswith("own_") and drawn["picture"].endswith(".png")
     if how in ("mouse", "at once"):
