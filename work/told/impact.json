@@ -1,0 +1,59 @@
+{
+ "type": "impact",
+ "spec": "r2s/1",
+ "speed": {
+  "value": 15.6464,
+  "unit": "m/s",
+  "sigma": 0.0,
+  "lo": 0.0,
+  "hi": 40.0,
+  "provenance": "default",
+  "source": "the deck of the makers, 35 mph",
+  "log": false,
+  "identifiable": null,
+  "engine": null
+ },
+ "obstacle": {
+  "kind": "wall",
+  "T_world": [
+   [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "size_m": [
+   0.5,
+   2.1082,
+   1.76
+  ],
+  "friction": 0.6
+ },
+ "load": [],
+ "end_s": 0.13,
+ "change": {},
+ "stance": null,
+ "touch_s": null,
+ "arrays": [
+  "T_world_car"
+ ]
+}

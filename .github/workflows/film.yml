@@ -1,0 +1,114 @@
+name: crash film
+# A computed crash as films beside the real ones: free runners draw a sixteenth of the pictures each, ten at a time, and one puts them together.
+#   git push origin HEAD:film/mock         the made-up crash
+#   git push origin HEAD:film/mock-short   every tenth picture of it, on four runners, to rehearse; `-short` behind a run id does the same, `-few` draws
+#                                          four of each camera on one runner
+#   git push origin HEAD:film/<run id>     the crash that this run left as its artifact `course`: folders structure, impact and course
+#   git push origin HEAD:film/<id>-<id>    the course of the first run, and what it lacks from the second; a run of the riders among them left its
+#                                          artifact `riders`, and they are drawn in the car
+# `cut/<run id>` puts the pictures of a film that is drawn together once more (cut.yml).
+# The film is the artifact `film`. Until evaluate/gates-crash.toml is there nobody starts the second one with a computed course.
+permissions:
+  contents: read
+  actions: read
+on:
+  push:
+    branches: ["film/**"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EVERY: ${{ endsWith(github.ref_name, '-few') && 40 || endsWith(github.ref_name, '-short') && 10 || 1 }}
+  PARTS: ${{ endsWith(github.ref_name, '-few') && 1 || endsWith(github.ref_name, '-short') && 4 || 16 }}
+
+jobs:
+  given:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ready
+        with:
+          blender: true
+      - if: ${{ !startsWith(github.ref_name, 'film/mock') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ids=${GITHUB_REF_NAME#film/}; ids=${ids%-short}; ids=${ids%-few}; for id in ${ids//-/ }; do gh run download "$id" -n course -D "made/$id" || gh run download "$id" -n riders -D "made/$id"; echo "made/$id" >> made/order; done
+      - run: uv run python scripts/dev/crash_film.py given given $([ -d made ] && cat made/order)
+      # What hall, lamps and paint look like does not depend on the course: `work/looks` names the run whose artifact `given` has them. Without it they
+      # are made here, in about eight minutes. When neither works the car is drawn in plain colours
+      - continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir looks
+          if [ -s work/looks ]; then
+            gh run download "$(cat work/looks)" -n given -D earlier
+            mv earlier/look-* looks
+          else
+            uv run r2s run work/tonight.toml --local || true # one camera's look is better than none
+            for its in right=paint below=paint_below; do
+              for made in runs/*/artifacts/${its#*=}.appearance; do if [ -d "$made" ]; then cp -r "$made" "looks/look-${its%=*}"; fi; done
+            done
+          fi
+          uv run python scripts/dev/crash_film.py dress given $(for look in looks/look-*; do echo "${look#looks/look-}=$look"; done)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: given
+          path: given
+          retention-days: 5
+          compression-level: 1
+      - id: parts
+        run: echo "parts=$(jq -cn "[range($PARTS)]")" >> "$GITHUB_OUTPUT"
+
+  draw:
+    needs: given
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false # what is drawn stays drawn, and `gh run rerun <id> --failed` draws the rest
+      max-parallel: 10 # all share about twenty runners
+      matrix:
+        part: ${{ fromJSON(needs.given.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ready
+        with:
+          blender: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: given
+          path: given
+      - run: uv run python scripts/dev/crash_film.py draw given drawn ${{ matrix.part }} $PARTS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drawn-${{ matrix.part }}
+          path: drawn
+          retention-days: 5
+          compression-level: 0
+
+  film:
+    needs: draw
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ready
+      - uses: actions/download-artifact@v4
+        with:
+          name: given
+          path: given
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drawn-*
+          path: drawn
+      - run: uv run python scripts/dev/crash_film.py film given drawn out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film
+          path: out/report
+          retention-days: 14

@@ -1,0 +1,21 @@
+# Three pictures on a rented card, to measure what the beautiful film costs. First fetch what a film run on GitHub prepared:
+#
+#     gh run download <film run> -n given -D work/given
+#     uv run r2s run work/card.toml
+#
+# Not to be merged.
+
+[inputs]
+skin = "given/skin"
+course = "given/course"
+impact = "given/impact"
+camera = "given/right"
+look = "given/look-right"
+
+[steps.frames]
+use = "render.crash"
+inputs = { skin = "skin", course = "course", impact = "impact", camera = "camera", appearance = "look", riders = false, ride = false }
+params = { pick = [20, 60, 120], samples = 128 }
+
+[results]
+frames = "frames"

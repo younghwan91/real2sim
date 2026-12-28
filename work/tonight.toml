@@ -1,0 +1,91 @@
+# The look of the car for the first film with a computed course: the steps of recipes/chains/crash.toml up to the paint, with what crash-camera has
+# measured in the place of its step. Not to be merged.
+extends = "../recipes/looks/yaris-5677.toml"
+
+[inputs]
+clip = "../data/clips/nhtsa-yaris-5677/films/v05677C013.avi"
+model = "../data/clips/nhtsa-yaris-5677/2010-toyota-yaris-coarse-v1l.zip"
+empty = "../data/clips/nhtsa-yaris-5677/films/v05677C015.avi"
+eye = "right"
+clip_below = "../data/clips/nhtsa-yaris-5677/films/v05677C008.avi" # through the glass floor
+eye_below = "below"
+touch = "impact"
+
+[facts]
+rate_hz = 1000.0
+seconds = 0.343
+still_in = [[600, 60, 1100, 330], [100, 850, 1100, 960], [930, 255, 1070, 320]]
+free = [0, 18]
+source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
+event = [15, 165]
+credit = "Real video: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
+
+[steps.camera]
+use = false
+
+[steps.engine]
+use = false
+
+[steps.skin]
+use = false
+
+[steps.frames]
+use = false
+
+[steps.compare]
+use = false
+
+[steps.other] # the hall without the car, filmed from the other side
+use = "ingest.clip"
+inputs = { clip = "empty" }
+params = { duration_s = 0.8, height = 480 }
+
+[steps.hall]
+inputs = { clip = "film", camera = "eye", structure = "car", impact = "touch", empty = "other" }
+
+[steps.hall.params]
+gone = ["doorfrontwindow"]
+above_m = 0.13
+letters = [[0, 980, 1036, 1018]]
+black = 0.0145
+empty_frames = [0, 24]
+empty_aspect = 0.90909
+empty_points = [ # read by eye off the mean of its first second, 1 px at best
+  # the plywood's corners
+  [135, 121, 0, 1.0715, 1.378], [142, 249, 0, 1.0715, 0.153], [48.5, 296, 0, -1.0715, 0.153], [37.5, 131, 0, -1.0715, 1.378],
+  # where the seams of the glass meet its near edge
+  [87, 302.5, 0.08, -0.668, 0], [170, 304, 0.69, -0.668, 0], [255, 305.5, 1.29, -0.668, 0], [339.5, 307.5, 1.885, -0.668, 0],
+  [424, 308, 2.5, -0.668, 0], [481, 308, 2.84, -0.668, 0], [568, 307.5, 3.455, -0.668, 0], [653, 307, 4.04, -0.668, 0],
+  # on the far edge of the glass, on the far and on the near edge of the steel
+  [150, 273, nan, 0.663, 0], [240, 274.5, nan, 0.663, 0], [350, 276, nan, 0.663, 0], [480, 276, nan, 0.663, 0], [570, 275.3, nan, 0.663, 0], [640, 274.5, nan, 0.663, 0],
+  [170, 264.5, nan, 1.095, 0], [250, 265, nan, 1.095, 0], [350, 266, nan, 1.095, 0], [480, 266, nan, 1.095, 0], [600, 265.5, nan, 1.095, 0], [680, 265, nan, 1.095, 0],
+  [150, 316, nan, -1.15, 0], [300, 317.5, nan, -1.15, 0], [400, 318.8, nan, -1.15, 0], [480, 319.5, nan, -1.15, 0], [600, 320, nan, -1.15, 0], [660, 320, nan, -1.15, 0],
+]
+
+[steps.film_below]
+use = "ingest.clip"
+inputs = { clip = "clip_below" }
+params = { rate_hz = "$rate_hz", duration_s = 0.344, height = 880, still_in = [[1440, 453, 1500, 513]], still_because = "it is fixed in the pit, and the crash shakes it by less than a pixel" }
+
+[steps.hall_below]
+use = "crash.hall.below"
+inputs = { clip = "film_below", camera = "eye_below", structure = "car", impact = "touch", above = "hall" }
+
+[steps.hall_below.params]
+gain = [0.61, 0.58, 0.58]
+ropes = [[[0, 378], [560, 381], [740, 386], [900, 388], [1085, 394], [1200, 397], [1503, 405]], [[0, 500], [600, 491], [720, 489], [900, 484], [1085, 478], [1200, 474], [1503, 466]]]
+letters = [[0, 832, 1036, 880]]
+apart = [[1160, 500, 1420, 700]]
+empty = [[0, 2, 1300, 0, 1504, 350], [0, 2, 1300, 615, 1504, 880]]
+edges = [[10, 967, 279, 984, 279], [10, 998, 281, 1015, 281], [10, 981, 638, 1002, 638], [10, 1016, 640, 1037, 639]]
+
+[steps.paint_below]
+use = "car.look.paint"
+inputs = { clip = "film_below", camera = "eye_below", impact = "touch", structure = "car", skin = "dress", appearance = "hall_below" }
+
+[steps.paint]
+inputs = { clip = "film", camera = "eye", impact = "touch", structure = "car", skin = "dress", appearance = "hall" }
+
+[results]
+compare = "paint"
+below = "paint_below"

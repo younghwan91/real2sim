@@ -1,0 +1,18 @@
+{
+ "type": "camera",
+ "spec": "r2s/1",
+ "size": [
+  1504,
+  880
+ ],
+ "metric": true,
+ "scale_sigma": 0.002,
+ "scale_anchor": "model",
+ "residual_px": 1.0368846959462592,
+ "arrays": [
+  "K",
+  "T_world_cam",
+  "dist",
+  "t"
+ ]
+}
