@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -152,6 +153,16 @@ def test_written_colour_comes_back_in_place(tmp_path: Path) -> None:
     waves(tmp_path / "waves.mp4")
     media.write_video(tmp_path / "again.mp4", media.read_video(tmp_path / "waves.mp4"), 30, crf=1)
     assert colour_lags(media.read_video(tmp_path / "again.mp4")) == pytest.approx([0, 0], abs=0.04)
+
+
+def test_a_written_film_names_its_colours(tmp_path: Path) -> None:
+    """A browser that is not told takes a film of few lines for one of the old standard, and shows it up to 19 levels off."""
+    media.write_video(tmp_path / "film.mp4", np.zeros((2, H, W, 3), np.uint8), 30)
+    names = dict.fromkeys(("color_space", "color_primaries", "color_transfer"), "bt709")
+    names |= {"color_range": "tv", "chroma_location": "left"}
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", f"stream={','.join(names)}"]
+    said = subprocess.run([*command, "-of", "json", tmp_path / "film.mp4"], check=True, capture_output=True).stdout
+    assert json.loads(said)["streams"] == [names]
 
 
 def test_another_way_to_decode_makes_another_file(video: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
