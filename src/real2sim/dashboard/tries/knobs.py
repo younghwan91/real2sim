@@ -20,7 +20,8 @@ import numpy as np
 from ...contract import Quantity, geom
 from ...engines.mujoco import POSSIBLE
 from ..scenes import WORDS as KNOWN
-from .changes import LIMITS, Case, mass_of, places, settled
+from .asked import LIMITS
+from .changes import Case, mass_of, places, settled
 from .words import Say, impossible, named, with_particle
 
 KINDS: dict[str, tuple[Say, Say, Say, Say]] = {  # in words: what it is, its exact name, its low end, its high end
@@ -316,6 +317,8 @@ def _digits(value: float, digits: int = 2) -> float:
 def told(changes: Mapping[str, Any], case: Case) -> list[Say]:
     """What is different, one line each."""
     lines, by_name = [], {knob["name"]: knob for knob in knobs(case)}
+    if at := changes.get("at"):
+        lines.append({"en": f"From {at:.3g} s of the film on", "ko": f"영상 {at:.3g}초부터"})
     for name, value in changes.get("numbers", {}).items():
         knob = by_name.get(name) or {"say": {"en": name, "ko": name}, "of": None, "value": None, "unit": ""}
         now, was = shown(value, knob["unit"]), None if knob["value"] is None else shown(knob["value"], knob["unit"])
@@ -323,7 +326,7 @@ def told(changes: Mapping[str, Any], case: Case) -> list[Say]:
         said = {language: f"{knob['say'][language]}{of[language] if of else ''}" for language in ("en", "ko")}
         lines.append({language: f"{text}: {f'{was} → ' if was else ''}{now}" for language, text in said.items()})
     for i, its in changes.get("things", {}).items():
-        lines += _told_of(i, its, case)
+        lines += _told_of(i, its, case, moved="at" not in changes)  # in the middle of the film everything is elsewhere
     for new in changes.get("added", ()):
         kind = {"box": ("a box", "상자"), "ball": ("a ball", "공"), "cylinder": ("a cylinder", "원기둥")}[new["kind"]]
         lines.append({"en": f"With {kind[0]} more", "ko": f"{with_particle(kind[1], '을', '를')} 하나 더함"})
@@ -340,16 +343,16 @@ def told(changes: Mapping[str, Any], case: Case) -> list[Say]:
     return lines
 
 
-def _told_of(i: str, its: Mapping[str, Any], case: Case) -> list[Say]:
+def _told_of(i: str, its: Mapping[str, Any], case: Case, moved: bool) -> list[Say]:
     en, ko = named(case.names, i).values()
     if "gone" in its:
         return [{"en": f"Without the {en}", "ko": f"{ko} 없이"}]
     lines = []
     pos, quat = places(settled(case)).get(i, (None, None))
-    if "pos" in its:
+    if "pos" in its and moved:
         far = shown(float(np.linalg.norm(np.subtract(its["pos"], pos))), "m")
         lines.append({"en": f"The {en} moved by {far}", "ko": f"{with_particle(ko, '을', '를')} {far} 옮김"})
-    if "quat" in its:
+    if "quat" in its and moved:
         turned = f"{np.degrees(geom.quat_angle(np.array(its['quat']), quat)):.0f}°"
         lines.append({"en": f"The {en} turned by {turned}", "ko": f"{with_particle(ko, '을', '를')} {turned} 돌림"})
     if "scale" in its:

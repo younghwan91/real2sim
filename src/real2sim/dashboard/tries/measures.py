@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from ...contract import Camera, Poses, Refused, Rollout
+from ...contract import Camera, Params, Poses, Refused, Rollout
 from ...evaluate import motion as see
 from ...evaluate import physics as score
 from .changes import Case
@@ -61,7 +61,7 @@ class Ruler:
     def from_film(self, run: Rollout, case: Case) -> Far | None:
         if self.real is None:
             return None
-        return self._far(self._as_filmed(run, case), self.real, run.t[-1])
+        return self._far(self._as_filmed(run, case), self.real, run.t[0], run.t[-1])
 
     def apart(self, run: Rollout, case: Case, other: Rollout | None) -> Far | None:
         """From a run of the scene as it was."""
@@ -78,14 +78,14 @@ class Ruler:
         rest = np.linalg.norm(see.end(one)[0] - see.end(two)[0], axis=-1)
         return _said(way, rest, one.ids)
 
-    def _far(self, sim: see.Motion, real: see.Motion, until: float) -> Far:
+    def _far(self, sim: see.Motion, real: see.Motion, since: float = -np.inf, until: float = np.inf) -> Far:
         sim, real = _common(sim, real)
         seen = self.camera.T()[:3, :2]  # to the right and down in the picture
         try:
             rows = see.window(real)
         except Refused:  # nothing moves in the film
             rows = slice(0, len(real.t))
-        known = real.t[rows] <= until + 1e-6
+        known = (real.t[rows] >= since - 1e-6) & (real.t[rows] <= until + 1e-6)
         way = np.linalg.norm((sim.pos - real.pos)[rows][known] @ seen, axis=-1)
         rest = np.linalg.norm((see.end(sim)[0] - see.end(real)[0]) @ seen, axis=-1)
         rest[real.left] = np.nan
@@ -94,20 +94,25 @@ class Ruler:
     # --- how much of that is luck ------------------------------------------------------------------
 
     def luck(
-        self, roll: Callable[[Sequence[dict[str, float]]], list[Rollout | None]], runs: int = 16, seed: int = 0
+        self,
+        roll: Callable[[Sequence[dict[str, float]]], list[Rollout | None]],
+        params: Params,
+        runs: int = 16,
+        seed: int = 0,
     ) -> dict[str, float] | None:
-        """m by which `way` and `rest` differ between two runs that nobody can tell apart: every start is off by as much as its place
-        may be wrong, and so is every reading of the film. Twice the spread: a difference below it says nothing."""
+        """m by which `way` and `rest` differ between two runs that nobody can tell apart: every start is off by as much as its place may
+        be wrong, and so is every reading of the film. Twice the spread: a difference below it says nothing. `params` are those that
+        `roll` computes with."""
         if self.real is None:
             return None
-        starts, _ = score.scattered_starts(self.followed, self.real, self.was.params, runs, FLOOR, seed)
+        starts, _ = score.scattered_starts(self.followed, self.real, params, runs, FLOOR, seed)
         sims = [self._as_filmed(run, self.was) for run in roll(starts) if run is not None]
         rng, unsure = np.random.default_rng(seed), self._unsure()
         found = []
         for sim in sims:
             for _ in range(READINGS):
                 read = replace(self.real, pos=self.real.pos + rng.normal(size=unsure.shape) * unsure)
-                far = self._far(sim, read, np.inf)
+                far = self._far(sim, read)
                 found.append([far["way"], far["rest"]])
         spread = 2 * np.nanstd(np.array(found, float), axis=0, ddof=1)
         return dict(zip(("way", "rest"), map(float, spread)))
@@ -132,8 +137,13 @@ class Ruler:
         before = None if other is None else _touch(other, self.was)
         add("touches", "s", _touching(case), BY_THE_ENGINE, _touch(run, case), None, before)
         three = sims[0], self.real, sims[1]
+        begins = (
+            run.t[0] > self.was.scene.t0 + STOOD
+        )  # in the middle of the film, where some have fallen and others are falling
         for name, what, say in HAPPENS:
-            if name != "moves" or not self.was.scene.ropes:  # what a hand lets down moves from the start
+            if name == "rests" or not (
+                begins or (name == "moves" and self.was.scene.ropes)
+            ):  # what a hand holds moves from the start
                 found = [None if m is None else what(m) for m in three]
                 add(name, "" if name == "fall" else "s", say, IN_FILM_AND_RUN, *found)
         for rope in self.was.scene.ropes:
@@ -167,7 +177,8 @@ class Ruler:
         t = self.camera.t
         step = float(np.median(np.diff(t)))
         t = np.concatenate([t[t <= run.t[-1] + step / 2], np.arange(t[-1] + step, run.t[-1] - step / 2, step)])
-        return see.film(run, case.assets, self.camera, np.arange(len(t)), t)
+        frame = np.flatnonzero(t >= run.t[0] - 1e-6)
+        return see.film(run, case.assets, self.camera, frame, t[frame])
 
 
 def _common(one: see.Motion, two: see.Motion) -> tuple[see.Motion, see.Motion]:
@@ -213,8 +224,9 @@ def _touching(case: Case) -> Say:
 
 def _touch(run: Rollout, case: Case) -> float | None:
     outside = set(_outside(case))
+    free = {i for i, role in case.scene.roles.items() if role == "dynamic"}
     pairs = ((float(c["t"]), {c["a"], c["b"]}) for c in run.contacts if c["t"] > run.t[0] + STOOD)
-    return next((t for t, pair in pairs if "support" not in pair and (pair & outside or not outside)), None)
+    return next((t for t, pair in pairs if pair <= free | outside and (pair & outside or not outside)), None)
 
 
 def _time(motion: see.Motion, frame: float) -> float | None:

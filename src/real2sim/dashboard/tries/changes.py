@@ -1,25 +1,16 @@
 """The same scene with something changed: a new scene, new numbers, new shapes. What it is made from stays as it is.
 
-    {"numbers": {name: value},                              by the names of `contract.PARAMETERS`
-     "things": {id: {pos, quat, mass_kg, scale, speed, gone}},
-     "added": [{id, kind: "box" | "ball" | "cylinder", size_m, pos, quat, mass_kg, like}],
-     "gravity": m/s^2, "seconds": s}
-
-Places are those at the start of the run, in the world. A thing that is turned or enlarged and not placed keeps its lowest point where
-it was, so that it stands on what it stood on. `speed` is for what is driven or let down by a hand: 2 is twice as fast. `size_m` is
-that of `contract.Shape`; an added thing touches others as the thing `like` it does, or as the first one that can move.
-
-`plain` gives the same change the same form and leaves out what changes nothing; `changed` makes the case for an engine.
+What a person asked for comes from `asked.plain`, where the format stands. `changed` makes the case that is kept and drawn, `with_room`
+from it the one that the engine gets: there what stands around in the film holds things, too.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import itertools
-import math
 import tempfile
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -27,35 +18,19 @@ import mujoco
 import numpy as np
 
 from ...contract import Asset, Assets, Params, Quantity, Rollout, Scene, Shape, geom, mesh, placed
-from ...contract.artifacts import OBJECT_ID, PARAM_NAME
-from ...engines.mujoco import DENSITY, POSSIBLE
+from ...engines.mujoco import DENSITY
 from ...evaluate.motion import solids
 from ...scene import mjcf, start
 from ...sysid import priors
-from .words import Say, impossible, named, out_of_range, particle, with_particle
+from .. import Trouble
+from .words import Say, impossible, named, with_particle
 
 Pose = tuple[np.ndarray, np.ndarray]
 OFFSETS = {"dx", "dy", "dyaw", "delay"}  # of one take; `placed` turns them into places and times
-LIMITS: dict[str, tuple[float, float, str, Say]] = {
-    "mass_kg": (1e-5, 1e3, "kg", {"en": "the weight", "ko": "무게"}),
-    "scale": (0.2, 5.0, "", {"en": "the size, as a multiple of what it is,", "ko": "크기의 배율"}),
-    "speed": (0.1, 10.0, "", {"en": "the speed, as a multiple of what it is,", "ko": "빠르기의 배율"}),
-    "gravity": (0.0, 100.0, "m/s²", {"en": "gravity", "ko": "중력"}),
-    "seconds": (0.5, 30.0, "s", {"en": "the length of a run", "ko": "실행 길이"}),
-    "size_m": (1e-3, 2.0, "m", {"en": "the size of a new thing", "ko": "새 물건의 크기"}),
-}
-WORDS: dict[str, Say] = {  # by the end of a parameter's name
-    "friction": {"en": "friction", "ko": "마찰"},
-    "restitution": {"en": "bounce", "ko": "튀는 정도"},
-    "density": {"en": "density", "ko": "밀도"},
-    "young": {"en": "stiffness", "ko": "단단함"},
-}
-LENGTHS = {"box": 3, "ball": 1, "cylinder": 2}  # how many of them say its size
-MOST_ADDED = 20
-FAR = 10.0  # m; what is further away than this is out of the scene
 DEEP = 1e-3  # m; an engine pushes a smaller overlap apart without a jump
 STAND = 1 / 240  # s after which a driver stands still where its recorded way ends
 TILTED = 1.0  # deg
+SHORTEST = 0.5  # s, of a run
 # What a compiled scene says about its bodies, whoever wrote the file
 DESCRIBES = ["geom_type", "geom_size", "geom_pos", "body_pos", "body_mass", "body_inertia", "mesh_vert"]
 
@@ -68,164 +43,18 @@ class Case:
     params: Params
     assets: Assets
     names: Mapping[str, Say]
+    # What only stands around in the film, by its id: the corners (N, 3) of its hull, m, world
+    room: Mapping[str, np.ndarray] = field(default_factory=dict)
 
 
-# --- one form for the same change ------------------------------------------------------------------
-
-
-def plain(raw: Mapping[str, Any], case: Case) -> dict[str, Any]:
-    """The change without what changes nothing, every number with six digits. The same change gives the same answer."""
-    _only(raw, {"numbers", "things", "added", "gravity", "seconds"})
-    numbers, things, added = raw.get("numbers", {}), raw.get("things", {}), raw.get("added", [])
-    if not (isinstance(numbers, dict) and isinstance(things, dict) and isinstance(added, list)):
-        raise _not_understood("changes")
-    now = places(settled(case))
-    values = case.params.values
-    asked = {name: _parameter(name, value, case) for name, value in numbers.items()}
-    made: dict[str, Any] = {
-        "numbers": {k: _short(v) for k, v in asked.items() if k not in values or not _same(v, values[k].value)},
-        "things": {i: its for i in things if (its := _thing(i, things[i], case, now))},
-        "added": _new_things(added, case),
-    }
-    made = {name: its for name, its in made.items() if its}
-    for name, own in (("gravity", geom.GRAVITY), ("seconds", case.scene.duration)):
-        if name in raw and not _same(value := _within(name, raw[name]), own):
-            made[name] = _short(value)
-    return made
-
-
-def _parameter(name: str, value: Any, case: Case) -> float:
-    if not PARAM_NAME.fullmatch(name) or not _names_in(name) <= _known(case.scene):
-        raise impossible("no_such_number", f"This scene has no number {name}.", f"이 장면에는 {name} 값이 없습니다.")
-    end = name.rpartition(":")[2]
-    low, high = POSSIBLE.get(end, (-math.inf, math.inf))
-    if not low <= (number := _number(value)) <= high:
-        raise out_of_range(WORDS.get(end, {"en": end, "ko": end}), low, high)
-    return number
-
-
-def _names_in(parameter: str) -> set[str]:
+def names_in(parameter: str) -> set[str]:
     return set(parameter.rpartition(":")[0].rpartition("/")[2].split("__"))
 
 
-def _known(scene: Scene) -> set[str]:
+def known_names(scene: Scene) -> set[str]:
     """Every name that a parameter of this scene may speak of."""
     ropes, materials = {r.id for r in scene.ropes}, {s.material for s in scene.soft.values()}
     return {*scene.roles, *scene.surfaces.values(), "support", *ropes, *materials}
-
-
-def _thing(i: str, its: Any, case: Case, now: Mapping[str, Pose]) -> dict[str, Any]:
-    scene = case.scene
-    en, ko = named(case.names, i).values()
-    ropes = {r.id for r in scene.ropes}
-    if i not in scene.roles and i not in ropes:
-        said = f"이 장면에는 {with_particle(ko, '이', '가')} 없습니다."
-        raise impossible("no_such_thing", f"There is no {en} in this scene.", said)
-    if not isinstance(its, dict):
-        raise _not_understood(i)
-    _only(its, {"pos", "quat", "mass_kg", "scale", "speed", "gone"})
-    if its.get("gone"):
-        return {"gone": True}
-    subject = with_particle(ko, "은", "는")
-    driven = i in ropes or scene.roles[i] == "driver"
-    if "speed" in its and not driven:
-        said = f"{subject} 밖에서 움직이는 물건이 아니어서 빠르기를 정할 수 없습니다."
-        raise impossible("not_driven", f"Nothing outside the scene moves the {en}: it has no speed to set.", said)
-    if "mass_kg" in its and driven:
-        said = f"{subject} 밖에서 움직이므로 무게를 바꾸어도 달라지는 것이 없습니다."
-        raise impossible("driven", f"The {en} is moved from outside: its weight would change nothing.", said)
-    if i in scene.soft and {"scale", "quat"} & set(its):
-        said = f"{subject} 부드러운 물건이라 옮길 수만 있고 돌리거나 키울 수는 없습니다."
-        raise impossible("soft", f"The {en} is soft: here it can be moved, but not turned or enlarged.", said)
-    made: dict[str, Any] = {k: _short(v) for k in ("scale", "speed") if k in its and (v := _within(k, its[k])) != 1}
-    if "mass_kg" in its and not _same(mass := _within("mass_kg", its["mass_kg"]), mass_of(case, i)):
-        made["mass_kg"] = _short(mass)
-    if i in now:
-        pos, quat = now[i]
-        if "pos" in its and np.abs((place := _place(its["pos"])) - pos).max() > 1e-6:
-            made["pos"] = np.round(place, 6).tolist()
-        if "quat" in its and geom.quat_angle(turn := _turn(its["quat"]), quat) > 1e-5:
-            made["quat"] = np.round(turn, 7).tolist()
-    return made
-
-
-def _new_things(raw: list[Any], case: Case) -> list[dict[str, Any]]:
-    if len(raw) > MOST_ADDED:
-        said = f"물건은 {MOST_ADDED}개까지 더할 수 있습니다."
-        raise impossible("too_many", f"At most {MOST_ADDED} things can be added.", said)
-    scene, made = case.scene, []
-    taken = {a.id for a in case.assets.items} | _known(scene) | {"world"}
-    movable = [i for i, role in scene.roles.items() if role == "dynamic" and i not in scene.soft]
-    for its in raw:
-        if not isinstance(its, dict) or not {"id", "kind", "size_m", "pos"} <= set(its):
-            raise _not_understood("added")
-        _only(its, {"id", "kind", "size_m", "pos", "quat", "mass_kg", "like"})
-        i, kind, like = str(its["id"]), its["kind"], its.get("like", next(iter(movable), None))
-        if kind not in LENGTHS or not OBJECT_ID.fullmatch(i) or like not in movable:
-            raise _not_understood("added")
-        if i in taken:
-            said = f"{i}라는 이름의 물건이 이미 있습니다."
-            raise impossible("name_taken", f"There is already a thing with the name {i}.", said)
-        taken.add(i)
-        size = [_short(_within("size_m", x)) for x in _row(its["size_m"], LENGTHS[kind], "size_m")]
-        pos, quat = _place(its["pos"]), _turn(its.get("quat", [1, 0, 0, 0]))
-        new = {"id": i, "kind": kind, "size_m": size, "like": like}
-        new |= {"pos": np.round(pos, 6).tolist(), "quat": np.round(quat, 7).tolist()}
-        if "mass_kg" in its:
-            new["mass_kg"] = _short(_within("mass_kg", its["mass_kg"]))
-        made.append(new)
-    return made
-
-
-def _only(given: Mapping[str, Any], known: Collection[str]) -> None:
-    if unknown := sorted(set(given) - set(known)):
-        raise _not_understood(unknown[0])
-
-
-def _not_understood(what: str) -> Exception:
-    said = f"바꿀 내용 가운데 “{what}”{particle(what, '을', '를')} 이해하지 못했습니다."
-    return impossible("not_understood", f"The part “{what}” of the change is not understood.", said)
-
-
-def _number(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise impossible("not_a_number", "A number is missing.", "숫자가 빠져 있습니다.")
-    return float(value)
-
-
-def _within(name: str, value: Any) -> float:
-    low, high, unit, what = LIMITS[name]
-    if not low <= (number := _number(value)) <= high:
-        raise out_of_range(what, low, high, unit)
-    return number
-
-
-def _place(raw: Any) -> np.ndarray:
-    place = np.array(_row(raw, 3, "pos"))
-    if np.abs(place).max() > FAR:
-        raise impossible("too_far", f"That is more than {FAR:g} m away.", f"{FAR:g} m보다 먼 곳입니다.")
-    return place
-
-
-def _turn(raw: Any) -> np.ndarray:
-    turn = np.array(_row(raw, 4, "quat"))
-    if (length := np.linalg.norm(turn)) < 1e-6:
-        raise _not_understood("quat")
-    return turn / length * (1 if turn[0] >= 0 else -1)
-
-
-def _row(raw: Any, count: int, name: str) -> list[float]:
-    if not isinstance(raw, list) or len(raw) != count:
-        raise _not_understood(name)
-    return [_number(x) for x in raw]
-
-
-def _short(value: float) -> float:
-    return float(f"{value:.6g}")
-
-
-def _same(a: float, b: float) -> bool:
-    return math.isclose(a, b, rel_tol=1e-6)
 
 
 def mass_of(case: Case, i: str) -> float:
@@ -238,11 +67,11 @@ def mass_of(case: Case, i: str) -> float:
 
 
 def changed(case: Case, changes: Mapping[str, Any], folder: Path) -> Case:
-    """What `plain` has read, applied. New files go into `folder/scene` and `folder/assets`; a change of numbers alone needs none."""
+    """What `asked.plain` has read, applied. New files go into `folder/scene` and `folder/assets`; numbers alone need none."""
     case = dataclasses.replace(case, params=_with_numbers(case.params, changes.get("numbers", {})))
     things: Mapping[str, dict[str, Any]] = changes.get("things", {})
     if any(set(its) - {"mass_kg"} for its in things.values()) or set(changes) - {"numbers", "things"}:
-        draft = _Draft(case, folder)
+        draft = _Draft(case, folder, changes.get("at"))
         draft.remove({i for i, its in things.items() if "gone" in its})
         for i, its in things.items():
             if "scale" in its:
@@ -251,12 +80,39 @@ def changed(case: Case, changes: Mapping[str, Any], folder: Path) -> Case:
                 draft.put(i, its.get("pos"), its.get("quat"))
             if "speed" in its:
                 draft.hurry(i, its["speed"])
+            draft.throw(i, its)
         for new in changes.get("added", ()):
             draft.add(new)
-        case = draft.finish(changes.get("seconds", case.scene.duration), changes.get("gravity"))
+        case = draft.finish(changes.get("seconds"), changes.get("gravity"))
+        with tempfile.TemporaryDirectory(dir=folder) as here:  # nothing may be inside of what stands around, either
+            with_room(case, Path(here))
     heavier = {i: its["mass_kg"] / case.assets.get(i).volume for i, its in things.items() if "mass_kg" in its}
     densities = {f"/objects/{i}:density": density for i, density in heavier.items()}
     return dataclasses.replace(case, params=_with_numbers(case.params, densities))
+
+
+def with_room(case: Case, folder: Path) -> Case:
+    """The case as an engine gets it. What stands around in the film is fixed there and touches like the table, so that it needs no numbers."""
+    if not case.room:
+        return case
+    draft = _Draft(case, folder)
+    for i, corners in case.room.items():
+        draft.stand(i, corners)
+    return draft.finish()
+
+
+def standing_apart(case: Case) -> Case:
+    """The case without what its things are in from the start: there the hull is larger than what stands in the film."""
+
+    def is_apart(i: str) -> bool:
+        with tempfile.TemporaryDirectory() as here:
+            try:
+                with_room(dataclasses.replace(case, room={i: case.room[i]}), Path(here))
+            except Trouble:
+                return False
+        return True
+
+    return dataclasses.replace(case, room={i: corners for i, corners in case.room.items() if is_apart(i)})
 
 
 def _with_numbers(params: Params, numbers: Mapping[str, float]) -> Params:
@@ -304,12 +160,17 @@ def _frame(nodes: np.ndarray, there: np.ndarray) -> Pose:
 class _Draft:
     """A case while it is being changed. Each act changes only what the draft holds, and leaves it whole."""
 
-    def __init__(self, case: Case, folder: Path) -> None:
+    def __init__(self, case: Case, folder: Path, at: float | None = None) -> None:
         _check_rebuilt(case, folder)
         case = settled(case)
-        self.folder, self.names, self.params = folder, case.names, case.params
+        self.case, self.folder, self.begin = case, folder, case.scene.t0
         self.scene, self.assets, self.values = case.scene, case.assets, dict(case.params.values)
-        self.places = places(case)
+        self.gravity = -float(mujoco.MjModel.from_xml_path(str(case.scene.xml)).opt.gravity[2])
+        if at is not None:
+            still = {name: dict.fromkeys(case.scene.pos0, np.zeros(3)) for name in ("linvel0", "angvel0")}
+            left = max(case.scene.t0 + case.scene.duration - at, SHORTEST)
+            self.scene = dataclasses.replace(case.scene, t0=at, duration=left, **still)
+        self.places = places(dataclasses.replace(case, scene=self.scene))
         self.meshes = folder / "assets" / "meshes"  # made when the first new shape comes
 
     def remove(self, gone: set[str]) -> None:
@@ -327,7 +188,7 @@ class _Draft:
         self.scene = dataclasses.replace(self.scene, ropes=[r for r in self.scene.ropes if r.id not in gone])
         self.assets = dataclasses.replace(self.assets, items=[a for a in self.assets.items if a.id not in gone])
         self.places = {i: pose for i, pose in self.places.items() if i not in gone}
-        self.values = {name: q for name, q in self.values.items() if _names_in(name) <= _known(self.scene)}
+        self.values = {name: q for name, q in self.values.items() if names_in(name) <= known_names(self.scene)}
 
     def enlarge(self, i: str, factor: float) -> None:
         was, (pos, quat) = self.assets.get(i), self.places[i]
@@ -394,12 +255,17 @@ class _Draft:
     def hurry(self, i: str, factor: float) -> None:
         scene = self.scene
         if i in scene.driver_t:
-            clock = scene.driver_t | {i: scene.t0 + (scene.driver_t[i] - scene.t0) / factor}
+            clock = scene.driver_t | {i: self.begin + (scene.driver_t[i] - self.begin) / factor}
             self.scene = dataclasses.replace(scene, driver_t=clock)
         else:
             rope = next(r for r in scene.ropes if r.id == i)
             faster = dataclasses.replace(rope, speed=rope.speed * factor, drift=[x * factor for x in rope.drift])
             self._set_ropes({i: faster})
+
+    def throw(self, i: str, its: Mapping[str, Any]) -> None:
+        """What it is given of `linvel` and `angvel` at the start."""
+        given = {f"{name}0": np.asarray(its[name]) for name in ("linvel", "angvel") if name in its}
+        self.scene = dataclasses.replace(self.scene, **{k: getattr(self.scene, k) | {i: x} for k, x in given.items()})
 
     def add(self, new: Mapping[str, Any]) -> None:
         i, kind, size = new["id"], new["kind"], new["size_m"]
@@ -426,13 +292,29 @@ class _Draft:
         for other in {*self.scene.surfaces.values(), "support"}:  # two things of one surface may never have met before
             pair = f"/pairs/{'__'.join(sorted((surface, other)))}:friction"
             self.values.setdefault(pair, priors.guess("unknown", "unknown")[0])
+        self.throw(i, new)
 
-    def finish(self, seconds: float, gravity: float | None) -> Case:
+    def stand(self, i: str, corners: Sequence[Sequence[float]]) -> None:
+        """Something fixed that touches like the table."""
+        body = mesh.hull(np.asarray(corners))
+        file = self._new_mesh(f"{i}-solid.obj")
+        mesh.write_obj(file, body)
+        fixed = Asset(i, "static", [Shape("convex", mesh=file.name)], file.name, 0.0, [0.0] * 3, surface="support")
+        items = [*(a for a in self.assets.items if a.id != i), fixed]
+        self.assets = dataclasses.replace(self.assets, items=items)
+        self.places[i] = np.zeros(3), np.array([1.0, 0, 0, 0])
+        rows = {"roles": "static", "surfaces": "support"}
+        self.scene = dataclasses.replace(self.scene, **{k: getattr(self.scene, k) | {i: x} for k, x in rows.items()})
+
+    def finish(self, seconds: float | None = None, gravity: float | None = None) -> Case:
+        """The new case. What is left out stays as it was."""
+        seconds = self.scene.duration if seconds is None else seconds
+        gravity = self.gravity if gravity is None else gravity
         scene, moving = self.scene, [i for i, role in self.scene.roles.items() if role == "dynamic"]
         rigid = [i for i in moving if i not in scene.soft]
         ways = {i: _until(scene.t0 + seconds, scene, i) for i in scene.driver_t}
         xml = mjcf.write(self.folder / "scene" / "mjcf", self.assets, self.places)
-        if gravity is not None:
+        if gravity != geom.GRAVITY:
             head, rest = xml.read_text().split("\n", 1)
             xml.write_text(f'{head}\n  <option gravity="0 0 {-gravity:.9g}"/>\n{rest}')
         scene = dataclasses.replace(
@@ -443,7 +325,8 @@ class _Draft:
             quat0={i: self.places[i][1] for i in rigid},
             **{f"driver_{name}": {i: way[k] for i, way in ways.items()} for k, name in enumerate(("t", "pos", "quat"))},
         )
-        made = Case(scene, dataclasses.replace(self.params, values=self.values), self.assets, self.names)
+        params = dataclasses.replace(self.case.params, values=self.values)
+        made = dataclasses.replace(self.case, scene=scene, params=params, assets=self.assets)
         _check_apart(made)
         return made
 
@@ -481,7 +364,7 @@ class _Draft:
 
     def _check_level(self, i: str, up: float) -> None:
         if abs(up) > DEEP:
-            en, ko = named(self.names, i).values()
+            en, ko = named(self.case.names, i).values()
             said = (
                 f"{with_particle(ko, '은', '는')} 부드러운 물건이라 바닥을 따라 옮길 수만 있고 들어 올릴 수는 없습니다."
             )
@@ -489,7 +372,7 @@ class _Draft:
 
     def _check_upright(self, i: str, step: np.ndarray) -> None:
         if np.degrees(np.arccos(np.clip(geom.quat_to_mat(step)[2, 2], -1, 1))) > TILTED:
-            en, ko = named(self.names, i).values()
+            en, ko = named(self.case.names, i).values()
             said = f"{with_particle(ko, '은', '는')} 끈에 매달려 있어 옮기고 돌릴 수는 있지만 기울일 수는 없습니다."
             raise impossible("hangs", f"The {en} hangs on a strap: it can be moved and turned, but not tilted.", said)
 

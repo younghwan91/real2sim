@@ -25,11 +25,12 @@ from pathlib import Path
 from typing import Any
 
 import mujoco
+import numpy as np
 
 from ...contract import Assets, Camera, Params, Poses, Rollout, Scene
 from ...core.store import content_key, is_holdout
-from .. import kept, scenes
-from .changes import Case
+from .. import export, kept, scenes
+from .changes import Case, standing_apart
 from .measures import Ruler
 from .words import Say
 
@@ -71,11 +72,12 @@ def lab(runs: Path, scene: str) -> Lab:
 def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts, said = scenes.parts(runs, scene), scenes.described(runs, scene)
     record = json.loads((runs / scene / "run.json").read_text())
-    case = Case(
-        Scene.load(parts["scene"]), Params.load(parts["params"]), Assets.load(parts["assets"]), _names(said["things"])
-    )
+    camera = Camera.load(parts["camera"])
+    room = {its["id"]: np.array(its["solid"]) for its in export._room(parts, camera) if its["solid"]}
+    made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
+    case = standing_apart(Case(*made, _names(said["things"]), room))
     track = parts.get("track") or _followed(runs / scene, record)
-    ruler = Ruler(case, Camera.load(parts["camera"]), Poses.load(track) if track else None)
+    ruler = Ruler(case, camera, Poses.load(track) if track else None)
     engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
     step = record["steps"].get(parts["rollout"].name.partition(".")[0], {})
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
