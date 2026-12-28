@@ -12,22 +12,23 @@ from .hybrid3 import JOINTS
 from .seating import Placed
 from .solid import Solid, below, bone, carve, melt, placed, skin, slope
 
-VINYL, BLUE, YELLOW, BLACK = (0.62, 0.31, 0.23), (0.27, 0.45, 0.80), (0.83, 0.60, 0.14), (0.05, 0.05, 0.05)
-STICKER = (0.93, 0.80, 0.08)
-
 
 @dataclass(frozen=True)
 class Outfit:
-    """Colours as a screen shows them, 0 to 1."""
+    """Names of `paint.PAINTS`."""
 
-    shirt: tuple[float, float, float]
-    limbs: tuple[float, float, float]
-    paint: dict[str, tuple[float, float, float]]  # "cap", "crown", "strip" and "cheeks" of the head
+    shirt: str
+    limbs: str
+    head: dict[
+        str, str
+    ]  # "cap", "crown", "strip" and "cheeks" of the head -> paint; where it has none one sees the vinyl
     curl: float  # degrees, of the fingers
 
 
-DRIVER = Outfit((0.80, 0.55, 0.13), (0.60, 0.35, 0.27), {"crown": YELLOW, "cheeks": BLUE}, 48.0)
-PASSENGER = Outfit((0.10, 0.27, 0.62), (0.72, 0.44, 0.28), {"cap": YELLOW, "crown": BLUE, "strip": YELLOW}, 22.0)
+DRIVER = Outfit("shirt_yellow", "limbs_driver", {"crown": "chalk_yellow", "cheeks": "chalk_blue"}, 48.0)
+PASSENGER = Outfit(
+    "shirt_blue", "limbs_passenger", {"cap": "chalk_yellow", "crown": "chalk_blue", "strip": "chalk_yellow"}, 22.0
+)
 
 
 @dataclass
@@ -35,8 +36,7 @@ class Piece:
     """Corners as the dummy sits, and how much of each one every body in `bodies` carries: rows of `share` add up to 1."""
 
     name: str
-    look: str
-    color: tuple[float, float, float]
+    paint: str
     x: np.ndarray  # (V, 3) m
     faces: np.ndarray  # (F, 4), a triangle repeats its last corner
     bodies: list[str]
@@ -47,33 +47,33 @@ def dressed(at: Placed, outfit: Outfit) -> list[Piece]:
     pieces = [*_head(at["head"], outfit), *_neck(at), _shirt(at, outfit), _shorts(at)]
     for side in "rl":
         hand = lambda: figure.hand(outfit.curl)
-        for name, solid, color, step in (
+        for name, solid, paint, step in (
             ("arm", figure.arm, outfit.limbs, 0.007),
             ("forearm", figure.forearm, outfit.limbs, 0.007),
             ("hand", hand, outfit.limbs, 0.004),
-            ("thigh", figure.thigh, VINYL, 0.016),
-            ("shin", figure.shin, VINYL, 0.016),
+            ("thigh", figure.thigh, "vinyl", 0.016),
+            ("shin", figure.shin, "vinyl", 0.016),
         ):
-            pieces.append(_limb(name, side, at, solid(), "vinyl", color, step))
-        pieces.append(_limb("foot", side, at, figure.foot(), "rubber", (0.06, 0.06, 0.06), 0.012))
+            pieces.append(_limb(name, side, at, solid(), paint, step))
+        pieces.append(_limb("foot", side, at, figure.foot(), "shoe", 0.012))
         pieces += _sticker(f"arm_{side}", at, figure.arm(), [0, -0.05, 0.075], 0.0375, side)
     return pieces
 
 
-def _limb(name: str, side: str, at: Placed, solid: Solid, look: str, color: tuple, step: float) -> Piece:
+def _limb(name: str, side: str, at: Placed, solid: Solid, paint: str, step: float) -> Piece:
     far = figure.reach(f"{name}_r")
     x, faces = skin(solid, [-far] * 3, [far] * 3, step)
     x, faces = _mirrored(x, faces, side)
-    return _rigid(f"{name}_{side}", look, color, x, faces, f"{name}_{side}", at)
+    return _rigid(f"{name}_{side}", paint, x, faces, f"{name}_{side}", at)
 
 
 def _mirrored(x: np.ndarray, faces: np.ndarray, side: str) -> tuple[np.ndarray, np.ndarray]:
     return (x * [1, -1, 1], faces[:, ::-1]) if side == "l" else (x, faces)
 
 
-def _rigid(name: str, look: str, color: tuple, x: np.ndarray, faces: np.ndarray, body: str, at: Placed) -> Piece:
+def _rigid(name: str, paint: str, x: np.ndarray, faces: np.ndarray, body: str, at: Placed) -> Piece:
     R, p = at[body]
-    return Piece(name, look, color, x @ R.T + p, faces, [body], np.ones((len(x), 1)))
+    return Piece(name, paint, x @ R.T + p, faces, [body], np.ones((len(x), 1)))
 
 
 # The head
@@ -85,11 +85,10 @@ def _head(at: tuple, outfit: Outfit) -> list[Piece]:
     for border in _BORDERS:
         x = _snapped(x, border, 0.0021)
     zone, room, pieces = _zones(x[faces].mean(1)), {"head": at}, []
-    for color in (VINYL, BLUE, YELLOW):
-        its = [z for z in ("cap", "crown", "strip", "cheeks") if outfit.paint.get(z, VINYL) == color]
-        mine, name = np.isin(zone, its), {VINYL: "head", BLUE: "head blue", YELLOW: "head yellow"}[color]
+    for paint, name in (("vinyl", "head"), ("chalk_blue", "head blue"), ("chalk_yellow", "head yellow")):
+        mine = np.isin(zone, [z for z in ("cap", "crown", "strip", "cheeks") if outfit.head.get(z, "vinyl") == paint])
         if mine.any():
-            pieces.append(_rigid(name, "vinyl", color, *_only(x, faces[mine]), "head", room))
+            pieces.append(_rigid(name, paint, *_only(x, faces[mine]), "head", room))
     for side, y in (("r", -0.08), ("l", 0.08)):
         pieces += _sticker("head", room, solid, [0.0, y, -0.004], 0.0375, side)
     return pieces + _sticker("head", room, solid, [0.12, 0, 0.022], 0.013, "front")
@@ -147,8 +146,8 @@ def _sticker(body: str, at: Placed, solid: Solid, above: list[float], radius: fl
     quarter = np.concatenate([a, np.tile(a, len(rings) - 2)]) * 4 // spokes  # from the right over the top
     bright = np.isin(quarter, [1, 3]) if not limb else np.isin(quarter, [0, 2])
     return [
-        _rigid(f"sticker {body} {side} {word}", "vinyl", color, *_only(x, faces[mine]), body, at)
-        for word, color, mine in (("yellow", STICKER, bright), ("black", BLACK, ~bright))
+        _rigid(f"sticker {body} {side} {word}", f"sticker_{word}", *_only(x, faces[mine]), body, at)
+        for word, mine in (("yellow", bright), ("black", ~bright))
     ]
 
 
@@ -192,14 +191,14 @@ def _neck(at: Placed) -> list[Piece]:
     ]
     collar = [(0.036, low + 0.012), (0.046, low + 0.016), (0.056, low + 0.010), (0.060, low - 0.004)]
     pieces = [
-        _turned("neck rubber", "rubber", (0.05, 0.05, 0.055), rubber, at),
-        _turned("neck plates", "bare", (0.72, 0.73, 0.74), plates, at),
-        _turned("neck block", "bare", (0.55, 0.55, 0.56), [block], at),
+        _turned("neck rubber", "neck_rubber", rubber, at),
+        _turned("neck plates", "neck_plates", plates, at),
+        _turned("neck block", "neck_block", [block], at),
     ]
-    return [*pieces, _turned("collar", "vinyl", VINYL, [collar], at, only="chest")]
+    return [*pieces, _turned("collar", "vinyl", [collar[::-1]], at, only="chest")]
 
 
-def _turned(name: str, look: str, color: tuple, profiles: list, at: Placed, only: str = "") -> Piece:
+def _turned(name: str, paint: str, profiles: list, at: Placed, only: str = "") -> Piece:
     """Profiles (radius, height) turned about the axis of the neck. Each ring keeps its shape while the neck bends."""
     spokes, corners, faces, height, count = 36, [], [], [], 0
     turn = 2 * np.pi * np.arange(spokes) / spokes
@@ -224,8 +223,8 @@ def _turned(name: str, look: str, color: tuple, profiles: list, at: Placed, only
     share = np.stack([np.clip(-s, 0, 1), 1 - np.abs(s), np.clip(s, 0, 1)], 1)
     R, p = at["neck"]
     if only:
-        return Piece(name, look, color, x @ R.T + p, faces, [only], np.ones((len(x), 1)))
-    return Piece(name, look, color, x @ R.T + p, faces, ["chest", "neck", "head"], share)
+        return Piece(name, paint, x @ R.T + p, faces, [only], np.ones((len(x), 1)))
+    return Piece(name, paint, x @ R.T + p, faces, ["chest", "neck", "head"], share)
 
 
 # Clothes
@@ -249,9 +248,7 @@ def _shirt(at: Placed, outfit: Outfit) -> Piece:
     body = melt(0.07, *trunk.values())
     uncut = melt(0.035, lambda x: body(x) - 0.006, *sleeves.values())
     x, faces = _around(carve(0.001, uncut, neck, hem), [at[n][1] for n in trunk], 0.38, 0.010, uncut)
-    return Piece(
-        "shirt", "cloth", outfit.shirt, x, faces, [*trunk, *sleeves], _shares(x, [*trunk.values(), *sleeves.values()])
-    )
+    return Piece("shirt", outfit.shirt, x, faces, [*trunk, *sleeves], _shares(x, [*trunk.values(), *sleeves.values()]))
 
 
 def _shorts(at: Placed) -> Piece:
@@ -263,7 +260,7 @@ def _shorts(at: Placed) -> Piece:
     cut = lambda x: np.minimum(np.maximum(ends[0](x), legs[0](x)), np.maximum(ends[1](x), legs[1](x)))
     uncut = lambda x: one(x) - 0.005
     x, faces = _around(carve(0.001, uncut, cut), [at[n][1] for n in names], 0.36, 0.014, uncut)
-    return Piece("shorts", "cloth", (0.90, 0.80, 0.79), x, faces, list(names), _shares(x, parts))
+    return Piece("shorts", "shorts", x, faces, list(names), _shares(x, parts))
 
 
 def _around(

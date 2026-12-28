@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import riders_toys as toys
 
-from real2sim.contract import Refused, geom
-from real2sim.riders import outcome, seen
+from real2sim.contract import Appearance, Course, Refused, Skin, call, geom
+from real2sim.riders import modules, outcome, seen
 from real2sim.riders.compose import compose
 from real2sim.riders.crew import crew, steering_wheel
 from real2sim.riders.numbers import Numbers
@@ -58,6 +58,39 @@ def test_riders_whose_nodes_go_with_the_car_stay_in_their_seats(all_of_it):
     for t in (-0.002, 0.0, 0.002, 0.004):
         off = np.linalg.norm(ride.nodes(t) - toys.moved(riders.nodes.astype(float), told, t), axis=1)
         assert off.max() < 1.5e-3 and np.median(off) < 3e-4, (t, off.max())
+
+
+def test_the_skin_has_a_material_for_every_group_and_looks_outwards(all_of_it, tmp_path):
+    car, _, _, members, folded, _ = all_of_it
+    parts = seen.parts(members, steering_wheel(car))
+    riders = seen.structure(parts, outcome.at_rest(parts, members, folded), members, {})
+    cells = len(riders.shells)
+    ride = Course(
+        t=np.array([0, 0.01]), x0=riders.nodes, move=np.zeros((2, len(riders.nodes), 3), np.int16), engine="mock@1",
+        strain=np.zeros((1, cells), np.uint8), t_strain=np.zeros(1), gone=np.where(np.arange(cells) == 5, 0.004, np.inf).astype(np.float32),
+    )  # fmt: skip
+    riders.save(tmp_path / "riders")
+    ride.save(tmp_path / "ride")
+    Appearance().save(tmp_path / "appearance")
+    skinned = call(modules.skin, {"riders": tmp_path / "riders", "course": tmp_path / "ride"}, tmp_path / "skin")
+    made = Skin.load(skinned.outputs["skin"])
+    dressed = call(
+        modules.dress,
+        {"appearance": tmp_path / "appearance"},
+        tmp_path / "dress",
+        {"colors": {"shorts": [0.5, 0.5, 0.5]}},
+    )
+    materials = Appearance.load(dressed.outputs["appearance"]).materials
+    assert set(materials) == {f"riders/{name}" for name in made.groups}
+    assert materials["riders/shorts"].base_color == pytest.approx([0.2140] * 3, abs=1e-3)
+    assert set(made.element[np.isfinite(made.until)]) == {5}
+    for row, part in enumerate(riders.parts):  # what is closed around its middle shows its front from everywhere
+        if part.name.endswith(("load cell", "head blue", "foot_l", "foot_r", "shirt", "neck block")):
+            its = made.faces[riders.shell_part[made.element] == row]
+            x = made.rest[its] - made.rest[np.unique(its)].mean(0, dtype=np.float64)
+            out = np.cross(x[:, 1] - x[:, 0], x[:, 2] - x[:, 0])
+            solid = np.linalg.norm(out, axis=1) > 1e-9  # in the middle of a cap a side of the triangle is a point
+            assert (np.einsum("ij,ij->i", out, x.mean(1))[solid] > 0).mean() > 0.9, part.name
 
 
 def test_who_is_never_thrown_ahead_needs_no_bag(all_of_it):

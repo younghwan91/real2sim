@@ -8,17 +8,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..contract import Structure, geom
+from ..contract import Course, Skin, Structure, geom
 from ..contract.crash import Part
 from . import belt
 from .bag import Sewn
 from .crew import Member, Wheel
-from .dressed import BLACK, STICKER, Piece, dressed
+from .dressed import Piece, dressed
 from .model import CELL_LONG, CELL_RADIUS, TAPE_CELLS
+from .paint import PAINTS
 
-GREY, WHITE, PINK = (0.45, 0.45, 0.43), (0.86, 0.86, 0.84), (0.87, 0.76, 0.74)
-RED, GREEN, DARK, CREAM = (0.72, 0.12, 0.12), (0.25, 0.45, 0.30), (0.03, 0.03, 0.03), (0.84, 0.82, 0.72)
-STEEL = (0.52, 0.50, 0.47)
 TAPE_WIDE = 0.012  # m
 KG_M3 = {"vinyl": 1200.0, "cloth": 300.0, "rubber": 1100.0, "bare": 2700.0, "belt": 1064.0, "bag": 638.0}
 THICK = {"vinyl": 0.005, "cloth": 0.001, "rubber": 0.005, "bare": 0.005, "belt": belt.THICK, "bag": 0.00029}  # m
@@ -30,8 +28,7 @@ class Sheet:
     """A part that lies on cloth which the engine moves: every corner is a mean of three of its nodes, and `off` it by so much."""
 
     name: str
-    look: str
-    color: tuple[float, float, float]
+    paint: str  # of `paint.PAINTS`
     cloth: str  # "belt driver shoulder", "bag passenger", ...
     nodes: np.ndarray  # (V, 3) rows of that cloth
     share: np.ndarray  # (V, 3)
@@ -44,8 +41,7 @@ class Ribbon:
     """Tape along a row of nodes, its broad side to whoever stands beside the car."""
 
     name: str
-    look: str
-    color: tuple[float, float, float]
+    paint: str  # of `paint.PAINTS`
     cloth: str
     faces: np.ndarray
 
@@ -55,8 +51,7 @@ class Fixed:
     """A part that a piece of the cabin carries."""
 
     name: str
-    look: str
-    color: tuple[float, float, float]
+    paint: str  # of `paint.PAINTS`
     x: np.ndarray  # (V, 3) m, own frame of the car
     faces: np.ndarray
     piece: str
@@ -75,11 +70,11 @@ def parts(members: list[Member], wheel: Wheel) -> list[Seen]:
             ("shoulder", len(m.shoulder.x) // 5 + 1),
             ("lap", len(m.lap.x) // 5),
         ):  # one more at the ring
-            made.append(_plain(f"{m.name} {title} belt", "belt", GREY, f"belt {m.name} {title}", belt.cells(rows)))
+            made.append(_plain(f"{m.name} {title} belt", "belt", f"belt {m.name} {title}", belt.cells(rows)))
         made.append(_load_cell(m))
         for number in (1, 2):
             name, faces = f"tape {m.name} {number}", belt.cells(TAPE_CELLS + 1, 1)
-            made.append(Ribbon(f"{m.name} tape {number}", "cloth", CREAM, name, faces))
+            made.append(Ribbon(f"{m.name} tape {number}", "paper_tape", name, faces))
         made += _driver_bag(m) if m.name == "driver" else _passenger_bag(m)
     return made + _wheel_tape(wheel)
 
@@ -100,18 +95,18 @@ def _load_cell(m: Member, around: int = 16) -> Sheet:
     s, t, off = np.linalg.solve(np.stack([b - a, c - a, out / np.linalg.norm(out)], 1), (x - a).T)
     k, j = (v.ravel() for v in np.meshgrid(np.arange(3), np.arange(around), indexing="ij"))
     n = (j + 1) % around
-    faces = np.stack([k * around + j, k * around + n, (k + 1) * around + n, (k + 1) * around + j], 1)
+    faces = np.stack([k * around + j, (k + 1) * around + j, (k + 1) * around + n, k * around + n], 1)
     drawn = np.tile(corners + 5, (len(x), 1))  # the drawn belt has one row more, at the ring
     return Sheet(
-        f"{m.name} load cell", "bare", STEEL, f"belt {m.name} shoulder", drawn, np.stack([1 - s - t, s, t], 1), faces, off
+        f"{m.name} load cell", "load_cell", f"belt {m.name} shoulder", drawn, np.stack([1 - s - t, s, t], 1), faces, off
     )  # fmt: skip
 
 
-def _plain(name: str, look: str, color: tuple, cloth: str, faces: np.ndarray) -> Sheet:
+def _plain(name: str, paint: str, cloth: str, faces: np.ndarray) -> Sheet:
     """The cloth itself, corner by corner."""
     used, number = np.unique(faces, return_inverse=True)
     share = np.tile([1.0, 0.0, 0.0], (len(used), 1))
-    return Sheet(name, look, color, cloth, np.repeat(used[:, None], 3, 1), share, _four(number.reshape(faces.shape)))
+    return Sheet(name, paint, cloth, np.repeat(used[:, None], 3, 1), share, _four(number.reshape(faces.shape)))
 
 
 def _four(faces: np.ndarray) -> np.ndarray:
@@ -126,9 +121,9 @@ def _driver_bag(m: Member) -> list[Sheet]:
     front = bag.panel == 0
     rings = [_ring(radius, 0.0022) for radius in (0.128, 0.149)]
     return [
-        _plain(name, "bag", WHITE, name, bag.faces),
+        _plain(name, "bag_white", name, bag.faces),
         *(
-            _drawn(f"{name} stitch {k}", GREEN, bag, front, lambda x: x[:, :2], name, *ring)
+            _drawn(f"{name} stitch {k}", "bag_stitch", bag, front, lambda x: x[:, :2], name, *ring)
             for k, ring in enumerate(rings, 1)
         ),
     ]
@@ -138,26 +133,35 @@ def _passenger_bag(m: Member) -> list[Sheet]:
     bag, name = m.bag, f"bag {m.name}"
     edge = float(np.abs(bag.x[:, 1]).max())
     side_of = lambda x: x[:, [0, 2]]
-    made = [_plain(name, "bag", PINK, name, bag.faces)]
+    made = [_plain(name, "bag_pink", name, bag.faces)]
     for number, word in ((1, "right"), (2, "left")):  # the bag looks back: its -y is the car's left
         on = bag.panel == number
-        made.append(_drawn(f"{name} vent {word}", DARK, bag, on, side_of, name, *_disc((0.38, 0.07), 0.035)))
+        made.append(_drawn(f"{name} vent {word}", "bag_vent", bag, on, side_of, name, *_disc((0.38, 0.07), 0.035)))
     top = (bag.panel == 0) & (bag.x[bag.faces].mean(1)[:, 2] > 0.12)
     from_above = lambda x: x[:, :2]
-    for word, color, keep in (("yellow", STICKER, (1, 3)), ("black", BLACK, (0, 2))):
+    for word, keep in (("yellow", (1, 3)), ("black", (0, 2))):
         x, faces = _disc((0.36, 0.07), 0.022)
         quarter = np.arctan2(*(x[faces].mean(1) - [0.36, 0.07])[:, ::-1].T) // (np.pi / 2) % 4
         made.append(
-            _drawn(f"{name} sticker {word}", color, bag, top, from_above, name, x, faces[np.isin(quarter, keep)])
+            _drawn(
+                f"{name} sticker {word}",
+                f"sticker_{word}",
+                bag,
+                top,
+                from_above,
+                name,
+                x,
+                faces[np.isin(quarter, keep)],
+            )
         )
     for y in (edge - 0.007, edge - 0.017, -edge + 0.007, -edge + 0.017):
         x, faces = _line(np.linspace(0.08, 0.66, 60), y, 0.0020)
-        made.append(_drawn(f"{name} seam {y:+.3f}", RED, bag, top, from_above, name, x, faces))
+        made.append(_drawn(f"{name} seam {y:+.3f}", "bag_seam", bag, top, from_above, name, x, faces))
     return made
 
 
 def _drawn(
-    name: str, color: tuple, bag: Sewn, on: np.ndarray, flat: Callable, cloth: str, x: np.ndarray, faces: np.ndarray
+    name: str, paint: str, bag: Sewn, on: np.ndarray, flat: Callable, cloth: str, x: np.ndarray, faces: np.ndarray
 ) -> Sheet:
     """Corners (V, 2) given on a flat piece of the bag, tied to the triangle that they lie in."""
     cells = bag.faces[on]
@@ -175,10 +179,10 @@ def _drawn(
     held = inside[row, best] > -0.05
     keep = held[faces].all(1)
     used, number = np.unique(faces[keep], return_inverse=True)
-    share = np.stack([1 - s - t, s, t], 1)
-    return Sheet(
-        name, "bag", color, cloth, cells[best][used], share[used], _four(number.reshape(-1, faces.shape[1])), 0.0008
-    )
+    share, faces = np.stack([1 - s - t, s, t], 1), _four(number.reshape(-1, faces.shape[1]))
+    if np.median(det) < 0:  # this piece of the bag is seen from its other side
+        faces = faces[:, ::-1]
+    return Sheet(name, paint, cloth, cells[best][used], share[used], faces, 0.0008)
 
 
 def _disc(
@@ -220,20 +224,18 @@ def _wheel_tape(wheel: Wheel) -> list[Fixed]:
     to it, as the photographs show."""
     made = []
     checks = np.linspace(-60, 60, 16)
-    for word, color, first in (("red", RED, 0), ("yellow", STICKER, 1)):
+    for word, first in (("red", 0), ("yellow", 1)):
         x, faces = zip(
             *(_sleeve(wheel, a, b, 0.0155, (-50, 100)) for a, b in zip(checks[first:-1:2], checks[first + 1 :: 2]))
         )
-        made.append(_joined(f"wheel tape {word}", color, x, faces))
+        made.append(_joined(f"wheel tape {word}", f"wheel_{word}", x, faces))
     x, faces = zip(*(_sleeve(wheel, a - 3.5, a + 3.5, 0.0160, (0, 360)) for a in (-65.5, 65.5)))
-    return [*made, _joined("wheel tape white", (0.88, 0.88, 0.85), x, faces)]
+    return [*made, _joined("wheel tape white", "wheel_white", x, faces)]
 
 
-def _joined(name: str, color: tuple, x: tuple, faces: tuple) -> Fixed:
+def _joined(name: str, paint: str, x: tuple, faces: tuple) -> Fixed:
     start = np.r_[0, np.cumsum([len(p) for p in x])]
-    return Fixed(
-        name, "cloth", color, np.concatenate(x), np.concatenate([f + s for f, s in zip(faces, start)]), "wheel"
-    )
+    return Fixed(name, paint, np.concatenate(x), np.concatenate([f + s for f, s in zip(faces, start)]), "wheel")
 
 
 def _sleeve(
@@ -290,7 +292,7 @@ def structure(made: list[Seen], places: list[np.ndarray], members: list[Member],
         shell_part=np.repeat(np.arange(len(made)), [len(part.faces) for part in made]).astype(np.int32),
         solids=np.zeros((0, 8), np.int32),
         solid_part=np.zeros(0, np.int32),
-        parts=[Part(k, p.name, p.look, True, THICK[p.look], KG_M3[p.look], None, 0.0) for k, p in enumerate(made, 1)],
+        parts=[_listed(k, part) for k, part in enumerate(made, 1)],
         groups={
             m.name: [k for k, part in enumerate(made) if part.name.startswith((m.name, f"bag {m.name}"))]
             for m in members
@@ -299,5 +301,29 @@ def structure(made: list[Seen], places: list[np.ndarray], members: list[Member],
             f"{who}_{body}": int(start[len(made)]) + k
             for k, (who, body) in enumerate((m.name, b) for m in members for b in SENSED)
         },
-        source=source | {"colors": {part.name: part.color for part in made}},
+        source=source | {"paint": {part.name: part.paint for part in made}},
     )
+
+
+def _listed(number: int, part: Seen) -> Part:
+    look = PAINTS[part.paint].look
+    return Part(number, part.name, look, True, THICK[look], KG_M3[look], None, 0.0)
+
+
+def skin(riders: Structure, ride: Course) -> Skin:
+    """The riders as somebody paints them: one group for each of their paints. Every corner is a node of its own."""
+    paint = riders.source["paint"]
+    groups = sorted(set(paint.values()))
+    row = np.array([groups.index(paint[part.name]) for part in riders.parts], np.int16)
+    a, b, c, d = riders.shells.T
+    faces = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
+    element = np.tile(np.arange(len(riders.shells), dtype=np.int32), 2)
+    whole = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
+    faces, element = faces[whole].astype(np.int32), element[whole]
+    many = len(riders.nodes)
+    return Skin(
+        rest=riders.nodes, faces=faces, uv=np.zeros((many, 2), np.float32), group=row[riders.shell_part[element]], element=element, groups=groups,
+        on=np.arange(many, dtype=np.int32)[:, None], shares=np.ones((many, 1), np.float32),
+        since=np.full(len(faces), -np.inf, np.float32), until=ride.gone[element].astype(np.float32),
+        stiff=np.full(many, -1, np.int16), source=riders.source,
+    )  # fmt: skip

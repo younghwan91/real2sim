@@ -1,9 +1,9 @@
 """`riders.build`: two test dummies as they sat before the touch, their belts and their folded airbags. `riders.run`: where a computed crash takes
-them, by a second, small run in the cabin that the first one moved."""
+them, by a second, small run in the cabin that the first one moved. `riders.skin` and `riders.dress`: what a picture needs of them."""
 
 from __future__ import annotations
 
-from ..contract import Archive, Course, Impact, Job, Refused, Runtime, Structure, module
+from ..contract import Appearance, Archive, Course, Impact, Job, Refused, Runtime, Skin, Structure, module
 
 STEP, EVERY, SAMPLE = 3e-6, 1e-3, 1e-4  # s: of the engine, between two pictures, between two samples of a history
 
@@ -96,3 +96,35 @@ def run(job: Job) -> None:
         cabin_off_mm={name: round(1e3 * off, 1) for name, off in made.off.items()},
         **records.summary(taken, made.handles), **records.on_the_car(taken, made, course.t),
     )  # fmt: skip
+
+
+@module(
+    "riders.skin",
+    inputs={"riders": Structure, "course": Course},
+    outputs={"skin": Skin},
+    runtime=Runtime(cpu=1.0, memory_gb=4.0),
+)
+def skin(job: Job) -> None:
+    from .seen import skin as made
+
+    job.save("skin", made(job.load("riders"), job.load("course")))
+
+
+@module(
+    "riders.dress",
+    inputs={"appearance": Appearance},
+    outputs={"appearance": Appearance},
+    params={
+        "colors": {}
+    },  # paint -> [r, g, b] as a screen shows it in white light, where the film has it otherwise than the photographs
+    runtime=Runtime(cpu=1.0, memory_gb=4.0),
+)
+def dress(job: Job) -> None:
+    from .paint import PAINTS
+
+    colors = job.params["colors"]
+    if unknown := set(colors) - set(PAINTS):
+        raise Refused("no_such_paint", f"{', '.join(sorted(unknown))}; there are {', '.join(PAINTS)}")
+    appearance = job.load("appearance")
+    appearance.materials |= {f"riders/{name}": paint.material(colors.get(name)) for name, paint in PAINTS.items()}
+    job.save("appearance", appearance)
