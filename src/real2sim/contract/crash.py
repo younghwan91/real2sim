@@ -283,9 +283,10 @@ class Impact(Artifact):
         return [ahead / axle.place[2] for axle in structure.axles]
 
     def standing(self, structure: Structure, angles: Iterable[float]) -> np.ndarray:
-        """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles."""
-        x = structure.turned(angles)
-        for axle, higher in zip(structure.axles, self.stance.spring(), strict=True) if self.stance else ():
+        """(N, 3) m, own frame: the nodes as it stands at the first touch, with its axles turned by these angles. What rides in the car has no
+        axles and is in its body."""
+        x, sprung = structure.turned(angles), self.stance and structure.axles
+        for axle, higher in zip(structure.axles, self.stance.spring(), strict=True) if sprung else ():
             x[structure.nodes_of(axle.parts), 2] += higher
         return x
 
@@ -418,16 +419,17 @@ class Course(Artifact):
             move[k] = np.clip(row + shift, -32767, 32767)
         return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
-    def into(self, told: Impact, meant: Impact) -> Course:
+    def into(self, told: Impact, meant: Impact, within: Course | None = None) -> Course:
         """The same course in the world of another impact than the one that its engine was `told`, for a camera that is measured once more.
 
         It stays upright and on the floor: it is turned about the vertical into the way of the other and shifted beside its car, and along the
-        way it is where it reaches the obstacle at the first touch. How its car stands on its springs stays as the engine has it."""
+        way it is where it reaches the obstacle at the first touch. How its car stands on its springs stays as the engine has it. Who rides in
+        the car reaches nothing: `within`, the course of the car, says how far to go."""
         was, way = told.ahead(), meant.ahead()
         c, s = was[:2] @ way[:2], was[0] * way[1] - was[1] * way[0]
         turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
         here = [np.asarray(its.T_world_car)[:3, 3] * [1.0, 1.0, 0.0] for its in (told, meant)]
-        shift, touch = here[1] - turn @ here[0], self.nodes(0.0) @ turn.T
+        shift, touch = here[1] - turn @ here[0], (within or self).nodes(0.0) @ turn.T
         into = way @ np.asarray(meant.obstacle.T_world)[:3, 0]  # share of the way that leads into the obstacle
         for _ in range(3):  # a round one is reached elsewhere when the car has moved
             shift = shift - meant.obstacle.depth(touch + shift).max() / into * way

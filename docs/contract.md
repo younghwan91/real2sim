@@ -231,7 +231,8 @@ Its types stand in `contract/crash.py`.
 - **A course says what it is of**: `Course.car` is the digest of the structure, `Course.told` what its engine was told, `Course.origin` in words who computed it and
   when. An engine needs hours and a camera is measured again and again, so a course that was computed before may be used: `crash.placed` moves it with
   `Course.into` into the world of the film, and refuses one of another car, obstacle, load, experiment or speed. The words go on with the pictures,
-  `Frames.about`, to the last page of the film.
+  `Frames.about`, to the last page of the film. Who rides in the car is a structure of its own with a course of its own, computed for the same impact, and
+  is placed together with the car: `within`.
 - **What a part looks like** is `Part.look`, by its makers' word for it; `Part.outside` is measured in depth pictures from 26 sides, windows open to the eye.
 - **What the car weighs** is what its deck gives it, dummies and payload of the deck included. `Impact.load` is what comes on top until it weighs as much as the
   tested one. `Part.mass_kg` is that of the elements alone.

@@ -253,10 +253,9 @@ def test_an_engine_that_begins_shortly_before_the_touch_gets_a_run_up() -> None:
     assert began.with_run_up(car, impact, np.arange(-0.0005, began.t[0], 1e-3)) is began  # it is early enough
 
 
-def test_a_course_moves_into_the_world_of_another_camera() -> None:
-    """There the car drives another way over the floor, 3 cm beside, with its nose up, towards a wall that leans: the course is turned and
-    shifted, and stays upright and on the floor."""
-    course, told_ = crash(), told()
+def elsewhere() -> tuple[np.ndarray, Impact]:
+    """The world of another camera, and how it is turned: there the car drives another way over the floor, 3 cm beside, with its nose up, towards
+    a wall that leans."""
     way = geom.quat_to_mat(geom.rotvec_to_quat([0, 0, 0.3]))
     leans = geom.pose_to_mat(
         way @ [2.0, 5.97, 0.0], geom.mat_to_quat(way @ geom.quat_to_mat(geom.rotvec_to_quat([0, 0.0084, 0])))
@@ -264,7 +263,12 @@ def test_a_course_moves_into_the_world_of_another_camera() -> None:
     car = geom.pose_to_mat(
         way @ [1.99, 6.0, 0.0], geom.mat_to_quat(way @ geom.quat_to_mat(geom.rotvec_to_quat([0, -0.01, 0])))
     )
-    meant = told(T_world_car=car, obstacle=wall(T_world=leans.tolist()))
+    return way, told(T_world_car=car, obstacle=wall(T_world=leans.tolist()))
+
+
+def test_a_course_moves_into_the_world_of_another_camera() -> None:
+    """It is turned and shifted, and stays upright and on the floor."""
+    course, told_, (way, meant) = crash(), told(), elsewhere()
     moved = course.into(told_, meant)
     assert np.abs(meant.obstacle.depth(moved.nodes(0.0)).max()) < 1e-4, "it reaches the wall at the first touch"
     turned = [way @ x for x in (course.nodes(0.0) - course.nodes(0.0)[0])]
@@ -278,6 +282,14 @@ def test_a_course_moves_into_the_world_of_another_camera() -> None:
     )  # where the filmed car drives
     same = course.into(told_, told_)
     np.testing.assert_allclose(same.nodes(0.013), course.nodes(0.013), atol=2e-4)
+
+
+def test_who_rides_in_the_car_moves_as_it_does() -> None:
+    """Somebody in it has a course of its own, and the wall is far ahead of that."""
+    car, told_, (_, meant) = crash(), told(), elsewhere()
+    ride = replace(car, x0=car.x0[12:16], move=car.move[:, 12:16])
+    moved = ride.into(told_, meant, within=car)
+    np.testing.assert_allclose(moved.nodes(0.013), car.into(told_, meant).nodes(0.013)[12:16], atol=1e-6)
 
 
 def test_how_deep_a_point_is_in_an_obstacle() -> None:

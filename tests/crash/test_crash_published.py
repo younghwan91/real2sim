@@ -46,7 +46,7 @@ def test_it_lies_over_the_car_of_the_film(car: Structure, told: Impact, made: Co
     here = elsewhere(told, speed=replace(told.speed, value=15.5, sigma=0.08))
     for name, value in (("course", made), ("structure", car), ("impact", here)):
         value.save(tmp_path / name)
-    job = call(place, {name: tmp_path / name for name in place.inputs}, tmp_path / "out")
+    job = call(place, {name: tmp_path / name for name in place.inputs if name != "within"}, tmp_path / "out")
     moved = Course.load(tmp_path / "out" / "course")
     np.testing.assert_allclose(moved.nodes(0.0), here.before(car, 0.0), atol=2e-4)
     assert moved.origin == "Computed before this film was made: An engine, yesterday"
@@ -72,6 +72,18 @@ def test_another_crash_is_refused(car: Structure, told: Impact, made: Course, ch
         given["speed"] = replace(told.speed, value=given["speed"], sigma=0.1)
     with pytest.raises(Refused, match=code):
         placed(made, car, replace(told, **given))
+
+
+def test_riders_come_with_their_car(car: Structure, told: Impact, made: Course) -> None:
+    """They sit far behind its front, and only in the crash in which their ride was computed."""
+    rows, here = car.nodes_of([1]), elsewhere(told)
+    riders = replace(car, nodes=car.nodes[rows], node_ids=car.node_ids[rows], shells=car.shells[:0], axles=[])
+    ride = replace(made, x0=made.x0[rows], move=made.move[:, rows], car=riders.digest())
+    moved, _ = placed(ride, riders, here, within=made)
+    np.testing.assert_allclose(moved.nodes(0.05), placed(made, car, here)[0].nodes(0.05)[rows], atol=1e-6)
+    slower = replace(made, told=replace(told, speed=replace(told.speed, value=15.6)).plain())
+    with pytest.raises(Refused, match="other_crash"):
+        placed(ride, riders, here, within=slower)
 
 
 def test_a_course_that_does_not_say_what_it_is_of_is_refused(car: Structure, told: Impact, made: Course) -> None:

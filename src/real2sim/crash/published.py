@@ -12,17 +12,22 @@ BESIDE, TURNED = 0.05, 0.0175  # m and rad by which it may meet the obstacle els
 SIZE, KG, ASKEW = 0.02, 5.0, 0.01  # m of an obstacle, kg of a load and rad of the way that make no other crash
 
 
-def placed(course: Course, car: Structure, impact: Impact) -> tuple[Course, dict[str, float]]:
-    """The course in the world of this impact, and how well it fits there. Refuses that of another car or another crash."""
+def placed(
+    course: Course, car: Structure, impact: Impact, within: Course | None = None
+) -> tuple[Course, dict[str, float]]:
+    """The course in the world of this impact, and how well it fits there. Refuses that of another car or another crash. `within`: the course of
+    the car, for that of those who ride in it."""
     if not (course.told and course.origin):
         raise Refused("unknown_origin", "the course does not say what its engine was told, or who computed it")
     if course.car != car.digest():
         raise Refused("other_car", "it was computed with another mesh")
+    if within and within.told != course.told:
+        raise Refused("other_crash", "the car that they ride in was told another impact than they were")
     told = course.impact
     for code, other, why in _differences(told, impact):
         if other:
             raise Refused(code, why)
-    moved = course.into(told, impact)
+    moved = course.into(told, impact, within)
     off = np.linalg.norm(moved.nodes(0.0) - impact.before(car, 0.0), axis=1)
     fit = {
         "speed_told": told.speed.value, "speed_here": impact.speed.value, "at_touch_off_mm_median": 1e3 * float(np.median(off)),
