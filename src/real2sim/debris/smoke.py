@@ -7,10 +7,15 @@ it. How much smoke a gram of gas holds, and how much light a gram of smoke turns
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 
+from ..car.look import Worn
 from ..contract import Camera, Course, Haze, Light, Refused, Skin, Structure
 from .air import STEP, Air, Blow, Grid
 from .haze import ROUGH, Eye, Spread, lit, seen
@@ -24,60 +29,109 @@ BEHIND, BEYOND, FLOOR, OVER = (
     1.1,
 )  # m: how far the air reaches behind the riders, beside and over the car, and where it begins
 SOLID, SEEN = 0.02, 0.005  # m between two places of a sheet that stops the air, and of one that hides smoke
-BENDS, LAMPS = 0.005, 0.010  # s after which it is asked again what is solid, and what the lamps reach
-SOON, LATER = 0.090, 0.004  # s: until then a picture every millisecond, from then on after so many
+BENDS = 0.005  # s after which it is asked again what is solid
+PAINTERS = 4  # processes
 SHAKES, SEED = 0.15, 5677  # how much a jet sways when it leaves its hole: a turbulent one does by about 15 %
 KG_MOL = 0.0247  # of the bags' gas, as in the run of the riders
 ABOUT = "Smoke: how much gas leaves the bags and how the air carries it was computed. How much smoke is in it was measured on such inflators, not on these."
 
 
 def smoky(
-    car: Structure, course: Course, riders: Skin, ride: Course, camera: Camera, lamps: list[Light], textures: Path | None, opened: list[str], n: Smoke
+    car: Structure, course: Course, worn: Worn, riders: Skin, ride: Course, camera: Camera, times: np.ndarray, lamps: list[Light], textures: Path | None,
+    clear: set[str], opened: list[str], n: Smoke,
 ) -> tuple[Haze, dict]:  # fmt: skip
-    """`opened`: parts of the car, by regular expressions, that are not there, such as windows that were let down."""
+    """`worn`: the car as the film draws it, and of that, `clear`: the groups that one sees through. `times`: of the camera's pictures, s after the touch.
+    There is one of the smoke for each: drawn between two of them, what moves would have a rim. `opened`: parts of the car, by regular expressions, that are
+    not there, such as windows that were let down."""
     vents = ride.settings.get("vents")
     if not vents:
         raise Refused("no_vents", "the ride does not say what leaves its bags")
-    end = float(min(course.t[-1], ride.t[-1]))
     begins = min(row["ms"][int(np.argmax(np.array(row["kg_s"]) > 0))] for row in vents.values()) / 1e3
+    times = np.asarray(times, float)
+    times = times[(times >= begins) & (times <= min(course.t[-1], ride.t[-1]))]
+    if not len(times):
+        raise Refused("no_picture", "the camera takes no picture between the first gas and the end of the ride")
     frame, holes = _Frame(car, course), _Holes(riders, ride, n)
     there = np.array([not any(re.fullmatch(its, part.name) for its in opened) for part in car.parts])
-    glass = np.array([part.look == "glass" for part in car.parts])
-    stops = [(Spread.over(car, SOLID, there[car.shell_part]), course), (_of(riders, ride, SOLID), ride)]
-    hides = [(Spread.over(car, SEEN, (there & ~glass)[car.shell_part]), course), (_of(riders, ride, SEEN), ride)]
+    steel = _Sheet(Spread.over(car, SOLID, there[car.shell_part]), course.nodes, lambda t: t < course.gone)
+    stops = [steel, _riders(riders, ride, SOLID)]
     grid = _around(car, holes.middle)
     R, shift = frame.at(begins)
-    solid = _solid(grid, stops, begins, R, shift)
     speed = np.zeros((3, *grid.cells), np.float32)
     speed[:, _within(car, grid)] = frame.speed(begins)[:, None]
-    air = Air(grid, speed, solid)
-    times = np.unique(np.r_[np.arange(begins, min(SOON, end), 0.001), np.arange(SOON, end, LATER), end])
+    air = Air(grid, speed, _solid(grid, [its.at(begins) for its in stops], R, shift))
     eye = Eye(camera, _box(camera, grid, frame, times))
-    pictures, light, asked, out = [], None, -1.0, 0.0
+    painter = _Painter(eye, grid, [_drawn(worn, clear), _riders(riders, ride, SEEN)], lamps, textures, n)
     grams = {"driver": n.driver_g, "passenger": n.passenger_g}
-    bent, now = begins, begins
-    for t in times:
-        while now < t - STEP / 2:
-            if now >= bent + BENDS:
-                R, shift = frame.at(now)
-                bent = now
-                air.shut(_solid(grid, stops, now, R, shift))
-            blows = holes.blow(now, frame, vents, grams)
-            air.step(STEP, frame.speed(now), blows)
-            out += STEP * sum(its.kg_s * its.smoke for its in blows)
-            now += STEP
-        R, shift = frame.at(t)
-        if t >= asked + LAMPS:
-            dark, asked = _solid(grid, hides, t, R, shift), t
-            light = lit(grid, R, shift, dark, air.smoke, lamps, textures, eye.T[:3, 3], n.ahead, n.thrown_back)
-        depth = np.min([eye.depth(spread.at(way, t)) for spread, way in hides], axis=0)
-        pictures.append(seen(eye, grid, R, shift, air.smoke, light, n.m2_g, depth).astype(np.float16))
+    bent, now, out, asked = begins, begins, 0.0, []
+    with ProcessPoolExecutor(
+        PAINTERS, get_context("fork"), _ready, (painter,)
+    ) as pool:  # each finds the car where it lies
+        for t in times:
+            while now < t - STEP / 2:
+                if now >= bent + BENDS:
+                    R, shift = frame.at(now)
+                    bent = now
+                    air.shut(_solid(grid, [its.at(now) for its in stops], R, shift))
+                blows = holes.blow(now, frame, vents, grams)
+                air.step(STEP, frame.speed(now), blows)
+                out += STEP * sum(its.kg_s * its.smoke for its in blows)
+                now += STEP
+            asked.append(pool.submit(_painted, t, *frame.at(t), air.smoke.copy()))
+        pictures = [its.result() for its in asked]
     made = Haze(t=times, light=np.stack(pictures), box=list(eye.box), source={"about": ABOUT} | n.plain())
     left = float(air.smoke.sum()) * CELL**3
     return made, {
         "begins_ms": round(1e3 * float(begins), 1), "smoke_g": round(out, 3), "still_there_g": round(left, 3),
         "covers_most": round(float(np.max([p[..., 3].max() for p in pictures])), 3), "covers_at_the_end": round(float(np.quantile(pictures[-1][..., 3], 0.9)), 3),
     }  # fmt: skip
+
+
+@dataclass(frozen=True)
+class _Sheet:
+    """Something thin on its way through the crash, as places all over it."""
+
+    spread: Spread
+    nodes: Callable[[float], np.ndarray]
+    there: Callable[[float], np.ndarray] | None = None  # which of its shells have not broken away
+
+    def at(self, t: float) -> np.ndarray:
+        x = self.spread.at(self.nodes(t))
+        return x if self.there is None else x[self.there(t)[self.spread.of]]
+
+
+@dataclass(frozen=True)
+class _Painter:
+    """What a process has to know that paints pictures of the smoke."""
+
+    eye: Eye
+    grid: Grid
+    hides: list[_Sheet]
+    lamps: list[Light]
+    textures: Path | None
+    n: Smoke
+
+    def picture(self, t: float, R: np.ndarray, shift: np.ndarray, smoke: np.ndarray) -> np.ndarray:
+        """(h, w, 4) float16, as `Haze.light`"""
+        eye, places = self.eye, [its.at(t) for its in self.hides]
+        dark = _solid(self.grid, places, R, shift)
+        light = lit(
+            self.grid, R, shift, dark, smoke, self.lamps, self.textures, eye.T[:3, 3], self.n.ahead, self.n.thrown_back
+        )
+        depth = np.min([eye.depth(x) for x in places], axis=0)
+        return seen(eye, self.grid, R, shift, smoke, light, self.n.m2_g, depth).astype(np.float16)
+
+
+_painter: _Painter | None = None
+
+
+def _ready(painter: _Painter) -> None:
+    global _painter
+    _painter = painter
+
+
+def _painted(*now) -> np.ndarray:
+    return _painter.picture(*now)
 
 
 class _Frame:
@@ -169,11 +223,20 @@ def _hole(x: np.ndarray, faces: np.ndarray, bag: np.ndarray) -> tuple[np.ndarray
     return place, way / max(np.linalg.norm(way), 1e-12)
 
 
-def _of(riders: Skin, ride: Course, apart: float) -> Spread:
-    """Over the skin of the riders, as far as it stretches on their ride: a bag is folded when it begins."""
-    faces = riders.faces[:, [0, 1, 2, 2]]
+def _skin(skin: Skin, apart: float, keep: np.ndarray, shapes: list[np.ndarray]) -> Spread:
+    return Spread.over(Structure(nodes=skin.rest, shells=skin.faces[:, [0, 1, 2, 2]]), apart, keep, shapes)
+
+
+def _riders(riders: Skin, ride: Course, apart: float) -> _Sheet:
+    """As dense as it has to be where they stretch most on their ride: a bag is folded when it begins."""
     shapes = [ride.nodes(t) for t in np.linspace(0, ride.t[-1], 9)]
-    return Spread.over(Structure(nodes=riders.rest, shells=faces), apart, np.ones(len(faces), bool), shapes)
+    there = lambda t: (riders.since <= t) & (t < riders.until)
+    return _Sheet(_skin(riders, apart, np.ones(len(riders.faces), bool), shapes), ride.nodes, there)
+
+
+def _drawn(worn: Worn, clear: set[str]) -> _Sheet:
+    keep = ~np.isin(worn.skin.group, [k for k, name in enumerate(worn.skin.groups) if name in clear])
+    return _Sheet(_skin(worn.skin, SEEN, keep, []), worn.surface, worn.there)
 
 
 def _around(car: Structure, riders: float) -> Grid:
@@ -193,8 +256,8 @@ def _within(car: Structure, grid: Grid) -> np.ndarray:
     return under & (middles[0] < high[:, 0].max() + 0.4)
 
 
-def _solid(grid: Grid, stops: list[tuple[Spread, Course]], t: float, R: np.ndarray, shift: np.ndarray) -> np.ndarray:
-    return np.logical_or.reduce([grid.within((spread.at(way, t) - shift) @ R) for spread, way in stops])
+def _solid(grid: Grid, places: list[np.ndarray], R: np.ndarray, shift: np.ndarray) -> np.ndarray:
+    return np.logical_or.reduce([grid.within((x - shift) @ R) for x in places])
 
 
 def _box(camera: Camera, grid: Grid, frame: _Frame, times: np.ndarray) -> tuple[int, int, int, int]:

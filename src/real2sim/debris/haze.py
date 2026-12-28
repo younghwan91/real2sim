@@ -13,13 +13,14 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from ..contract import Camera, Course, Light, Structure, geom
+from ..contract import Camera, Light, Structure, geom
 from .air import Grid
 
 FINE, ROUGH = 2, 4  # pixels of the camera to one of the haze, and to one line of sight
 DEEP = 0.03  # m between two places on a line of sight
 SHADOW = 0.02  # m between two on the way to a lamp: half a cell, or light slips through what is thin
-LAMP = (3, 2)  # places on a lamp
+LAMP = 2.3, (3, 2)  # m that one place on a lamp stands for, and how many there are at most across and up
+NONE = 1e-4  # g/m3: a metre of it covers a five-thousandth
 
 
 @dataclass(frozen=True)
@@ -28,28 +29,30 @@ class Spread:
 
     nodes: np.ndarray  # (P, 4)
     shares: np.ndarray  # (P, 4)
+    of: np.ndarray  # (P,) the shell on which a place lies
 
     @classmethod
     def over(cls, structure: Structure, apart: float, keep: np.ndarray, shapes: Sequence[np.ndarray] = ()) -> Spread:
         """`keep`: (F,) bool, which shells; no two places are farther `apart`, m. `shapes`: places (N, 3) of the nodes at other times, for what is folded at
         rest."""
-        shells, wide = structure.shells[keep], 0.0
+        rows, wide = np.flatnonzero(keep), 0.0
+        shells = structure.shells[rows]
         for x in (structure.nodes, *shapes):
             a, b, c, d = (x[shells[:, k]] for k in range(4))
             for one, other in (((a, b), (d, c)), ((b, c), (a, d))):
                 wide = np.maximum(wide, np.maximum(*(np.linalg.norm(q - p, axis=1) for p, q in (one, other))))
-        count, nodes, shares = np.clip(np.ceil(wide / apart), 1, 64).astype(int), [], []
+        count, nodes, shares, of = np.clip(np.ceil(wide / apart), 1, 64).astype(int), [], [], []
         for n in np.unique(count):
             u, v = (k.ravel() for k in np.meshgrid(*[(np.arange(n) + 0.5) / n] * 2))
             each = np.stack([(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v], 1).astype(np.float32)
             its = shells[count == n]
             nodes.append(np.repeat(its, len(each), 0))
             shares.append(np.tile(each, (len(its), 1)))
-        return cls(np.concatenate(nodes), np.concatenate(shares))
+            of.append(np.repeat(rows[count == n], len(each)))
+        return cls(*map(np.concatenate, (nodes, shares, of)))
 
-    def at(self, course: Course, t: float) -> np.ndarray:
-        """(P, 3) float32, m, world."""
-        x = course.nodes(t)
+    def at(self, x: np.ndarray) -> np.ndarray:
+        """(P, 3) float32, for places (N, 3) of the nodes."""
         return sum(self.shares[:, k : k + 1] * x[self.nodes[:, k]] for k in range(4))
 
 
@@ -98,7 +101,7 @@ def seen(
 ) -> np.ndarray:
     """(h, w, 4) float32: light and cover. The grid stands at `R`, `shift` in the world; `smoke`: (X, Y, Z) g/m3; `light`: (3, X, Y, Z) as from `lit`;
     `depth`: (H, W) m along the camera's axis, as from `Eye.depth`, behind which nothing is seen."""
-    full = np.nonzero(smoke > 1e-6)
+    full = np.nonzero(smoke > NONE)
     if not len(full[0]):
         return np.zeros((*eye.fine, 4), np.float32)
     corners = (
@@ -142,7 +145,7 @@ def lit(
     turn; `thrown_back`: the share of a lamp's light that gets into its shadow. Every second cell is asked, where there is smoke, and what is `solid` neither
     lets light through nor has any to give."""
     some = tuple(slice(None, None, 2) for _ in range(3))
-    asked = (ndimage.maximum_filter(smoke, 3)[some] > 1e-6) & ~solid[some]
+    asked = (ndimage.maximum_filter(smoke, 3)[some] > NONE) & ~solid[some]
     x = (np.moveaxis(grid.middles()[(slice(None), *some)], 0, -1)[asked]) @ R.T + shift
     gives = np.zeros((len(x), 3))
     for lamp in lamps:
@@ -170,7 +173,8 @@ def lit(
 def _parts(lamp: Light, textures: Path | None) -> list[tuple[np.ndarray, np.ndarray, float]]:
     """Middles of the parts of a lamp, their radiance and how large they are, m2."""
     wide, high = lamp.size
-    turn, across, up = geom.quat_to_mat(np.asarray(lamp.quat, float)), *LAMP
+    turn = geom.quat_to_mat(np.asarray(lamp.quat, float))
+    across, up = (int(np.clip(np.ceil(its / LAMP[0]), 1, most)) for its, most in zip((wide, high), LAMP[1]))
     picture = np.load(Path(textures) / lamp.picture) if lamp.picture else np.ones((up, across, 3))
     rows, columns = np.array_split(np.arange(len(picture)), up), np.array_split(np.arange(picture.shape[1]), across)
     made = []

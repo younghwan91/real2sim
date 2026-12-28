@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from real2sim.car.look import Worn
 from real2sim.contract import Camera, Course, Light, Part, Refused, Skin, Structure, geom
 from real2sim.debris import smoke
 from real2sim.debris.numbers import Smoke
@@ -36,6 +37,16 @@ def _still(x: np.ndarray, faces: int) -> Course:
         gone=np.full(faces, np.inf, np.float32),
         engine="mock@1",
     )
+
+
+def _drawn(x: np.ndarray, faces: np.ndarray, pane: list[bool]) -> Skin:
+    """Each corner hangs on its own node."""
+    many = 2 * len(faces)
+    return Skin(
+        rest=x, faces=np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]), uv=np.zeros((len(x), 2), np.float32), group=np.tile(np.array(pane, np.int16), 2),
+        element=np.tile(np.arange(len(faces), dtype=np.int32), 2), groups=["paint", "window"], on=np.arange(len(x), dtype=np.int32)[:, None],
+        shares=np.ones((len(x), 1), np.float32), since=np.full(many, -np.inf, np.float32), until=np.full(many, np.inf, np.float32), stiff=np.full(len(x), -1, np.int16),
+    )  # fmt: skip
 
 
 @pytest.fixture(scope="module")
@@ -88,6 +99,7 @@ def scene() -> tuple:
         scale_anchor="known_size",
         scale_sigma=0.0,
     )
+    drawn = _drawn(x, faces, [name == "doorfrontwindow" for name in walls])
     lamp = Light(
         "area",
         [20.0, 20.0, 20.0],
@@ -95,38 +107,51 @@ def scene() -> tuple:
         quat=geom.up_to(np.array([0, -0.6, 0.8])).tolist(),
         size=[2.0, 1.0],
     )
-    return car, _still(x, len(faces)), riders, ride, camera, [lamp]
+    course = _still(x, len(faces))
+    return car, course, Worn(drawn, course), riders, ride, camera, [lamp]
 
 
-def test_the_bags_smoke_comes_out_of_the_open_window(scene, monkeypatch):
-    monkeypatch.setattr(smoke, "SOON", 0.012)
-    monkeypatch.setattr(smoke, "LATER", 0.008)
-    car, course, riders, ride, camera, lamps = scene
-    ride.t = np.array([-0.01, 0.0, 0.02, END])
-    haze, notes = smoke.smoky(car, course, riders, ride, camera, lamps, None, ["doorfrontwindow"], Smoke())
-    assert haze.check() == [] and haze.t[0] == pytest.approx(0.005) and haze.t[-1] == pytest.approx(END)
+def _smoky(scene, times, opened, n=None, worn=None):
+    car, course, drawn, riders, ride, camera, lamps = scene
+    own = course, worn or drawn, riders, ride, camera, np.array(times), lamps, None
+    return smoke.smoky(car, *own, {"window"}, opened, n or Smoke())
+
+
+def test_the_bags_smoke_comes_out_of_the_open_window(scene):
+    camera = scene[5]
+    haze, notes = _smoky(scene, [-0.01, 0.0043, 0.0053, 0.0123, 0.0203, END, 0.2], ["doorfrontwindow"])
+    assert haze.check() == [] and haze.t == pytest.approx([0.0053, 0.0123, 0.0203, END])
     grams = KG_S * (END - 0.005) * (0.3 + 0.6) / 0.1
     assert notes["smoke_g"] == pytest.approx(grams, rel=0.03) and notes["still_there_g"] == pytest.approx(
         grams, rel=0.05
     )
     cover, light = haze.light[..., 3].astype(float), haze.light[..., :3].astype(float)
-    assert cover[0].max() == 0 and cover[-1].max() > 0.05 and light[-1][cover[-1] > 0.05].min() > 0
+    assert cover[0].max() < cover[-1].max() / 3 and cover[-1].max() > 0.05 and light[-1][cover[-1] > 0.05].min() > 0
     window, far_door = (
         _mean(haze, camera, cover[-1], a, b) for a, b in (((-1.9, 1.35), (-1.1, 0.95)), ((-2.65, 0.8), (-2.4, 0.45)))
     )
     assert window > 0.02 and far_door < window / 5
 
 
-def test_glass_lets_the_light_through_and_not_the_air(scene, monkeypatch):
-    monkeypatch.setattr(smoke, "SOON", 0.0)
-    monkeypatch.setattr(smoke, "LATER", 1.0)
-    car, course, riders, ride, camera, lamps = scene
-    ride.t = np.array([-0.01, 0.0, 0.02, 0.012])
-    shut = replace(car, parts=[replace(its, look="glass" if "window" in its.name else its.look) for its in car.parts])
-    haze, _ = smoke.smoky(shut, course, riders, ride, camera, lamps, None, [], replace(Smoke(), thrown_back=0.0))
+def test_a_camera_that_takes_no_picture_of_it_is_refused(scene):
+    with pytest.raises(Refused, match="no_picture"):
+        _smoky(scene, [0.0, 0.004, 0.2], [])
+
+
+def test_glass_lets_the_light_through_and_not_the_air(scene):
+    """The pane is up, in the car that is computed as in the one that is drawn."""
+    haze, _ = _smoky(scene, [0.012], [], replace(Smoke(), thrown_back=0.0))
     cover, light = haze.light[-1, ..., 3].astype(float), haze.light[-1, ..., 0].astype(float)
     assert cover.max() > 0.05 and (light[cover > 0.05] > 0).mean() > 0.2
-    assert _mean(haze, camera, cover, (-1.9, 1.75), (-1.1, 1.5)) == 0
+    assert _mean(haze, scene[5], cover, (-1.9, 1.75), (-1.1, 1.5)) == 0
+
+
+def test_what_is_drawn_hides_the_smoke(scene):
+    """The same car with its pane painted over: nothing is seen any more of the smoke behind it."""
+    course, worn = scene[1], scene[2]
+    blind = Worn(replace(worn.skin, group=np.zeros_like(worn.skin.group)), course)
+    seen, hidden = (_smoky(scene, [0.012], [], worn=its)[0].light[-1, ..., 3].astype(float) for its in (worn, blind))
+    assert seen.max() > 0.05 and hidden.max() == 0
 
 
 def _mean(haze, camera, cover: np.ndarray, above: tuple[float, float], below: tuple[float, float]) -> float:
@@ -137,8 +162,8 @@ def _mean(haze, camera, cover: np.ndarray, above: tuple[float, float], below: tu
 
 
 def test_a_ride_that_says_nothing_of_its_bags_is_refused(scene):
-    car, course, riders, ride, camera, lamps = scene
+    ride = scene[4]
     kept, ride.settings = ride.settings, {}
     with pytest.raises(Refused, match="no_vents"):
-        smoke.smoky(car, course, riders, ride, camera, lamps, None, [], Smoke())
+        _smoky(scene, [0.012], [])
     ride.settings = kept

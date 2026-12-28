@@ -33,21 +33,33 @@ def mirrors(job: Job) -> None:
     inputs={
         "structure": Structure,
         "course": Course,
+        "skin": Skin,  # as `render.crash` draws it: what hides smoke is what one sees
         "riders": Skin,  # who sits in the car, with their bags
         "ride": Course,
+        "impact": Impact,  # for the first touch on the clock of the camera
         "camera": Camera,
-        "appearance": Appearance,  # for its lamps
+        "appearance": Appearance,  # for its lamps, and for what one sees through
+        "loose": Rollout,  # of `debris.mirrors`
     },
     outputs={"haze": Haze},
+    optional=("loose",),
     params={"left_out": []},  # parts of the car that are not there, such as windows that were let down
-    runtime=Runtime(where="modal", cpu=2.0, memory_gb=12.0, timeout_s=3600),
+    runtime=Runtime(where="modal", cpu=4.0, memory_gb=16.0, timeout_s=3600),
+    uses=("car.look",),
 )
 def smoke(job: Job) -> None:
     """For `render.crash`, which lays it over the picture."""
+    import numpy as np
+
+    from ..car.look import Worn
     from .numbers import Smoke
     from .smoke import smoky
 
-    car, course, riders, ride, camera, look = (job.load(name) for name in job.module.inputs)
-    haze, notes = smoky(car, course, riders, ride, camera, look.lights, look.textures, job.params["left_out"], Smoke())
+    car, course, skin, riders, ride, impact, camera, look, loose = (job.load(name) for name in job.module.inputs)
+    clear = {name for name in skin.groups if look.materials[f"car/{name}"].clear}
+    times = np.array([impact.since(float(t)) for t in camera.t])
+    haze, notes = smoky(
+        car, course, Worn(skin, course, loose), riders, ride, camera, times, look.lights, look.textures, clear, job.params["left_out"], Smoke(),
+    )  # fmt: skip
     job.save("haze", haze)
     job.note(terms=course.terms, **notes)
