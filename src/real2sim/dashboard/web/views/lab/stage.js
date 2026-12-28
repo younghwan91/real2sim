@@ -102,7 +102,7 @@ export function Picture({ scene }) {
       line.value;
       soon();
     });
-    const laid = effect(() => {
+    const turned = effect(() => {
       look.value;
       fit();
     });
@@ -112,7 +112,7 @@ export function Picture({ scene }) {
 
     return () => {
       over.abort();
-      [slid, laid, ...chosen].forEach((end) => end());
+      [slid, turned, ...chosen].forEach((end) => end());
       seen.disconnect();
       cancelAnimationFrame(asked);
       its.end();
@@ -139,7 +139,7 @@ function Sides({ film }) {
     const run = runs.value.find((one) => one.id === id);
     return !run || !its || run.id === its.own.id ? t("lab.before") : written(its.vary, run.value);
   };
-  const real = t(film.drawn ? "stage.drawn" : "stage.real");
+  const real = t(scene.drawn ? "stage.drawn" : "stage.real");
   const items = [
     { say: real, checked: other.value === null, onPress: () => lay(null) },
     ...runs.value.filter(({ state }) => state === "done").map(({ id }) => ({ say: called(id), checked: other.value === id, onPress: () => lay(id) })),

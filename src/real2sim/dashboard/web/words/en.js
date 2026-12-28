@@ -332,7 +332,7 @@ export default {
     stop: "Stop it",
     stop_title: "Stop making this scene?",
     stop_what: "What is finished is kept, and costs nothing when you go on later.",
-    go_on: "Go on",
+    go_on: "Continue",
     kept: "kept from before",
     finished: "It is finished",
     steps: "What was done",
