@@ -5,7 +5,7 @@
 # is the way to score a film. It first asks whether the film is a fair entry: made from the first 3 seconds of the clip and from nothing
 # that has seen more of it. This recipe has the same steps, for a recipe that wants to end with a score, and the proof that the scorer works:
 #
-#     uv run r2s run recipes/iq.toml --until published        three minutes, one cent
+#     r2s run iq --until published        three minutes, one cent
 
 [inputs]
 clip = "stage:physiq-weight-on-pillow/frames"  # a drawing on the clock of the take, frames 90 to 239 at least

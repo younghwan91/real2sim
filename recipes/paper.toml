@@ -2,7 +2,7 @@
 # view until the sheet touches; then one run of it on the pillow, which stands still. It reads results in runs/stage, which is not in the
 # repository.
 #
-#     r2s run recipes/paper.toml
+#     r2s run paper
 #
 # Frames 0 to 47 are one still picture. From 69 on the lower edge passes in front of the pillow's rim. In 81 (+- 1) the sheet begins to turn in
 # the picture against the tongs, by 9 mrad until 82 and 26 until 84: its lower left corner has touched. The hand slows down from 80 on. So its way

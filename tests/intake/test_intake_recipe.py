@@ -123,6 +123,9 @@ def test_the_command(truth_domino, tmp_path, monkeypatch, capsys):
     for what in ("도미노-1", video):  # its name, and the video itself
         assert cli.main(["check", what]) == 2
         assert "도미노-1.toml is not complete:" in capsys.readouterr().err
+    completed(recipes / "도미노-1.toml").replace(recipes / "도미노-1.toml")
+    assert cli.main(["check", video]) == 0
+    assert "light.fit" in capsys.readouterr().out
     assert cli.main(["new", video, "--name", "도미노 1"]) == 2  # what somebody has completed is never written over
     assert "is there already" in capsys.readouterr().err
 

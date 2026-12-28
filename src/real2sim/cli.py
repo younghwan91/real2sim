@@ -124,7 +124,7 @@ def _draft(video: Path, name: str | None = None) -> Path:
 
     with _on_few_cores():
         draft = intake.new(video, name, PROJECT / "recipes", runs())
-    print(draft)
+    _say(str(draft))
     return draft.recipe
 
 

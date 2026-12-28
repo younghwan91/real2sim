@@ -1,6 +1,6 @@
 # The second soft clip: a tennis ball and a block are let go by two grippers and fall on two pillows (Physics-IQ, CC BY 4.0).
 #
-#     r2s run recipes/pillow-drop.toml
+#     r2s run pillow-drop
 #
 # The prediction that was made with it and sealed on 28 December 2026 comes with the clip, as prediction-1/prediction.json, sha256
 # 87b3b76e22989d04670d3eb23e65cd6992f14bcf55511f876af973f22db22ae5. A new run draws the same numbers and writes another file.
