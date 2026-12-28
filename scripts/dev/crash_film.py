@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from real2sim.contract import Archive, Camera, Clip, Frames, call, media
+from real2sim.contract import Archive, Camera, Clip, Course, Frames, Impact, call, geom, media
 from real2sim.core import clips
 
 CLIP = "nhtsa-yaris-5677"
@@ -39,20 +40,30 @@ def fetched(*names: str) -> list[Path]:
 
 
 def given(out: Path, made: Path | None) -> None:
-    """The cameras lie in `work` until a step finds them."""
+    """What was measured in the films lies in `work` until a step finds it: the cameras, and `measured`, where the wall stands and when the car
+    touches it. `invented` is the same for the made-up crash."""
     for name in FILMS:
         shutil.copytree(Path("work") / name, out / name)
     if made:
-        for name in ("structure", "impact", "course"):
-            shutil.copytree(made / name, out / name)
+        measured = Impact.load(Path("work") / "measured")
+        in_the_film(Course.load(made / "course"), Impact.load(made / "impact"), measured).save(out / "course")
+        measured.save(out / "impact")
+        shutil.copytree(made / "structure", out / "structure")
         return
     from real2sim.car.modules import read
     from real2sim.crash.modules import mock
 
     Archive(fetched(MODEL)[0]).save(out / "deck")
     call(read, {"deck": out / "deck"}, out)
-    shutil.copytree("work/impact", out / "impact")
+    shutil.copytree("work/invented", out / "impact")
     call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
+
+
+def in_the_film(course: Course, told: Impact, measured: Impact) -> Course:
+    """The course in the world of the film: what the car runs into stands in the same place in both."""
+    T = np.asarray(measured.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
+    move = course.move if np.allclose(T[:3, :3], np.eye(3)) else np.rint(course.move @ T[:3, :3].T).astype(np.int16)
+    return replace(course, x0=geom.transform(T, course.x0).astype(np.float32), move=move)
 
 
 def draw(inputs: Path, out: Path, k: int, n: int) -> None:
