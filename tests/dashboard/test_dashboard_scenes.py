@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
 
 import made_up_run
+import numpy as np
 import pytest
 from made_up_run import SCENE
 from starlette.testclient import TestClient
 
+from real2sim.contract import Frames
 from real2sim.dashboard import drafts, jobs, scenes
 from real2sim.synth.truth import Truth
 
@@ -102,7 +105,7 @@ def test_the_motion_in_the_film_is_that_of_its_own_take(page: TestClient, anothe
     (folder / "run.json").write_text(json.dumps(record))
     assert "track" not in scenes.parts(runs, folder.name)
     facts = page.get(f"/api/scenes/{folder.name}").json()["facts"]
-    assert facts and not any("film" in fact["measured_by"]["en"] for fact in facts), (
+    assert facts and not any("video" in fact["measured_by"]["en"] for fact in facts), (
         "nobody has measured anything in that film"
     )
 
@@ -254,3 +257,45 @@ def test_its_films_can_be_read_in_parts(page: TestClient) -> None:
 def test_what_is_not_there_says_so_in_both_languages(page: TestClient) -> None:
     answer = page.get("/api/scenes/nothing")
     assert answer.status_code == 404 and set(answer.json()["say"]) == {"en", "ko"}
+
+
+def test_a_fact_that_the_renderer_counted_says_so_even_where_nobody_followed_the_film(
+    page: TestClient, another
+) -> None:
+    folder = another("plain-20261228T020000.000Z")
+    frames = Frames.load(made_up_run.with_own(folder, "frames.frames"))
+    dataclasses.replace(frames, mode="plate", plate_share=0.75).save(folder / "artifacts" / "frames.frames")
+    record = json.loads((folder / "run.json").read_text())
+    record["steps"]["light"]["inputs"] = {"assets": "register.assets"}
+    del record["steps"]["register"]["outputs"]["poses"], record["steps"]["scene"]["inputs"]["poses"]
+    (folder / "run.json").write_text(json.dumps(record))
+    facts = {fact["id"]: fact for fact in page.get(f"/api/scenes/{folder.name}").json()["facts"]}
+    assert facts["plate"]["value"] == 75 and "drawn" in facts["plate"]["measured_by"]["en"]
+    assert "engine" in facts["overlap"]["measured_by"]["en"]
+
+
+def test_the_two_distances_say_what_they_leave_out(page: TestClient) -> None:
+    """One camera: how far away a thing is counts in neither, and what has left the picture not in the one at the end."""
+    facts = {fact["id"]: fact for fact in page.get(f"/api/scenes/{SCENE}").json()["facts"]}
+    for name in ("way", "rest"):
+        assert "sideways and up or down" in facts[name]["measured_by"]["en"]
+        assert "옆과 위아래" in facts[name]["measured_by"]["ko"]
+    assert "still in the picture" in facts["rest"]["say"]["en"] and "화면에 남은" in facts["rest"]["say"]["ko"]
+
+
+def test_single_pictures_from_here_and_there_are_no_film(page: TestClient, another) -> None:
+    folder = another("stills-20261228T020000.000Z")
+    frames = Frames.load(made_up_run.with_own(folder, "frames.frames"))
+    dataclasses.replace(frames, t=np.array([0.0, 0.9, 1.0, 1.1])).save(folder / "artifacts" / "frames.frames")
+    assert list(shown(page)) == [SCENE]
+
+
+def test_the_line_begins_where_things_move(runs: Path, truth_slide_bounce: Truth, page: TestClient) -> None:
+    """A box and a ball move in the right half of this picture."""
+    folder = made_up_run.make(runs.parent, truth_slide_bounce, "bounce-20261228T020000.000Z")
+    middle = page.get(f"/api/scenes/{folder.name}").json()["film"]["middle"]
+    truth, width = truth_slide_bounce, truth_slide_bounce.load("clip").size[0]
+    rollout, camera = truth.load("rollout"), truth.load("camera")
+    across = [camera.project(rollout.pos[i])[0][:, 0] / width for i in rollout.pos]
+    assert min(map(np.min, across)) < middle < max(map(np.max, across))
+    assert 0.55 < middle < 0.8

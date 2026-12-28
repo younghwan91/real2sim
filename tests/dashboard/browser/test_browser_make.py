@@ -124,10 +124,10 @@ LOOKS = [
 
 
 @pytest.mark.parametrize("name", STATES)
-def test_nothing_is_wrong_with(name: str, chromium: Browser, dashboard: Dashboard, pictures: Path) -> None:
+def test_nothing_is_wrong_with(name: str, browser: Browser, dashboard: Dashboard, pictures: Path) -> None:
     wrong, taken = [], {}
     for language, width, theme in LOOKS:
-        with look.opened(chromium, dashboard.address, language, width) as (page, errors):
+        with look.opened(browser, dashboard.address, language, width) as (page, errors):
             page.emulate_media(color_scheme=theme)
             _open(page, dashboard, name)
             picture = taken[theme, width] = pictures / f"make-{name}-{language}-{width}-{theme}.png"
@@ -149,15 +149,15 @@ def _open(page: Page, dashboard: Dashboard, name: str) -> None:
 
 
 @pytest.fixture
-def page(chromium: Browser, dashboard: Dashboard) -> Iterator[Page]:
-    with look.opened(chromium, dashboard.address, "en", 1440) as (page, errors):
+def page(browser: Browser, dashboard: Dashboard) -> Iterator[Page]:
+    with look.opened(browser, dashboard.address, "en", 1440) as (page, errors):
         yield page
     assert not errors, "\n".join(errors)
 
 
 @pytest.fixture
-def phone(chromium: Browser, dashboard: Dashboard) -> Iterator[Page]:
-    with look.opened(chromium, dashboard.address, "en", 390) as (page, errors):
+def phone(browser: Browser, dashboard: Dashboard) -> Iterator[Page]:
+    with look.opened(browser, dashboard.address, "en", 390) as (page, errors):
         yield page
     assert not errors, "\n".join(errors)
 

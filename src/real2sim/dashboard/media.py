@@ -70,6 +70,12 @@ SIDES: dict[str, Pair] = {
 FILES = (*SIDES, "both.jpg", "preview.mp4", "preview.jpg")
 
 
+def is_film(t: np.ndarray) -> bool:
+    """Whether pictures of these times follow each other evenly. A renderer also draws single ones from here and there."""
+    steps = np.diff(t)
+    return len(steps) > 0 and bool(np.ptp(steps) < 0.1 * steps.mean())
+
+
 def rate(frames: Frames) -> Fraction:
     """Pictures per second, as the fraction that is meant: 30, 30000/1001."""
     return Fraction((len(frames.t) - 1) / float(frames.t[-1] - frames.t[0])).limit_denominator(1001)

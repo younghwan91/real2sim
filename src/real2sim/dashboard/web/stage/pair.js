@@ -80,8 +80,9 @@ const centre = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height /
 /** The eye that a side is seen by: where an edge stopped a pull, nothing of the rest of it is remembered. @param {number} zoom @param {Shown} shown */
 const seenBy = (zoom, { pane, whole }) => ({ zoom, x: (centre(pane).x - whole.x) / whole.width, y: (centre(pane).y - whole.y) / whole.height });
 
-/** How many rows it has. @param {any} picture @returns {number} */
-export const high = (picture) => picture.displayHeight ?? picture.naturalHeight ?? picture.height;
+/** The row of a picture at which a side begins: the first at its upper edge; the second, which there is a seam before, ends at its lower one.
+ * @param {any} picture @param {number} side 0 or 1 @param {Size} size of a side */
+export const beginOf = (picture, side, size) => side && (picture.displayHeight ?? picture.naturalHeight ?? picture.height) - size[1];
 
 /** @param {HTMLCanvasElement} canvas @param {CanvasImageSource} picture one side at its upper edge, the other at its lower one @param {Size} size of a side
  * @param {{look: Look, line: number, eye: Eye}} how `line`: how far from the left the line stands, 0 to 1 */
@@ -102,7 +103,7 @@ export function paint(canvas, picture, size, { look, line, eye }) {
     g.rect(from, pane.y, pane.x + pane.width - from, pane.height);
     g.clip();
     if (look === "difference" && side) g.globalCompositeOperation = "difference";
-    g.drawImage(picture, 0, side && high(picture) - size[1], size[0], size[1], whole.x, whole.y, whole.width, whole.height);
+    g.drawImage(picture, 0, beginOf(picture, side, size), size[0], size[1], whole.x, whole.y, whole.width, whole.height);
     g.restore();
   };
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
 import { onLine } from "../../stage/moments.js";
-import { high, laid, paint, WHOLE } from "../../stage/pair.js";
+import { beginOf, laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
 import { Menu, Segmented, Transport } from "../../ui/parts.js";
@@ -65,7 +65,7 @@ export function Picture({ scene }) {
       const at = film.t0 + (player.peek()?.at.peek() ?? 0);
       sides.forEach(({ half, motion, painter }, k) => {
         if (motion && painter) g.drawImage(painter.draw(motion, at), 0, k * size[1], ...size);
-        else if (half !== null && picture) g.drawImage(picture, 0, half && high(picture) - height, width, height, 0, k * size[1], ...size);
+        else if (half !== null && picture) g.drawImage(picture, 0, beginOf(picture, half, film.size), width, height, 0, k * size[1], ...size);
         else g.clearRect(0, k * size[1], ...size);
       });
       paint(canvas.current, both, size, { look: look.peek(), line: line.peek(), eye: WHOLE });
@@ -156,9 +156,11 @@ export function Picture({ scene }) {
   const held = useHands({ slide: wipes ? slide : undefined });
   return html`
     <video ref=${video} hidden></video>
-    <canvas ref=${canvas} class=${`lab-picture ${look.value}`} role="img" aria-label=${t("lab.picture")} ...${held}></canvas>
+    <div class="compare-hands" ...${held}>
+      <canvas ref=${canvas} class=${`lab-picture ${look.value}`} role="img" aria-label=${t("lab.picture")}></canvas>
+      ${wipes && html`<${Line} at=${line.value} put=${put} />`}
+    </div>
     ${wide > 0 && html`<${Sides} scene=${scene} />`}
-    ${wipes && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
   `;
 }
 
