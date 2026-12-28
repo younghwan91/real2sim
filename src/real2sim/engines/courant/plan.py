@@ -32,6 +32,7 @@ def write(
 ) -> Plan:  # fmt: skip
     """The files of the run into `folder`. `springs`: see `deck.springs`; `times`: of the settling, if the car has to."""
     car, speed = deck.read(archive), 1e3 * impact.speed.value
+    going = deck.Going(speed * np.cos(impact.askew), speed * np.sin(impact.askew), True)
     deck.load(car, impact.load)
     deck.springs(car, springs)
     factors = {
@@ -43,12 +44,12 @@ def write(
         stands = settling.pose(structure, impact.stance, settling.centre(structure, body))
         x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
         brakes = {name: settling.braked(car, structure, name) for name in settling.BRAKES}
-        more = settling.cards(body, brakes, stands, speed, times)
+        more = settling.cards(body, brakes, stands, going, times)
     at = to_world(impact, x / 1e3, origin / 1e3, speed * touch / 1e3)
     stands_there, its_kg = obstacle.cards(impact, at, x / 1e3, car)
-    text = deck.main_file(car, speed, factors["thickness"], factors["yield"], stands_there, more)
+    text = deck.main_file(car, going, factors["thickness"], factors["yield"], stands_there, more)
     (folder / f"{deck.RUN}_0000.rad").write_text(text)
-    (folder / deck.MAKERS).write_text(deck.makers_file(car, speed))
+    (folder / deck.MAKERS).write_text(deck.makers_file(car, going))
     names = {int(structure.node_ids[row]): name for name, row in structure.sensors.items()}
     return Plan(
         touch,
@@ -65,10 +66,12 @@ def write(
 
 
 def to_world(impact: Impact, x: np.ndarray, origin: np.ndarray, way: float) -> np.ndarray:
-    """(4, 4) of the engine's frame, which lies on the floor with x along the way of the car, m. There the foremost of the nodes `x` meets the
+    """(4, 4) of the engine's frame, which lies on the floor with x where the car points, m. There the foremost of the nodes `x` meets the
     obstacle after `way`. Across its way the car, whose own frame begins at `origin`, is where it was filmed."""
-    ahead, T = impact.ahead(), np.eye(4)
-    T[:3, :3] = np.stack([ahead, np.cross([0.0, 0.0, 1.0], ahead), [0.0, 0.0, 1.0]], 1)
+    points = np.asarray(impact.T_world_car)[:3, 0] * [1.0, 1.0, 0.0]
+    points, T = points / np.linalg.norm(points), np.eye(4)
+    T[:3, :3] = np.stack([points, np.cross([0.0, 0.0, 1.0], points), [0.0, 0.0, 1.0]], 1)
     T[:2, 3] = (np.asarray(impact.T_world_car)[:3, 3] - T[:3, :3] @ origin)[:2]
-    T[:3, 3] += (obstacle.ahead_of(impact.obstacle, geom.transform(T, x), ahead).min() - way) * ahead
+    far = obstacle.ahead_of(impact.obstacle, geom.transform(T, x), impact.ahead()).min()
+    T[:3, 3] += (far - way) * impact.ahead()
     return T

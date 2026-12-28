@@ -23,7 +23,7 @@ import numpy as np
 from ...car.build import areas, volumes
 from ...contract import Refused, Stance, Structure
 from . import native
-from .deck import OWN, Car
+from .deck import OWN, Car, Going
 from .files import Histories
 
 HOLD, CURVES = OWN + 60_000, OWN + 61_000
@@ -121,11 +121,12 @@ def centre(structure: Structure, nodes: np.ndarray) -> np.ndarray:
     return 1e3 * np.average(at[inside], axis=0, weights=weight[inside])
 
 
-def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, speed: float, times: Times) -> str:
+def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, going: Going, times: Times) -> str:
     """The rigid piece, what holds and drives it, and its release; and the brakes, whose nodes are given by the names of `BRAKES`."""
     names = {direction: CURVES + k for k, direction in enumerate(("X", "Y", "Z", "XX", "YY", "ZZ"), 1)}
     way = {
-        "X": [(0, speed), (1, speed)],
+        "X": [(0, going.ahead), (1, going.ahead)],
+        "Y": [(0, going.left), (1, going.left)],
         "Z": softly(-stands.sink, times.lower),
         "YY": softly(stands.pitch, times.lower),
     }
@@ -135,7 +136,9 @@ def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, speed:
         + native.at_time(HOLD, "let go", times.release)
     )
     text += native.rigid_body(HOLD, "the body until it is let go", HOLD, HOLD, HOLD)
-    text += native.node_group(HOLD + 1, "its main node", [HOLD]) + native.start(HOLD, "its start", HOLD + 1, speed)
+    text += native.node_group(HOLD + 1, "its main node", [HOLD]) + native.start(
+        HOLD, "its start", HOLD + 1, going.ahead, going.left
+    )
     for direction, number in names.items():
         text += native.curve(number, f"speed {direction}", way.get(direction, [(0, 0), (1, 0)]))
         text += native.driven(number, f"held {direction}", HOLD + 1, direction, number, times.release)

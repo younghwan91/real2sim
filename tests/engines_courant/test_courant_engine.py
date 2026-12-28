@@ -121,6 +121,25 @@ def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, its):
     np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
+def test_a_tube_that_comes_askew_is_where_it_was_said_to_be(inputs, tmp_path):
+    plain = Impact.load(inputs["impact"])
+    turn = [[np.cos(0.3), np.sin(0.3), 0, 0.45], [-np.sin(0.3), np.cos(0.3), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    its = replace(plain, T_world_car=np.array(turn), askew=0.3, end_s=0.004)
+    job = call(run, told(inputs, tmp_path, T_world_car=its.T_world_car, askew=0.3, end_s=0.004), tmp_path, RANKS)
+    course, car = Course.load(job.outputs["course"]), Structure.load(inputs["structure"])
+    t = course.t[course.t < 0][-1]
+    beside = course.nodes(t) - its.before(car, t)
+    np.testing.assert_allclose(beside - beside.mean(0), 0, atol=1e-4)
+    np.testing.assert_allclose(beside.mean(0)[1:], 0, atol=1e-4)  # along its way it is put where it touches
+    signals = course.signals
+    clock = signals["wall_force_x"][0] <= 0.0035
+    x = np.trapezoid(signals["wall_force_x"][1][clock], signals["wall_force_x"][0][clock])
+    lost = sum(
+        part.mass_kg * (SPEED - (way(job, 0.004, part.name) - way(job, 0.003, part.name)) / 1e-3) for part in car.parts
+    )
+    np.testing.assert_allclose(x, lost, rtol=0.03)
+
+
 def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
     job = call(run, told(inputs, tmp_path, obstacle=askew(0.2)), tmp_path, RANKS)
     signals = Course.load(job.outputs["course"]).signals

@@ -51,12 +51,12 @@ def frame(number: int, title: str, origin: Sequence[float]) -> str:
     return block(f"/FRAME/FIX/{number}", title, reals(*origin), reals(0, 1, 0), reals(0, 0, 1))
 
 
-def start(number: int, title: str, group: int, speed: float, spin: float = 0.0, about: int = 0) -> str:
-    """The speed along x that a group of nodes begins with, and its spin about the y axis of a frame."""
+def start(number: int, title: str, group: int, ahead: float, left: float, spin: float = 0.0, about: int = 0) -> str:
+    """The speed along x and y that a group of nodes begins with, and its spin about the y axis of a frame."""
     if not spin:
-        return block(f"/INIVEL/TRA/{number}", title, reals(speed, 0, 0) + whole(group, 0), reals(0) + whole(0))
+        return block(f"/INIVEL/TRA/{number}", title, reals(ahead, left, 0) + whole(group, 0), reals(0) + whole(0))
     turning = f"{'Y':>10}" + whole(about, group)
-    return block(f"/INIVEL/AXIS/{number}", title, turning, reals(speed, 0, 0, spin), reals(0) + whole(0))
+    return block(f"/INIVEL/AXIS/{number}", title, turning, reals(ahead, left, 0, spin), reals(0) + whole(0))
 
 
 def flat_wall(number: int, title: str, corner: Sequence[float], along: Sequence[float], up: Sequence[float],

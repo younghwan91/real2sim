@@ -44,6 +44,16 @@ def test_beside_its_way_the_car_is_where_it_was_filmed():
     np.testing.assert_allclose(T[:3, 3], [7.0 - 0.05 - 0.2, 1.9, 0.0], atol=1e-12)
 
 
+def test_a_car_that_comes_askew_keeps_its_own_direction_and_goes_another_way():
+    wall = Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
+    told = replace(
+        impact(wall, turned(-0.4, 0.0, [-0.1, 0.0, 0.0])), askew=0.4
+    )  # its way is along x, it points 0.4 to the right
+    T = plan.to_world(told, CORNERS, np.zeros(3), way=0.2)
+    np.testing.assert_allclose(T[:3, 0], [np.cos(0.4), -np.sin(0.4), 0], atol=1e-12)
+    np.testing.assert_allclose((geom.transform(T, CORNERS) + 0.2 * told.ahead())[:, 0].max(), 0.0, atol=1e-12)
+
+
 def test_what_goes_past_a_narrow_obstacle_does_not_meet_it():
     block = Obstacle("block", np.eye(4).tolist(), [1.0, 1.0, 0.65], 0.3)
     ahead = obstacle.ahead_of(

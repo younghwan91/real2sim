@@ -3,8 +3,8 @@
 import pytest
 
 from real2sim.contract import Refused
-from real2sim.engines.courant.cards import Card
-from real2sim.engines.courant.deck import Car
+from real2sim.engines.courant.cards import Card, number
+from real2sim.engines.courant.deck import Car, Going, started
 
 
 def around(share: str, held: str) -> Car:
@@ -19,3 +19,15 @@ def test_the_makers_step_is_what_their_solver_would_take():
 def test_a_deck_that_leaves_the_step_open_is_refused():
     with pytest.raises(Refused, match="no_step"):
         assert around("0.9", "").step
+
+
+def test_a_car_begins_as_it_comes_whatever_its_deck_says():
+    """The makers' card has a speed ahead and wheels that roll; a set of parts, then a point of the axis."""
+    rolls = Card("*INITIAL_VELOCITY_GENERATION", [
+        f"{11:10d}{1:10d}{'0.000':>10}{'&VEL_1':>10}{'0.0':>10}{'0.0':>10}", f"{0.0:10.1f}" * 3 + f"{0.0:10.1f}{1.0:10.1f}{0.0:10.1f}",
+        f"{12:10d}{1:10d}{'&OMEG1':>10}{'&VEL_1':>10}{'0.0':>10}{'0.0':>10}", f"{-777.0:10.1f}{0.0:10.1f}{300.0:10.1f}{0.0:10.1f}{1.0:10.1f}{0.0:10.1f}",
+    ])  # fmt: skip
+    for going, spin in ((Going(9000.0, 1500.0, True), 30.0), (Going(9000.0, 1500.0, False), 0.0)):
+        body, _, wheels, axis = started(rolls, going).lines
+        assert [number(body, k) for k in range(6)] == [11, 1, 0, 9000, 1500, 0]
+        assert [number(wheels, k) for k in range(6)] == [12, 1, spin, 9000, 1500, 0] and axis == rolls.lines[3]

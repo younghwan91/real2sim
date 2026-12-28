@@ -66,8 +66,8 @@ def _wall(its: Obstacle, there: np.ndarray, x: np.ndarray, x_world: np.ndarray, 
         raise Refused("narrow_wall", f"a wall of {its.size_m} m that a part of the car misses: call it a block")
     _, width, height = its.size_m
     corners = np.array([[0, width / 2, 0], [0, -width / 2, 0], [0, width / 2, height]])
-    corners = 1e3 * geom.transform(there, corners)
-    text = native.flat_wall(NUMBER, WALL, *corners, its.friction, 1e3 * np.ptp(x[:, 0]))
+    corners, reach = 1e3 * geom.transform(there, corners), -1e3 * geom.transform(geom.invert(there), x)[:, 0].min()
+    text = native.flat_wall(NUMBER, WALL, *corners, its.friction, reach)
     return text + native.history("RWALL", NUMBER, WALL, "DEF", [NUMBER])
 
 

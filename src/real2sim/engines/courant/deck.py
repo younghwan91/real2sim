@@ -57,6 +57,19 @@ class Motion:
     centre: list[float] | None  # a point of the axis, or None: it does not turn
 
 
+@dataclass(frozen=True)
+class Going:
+    """How the car comes, along its own axes."""
+
+    ahead: float  # mm/s
+    left: float
+    rolls: bool  # or its wheels stand still
+
+    def spin(self, axis: list[float]) -> float:
+        """rad/s of a wheel about y, whose axis is so high above the floor."""
+        return self.ahead / axis[2] if self.rolls else 0.0
+
+
 @dataclass
 class Car:
     """The cards of the model and of the file that sets a run up around it, mm, s, tonne."""
@@ -208,8 +221,8 @@ def read(archive: Path) -> Car:
 # --- the main file ---------------------------------------------------------------------------------
 
 
-def main_file(car: Car, speed: float, thickness: dict[int, float], strength: dict[int, float], *more: str) -> str:
-    """`speed` in mm/s; `thickness` and `strength` are an experiment's factors by part, `more` what this run adds."""
+def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dict[int, float], *more: str) -> str:
+    """`thickness` and `strength` are an experiment's factors by part, `more` what this run adds."""
     thin = sheets.of(car.parts, car.model, car.shells)
     [control] = [card for card in car.around if card.keyword == "*CONTROL_HOURGLASS"]
     metal = sheets.cards(thin, car.model, car.shells, control, thickness, strength)
@@ -218,7 +231,7 @@ def main_file(car: Car, speed: float, thickness: dict[int, float], strength: dic
         MAKERS,
         metal,
         _rigid_bodies(car),
-        _start(car, speed),
+        _start(car, going),
         _welds(car),
         _floor(car),
         _accelerometers(car),
@@ -235,7 +248,7 @@ def _rigid_bodies(car: Car) -> str:
     return text
 
 
-def _start(car: Car, speed: float) -> str:
+def _start(car: Car, going: Going) -> str:
     """What the rigid bodies begin with; all other nodes get it from the makers' own card."""
     turning = [motion for motion in car.motions if motion.centre]
     groups: dict[int, list[int]] = {k: [] for k in range(len(turning) + 1)}
@@ -253,11 +266,10 @@ def _start(car: Car, speed: float) -> str:
         text += native.node_group(number, title, mains)
         if k:
             centre = turning[k - 1].centre
-            text += native.frame(number, title, centre) + native.start(
-                number, title, number, speed, speed / centre[2], number
-            )
+            text += native.frame(number, title, centre)
+            text += native.start(number, title, number, going.ahead, going.left, going.spin(centre), number)
         else:
-            text += native.start(number, title, number, speed)
+            text += native.start(number, title, number, going.ahead, going.left)
     return text
 
 
@@ -292,13 +304,25 @@ def _accelerometers(car: Car) -> str:
 # --- what stays in the makers' format --------------------------------------------------------------
 
 
-def makers_file(car: Car, speed: float) -> str:
-    around = [_own_speed(card, speed) for card in car.around if card.keyword.startswith(AROUND)]
+def makers_file(car: Car, going: Going) -> str:
+    around = [card for card in car.around if card.keyword.startswith(AROUND)]
     thin = sheets.of(car.parts, car.model, car.shells)
-    model = [new for card in sheets.without(car.model, thin) if (new := _without(card))]
+    model = [started(new, going) for card in sheets.without(car.model, thin) if (new := _without(card))]
     first = [card for card in around if card.keyword.startswith("*PARAMETER")]
     rest = [card for card in around if not card.keyword.startswith("*PARAMETER")]
     return lsdyna.write([Card("*KEYWORD"), UNITS, *first, *model, *car.loads, *rest, Card("*END")])
+
+
+def started(card: Card, going: Going) -> Card:
+    """The makers' card for how their car begins to move, with this run's speed in the place of theirs."""
+    if card.keyword != "*INITIAL_VELOCITY_GENERATION":
+        return card
+    lines = list(card.lines)
+    for k in range(0, len(lines), 2):
+        turns = bool(lines[k][20:30].strip(" 0.+-"))
+        spin = going.spin([lsdyna.number(lines[k + 1], column) for column in range(3)]) if turns else 0.0
+        lines[k] = f"{lines[k][:20]}{spin:10.6g}{going.ahead:10.7g}{going.left:10.7g}{0.0:10.1f}"
+    return Card(card.keyword, lines)
 
 
 def _without(card: Card) -> Card | None:
@@ -307,12 +331,6 @@ def _without(card: Card) -> Card | None:
     if card.keyword == "*MAT_RIGID":  # what is in a rigid body does not bend, whatever it is made of
         return Card("*MAT_ELASTIC", card.lines[:1])
     return card
-
-
-def _own_speed(card: Card, speed: float) -> Card:
-    if card.keyword != "*PARAMETER":
-        return card
-    return Card(card.keyword, [f"R VEL_1   {speed:10.3f}" if "VEL_1" in line else line for line in card.lines])
 
 
 def load(car: Car, loads: list[Load], reach: float = 100.0) -> None:
