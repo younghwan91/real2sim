@@ -1,0 +1,932 @@
+/* The page. Values come from tokens.css; the first half are the parts that the dashboard has under the same names. */
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+  background: var(--page);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: var(--fw-text) var(--fs-text) / 1.5 var(--font);
+  overflow-wrap: anywhere;
+}
+
+:lang(ko) {
+  word-break: keep-all;
+}
+
+h1,
+h2,
+p,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ol {
+  list-style: none;
+}
+
+h1 {
+  font-size: var(--fs-large);
+  font-weight: var(--fw-title);
+}
+
+h2 {
+  font-size: var(--fs-text);
+  font-weight: var(--fw-strong);
+}
+
+small {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-text);
+}
+
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+button,
+label {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+canvas {
+  display: block;
+}
+
+:focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.icon {
+  flex: none;
+  width: var(--sign);
+  height: var(--sign);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon.solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-width: var(--control);
+  min-height: var(--control);
+  padding: 0 var(--s-4);
+  border: var(--hair) solid var(--rim);
+  border-radius: var(--r-1);
+  background: var(--card);
+  font-weight: var(--fw-strong);
+}
+
+.button.bare {
+  padding: 0;
+}
+
+.button.quiet {
+  padding-inline: var(--s-3);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-quiet);
+}
+
+.button.play {
+  flex: none;
+  border-color: transparent;
+  border-radius: var(--round);
+  background: var(--ink);
+  color: var(--page);
+}
+
+@media (hover: hover) {
+  .button.quiet:hover {
+    color: var(--ink);
+  }
+}
+
+.segmented {
+  display: flex;
+  border-radius: var(--r-2);
+  background: var(--sunken);
+}
+
+.segmented > label {
+  display: flex;
+  flex: 1;
+  min-height: var(--control);
+  padding: var(--s-1);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-strong);
+  white-space: nowrap;
+}
+
+.segmented > label + label {
+  padding-left: 0;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-1);
+}
+
+.segmented input:checked + span {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 var(--hair) var(--bold) var(--shade);
+}
+
+.segmented input:focus-visible + span {
+  outline: var(--ring);
+}
+
+.slider-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.slider-top output {
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail {
+  position: relative;
+  height: var(--control);
+}
+
+.rail::before {
+  position: absolute;
+  top: calc(50% - var(--rail) / 2);
+  right: calc(var(--thumb) / 2);
+  left: calc(var(--thumb) / 2);
+  height: var(--rail);
+  border-radius: var(--round);
+  background: var(--rim);
+  content: "";
+}
+
+input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  appearance: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+input[type="range"]:disabled {
+  cursor: default;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: var(--round);
+  background: var(--accent);
+  box-shadow: 0 0 0 var(--bold) var(--card);
+  appearance: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: var(--round);
+  background: var(--accent);
+  box-shadow: 0 0 0 var(--bold) var(--card);
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-2);
+  background: var(--stage);
+  color: var(--stage-ink);
+  color-scheme: dark;
+}
+
+.stage-tag {
+  position: absolute;
+  top: var(--s-3);
+  left: var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--veil);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  pointer-events: none;
+}
+
+.stage-tag.unknown {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-2);
+  background: var(--card);
+}
+
+.panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-small);
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+a.note {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-small);
+  color: var(--accent);
+}
+
+.panel > header .button {
+  gap: var(--s-1);
+  min-height: var(--control-small);
+  font-size: var(--fs-small);
+  margin-right: calc(-1 * var(--s-3));
+}
+
+/* the page */
+
+#page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  max-width: var(--widest);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 0 var(--edge) var(--s-4);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding-top: var(--s-2);
+}
+
+.top h1 small {
+  margin-left: var(--s-2);
+}
+
+.top-choices {
+  display: flex;
+  flex: none;
+}
+
+.lab {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) var(--beside);
+  gap: var(--s-4);
+}
+
+.lab-seen {
+  position: sticky;
+  top: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  height: calc(100dvh - var(--control) - var(--s-6));
+}
+
+.lab-beside {
+  display: grid;
+  align-content: start;
+  gap: var(--s-3);
+}
+
+/* the stage, and what lies on it */
+
+.lab-stage {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.lab-car {
+  position: relative;
+  min-width: 0;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.lab-car:active {
+  cursor: grabbing;
+}
+
+.lab-car:focus-visible {
+  outline-offset: calc(-2 * var(--bold));
+}
+
+.lab-car canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lab-stage.unknown canvas {
+  filter: grayscale(1) contrast(0.5) brightness(0.5);
+}
+
+/* the film lies where the camera of the stage has its picture, see `as_film` in stage.js; to the right of the line one sees through it */
+.lab-film {
+  position: absolute;
+  inset: 0;
+  width: min(100cqw, 100cqh * var(--aspect));
+  aspect-ratio: var(--aspect);
+  margin: auto;
+  container-type: size;
+  pointer-events: none;
+}
+
+.lab-film video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  clip-path: inset(0 calc(100% * (1 - var(--share))) 0 0);
+}
+
+.lab-film .stage-tag {
+  top: auto;
+  bottom: var(--s-3);
+}
+
+.lab-film .lab-ours {
+  right: var(--s-3);
+  left: auto;
+}
+
+input[type="range"].lab-wipe {
+  --wide: 2.75rem;
+  --line: linear-gradient(90deg, transparent calc(50% - 3px), var(--veil) 0 calc(50% - 1px), var(--stage-ink) 0 calc(50% + 1px), var(--veil) 0 calc(50% + 3px), transparent 0);
+  --knob: radial-gradient(circle, var(--stage-ink) 0.7rem, var(--veil) 0.75rem 0.85rem, transparent 0.9rem);
+  position: absolute;
+  top: 0;
+  left: calc(var(--wide) / -2);
+  width: calc(100% + var(--wide));
+  height: 100%;
+  margin: 0;
+  background: none;
+}
+
+input[type="range"].lab-wipe::-webkit-slider-runnable-track {
+  height: 100%;
+  background: none;
+}
+
+input[type="range"].lab-wipe::-moz-range-track {
+  height: 100%;
+  background: none;
+}
+
+input[type="range"].lab-wipe::-webkit-slider-thumb {
+  width: var(--wide);
+  height: 100cqh;
+  margin: 0;
+  border-radius: 0;
+  background: var(--knob), var(--line);
+  box-shadow: none;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+input[type="range"].lab-wipe::-moz-range-thumb {
+  width: var(--wide);
+  height: 100cqh;
+  border-radius: 0;
+  background: var(--knob), var(--line);
+  box-shadow: none;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+/* the film's own words stand there */
+.beside .lab-said {
+  display: none;
+}
+
+/* the numbers can be read on the film, too */
+.beside .lab-numbers {
+  z-index: 1;
+}
+
+.beside .lab-numbers::before {
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--s-6));
+  background: linear-gradient(var(--veil) 70%, transparent);
+  content: "";
+}
+
+.lab-other {
+  position: absolute;
+  right: var(--s-4);
+  bottom: calc(var(--control) + var(--s-6));
+  left: var(--s-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  background: var(--veil);
+  color: var(--stage-ink);
+  font-size: var(--fs-small);
+}
+
+.lab-numbers {
+  position: absolute;
+  top: var(--s-4);
+  right: var(--s-5);
+  left: var(--s-5);
+  display: grid;
+  gap: var(--s-2);
+  pointer-events: none;
+}
+
+.lab-sure::before {
+  display: inline-block;
+  width: var(--s-2);
+  height: var(--s-2);
+  margin-right: var(--s-2);
+  border: var(--bold) solid var(--stage-accent);
+  border-radius: var(--round);
+  background: var(--stage-accent);
+  content: "";
+}
+
+.lab-sure.between::before {
+  background: transparent;
+}
+
+.lab-sure.unknown::before,
+.lab-sure.made_up::before {
+  border-color: var(--warn);
+  background: transparent;
+}
+
+.lab-numbers small {
+  color: var(--stage-ink-quiet);
+}
+
+.lab-numbers dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-6);
+}
+
+.lab-numbers dl > div {
+  display: grid;
+  align-content: start;
+}
+
+.lab-numbers dt {
+  color: var(--stage-ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.lab-numbers dd {
+  display: grid;
+}
+
+.lab-numbers button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.lab-numbers button small {
+  margin-left: var(--s-1);
+}
+
+.lab-numbers dd b {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.lab-sealed {
+  max-width: 30rem;
+  color: var(--stage-ink-quiet);
+  font-size: var(--fs-small);
+}
+
+.lab-views {
+  position: absolute;
+  bottom: var(--s-3);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.lab-views .segmented {
+  overflow-x: auto;
+  max-width: calc(100% - 2 * var(--s-2));
+  background: var(--veil);
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.lab-wait {
+  position: absolute;
+  right: var(--s-4);
+  bottom: calc(var(--control) + var(--s-5));
+  left: var(--s-4);
+  text-align: center;
+  font-size: var(--fs-small);
+}
+
+/* what comes of a change, below the picture as a film says it */
+.lab-said {
+  position: absolute;
+  right: var(--s-4);
+  bottom: calc(var(--control) + var(--s-5));
+  left: var(--s-4);
+  max-width: none;
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  text-align: center;
+  text-shadow: 0 0 var(--s-2) var(--stage), 0 0 var(--s-1) var(--stage);
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+.lab-scale {
+  position: absolute;
+  top: var(--s-4);
+  right: var(--s-5);
+  width: 24rem;
+  font-size: var(--fs-small);
+}
+
+.lab-scale small {
+  color: var(--stage-ink-quiet);
+}
+
+/* the colours of `glow` in shaders.js, as a screen shows them */
+.lab-ramp {
+  height: var(--s-2);
+  margin-block: var(--s-1);
+  border-radius: var(--round);
+  background: linear-gradient(90deg, #63666b, #b7332a 25%, #fb8a24 50%, #ffcf62 75%, #fff8dd);
+}
+
+.lab-scale ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.lab-scale li {
+  display: grid;
+}
+
+/* the line of time */
+
+.lab-time {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.lab-line {
+  position: relative;
+  flex: 1;
+  height: 5rem;
+}
+
+.lab-pulse {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 2.75rem;
+  overflow: visible;
+}
+
+.lab-pulse .fill {
+  fill: var(--accent-soft);
+}
+
+.lab-pulse .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: var(--bold);
+  vector-effect: non-scaling-stroke;
+}
+
+.lab-line::before {
+  position: absolute;
+  top: 2.75rem;
+  right: 0;
+  left: 0;
+  height: var(--hair);
+  background: var(--field);
+  content: "";
+}
+
+.lab-line > input {
+  top: 1.5rem;
+  bottom: auto;
+  height: 2.5rem;
+}
+
+.lab-line ol {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1.25rem;
+}
+
+.lab-line li {
+  position: absolute;
+}
+
+.lab-line li button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.lab-clock {
+  display: grid;
+  justify-items: end;
+  width: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-clock output {
+  padding-right: var(--s-3);
+  font-weight: var(--fw-strong);
+  white-space: nowrap;
+}
+
+.lab-clock .button {
+  min-height: var(--control-small);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-text);
+  white-space: nowrap;
+}
+
+/* what is known along a slider */
+
+.known {
+  position: absolute;
+  top: calc(50% - var(--rail) / 2);
+  right: calc(var(--thumb) / 2);
+  left: calc(var(--thumb) / 2);
+  height: var(--rail);
+}
+
+.known i,
+.known b {
+  position: absolute;
+  left: calc(var(--at) * 100%);
+  translate: -50%;
+}
+
+.known i {
+  top: calc(var(--rail) + var(--s-1));
+  width: var(--bold);
+  height: var(--s-2);
+  background: var(--accent);
+}
+
+.known b {
+  bottom: calc(var(--rail) + var(--s-1));
+  color: var(--ink-quiet);
+}
+
+.known .icon {
+  display: block;
+  width: var(--s-4);
+  height: var(--s-4);
+}
+
+.slider-top output {
+  white-space: nowrap;
+}
+
+/* the real crashes */
+
+.tests {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+  gap: var(--s-3);
+}
+
+.against {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.against th,
+.against td {
+  padding: var(--s-1) 0 var(--s-1) var(--s-3);
+  font-weight: var(--fw-text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.against th[scope="row"] {
+  padding-left: 0;
+  color: var(--ink-quiet);
+  text-align: left;
+  white-space: normal;
+}
+
+.against td {
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.tests button {
+  display: grid;
+  align-content: start;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  text-align: left;
+}
+
+.test-picture {
+  display: grid;
+  aspect-ratio: 3 / 2;
+  place-items: center;
+  border: var(--bold) solid transparent;
+  border-radius: var(--r-1);
+  background: var(--stage) center / cover padding-box;
+  color: var(--stage-ink);
+}
+
+[aria-pressed="true"] > .test-picture {
+  border-color: var(--accent);
+}
+
+.lab-made {
+  display: grid;
+  gap: var(--s-1);
+  padding-inline: var(--s-4);
+  color: var(--ink-quiet);
+  font-size: var(--fs-small);
+}
+
+@media (width < 900px) {
+  #page {
+    padding-inline: 0;
+  }
+
+  .top {
+    padding-inline: var(--edge);
+  }
+
+  .top h1 small {
+    display: none;
+  }
+
+  .lab {
+    display: block;
+  }
+
+  .lab-seen {
+    z-index: 1;
+    top: 0;
+    gap: 0;
+    height: auto;
+    background: var(--page);
+  }
+
+  .lab-stage {
+    flex: none;
+    height: 54svh;
+    border-radius: 0;
+  }
+
+  .lab-numbers {
+    top: var(--s-3);
+    right: var(--s-4);
+    left: var(--s-4);
+    gap: var(--s-1);
+  }
+
+  .lab-sure small,
+  .lab-numbers .lab-more {
+    display: none;
+  }
+
+  .lab-numbers dl {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    justify-content: space-between;
+    gap: 0 var(--s-2);
+  }
+
+  /* where one label takes two lines, the numbers still stand on one */
+  .lab-numbers dl > div {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-items: end;
+  }
+
+  .lab-numbers dd b {
+    font-size: var(--fs-large);
+  }
+
+  .lab-views .segmented span {
+    padding: 0 var(--s-2);
+  }
+
+  .lab-scale {
+    top: 6.5rem;
+    right: var(--s-4);
+    left: var(--s-4);
+    width: auto;
+  }
+
+  .lab-said {
+    font-size: var(--fs-text);
+  }
+
+  .lab-time {
+    padding: var(--s-1) var(--edge) 0;
+  }
+
+  .lab-clock {
+    display: none;
+  }
+
+  .lab-beside {
+    padding: var(--s-2) var(--edge);
+  }
+}
