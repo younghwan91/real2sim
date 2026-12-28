@@ -5,6 +5,7 @@
 #     python -m real2sim.crash.lab runs/crash-page-<time>/artifacts/page.page/page
 #
 # Every further crash of `plan` brings three steps: `crash.lab.impact` with its name, the engine, and a digest that `library` takes as run02 and so on.
+# So does the same crash with the car's model read in another way: nothing is learned from it, and the computed numbers get their width from it.
 
 extends = "crash.toml"
 
