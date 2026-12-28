@@ -57,8 +57,8 @@ def fingerprint(script: str) -> str:
     return f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'"
 
 
-def page_policy(inline: str) -> str:
-    return f"{OWN}; script-src 'self' {fingerprint(inline)}"
+def page_policy(*inline: str) -> str:
+    return f"{OWN}; script-src 'self' {' '.join(map(fingerprint, inline))}"
 
 
 def guarded(app: ASGIApp, key: str, refused: Callable[[Request, Trouble], Response]) -> ASGIApp:

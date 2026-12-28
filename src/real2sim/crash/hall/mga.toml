@@ -1,0 +1,128 @@
+# What stands in the hall of NHTSA test 5677, in the numbers of its report: x from the plywood's face towards the car, y to the car's right
+# of the wall's middle, z up from the floor, in metres. Films: 9 is v05677C013, 1 is v05677C015, which begins with the empty hall.
+
+[wall]  # data sheet 14 of the report; the thickness from film 9
+width = 2.143
+bottom = 0.153
+top = 1.378
+thick = 0.12
+
+[floor]  # found by the camera of film 9 out of car, wall and floor together
+glass = [-0.668, 0.663]
+steel = [-1.15, 1.095]  # strips on both sides of the glass; concrete from there on
+seams = [0.08, 0.69, 1.29, 1.885, 2.5, 2.84, 3.455, 4.04]
+curtains = [-6.15, 6.45]
+
+[box]  # that carries three lamps on the floor, one on each side: its front foot in film 1, its back edge in film 9
+x = [0.95, 2.1]
+y = [2.24, 2.5]
+height = 0.27
+
+[lamp]  # a floodlight: a bright core in a reflector, measured in the car's rear side window
+core = [0.23, 0.18]
+wing = [0.35, 0.25]
+wing_share = 0.065
+
+[pit]  # one soft lamp in place of those that nobody sees. The same places of the car, filmed from below on 0.3 m of their way, are brightest
+# 1.9 m from the wall and have less than half of that at 0.2 and at 4.2 m; `light` gives the yellow of the targets a reflectance of 0.75
+middle = [1.88, 0.0, -2.3]
+size = [1.2, 1.0]
+light = 17.0
+
+# Lamps in rows and columns on a plane. `start` is the middle of the lamp nearest to the wall in the lowest row; `across` leads to the next one
+# in x, `up` is the angle of the plane over the floor, rising towards the hall's middle, and `row` the way to the next row.
+[[banks]]  # behind camera 9: from its mirror images on the car's right side
+name = "right_low"
+start = [-0.087, 4.92, 2.61]
+across = 0.512
+columns = 13
+up = 55.0
+row = 0.365
+rows = 5
+
+[[banks]]
+name = "right_high"
+start = [-0.087, 3.72, 4.21]
+across = 0.512
+columns = 13
+up = 33.0
+row = 0.365
+rows = 4
+
+[[banks]]  # one row of smaller lamps that hang upright: film 1
+name = "right_end"
+start = [-0.09, 5.7, 2.42]
+across = 0.512
+columns = 8
+up = 90.0
+row = 0.2
+rows = 1
+core = [0.26, 0.18]
+
+[[banks]]  # on a box on the floor, leaning back a little: film 1, and its back in film 9
+name = "right_floor"
+start = [1.16, 2.24, 0.15]
+across = 0.373
+columns = 3
+up = 90.0
+row = 0.2
+rows = 1
+core = [0.26, 0.17]
+
+[[banks]]  # beside the wall
+name = "right_round"
+start = [-0.26, 4.2, 1.86]
+across = 0.3
+columns = 1
+up = 90.0
+row = 0.3
+rows = 1
+core = [0.26, 0.26]
+
+[[banks]]  # opposite camera 9: film 9 sees its three lowest rows; the others as on the right
+name = "left_low"
+start = [0.5, -5.25, 2.62]
+across = 0.512
+columns = 13
+up = 50.0
+row = 0.376
+rows = 5
+
+[[banks]]
+name = "left_high"
+start = [0.5, -3.88, 4.1]
+across = 0.512
+columns = 13
+up = 39.0
+row = 0.376
+rows = 4
+
+[[banks]]
+name = "left_end"
+start = [0.0, -5.77, 2.43]
+across = 0.512
+columns = 8
+up = 90.0
+row = 0.2
+rows = 1
+core = [0.26, 0.18]
+
+[[banks]]  # hidden behind the car in film 9
+name = "left_floor"
+start = [0.98, -2.42, 0.15]
+across = 0.373
+columns = 3
+up = 90.0
+row = 0.2
+rows = 1
+core = [0.26, 0.17]
+
+[[banks]]
+name = "left_round"
+start = [-0.2, -4.2, 1.9]
+across = 0.3
+columns = 1
+up = 90.0
+row = 0.3
+rows = 1
+core = [0.26, 0.26]

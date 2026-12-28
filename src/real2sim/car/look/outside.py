@@ -61,8 +61,9 @@ def cover(draft: Draft, area: dict[str, Any]) -> None:
 
 
 def stick(draft: Draft, sticker: dict[str, Any]) -> None:
-    """{picture, side, outline: "disc" | "strip", places, size, turn, every}. `places`: middles, in the two coordinates that the side
-    shows. `size`: the diameter, or length and width. `turn`: degrees counter-clockwise. `every`: the picture comes again after so many m."""
+    """{picture, side, outline: "disc" | "strip", places, size, turn, every, on, mirrored}. `places`: middles, in the two coordinates that the
+    side shows. `size`: the diameter, or length and width. `turn`: degrees counter-clockwise. `every`: the picture comes again after so many m.
+    `on`: the materials whose place it takes, as in `cover`. `mirrored`: turned round, as the lamp of the other side is."""
     along, right, up = SIDES[sticker["side"]]
     angle = np.radians(sticker.get("turn", 0.0))
     right, up = (np.cos(angle) * np.array(right) + np.sin(angle) * np.array(up),
@@ -80,9 +81,11 @@ def stick(draft: Draft, sticker: dict[str, Any]) -> None:
         def place(x: np.ndarray, middle: np.ndarray = middle, long: float = long) -> np.ndarray:
             away = x - middle
             away[:, along] = 0
-            return np.stack([(away @ right + size[0] / 2) / long, away @ up / size[1] + 0.5], 1)
+            ahead = -(away @ right) if sticker.get("mirrored") else away @ right
+            return np.stack([(ahead + size[0] / 2) / long, away @ up / size[1] + 0.5], 1)
 
-        draft.dress(draft.cut(foremost(draft, sticker["side"]), *outline), f"sticker_{sticker['picture']}", place)
+        its = foremost(draft, sticker["side"], tuple(sticker.get("on", ())))
+        draft.dress(draft.cut(its, *outline), f"sticker_{sticker['picture']}", place)
 
 
 def lie(draft: Draft, side: str, places) -> tuple[np.ndarray, np.ndarray]:

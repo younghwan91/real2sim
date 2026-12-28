@@ -1,9 +1,10 @@
 // The scene live: take a thing, move it, let go, and physics goes on from there. What is open stands in move/open.js.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { added } from "../stage/model.js";
-import { say, t } from "../state.js";
+import { onLine } from "../stage/moments.js";
+import { capital, say, t } from "../state.js";
 import { amount, Button, Icon, Menu, Nothing, Panel, Segmented, Tag, Things, Transport, Waiting } from "../ui/parts.js";
 import { Exact, turn } from "./move/exact.js";
 import { Numbers } from "./move/numbers.js";
@@ -55,14 +56,14 @@ export function Stage({ scene }) {
 
 /** Right below the stage. @param {Props} props */
 export function Under({ scene }) {
-  const { live, grab } = open.value ?? {};
-  if (!live || !grab) return null;
+  const { live, grab, picture } = open.value ?? {};
+  const moments = useMemo(() => (picture ? onLine(scene.moments, picture.world.t0, picture.world.seconds) : []), [scene, picture]);
+  if (!live || !grab || !picture) return null;
   if (both.value) return html`<${Twice} />`;
   /** @param {import("../stage/model.js").New} kind */
   const add = (kind) => {
-    const { picture } = /** @type {import("./move/open.js").Open} */ (open.peek());
     const taken = Object.values(picture.its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ x: thing.position.x, y: thing.position.y, wide }));
-    const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces());
+    const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces(), (at, wide, high) => picture.clear(at, wide, high));
     live.change((before) => ({ ...before, added: [...before.added, thing] })).then(() => (grab.chosen.value = thing.id));
   };
   const things = [
@@ -71,9 +72,11 @@ export function Under({ scene }) {
     { say: t("common.can"), onPress: () => add("can") },
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
+  const later = live.later.value;
   return html`
-    <${Transport} player=${live} moments=${live.touched.value ? [] : scene.moments} note=${t("move.changed")}>
-      <${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />
+    <${Transport} player=${live} moments=${moments} note=${later ? t("move.later") : live.touched.value ? t("move.changed") : ""}
+      undo=${html`<${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />`}>
+      ${later && html`<${Button} kind="quiet" onPress=${() => live.change(() => later)}>${t("move.from_here")}<//>`}
       ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
       <div class="move-add"><${Menu} icon="plus" items=${things}>${t("move.add")}<//></div>
     <//>
@@ -128,6 +131,11 @@ export function Beside({ scene }) {
   const own = scene.things.map(({ id, label }) => ({ id, name: capital(say(label)), kind: `${surface[id]} ${say(label).split(" ").at(-1)}` }));
   const all = [...own, ...live.changes.value.added.map(({ id }) => ({ id, name: called(id), kind: id.split("_")[0] }))];
   const here = all.filter(({ id }) => !live.changes.value.things[id]?.gone);
+  /** @param {string} id */
+  const choose = (id) => {
+    grab.choose(id);
+    if (matchMedia("(width < 900px)").matches) scrollTo({ top: 0, behavior: "smooth" }); // on a phone the list is far below the stage
+  };
   const chosen = here.find(({ id }) => id === grab.chosen.value);
   // On a phone the numbers lie over what is below the stage, so only a press brings them, not a pull
   if (chosen && !both.value && (grab.asked.value || !matchMedia("(width < 900px)").matches)) {
@@ -136,16 +144,13 @@ export function Beside({ scene }) {
   if (both.value) return html`<${Panel} title=${t("move.twice")}><${Exact} scene=${scene} /><//>`;
   return html`
     <${Panel} title=${t("move.things")}>
-      <${Things} things=${here} onChoose=${(/** @type {string} */ id) => grab.choose(id)} />
+      <${Things} things=${here} onChoose=${choose} />
       <p class="move-note">${t("move.same")}</p>
       ${drift.value !== null && drift.value > TELLS_M && html`<p class="move-note">${t("lab.drift", { far: amount(drift.value, "m") })}</p>`}
       <${Exact} scene=${scene} />
     <//>
   `;
 }
-
-/** @param {string} name */
-const capital = (name) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /** What somebody put in is called by its kind and a number: ball_2. @param {string} id */
 function called(id) {

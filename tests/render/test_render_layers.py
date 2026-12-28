@@ -184,7 +184,7 @@ def test_the_things_alone_are_the_same_things(tmp_path) -> None:
                   profile=CameraProfile(shutter_s=0.015))  # fmt: skip
     whole = layers(*table.given(), 0.0, samples=16)
     alone = layers(*table.given(), 0.0, samples=16, things_only=True)
-    assert studio().took[-1]["layers"] == ["things"]
+    assert list(studio().took[-1]["samples"]) == ["things"]
     np.testing.assert_allclose(alone.color, whole.color, atol=1e-4)
     np.testing.assert_allclose(alone.alpha, whole.alpha, atol=1e-4)
     assert whole.lit.any() and not alone.lit.any()
@@ -232,7 +232,7 @@ def test_focus(tmp_path) -> None:
 def test_what_it_refuses(tmp_path) -> None:
     table = Table(tmp_path, {"box": (block(), STANDS)}, size=(64, 36))
     assets, camera, look, motion = table.given()
-    bent = dataclasses.replace(camera, dist=np.array([0.05, 0, 0, 0, 0]))
+    bent = dataclasses.replace(camera, dist=np.array([0, 0, 0.01, 0, 0]))  # not alike all around
     bare = dataclasses.replace(look, materials={"support": WHITE})
     for given, code in (
         ((assets, bent, look, motion), "lens_distortion"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import look
@@ -203,21 +204,57 @@ def test_back_ends_the_round_and_stays_in_the_scene(page: Page, scene: str) -> N
     assert f"/scene/{scene}/compare" in page.url and page.locator(FILM_IS_THERE).count() == 1
 
 
+def losing(page: Page, instead: Callable[[Route], None]) -> list[str]:
+    """As long as something stands in this list, `instead` gets the answers to the quiz and the server does not. To be called before the page asks
+    for anything: once an answer that went out just after `page.route` reached the server, and Playwright heard nothing of it."""
+    how: list[str] = []
+    page.route(
+        "**/api/quiz/*/*",
+        lambda route: instead(route) if how and route.request.method == "POST" else route.fallback(),
+    )
+    return how
+
+
+def test_an_answer_that_did_not_get_through_is_given_again(browser: Browser, address: str, scene: str) -> None:
+    """And only that one: whoever is at the ninth pair does not begin anew."""
+    with look.opened(browser, address, "en", 1440) as (
+        page,
+        _,
+    ):  # the browser itself reports a lost request as an error
+        lost = losing(page, lambda route: route.abort())
+        begun(page, scene)
+        page.keyboard.press("ArrowLeft")
+        step(page, 2)
+        lost.append("from now on")
+        page.keyboard.press("ArrowLeft")
+        page.get_by_text("The dashboard does not answer").wait_for()
+        lost.clear()
+        page.get_by_role("button", name="Try again").click()
+        step(page, 2)
+        page.keyboard.press("ArrowLeft")
+        step(page, 3)
+
+
+def test_every_answer_is_noted_at_once(page: Page, scene: str) -> None:
+    begun(page, scene)
+    page.get_by_text("The answers come at the end.", exact=True).wait_for()
+    page.keyboard.press("ArrowLeft")
+    page.get_by_text("1 noted. The answers come at the end.").wait_for()
+    step(page, 2)
+    page.keyboard.press("ArrowLeft")
+    page.get_by_text("2 noted.").wait_for()
+
+
 def test_a_round_that_the_server_has_forgotten(browser: Browser, address: str, scene: str) -> None:
     over = {"en": "This round is over. Start a new one.", "ko": "끝난 회차입니다. 새로 시작하세요."}
-
-    def forgotten(route: Route) -> None:
-        if route.request.method == "POST":
-            route.fulfill(json={"code": "no_such_round", "say": over}, status=404)
-        else:
-            route.fallback()
-
+    said = {"code": "no_such_round", "say": over}
     with look.opened(browser, address, "en", 1440) as (page, _):  # the browser itself reports a 404 as an error
+        forgotten = losing(page, lambda route: route.fulfill(json=said, status=404))
         begun(page, scene)
-        page.route("**/api/quiz/*/0", forgotten)
+        forgotten.append("from now on")
         page.keyboard.press("ArrowLeft")
         page.get_by_text(over["en"]).wait_for()
-        page.unroute("**/api/quiz/*/0")
+        forgotten.clear()
         with page.expect_response("**/api/quiz"):  # until then the pair of the old round is still there
             page.get_by_role("button", name="Try again").click()
         step(page, 1)

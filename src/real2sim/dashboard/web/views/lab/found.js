@@ -1,4 +1,5 @@
-// What came out of a range: which value is nearest to the video, or why nobody can say; the chart; what happens in the run on the stage.
+// What came out of a range: first what happened in the run on the stage, then which value is nearest to the video, or why nobody can say, with the
+// chart.
 
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
@@ -15,7 +16,7 @@ import { named, written } from "./values.js";
 /** @typedef {import("./runs.js").Range} Range */
 /** @typedef {import("./runs.js").Nearest} Nearest */
 
-/** Next to the stage while a range is open. The answer comes first, then the picture of it, then what it means. */
+/** Next to the stage while a range is open. */
 export function Found() {
   const its = range.value;
   // Both are asked for at once, and which answer comes first is luck
@@ -26,8 +27,9 @@ export function Found() {
   return html`
     <${Panel} title=${named(its.vary)} onClose=${leave}>
       <div class="lab-verdict" role="status">
-        ${its.state === "running" ? html`<${Progress} its=${its} />` : html`<p><b>${near ? answer(its, near, film) : t("lab.no_answer")}</b></p>`}
+        ${its.state === "running" ? html`<${Progress} its=${its} />` : html`<${Happened} its=${its} run=${run} film=${film} />`}
       </div>
+      ${its.state !== "running" && its.strikes !== null && html`<h3>${near ? answer(its, near, film) : t("lab.no_answer")}</h3>`}
       <div class="lab-figure">
         <div class="lab-figure-top">
           <span>${t(film ? "lab.far_from_film" : "lab.far_from_scene")}</span>
@@ -37,7 +39,7 @@ export function Found() {
         <${Chart} its=${its} which=${measure.value} runs=${runs.value} shown=${shown.value} onChoose=${choose} />
         <${Strip} phone=${true} />
       </div>
-      ${near && html`<p class="lab-quiet">${meaning(its, near, film)}</p>`}
+      ${near && its.strikes !== null && html`<p class="lab-quiet">${meaning(its, near, film)}</p>`}
       ${its.state === "stopped" && html`<${Note}>${t("lab.stopped", { n: missing(its) })}<//>`}
       ${run?.state === "failed" && html`<${Note} kind="warn">${written(its.vary, run.value)}: ${run.why && say(run.why)}<//>`}
       ${run?.state === "done" && html`<${Facts} id=${run.id} />`}
@@ -48,6 +50,25 @@ export function Found() {
 
 /** @param {Range} its */
 const missing = (its) => its.tries.filter(({ state }) => state === "stopped").length;
+
+/** What became of the run on the stage, in a sentence or two. Where nothing becomes of any of them, that is the answer.
+ * @param {{its: Range, run: import("./runs.js").Run | undefined, film: boolean}} props */
+function Happened({ its, run, film }) {
+  if (its.state === "done" && its.strikes === null) {
+    const [low, high] = [its.tries[0], its.tries[its.tries.length - 1]].map(({ value }) => written(its.vary, value));
+    return html`<p><b>${t("lab.no_difference", { what: say(its.vary.say) })}</b></p><p>${t("lab.all_the_same", { low, high })} ${film && t("lab.so_nobody_knows")}</p>`;
+  }
+  if (!run?.tells) return null;
+  const own = run.id === its.own.id;
+  const [far, before] = [run.far?.[measure.value], its.own.far?.[measure.value]];
+  return html`
+    <p><b>${t("lab.with_value", { value: written(its.vary, run.value) })} ${own ? t("lab.is_the_scene") : told(run.tells)}</b></p>
+    ${typeof far === "number" && html`<p>${t(FAR[film ? "film" : "scene"][measure.value], { far: apart(far) })} ${!own && film && typeof before === "number" && t("lab.before_that", { far: apart(before) })}</p>`}
+  `;
+}
+
+/** @param {import("./runs.js").Say[]} tells what happens otherwise than in the scene as it was */
+export const told = (tells) => (tells.length ? tells.map(say).join(" ") : t("lab.same_happens"));
 
 /** @param {{its: Range}} props */
 function Progress({ its }) {
@@ -63,16 +84,20 @@ function Progress({ its }) {
 function answer(its, { kind, values, in_a_row }, film) {
   const [low, ...more] = [...new Set(values.map((value) => written(its.vary, value)))];
   if (kind === "flat") return t(film ? "lab.flat" : "lab.flat_scene");
-  if (!more.length) return t(film ? "lab.nearest" : "lab.nearest_scene", { value: low });
+  if (kind === "differs") return t("lab.differs", { value: low });
+  if (!more.length) return t("lab.nearest", { value: low });
   return in_a_row ? t("lab.alike", { low, high: more[more.length - 1] }) : t("lab.alike_apart", { values: [low, ...more].join(", ") });
 }
 
-/** How near the nearest is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */
-function meaning(its, { kind, values, far, edge }, film) {
+const FAR = { film: { way: "lab.far_way", rest: "lab.far_rest", flat: "lab.flat_more" }, scene: { way: "lab.far_way_scene", rest: "lab.far_rest_scene", flat: "lab.flat_more_scene" } };
+
+/** How far the run of the answer is, and what else one should know of it. @param {Range} its @param {Nearest} near @param {boolean} film */
+function meaning(its, { kind, values, far, edge, most }, film) {
   const [low, high] = [values[0], values[values.length - 1]].map((value) => written(its.vary, value));
   const own = values.includes(its.own.value);
   return [
-    kind === "flat" ? t("lab.flat_more", { low, high, far: apart(far) }) : t(measure.value === "way" ? "lab.far_way" : "lab.far_rest", { far: apart(far) }),
+    t(FAR[film ? "film" : "scene"][kind === "flat" ? kind : measure.value], { low, high, far: apart(far) }),
+    most && t("lab.most", { thing: say(most.of), far: apart(most.far) }),
     own && kind === "nearest" && t("lab.is_own"),
     own && kind === "alike" && t("lab.own_among", { value: written(its.vary, its.own.value) }),
     edge && t(edge === "low" ? "lab.edge_low" : "lab.edge_high", { value: edge === "low" ? low : high }),
@@ -88,11 +113,9 @@ function Acts({ its, near }) {
   const [first, last] = [its.tries[0].value, its.tries[its.tries.length - 1].value];
   const next = stopped ? { say: t("lab.go_on"), low: first, high: last, count: missing(its) } : near && closer(its, near);
   const go = (/** @type {number | null} */ most) => next && start(its.vary, next.low, next.high, its.tries.length, most).catch((error) => toast(say(error.say)));
-  const paid = Boolean(about.value?.price);
   return html`
-    ${next && paid && html`<${Start} say=${next.say} count=${next.count ?? its.tries.length} onStart=${go} />`}
+    ${next && html`<${Start} say=${next.say} count=${next.count ?? its.tries.length} onStart=${go} />`}
     <div class="acts">
-      ${next && !paid && html`<${Button} kind="main" onPress=${() => go(null)}>${next.say}<//>`}
       <${Keep} name=${its.name} proposal=${named(its.vary)} />
       <${Take} more=${[
         { say: t("lab.as_numbers"), onPress: () => fetchFile(`api/tries/sweep/${its.id}/numbers.csv`) },
@@ -112,7 +135,7 @@ function closer(its, near) {
   const [low, high] = [values[0], values[values.length - 1]];
   /** @param {string} word @param {number} from @param {number} to */
   const said = (word, from, to) => ({ say: t(word, { low: written(its.vary, from), high: written(its.vary, to) }), low: from, high: to });
-  if (near.kind === "flat") return null;
+  if (near.kind === "flat" || near.kind === "differs") return null;
   if (near.edge) {
     const [from, to] = near.edge === "low" ? [factors ? low / (high / low) : low - (high - low), near.values[near.values.length - 1]] : [near.values[0], factors ? high * (high / low) : high + (high - low)];
     return said("lab.further", Math.max(least, Number(from.toPrecision(2))), Math.min(most, Number(to.toPrecision(2))));

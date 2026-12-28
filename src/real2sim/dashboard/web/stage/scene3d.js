@@ -83,6 +83,7 @@ export class Scene3D {
     this.room = new THREE.Scene();
     this.its = /** @type {Record<string, Its>} */ ({});
     this.stale = true; // something has changed since the last picture
+    this.sent = /** @type {WebGLSync | null} */ (null); // the last picture, until the graphics card is done with it
     this.pointer = new THREE.Raycaster();
     this.outline = new Outline();
     this.marked = { chosen: "", pointed: "" };
@@ -272,14 +273,30 @@ export class Scene3D {
   /** The part of the stage that a thing takes up. @param {string} id */
   frame(id) {
     const { thing } = this.its[id];
-    const { min, max } = /** @type {THREE.Box3} */ (thing.geometry.boundingBox);
     thing.updateMatrixWorld(true);
-    const seen = Array.from({ length: 8 }, (_, k) => {
+    return this.extent(/** @type {THREE.Box3} */ (thing.geometry.boundingBox), thing.matrixWorld);
+  }
+
+  /** The same of any box. @param {{min: THREE.Vector3, max: THREE.Vector3}} box @param {THREE.Matrix4} pose */
+  extent({ min, max }, pose) {
+    const corners = Array.from({ length: 8 }, (_, k) => {
       const corner = new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z);
-      return corner.applyMatrix4(thing.matrixWorld).applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
+      return corner.applyMatrix4(pose).applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
     });
-    const [across, down] = [seen.map(({ x }) => (x + 1) / 2), seen.map(({ y }) => (1 - y) / 2)];
+    const [across, down] = [corners.map(({ x }) => (x + 1) / 2), corners.map(({ y }) => (1 - y) / 2)];
     return { left: Math.min(...across), right: Math.max(...across), top: Math.min(...down), below: Math.max(...down) };
+  }
+
+  /** Whether nothing stands between the eye and something of that size on the table there. @param {{x: number, y: number}} at @param {number} wide m to
+   * each side @param {number} high m */
+  clear({ x, y }, wide, high) {
+    const own = this.extent(new THREE.Box3(new THREE.Vector3(x - wide, y - wide, 0), new THREE.Vector3(x + wide, y + wide, high)), new THREE.Matrix4());
+    const far = this.eye.position.distanceTo(new THREE.Vector3(x, y, high / 2));
+    return Object.entries(this.its).every(([id, { thing }]) => {
+      if (!thing.visible || this.eye.position.distanceTo(thing.position) > far) return true;
+      const other = this.frame(id);
+      return other.right < own.left || other.left > own.right || other.below < own.top || other.top > own.below;
+    });
   }
 
   // --- every picture ---
@@ -316,6 +333,16 @@ export class Scene3D {
     this.stale = true;
   }
 
+  /** Whether the graphics card still draws the last picture. Whoever waits for it never sees what was long ago: a weak one would get more and more
+   * pictures to draw, and hold up the whole browser with them. */
+  busy() {
+    const gl = /** @type {WebGL2RenderingContext} */ (this.renderer.getContext());
+    if (this.sent && gl.clientWaitSync(this.sent, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
+    gl.deleteSync(this.sent);
+    this.sent = null;
+    return false;
+  }
+
   /** Draws when something has changed. @returns {boolean} whether it did */
   draw() {
     if (!this.stale) return false;
@@ -349,6 +376,10 @@ export class Scene3D {
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
     this.outline.draw(renderer, this.things, eye, its[marked.chosen]?.thing, its[marked.pointed]?.thing);
+    const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
+    gl.deleteSync(this.sent);
+    this.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
     return true;
   }
 
