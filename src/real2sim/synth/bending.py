@@ -52,6 +52,7 @@ RUN_SHA256 = "4b11908b6e02dd51dfd682393abf27cf0eadda3522c1cce7a1a9118e845f8a01"
 CLOTH, PIPING, RUBBER = 0.62, 0.03, (0.02, 0.02, 0.022)  # linear
 RINGS, CORD = 40, 0.975  # of the drawn cloth from its middle to the seam; the last one is the piping, 14 mm wide
 PLACES = {"pillow": 60, "kettlebell": 20}  # followed on each
+BAND = 0.04  # m, width of the rubber band under the whole weight
 
 
 def run() -> dict[str, Any]:
@@ -140,7 +141,7 @@ def draw(
     for n, b in enumerate(stage.bodies):
         own = mesh.read_obj(assets.visual_path(b.id))
         same = own.faces.shape == b.mesh.faces.shape and np.allclose(own.uv, b.mesh.uv, atol=1e-4)
-        plain = {} if same or not b.soft else {"texture": None, "color": (CLOTH,) * 3}
+        plain = {} if same or b.id != "pillow" else {"texture": None, "color": (CLOTH,) * 3}
         stage.bodies[n] = replace(b, mesh=own, **plain)
     renderer = Renderer(stage, camera.size, samples)
     try:
@@ -150,12 +151,32 @@ def draw(
 
 
 def _motion(stage: Stage, rollout: Rollout, assets: Assets) -> generate.Motion:
+    about = run()["about"]
+
     def at(t: np.ndarray) -> tuple:
         still = np.zeros((*t.shape, 3)), np.broadcast_to([1.0, 0, 0, 0], (*t.shape, 4))
-        poses = [still, *(rollout.at(b.id, t) for b in stage.bodies[1:])]
-        return *(np.stack(x, -2) for x in zip(*poses)), {0: rollout.surface(assets, "pillow", t)}
+        poses = [still, rollout.at("kettlebell", t), still]
+        bent = {0: rollout.surface(assets, "pillow", t), 2: _band(rollout, stage.bodies[2].mesh, about, t)}
+        return *(np.stack(x, -2) for x in zip(*poses)), bent
 
     return at
+
+
+def _band(rollout: Rollout, shape: mesh.Mesh, about: dict[str, Any], t: np.ndarray) -> np.ndarray:
+    """(*t.shape, V, 3) m, world: the band from the handle to the hand. It lies flat on the handle, so it turns with the weight, and
+    like all rubber it keeps its volume: `shape` is as long as the band is under the whole weight, and what is shorter is wider."""
+    low, top = (
+        np.stack([np.interp(t, rollout.t, x) for x in ends["strap"].T], -1)
+        for ends in (rollout.rope_low, rollout.rope_top)
+    )
+    longer = np.linalg.norm(top - low, axis=-1) / about["strap_m"]
+    size = np.stack([longer**-0.5, longer**-0.5, longer], -1)
+    R = geom.quat_to_mat(rollout.at("kettlebell", t)[1])
+    turn = np.arctan2(R[..., 1, 0], R[..., 0, 0])[..., None] * [0.0, 0.0, 1.0]
+    quat = geom.quat_mul(geom.up_to(top - low), geom.rotvec_to_quat(turn))
+    return (
+        np.einsum("...ij,...vj->...vi", geom.quat_to_mat(quat), shape.vertices * size[..., None, :]) + low[..., None, :]
+    )
 
 
 # --- what is there ----------------------------------------------------------------------------------------------------
@@ -170,8 +191,8 @@ def _stage(kept: dict[str, Any], rng: np.random.Generator) -> Stage:
                      angvel=np.array(kept["about"]["angvel"]), density=kept["about"]["weight_kg"] / weight.volume)  # fmt: skip
     long = kept["about"]["strap_m"]
     none = {"shapes": [], "hulls": {}, "volume": 0.0, "inertia": np.zeros(3), "inertia_quat": np.array([1.0, 0, 0, 0])}
-    strap = Body("strap", "black strap", "drawn", "strap", mesh.box((0.04, 0.002, long)).moved((0, 0, long / 2)),
-                 color=RUBBER, **none)  # fmt: skip
+    strap = Body("strap", "black strap", "drawn", "strap", mesh.box((BAND, 0.002, long)).moved((0, 0, long / 2)),
+                 color=RUBBER, soft=True, **none)  # fmt: skip
     skin = pillow.skin(RINGS, 96)
     skin.vertices = mesh.carry(kept["soft"][0], *mesh.hang(skin.vertices, _middled(kept["unloaded"])))
     cloth = Body("pillow", "white pillow with dark piping", "dynamic", "cotton", skin, color=(1, 1, 1),

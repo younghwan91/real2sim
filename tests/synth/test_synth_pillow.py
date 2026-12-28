@@ -62,6 +62,24 @@ def test_the_pictures_show_the_artifacts(truth_pillow) -> None:
             assert either == 0 or both / either > (0.95 if i == "strap" else 0.99), (i, f, both, either)
 
 
+def test_the_band_gets_wider_as_it_is_let_go(truth_pillow) -> None:
+    """It covers as much of the wall as rubber of its length that keeps its volume and lies flat on the handle."""
+    camera, rollout, masks = (truth_pillow.load(k) for k in ("camera", "rollout", "masks"))
+    film, seen, at = truth_pillow.load("frames"), masks.mask("strap"), {}
+    for f in (40, 74):
+        t, long = camera.t[f], np.linalg.norm(rollout.rope_top["strap"] - rollout.rope_low["strap"], axis=1)
+        low, quat = rollout.at("strap", t)[0], rollout.at("kettlebell", t)[1]
+        half = 0.5 * bending.BAND * (np.interp(t, rollout.t, long) / bending.run()["about"]["strap_m"]) ** -0.5
+        x = geom.quat_to_mat(quat)[:, 0] * [1, 1, 0]
+        ends = camera.project(low + [0, 0, 0.05] + half * np.array([[-1], [1]]) * x / np.linalg.norm(x))[0]
+        row, (first, last) = int(ends[:, 1].mean()), np.round(ends[:, 0]).astype(int)
+        light = geom.srgb_to_linear(film.read(f, f + 1)[0, row, first - 8 : last + 8] / 255).mean(-1)
+        inside = seen[f, row, first - 8 : last + 8]
+        wall, band = np.interp(np.arange(len(light)), [2, len(light) - 3], light[[2, -3]]), np.median(light[inside])
+        at[f] = ((wall - light) / (wall - band)).sum() / (ends[1, 0] - ends[0, 0])
+    assert at[40] == pytest.approx(1, abs=0.02) and at[74] == pytest.approx(at[40], abs=0.01)
+
+
 def test_tracks_sit_on_the_nodes(truth_pillow) -> None:
     camera, scene, rollout, tracks, masks = (
         truth_pillow.load(k) for k in ("camera", "scene", "rollout", "tracks", "masks")

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from drawn_band import TOUCH, Drawn, Rubber, make
 
-from real2sim.contract import Assets, Clip, Masks, Poses, Pull, Refused, call, geom, media, mesh
+from real2sim.contract import Assets, CameraProfile, Clip, Masks, Poses, Pull, Refused, call, geom, media, mesh
 from real2sim.track.modules import band
 
 TOLD = {"touch": TOUCH, "width_m": [0.0210, 0.0006], "length_m": [0.49, 0.03]}  # of a band that nobody measured here
@@ -145,3 +145,26 @@ def test_a_band_that_stays_as_it_is_says_nothing(tmp_path) -> None:
     stiff = make(tmp_path / "stiff", rubber=Rubber(exponent=1e-3, wide=0.01825))
     with pytest.raises(Refused, match="band_does_not_change"):
         read(stiff, tmp_path)
+
+
+@pytest.mark.slow
+def test_the_drawn_pillow_at_the_size_of_its_recipe(synth, tmp_path) -> None:
+    """Another renderer, one layer, and a weight that bounces while it hangs free. The pull is that of an engine's run."""
+    from real2sim.synth import bending
+
+    camera = CameraProfile(shutter_s=0.011, readout_s=0.030, noise=[1.5e-4, 2e-6])
+    truth, about = synth("pillow", size=(1280, 720), views=(), camera=camera), bending.run()["about"]
+    clip, rollout = truth.load("clip"), truth.load("rollout")
+    told = {
+        "touch": 30 * next(c["t"] for c in rollout.contacts if "kettlebell" in (c["a"], c["b"])),
+        "width_m": [bending.BAND * about["stretch"] ** 0.5, 0.0005],
+        "length_m": [about["strap_m"] / about["stretch"], 0.01],
+        "stiffer": [1.0, 0.01],
+    }
+    job = call(band, {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets", "poses")}, tmp_path, told)
+    pull = Pull.load(job.outputs["pull"])
+    share = np.interp(clip.t, rollout.t, rollout.rope_pull["strap"]) / (about["weight_kg"] * geom.GRAVITY)
+    true = np.array([share[a : b + 1].mean() for a, b in pull.frames])
+    print("read", pull.share.round(3), "true", true.round(3), "stretch", np.round(pull.stretch, 3))
+    assert job.notes["layers"] == 1 and (np.abs(pull.share - true) < 2 * pull.whole_sigma).all()
+    assert np.abs(pull.share - true).max() < 0.06 and abs(pull.stretch[0] - about["stretch"]) < 2 * pull.stretch[1]
