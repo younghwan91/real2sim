@@ -300,7 +300,7 @@ def _poses(
     info = {i: np.zeros((count, 6, 6)) for i in ids}
     state = {i: np.full(count, 3) for i in ids}
     for i in ids:
-        last = None  # the frame in which it was last seen
+        last, gone = None, scene.gone(i)  # the frame in which it was last seen
         for f in range(count):
             if np.isfinite(pos[i][f, 0]) and i in found[f] and found[f][i][1] > 0.05:
                 info[i][f], state[i][f] = _spread(camera, pos[i][f], found[f][i][0]), 0
@@ -308,7 +308,7 @@ def _poses(
                     quat[i][f] *= -1
                 last = f
                 continue
-            left = last is not None and not inside(scene, i, (pos[i][last], quat[i][last]), 0.6)
+            left = f >= gone or (last is not None and not inside(scene, i, (pos[i][last], quat[i][last]), 0.6))
             state[i][f] = 2 if left else 1 if np.isfinite(pos[i][f, 0]) else 3
             pos[i][f], quat[i][f] = np.nan, np.nan
     return Poses(np.arange(count), clip.t, pos, quat, info, state, metric=camera.metric, exposure_s=shutter.exposure_s,

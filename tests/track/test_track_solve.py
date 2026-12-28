@@ -5,11 +5,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from real2sim.contract import Clip, Poses, Refused, geom
+from real2sim.contract import Asset, Camera, Clip, Masks, Poses, Refused, Shape, geom
+from real2sim.track.chain import certain
+from real2sim.track.film import form_of
 from real2sim.track.modules import shutter_of
-from real2sim.track.series import Crew
+from real2sim.track.series import Crew, Scene, Track
 from real2sim.track.shot import Shutter
-from real2sim.track.solve import _pick, _start, laid, quiet_end, scene_of, solve, still
+from real2sim.track.solve import _pick, _poses, _start, laid, quiet_end, scene_of, solve, still
 
 UPRIGHT = np.array([1.0, 0, 0, 0])
 
@@ -41,6 +43,25 @@ def test_a_frame_the_start_does_not_know_has_no_poses():
         metric=True,
     )
     assert set(_pick(start, ["a"], 2)) == {"a"} and _pick(start, ["a"], 59) == {}
+
+
+@pytest.mark.parametrize("edge, state", [(0, 2), (20, 3)])
+def test_a_body_that_was_lost_on_its_way_out_has_left(edge, state):
+    """Its last pose lies well inside the picture. After that its mask goes over the edge, or it ends in the middle of the picture."""
+    t, size, mask = np.arange(8) / 30, (64, 48), np.zeros((8, 48, 64), bool)
+    for f in range(6):
+        mask[f, 10:20, edge : edge + 12 - 2 * f] = True
+    camera = Camera(size, np.array([[60.0, 0, 32], [0, 60, 24], [0, 0, 1]]), geom.look_at([0, -0.5, 0.3], [0, 0, 0]), t)
+    form = form_of(Asset("a", "dynamic", [Shape("box", [0.05] * 3)], None, 1e-4, [1e-7] * 3))
+    scene = Scene(
+        np.zeros((8, 48, 64, 3), np.uint8), None, (0, 0), camera, {"a": form}, 1 / 30, {"a": Masks.pack(mask)}
+    )
+    track = Track.empty(["a"], 8)
+    for f in range(3):
+        track.put(f, {"a": certain((np.zeros(3), UPRIGHT))})
+    found = {f: {"a": (np.eye(6) * 1e6, 1.0)} if f < 3 else {} for f in range(8)}
+    made = _poses(Clip("a.mp4", size, t), camera, scene, track, found, Shutter(0.015, 0.0))
+    assert made.state["a"].tolist() == [0] * 3 + [3] * 3 + [state] * 2
 
 
 def test_the_shutter_is_given_or_refused():
