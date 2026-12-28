@@ -1,7 +1,7 @@
 """The page in a real browser, with the car of a few plates, or with the page that $CRASH_LAB_PAGE names. Left out where Playwright is missing:
 
-    uv run --with "playwright==1.65.*" playwright install chromium-headless-shell
-    uv run --with "playwright==1.65.*" pytest -q tests/crash_lab/browser
+    uv sync --all-extras --group browser && uv run playwright install chromium-headless-shell
+    uv run pytest -q tests/crash_lab/browser
 
 The pictures lie in .cache/browser afterwards.
 """
