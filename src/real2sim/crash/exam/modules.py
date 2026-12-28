@@ -124,11 +124,13 @@ def unseal(job: Job) -> None:
     same settings is refused, and so is a second score."""
     from dataclasses import replace
 
-    from . import sealed
-    from .rules import Rules, admitted
+    from . import run, sealed, verdict
+    from .rules import Rules, admitted, made
 
     p, rules = job.params, Rules.read(job.params["file"])
     sealed.admit(job.load("impact"), admitted(p["file"]))
+    course = job.load("course")
+    verdict.counts(course, run.made_share(course), made(p["file"]))
     camera = job.load("camera")
     if len(camera.t) != p["trigger_picture"] - 2:
         raise Refused(
@@ -150,7 +152,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     from ...evaluate import gates
     from . import outline, sheet, verdict
     from . import score as work
-    from .rules import beside_b, every_line, fit
+    from .rules import beside_b, every_line, fit, made
 
     want, clip, course = job.params, job.load("clip"), job.load("course")
     lines = gates.read(want["file"], want["sha256"], sets)
@@ -188,13 +190,15 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     metrics |= {f"sigma/{name}": x for name, x in sigmas.items()}
     metrics |= {f"real/{name}": x for name, x in work.measured(given, here).items()}
     metrics |= {f"{who}/{name}": x for who, its in beside.items() for name, x in its.items()}
-    said = (
-        "a formula made this course: numbers to try the exam with, and no verdict"
-        if course.made_up
-        else verdict.counted(judged)
+    share, limits = metrics["run/made_share"], made(want["file"])
+    why_not = verdict.no_course(course, share, limits)
+    said = f"{why_not}: numbers, and no verdict" if why_not else verdict.counted(judged)
+    with_it = (
+        [f"it has made {share:.1%} of the energy that it began with"] if share and share > limits["told_from"] else []
     )
     notes = [
         f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *with_it,
         *([f"fitted steel: {beside_b(want['file'])}"] if want["course"] == "B" else []),
         *verdict.told(judged, beside, knew),
         *verdict.listed(earlier, this | {"verdict": said}),
@@ -202,10 +206,9 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
         *(f"not compared: {why}" for why in here.seen.left_out),
     ]
     metrics = {name: None if x is None else float(x) for name, x in metrics.items()}
-    job.save("report", Report(metrics, [] if course.made_up else [its.gate for its in judged], notes=notes))
-    media.write_image(
-        job.outputs["report"] / "exam.png", sheet.draw(given, here, records, edges[0], judged, clip, knew)
-    )
+    job.save("report", Report(metrics, [] if why_not else [its.gate for its in judged], notes=notes))
+    shown = sheet.draw(given, here, records, edges[0], judged, clip, knew, why_not)
+    media.write_image(job.outputs["report"] / "exam.png", shown)
     job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))
 
 
@@ -363,7 +366,8 @@ def into_pole(job: Job) -> None:
     two neighbours, with the pole nearer to the car's middle and farther from it: told, and never counted."""
     from ...contract import media
     from ...evaluate import gates
-    from . import after, pole, sheet, verdict
+    from . import after, pole, run, sheet, verdict
+    from .rules import made as may_make
 
     want, car, course = job.params, job.load("structure"), job.load("course")
     verdict.fits(course, car)
@@ -384,6 +388,7 @@ def into_pole(job: Job) -> None:
     for mm, its in courses.items():
         verdict.fits(its, car)
         verdict.alike(its, course)
+        verdict.counts(its, run.made_share(its), may_make())
         pole.told_right(its, car, mm, turned[0])
         computed[mm], pushed[mm] = pole.computed(its, car, rules), after.nearer(car, its, pole.DOOR, pole.ENDS)
         if computed[mm].agrees < 0:

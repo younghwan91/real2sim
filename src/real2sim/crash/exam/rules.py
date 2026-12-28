@@ -45,6 +45,11 @@ def admitted(file: str = FILE) -> dict:
     return tomllib.loads((gates.FOLDER / file).read_text())["admitted"]
 
 
+def made(file: str = FILE) -> dict:
+    """How much energy a run may make and still be a course."""
+    return tomllib.loads((gates.FOLDER / file).read_text())["made"]
+
+
 def beside_b(file: str = FILE) -> str:
     """What has to be said wherever a course with fitted steel is shown."""
     return tomllib.loads((gates.FOLDER / file).read_text())["beside_b"]["says"]

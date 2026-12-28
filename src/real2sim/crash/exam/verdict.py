@@ -123,6 +123,21 @@ def alike(course: Course, other: Course) -> None:
         raise Refused("other_settings", "the courses that stand beside each other have other settings or other steel")
 
 
+def no_course(course: Course, made: float | None, limits: Mapping[str, float]) -> str:
+    """Why there are numbers and no verdict, or "". `made`: the share of its energy that the run has made, `limits`: `rules.made`."""
+    if course.made_up:
+        return "a formula made this course"
+    if made is not None and made > limits["no_course_above"]:
+        return f"this run has made {made:.1%} of the energy that it began with"
+    return ""
+
+
+def counts(course: Course, made: float | None, limits: Mapping[str, float]) -> None:
+    """Refuses what is no course before anything sealed is opened for it."""
+    if not course.made_up and (why := no_course(course, made, limits)):
+        raise Refused("no_course", f"{why}, and above {limits['no_course_above']:.0%} nothing is judged")
+
+
 def told_to(course: Course) -> dict:
     """What its engine was told and what may differ from course to course: how fast, how heavy and how strong the car is."""
     if not course.told:

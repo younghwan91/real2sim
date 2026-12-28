@@ -470,6 +470,20 @@ source = "as above, against the largest crush in the record"
 # longer step. `run/energy_off_share` holds that against a course, and its limit stays. Beside it stands a number that does not ask the book: what the car
 # has lost to contact and friction may grow and never fall, because nothing else can give it back.
 
+# WHAT COUNTS AS A COURSE, decided by the lead on 28 December 2026 at 21:35, before a cure was known. Where folds of a sheet are pressed together the contact of the
+# engine can make energy, and one run was lost to it. `run/made_share`, below, says how much a run has made: under 1 % it is a course like any other, from 1 to 2 %
+# it counts and the number is told with it, and above 2 % it is no course. Then there are numbers and no verdict, and nothing sealed is opened for it.
+#
+# WHICH ONE IS COURSE A, decided by the lead on the same day before 21:43. The cards of the deck can be read in three ways by this engine: (a) with its own habits, (b) as
+# LS-DYNA would, (c) as (b) with a sheet element that keeps its energy when a warped sheet turns. Course A is read as (c). The rule was written before (c) had ended
+# and asks for energy and for the makers' own run, neither for the film nor for a channel. By then (a) and (b) had been scored on the film, numbers 1 to 4 of the list.
+#   The course A that computes since the afternoon has the contact that can make energy. If a cure is in the engine before it has ended, course A is the one with the
+# cure, read the same way, and the older one keeps a number of its own in the list, "with the first contact". Without a cure the older one is course A.
+
+[made]
+told_from = 0.01
+no_course_above = 0.02
+
 [beside_b]
 says = "the factor stands for the mesh as much as for the steel: at the mesh of this car tubes fold 35 to 70 % harder in the engine than finely meshed ones"
 

@@ -230,6 +230,21 @@ def _target(shown: np.ndarray, middle: np.ndarray, ahead: np.ndarray, up: np.nda
     window[:] = window * (1 - inside) + light * [225, 230, 120] + (inside - light) * [15, 15, 15]
 
 
+def making(went: Course, share: float) -> Course:
+    """The same course from a run whose contact has made this share of the energy that it began with: what was lost to it comes back by so much."""
+    t = np.linspace(0, 0.2, 201)
+    lost = 0.05 * np.clip(t / 0.05, 0, 1) - share * np.clip((t - 0.1) / 0.05, 0, 1)
+    kinetic = 1 - 0.9 * np.clip(t / 0.08, 0, 1)
+    energies = {
+        "kinetic": kinetic,
+        "internal": 1 - kinetic - lost,
+        "contact": np.full_like(t, 0.05),
+        "hourglass": 0 * t,
+    }
+    signals = {f"energy:{name}": np.stack([t, 1.5e5 * x]).astype(np.float32) for name, x in energies.items()}
+    return replace(went, signals=went.signals | signals, engine="courant@test")
+
+
 HEAD = """\
 Test object number          :1
 Channel code                :{number}

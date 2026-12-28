@@ -72,9 +72,10 @@ def draw(
     judged: Sequence[Line],
     clip: Clip,
     knew: Mapping[str, str],
+    why_not: str = "",
 ) -> np.ndarray:
     """(H, W, 3): four pictures of the film with both cars' places on them, four curves, and every line beside its limit. `knew`: of a course with fitted
-    steel, what the fit could know of each line."""
+    steel, what the fit could know of each line. `why_not`: there is no verdict, and why."""
     panel = (WIDE - GAP * (ACROSS + 1)) // ACROSS
     tall = panel * clip.size[1] // clip.size[0]
     charts, row = 300, 26
@@ -82,17 +83,16 @@ def draw(
     middle = top + tall + 56
     high = middle + charts + 70 + row * (len(judged) + 2)
     page = _Page(high)
-    made_up = given.course.made_up
     page.text(
         GAP,
         16,
-        "A computed crash beside the real one" + (" - NOT A RESULT: a formula made this course" if made_up else ""),
+        "A computed crash beside the real one" + (f" - NOT A RESULT: {why_not}" if why_not else ""),
         26,
     )
     page.text(
         GAP,
         54,
-        f"{given.course.origin or given.course.engine}; touch {here.touch * 1e3:.1f} ms after the trigger; {'no verdict' if made_up else counted(judged)}",
+        f"{given.course.origin or given.course.engine}; touch {here.touch * 1e3:.1f} ms after the trigger; {'no verdict' if why_not else counted(judged)}",
         15,
         SOFT,
     )
@@ -106,7 +106,7 @@ def draw(
         page.chart(
             (GAP + 46 + n * (panel + GAP), middle, GAP + n * (panel + GAP) + panel, middle + charts), title, curves
         )
-    page.lines(middle + charts + 60, judged, row, not made_up, knew)
+    page.lines(middle + charts + 60, judged, row, not why_not, knew)
     return page.done()
 
 

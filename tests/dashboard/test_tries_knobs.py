@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from real2sim.dashboard import Trouble
 from real2sim.dashboard.tries.asked import plain
-from real2sim.dashboard.tries.changes import Case, places, settled
-from real2sim.dashboard.tries.knobs import knobs, spread, told, varied
-from real2sim.dashboard.tries.measures import nearest
+from real2sim.dashboard.tries.changes import Case, changed, places, settled
+from real2sim.dashboard.tries.knobs import knobs, met_in
+from real2sim.dashboard.tries.measures import farthest, nearest
+from real2sim.dashboard.tries.turned import spread, told, value_of, varied
 from real2sim.synth.truth import Truth
 
 ON_TABLE = "/pairs/block__support:friction"
@@ -31,6 +33,31 @@ def hanging(truth_pillow: Truth) -> Case:
 
 def by_name(case: Case) -> dict:
     return {knob["name"]: knob for knob in knobs(case)}
+
+
+NAMES = {
+    "ball": {"en": "rubber ball", "ko": "고무 공"},
+    "box": {"en": "wooden box", "ko": "나무 상자"},
+    "can": {"en": "can", "ko": "캔"},
+    "bracket": {"en": "bracket", "ko": "받침"},
+    "pusher": {"en": "pusher", "ko": "밀대"},
+}
+
+
+def with_run(truth: Truth) -> Case:
+    """A drawn scene, and which things touch in it."""
+    scene, params, assets, run = (truth.load(name) for name in ("scene", "params", "assets", "rollout"))
+    return Case(scene, params, assets, NAMES, met=met_in(run, scene))
+
+
+@pytest.fixture(scope="module")
+def bounce(truth_slide_bounce: Truth) -> Case:
+    return with_run(truth_slide_bounce)
+
+
+@pytest.fixture(scope="module")
+def push(truth_stack_push: Truth) -> Case:
+    return with_run(truth_stack_push)
 
 
 # --- what can be varied ----------------------------------------------------------------------------
@@ -83,16 +110,105 @@ def test_the_band_is_what_the_fit_is_sure_of(case: Case) -> None:
     assert by_name(case)[ON_TABLE]["band"] is None  # the truth of a drawn scene has no spread
 
 
+# --- things that slide, fall and stand on each other -----------------------------------------------
+
+
+def test_what_comes_in_can_come_in_faster(bounce: Case, tmp_path: Path) -> None:
+    knob = by_name(bounce)["/things/box:speed"]
+    assert (knob["value"], knob["unit"], knob["of"]["en"]) == (1.0, "times", "wooden box")
+    assert "/things/ball:speed" not in by_name(bounce)  # it is let go
+    twice = changed(bounce, plain(varied({}, knob["name"], 2.0, bounce), bounce), tmp_path)
+    np.testing.assert_allclose(twice.scene.linvel0["box"], 2 * bounce.scene.linvel0["box"])
+    assert not twice.scene.linvel0["ball"].any()
+
+
+def test_what_falls_can_fall_from_higher_up(bounce: Case, tmp_path: Path) -> None:
+    knob = by_name(bounce)["/things/ball:height"]
+    radius = bounce.assets.get("ball").collision[0].size[0]
+    assert knob["value"] == pytest.approx(bounce.scene.pos0["ball"][2] - radius, abs=1e-4) and knob["unit"] == "m"
+    assert "/things/box:height" not in by_name(bounce)  # it stands on the table
+    assert 0 < knob["least"] <= knob["low"] < knob["value"] < knob["high"]
+    higher = varied({}, knob["name"], 0.4, bounce)
+    assert changed(bounce, plain(higher, bounce), tmp_path).scene.pos0["ball"][2] == pytest.approx(
+        0.4 + radius, abs=1e-4
+    )
+    assert value_of(higher, knob, bounce) == pytest.approx(0.4) and value_of({}, knob, bounce) == knob["value"]
+
+
+def test_only_what_is_round_rolls(bounce: Case) -> None:
+    [name] = [name for name in by_name(bounce) if name.endswith(":rolling")]
+    assert name == "/pairs/ball__support:rolling" and by_name(bounce)[name]["under"][0]["id"] == "ball"
+
+
+def test_one_looks_for_a_number_under_the_thing_that_has_it(bounce: Case) -> None:
+    """First which kind of thing, then where or which one: so nobody needs a list of all pairs."""
+    slippery = [knob for knob in knobs(bounce) if knob["kind"] == "friction"]
+    under = {(its["id"], its["one"]["en"]) for knob in slippery for its in knob["under"]}
+    assert under == {
+        ("box", "on the table"),
+        ("ball", "on the table"),
+        ("box", "against the rubber ball"),
+        ("ball", "against the wooden box"),
+    }
+    assert {its["say"]["ko"] for knob in slippery for its in knob["under"]} == {"나무 상자", "고무 공"}
+    heavy = by_name(bounce)["/things/ball:mass_kg"]["under"]
+    assert heavy == [{"id": "ball", "say": NAMES["ball"], "one": None}]  # there is one of it
+
+
+def test_what_never_touches_comes_last(bounce: Case, push: Case) -> None:
+    met = {knob["name"]: knob["met"] for knob in knobs(bounce) if knob["kind"] == "friction"}
+    assert met["/pairs/ball__support:friction"] and met["/pairs/box__support:friction"]
+    assert not met["/pairs/ball__box:friction"] and list(met)[-1] == "/pairs/ball__box:friction"
+    met = {knob["name"]: knob["met"] for knob in knobs(push)}
+    assert met["/pairs/bracket__can:friction"] and not met["/pairs/can__support:friction"] and met["/gravity"]
+
+
+def test_the_table_comes_first(push: Case) -> None:
+    under = [
+        knob["under"][0]["one"]["en"]
+        for knob in knobs(push)
+        if knob["under"] and knob["under"][0]["id"] == "bracket" and knob["kind"] == "friction"
+    ]
+    assert under[0] == "on the table" and under[-1] == "everywhere"
+
+
+def test_what_rolls_in_is_no_part_of_a_row(case: Case) -> None:
+    speed = case.scene.linvel0 | {i: np.array([0.0, 1.0, 0.0]) for i in ("purple", "blue", "green", "pink")}
+    rolling = dataclasses.replace(case, scene=dataclasses.replace(case.scene, linvel0=speed))
+    assert "/surfaces/block:gap" in by_name(case) and "/surfaces/block:gap" not in by_name(rolling)
+
+
+def test_one_kind_can_be_more_slippery_everywhere(push: Case) -> None:
+    """The bracket touches the table, the can and the pusher; the can only the bracket."""
+    found = by_name(push)
+    assert "/surfaces/bracket:friction" in found and "/surfaces/can:friction" not in found
+    knob = found["/surfaces/bracket:friction"]
+    assert knob["value"] == found["/pairs/bracket__support:friction"]["value"]
+    assert [its["one"]["ko"] for its in knob["under"]] == ["어디서나"]
+    numbers = varied({}, knob["name"], 2 * knob["value"], push)["numbers"]
+    assert set(numbers) == {
+        name for name in found if "bracket" in name and name.startswith("/pairs") and name.endswith("friction")
+    }
+    assert all(numbers[name] == pytest.approx(2 * found[name]["value"]) for name in numbers)
+    assert value_of({"numbers": numbers}, knob, push) == pytest.approx(2 * knob["value"])
+
+
+def test_all_of_a_kind_or_one_of_them(case: Case) -> None:
+    under = {knob["name"]: knob["under"] for knob in knobs(case) if knob["kind"] == "weight"}
+    assert [its["one"]["ko"] for its in under["/surfaces/block:mass_kg"]] == ["모두"]
+    assert [(its["id"], its["one"]["ko"]) for its in under["/things/blue:mass_kg"]] == [("block", "파란색")]
+
+
 # --- a value of it, as a change --------------------------------------------------------------------
 
 
-def test_every_knob_can_be_turned(case: Case, hanging: Case) -> None:
-    for scene in (case, hanging):
+def test_every_knob_can_be_turned(case: Case, hanging: Case, bounce: Case, push: Case) -> None:
+    for scene in (case, hanging, bounce, push):
         for knob in knobs(scene):
             change = plain(varied({}, knob["name"], knob["high"], scene), scene)
             assert change, knob["name"]
             back = plain(varied({}, knob["name"], knob["value"], scene), scene)
-            assert back == {} or knob["kind"] == "bounce", knob["name"]  # its own value is the scene as it was
+            assert back == {}, knob["name"]  # its own value is the scene as it was
 
 
 def test_the_weight_of_all_blocks_alike(case: Case) -> None:
@@ -137,8 +253,17 @@ def test_values_go_from_end_to_end_evenly_or_by_factors() -> None:
     assert ratios == pytest.approx([ratios.mean()] * 7, abs=0.06)
 
 
+def test_the_scenes_own_value_takes_the_place_of_one_beside_it() -> None:
+    """Two runs that are nearly the same say no more than one, and the scene's own is there already."""
+    assert spread(0.0, 0.8, 8, False, own=0.45) == [0.0, 0.11, 0.23, 0.34, 0.45, 0.57, 0.69, 0.8]
+    assert spread(0.06, 0.54, 8, True, own=0.179) == spread(0.06, 0.54, 8, True)  # it lies between two
+    assert spread(0.06, 0.54, 8, True, own=0.061) == spread(0.06, 0.54, 8, True)  # the ends are what was asked for
+    assert spread(0.06, 0.54, 8, True, own=3.0) == spread(0.06, 0.54, 8, True)
+
+
 def test_values_are_as_short_as_they_can_be_and_all_different() -> None:
     assert spread(0.06, 0.54, 8, True) == [0.06, 0.082, 0.11, 0.15, 0.21, 0.29, 0.39, 0.54]
+    assert spread(0.5, 2.0, 8, True) == [0.5, 0.61, 0.74, 0.91, 1.1, 1.3, 1.6, 2.0]
     close = spread(9.70, 9.90, 11, False)
     assert len(set(close)) == 11 and close[1] == 9.72
 
@@ -162,6 +287,12 @@ def test_values_that_are_as_near_need_not_stand_together() -> None:
     assert nearest([(0.1, 2.0), (0.2, 2.1), (0.3, 9.0)], luck=0.5)["in_a_row"]
 
 
+def test_as_long_as_nobody_knows_the_luck_no_hair_decides() -> None:
+    hairs = [(0.1, 1.2e-4), (0.2, 6.6e-5), (0.3, 6.5e-5)]
+    assert nearest(hairs, luck=None)["kind"] == "flat"
+    assert nearest([(0.1, 9e-3), (0.2, 2e-3), (0.3, 5e-3)], luck=None)["values"] == [0.2]
+
+
 def test_a_film_that_cannot_tell() -> None:
     assert nearest([(0.1, 2.9), (0.2, 2.8), (0.3, 3.1)], luck=0.5)["kind"] == "flat"
 
@@ -170,6 +301,16 @@ def test_the_best_at_the_end_may_lie_beyond() -> None:
     assert nearest([(0.1, 2.0), (0.2, 4.0), (0.3, 9.0)], luck=0.5)["edge"] == "low"
     assert nearest([(0.1, 9.0), (0.2, 2.2), (0.3, 2.0)], luck=0.5)["edge"] == "high"
     assert nearest([(0.0, 2.0), (0.2, 4.0)], luck=0.5, least=0.0)["edge"] is None  # there is nothing beyond
+
+
+def test_without_a_film_to_follow_the_question_is_what_changes_at_all() -> None:
+    """Nearest to the scene as it was is always its own value; that says nothing."""
+    said = farthest([(0.0, 0.023), (0.4, 0.0), (0.8, 0.011), (0.9, None)])
+    assert (said["kind"], said["values"], said["far"], said["edge"]) == ("differs", [0.0], 0.023, None)
+    assert (
+        farthest([(0.0, 2.3e-5), (0.4, 0.0), (0.8, 1e-5)])["kind"] == "flat"
+    )  # nobody sees a hundredth of a millimetre
+    assert farthest([(0.1, None), (0.2, 0.0)]) is None
 
 
 def test_runs_that_broke_do_not_count() -> None:

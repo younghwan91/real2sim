@@ -7,6 +7,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import drawn_crash as drawn
 import numpy as np
 import pytest
 
@@ -171,6 +172,9 @@ def test_it_is_not_opened_for_anybody_else(crash, ready, tmp_path: Path) -> None
         replace(course, **other).save(tmp_path / name)
         with pytest.raises(Refused, match="other_settings"):
             call(unseal, inputs | {"course": tmp_path / name}, tmp_path / "c", params)
+    drawn.making(course, 0.03).save(tmp_path / "making")
+    with pytest.raises(Refused, match="no_course"):
+        call(unseal, inputs | {"course": tmp_path / "making"}, tmp_path / "m", params)
     with pytest.raises(Refused, match="saw_too_much"):
         call(unseal, inputs | {"camera": crash.inputs["camera"]}, tmp_path / "d", params)
     with pytest.raises(Refused, match="no_crush"):

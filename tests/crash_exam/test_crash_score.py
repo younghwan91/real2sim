@@ -122,6 +122,15 @@ def test_a_course_by_a_formula_gets_numbers_and_no_verdict(crash, tmp_path: Path
     assert not report.gates and "no verdict" in report.notes[0] and report.metrics["film/crush_off_share"] < 0.004
 
 
+def test_a_run_that_makes_energy_is_no_course(crash, tmp_path: Path) -> None:
+    """Up to 1 % nobody speaks of it, up to 2 % it is told, and above there is no verdict."""
+    for share, gated, told in ((0.005, True, False), (0.015, True, True), (0.03, False, True)):
+        report = scored(crash, drawn.making(crash.course, share), tmp_path / str(share), gates=["run"])
+        assert report.metrics["run/made_share"] == pytest.approx(share, abs=1e-4)
+        assert bool(report.gates) == gated and any("it has made" in note for note in report.notes) == told
+    assert "no verdict" in report.notes[0]
+
+
 def test_a_short_course_is_not_measured_where_it_says_nothing(crash) -> None:
     rows = crash.course.t <= 0.13
     signals = {name: x[:, x[0] <= 0.13] for name, x in crash.course.signals.items()}

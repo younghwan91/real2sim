@@ -176,6 +176,10 @@ def test_it_is_scored_once_and_only_after_the_wall(crash, channels: dict[str, Pa
         scored(crash, replace(course(crash), settings={"step_us": 0.25}), channels, tmp_path / "three")
     with pytest.raises(Refused, match="no_door"):
         scored(crash, course(crash), channels, tmp_path / "four", door_m=[])
+    with pytest.raises(Refused, match="no_course"):
+        scored(
+            crash, replace(drawn.making(course(crash), 0.03), settings={"step_us": 0.5}), channels, tmp_path / "made"
+        )
     for name, other in (
         ("paper", course(crash, left_mm=615)),
         ("wall", replace(course(crash), told=crash.impact.plain())),

@@ -14,7 +14,9 @@ const EXACT = /** @type {Record<string, string>} */ ({
   gap: "lab.exact_gap",
   speed: "lab.exact_speed",
   hand: "lab.exact_hand",
+  height: "lab.exact_height",
   bounce: "lab.exact_bounce",
+  rolling: "lab.exact_rolling",
   gravity: "lab.exact_gravity",
 });
 
