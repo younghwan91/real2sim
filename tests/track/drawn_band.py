@@ -13,11 +13,15 @@ import numpy as np
 
 from real2sim.contract import Asset, Assets, Camera, Clip, Masks, ObjectInfo, Poses, Shape, geom, media, mesh
 
-SIZE, FINE, FRAMES = (256, 176), 3, 48  # working grid, pixels of the file for one of it, pictures
+SIZE, FINE, FRAMES = (256, 176), 3, 84  # working grid, pixels of the file for one of it, pictures
 EXPOSURE, READOUT = 0.011, 0.031  # s
 TOUCH, SLOWS = 11.5, 1.2  # the frame of the first contact, and s from there to rest
 SPEED, WAVE, BOBS = 0.095, 0.0012, 2 * np.pi * 1.15  # m/s down, m and rad/s of the bouncing
-CARRIED = 0.36  # share of the weight that lies on something soft in the end
+CARRIED, CREEPS = (
+    0.36,
+    (0.05, 0.002),
+)  # share of the weight that lies on something soft then; and what it goes on to take up and
+# to sink, 1/s and m/s: so slowly that a codec holds the picture still for a while
 BAR, HIGH = 0.0169, 0.133  # m: radius of the handle's bar, and its middle above the centre of mass
 LEFT, SKEW = (
     -0.013,
@@ -67,12 +71,15 @@ def fall(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     since = np.clip(t - TOUCH / 30, 0, SLOWS)
     way = np.minimum(t, TOUCH / 30) + since / 2 + SLOWS / (2 * np.pi) * np.sin(np.pi * since / SLOWS)
     slows = SPEED * np.pi / (2 * SLOWS) * np.sin(np.pi * since / SLOWS)
-    return SPEED * way + WAVE * np.sin(BOBS * t), slows + WAVE * BOBS**2 * np.sin(BOBS * t)
+    creeps = CREEPS[1] * np.clip(t - TOUCH / 30 - SLOWS, 0, None)
+    bobs = WAVE * np.exp(-3 * np.clip(t - TOUCH / 30, 0, None))
+    return SPEED * way + creeps + bobs * np.sin(BOBS * t), slows + bobs * BOBS**2 * np.sin(BOBS * t)
 
 
 def carried(t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Shares of the weight on the band and on the soft thing: together what it takes to move the weight as it moves."""
-    rest = CARRIED * (np.clip(t - TOUCH / 30, 0, SLOWS) / SLOWS) ** 2
+    since = np.clip(t - TOUCH / 30, 0, None)
+    rest = CARRIED * np.minimum(since / SLOWS, 1) ** 2 + CREEPS[0] * np.clip(since - SLOWS, 0, None)
     return 1 + fall(t)[1] / geom.GRAVITY - rest, rest
 
 
@@ -113,7 +120,8 @@ def make(
 def _poses(t: np.ndarray, turn: float, rng: np.random.Generator) -> Poses:
     """What a tracker would say: right within hundredths of a millimetre, and in the turn within `turn` (rad)."""
     pos, quat = way(t)
-    slow = np.interp(np.arange(len(t)), np.arange(0, len(t) + 8, 8), rng.normal(0, turn, len(t) // 8 + 1))
+    knots = np.arange(0, len(t) + 8, 8)
+    slow = np.interp(np.arange(len(t)), knots, rng.normal(0, turn, len(knots)))
     off = (slow + rng.normal(0, turn, len(t)))[:, None] * [0.0, 0.0, 1.0]
     pos, quat = pos + rng.normal(0, 3e-5, pos.shape), geom.quat_mul(geom.rotvec_to_quat(off), quat)
     info = np.tile(np.diag([1e9] * 3 + [1e5] * 3), (len(t), 1, 1))

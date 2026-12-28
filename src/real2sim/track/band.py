@@ -9,7 +9,7 @@ A band that is laid around a bar hangs in two layers. How much wider the near on
 a tenth of a millimetre, which is five newtons at 13 kg. It ends before the far one at a thin light line in the dark, and codecs
 smear that. And the two outer edges of the band stand against the background, where codecs keep them; but one belongs to the near
 layer and one to the far one, so they also move against each other when the thing turns, by what its poses say. The two errors have
-nothing to do with each other, so both ways count.
+nothing to do with each other, so both ways count, and a reading in which they contradict each other is worth less.
 
 Every row is measured where the thing was when that row was read, and an edge is the middle of its step (`hanging.halfway`),
 which blur leaves in its place.
@@ -242,8 +242,10 @@ def widths(band: Band, frames: np.ndarray, touch: float, wide: float) -> Widths:
         free = layer_width(band, before, wide)
         line, off = np.array([layer_width(band, some, wide) for some in after.values()]) - free, LINE / scale
         trust = off**2 / (off**2 + lasts**2)  # in the edges, by the sigmas of both
+        beyond = np.abs(line - wider) / np.sqrt(own**2 + shift**2 + 2 * off**2)  # so far do they contradict each other
         wider = trust * wider + (1 - trust) * line
-        own, shift = np.hypot(trust * own, (1 - trust) * off), np.hypot(trust * shift, (1 - trust) * off)
+        own = np.hypot(trust * own, (1 - trust) * off) * np.maximum(beyond, 1)
+        shift = np.hypot(trust * shift, (1 - trust) * off)
     return Widths((min(before), max(before)), free, WHOLE / scale, np.array(list(after)), wider, own, float(shift))
 
 

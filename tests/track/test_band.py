@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from drawn_band import TOUCH, Drawn, Rubber, make
 
-from real2sim.contract import Assets, Clip, Masks, Poses, Pull, Refused, call, media, mesh
+from real2sim.contract import Assets, Clip, Masks, Poses, Pull, Refused, call, geom, media, mesh
 from real2sim.track.modules import band
 
 TOLD = {"touch": TOUCH, "width_m": [0.0210, 0.0006], "length_m": [0.49, 0.03]}  # of a band that nobody measured here
@@ -65,6 +65,18 @@ def test_any_band_comes_back_within_the_sigmas(seeds, tmp_path) -> None:
 
 def _rms(values: list) -> float:
     return float(np.sqrt(np.mean(np.square(values))))
+
+
+def test_a_reading_is_worth_less_where_its_two_ways_disagree(drawn: Drawn, tmp_path) -> None:
+    """The turn that moves the outer edges is off by a degree in the late frames: nobody says so, but the line does."""
+    plain, _ = read(drawn, tmp_path / "plain")
+    poses, late = Poses.load(drawn.dir("poses")), plain.frames[8, 0]
+    off = geom.rotvec_to_quat(np.radians([0.0, 0.0, 1.0]))
+    poses.quat["weight"][late:] = geom.quat_mul(off, poses.quat["weight"][late:])
+    pull, _ = read(drawn, tmp_path / "off", inputs={"poses": poses.save(tmp_path / "poses")})
+    np.testing.assert_allclose(pull.sigma[:8], plain.sigma[:8])
+    assert (pull.sigma[8:] > 2 * plain.sigma[8:]).all()
+    assert (np.abs(pull.share - drawn.mean(pull.frames, "share")) < 2 * pull.whole_sigma).all()
 
 
 def test_one_layer_needs_no_line(tmp_path) -> None:
