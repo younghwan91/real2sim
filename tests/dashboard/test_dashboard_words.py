@@ -24,7 +24,7 @@ WRONG_KOREAN = {  # how it looks -> what to write
     r"\((으|이|은|는|을|를|와|과)\)|[을를이가은는]/[을를이가은는]": "{name:을}, which finds the right one",
     r"\}(을|를|은|는|이|가|와|과|로|으로)(?![가-힣])": "{name:을}, which finds the right one",
     r"유저|디바이스|동영상|(?<!HDR )비디오(?! 녹화)|시뮬(?!레이션)|클릭": "사용자, 기기, 영상, 시뮬레이션, 누르기",
-    r"마찰계수|강성|반발계수": "미끄러움, 단단함, 튀는 정도; the proper name goes into a word that begins with `exact`",
+    r"(마찰계수|강성|반발계수).|.(마찰계수|강성|반발계수)": "미끄러움, 단단함, 튀는 정도; the proper name only stands alone, small beside them",
 }
 
 
@@ -87,7 +87,7 @@ def test_one_thing_has_one_name() -> None:
 
 def _korean() -> list[tuple[str, str]]:
     """Every Korean sentence that somebody may see, also those of the server, with where it stands."""
-    found = [(key, text) for key, text in KO.items() if not key.partition(".")[2].startswith("exact")]
+    found = list(KO.items())
     for path in sorted(HOME.rglob("*.py")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             found += [(f"{path.name}:{number}", text) for text in re.findall(r'"([^"]*[가-힣][^"]*)"', line)]

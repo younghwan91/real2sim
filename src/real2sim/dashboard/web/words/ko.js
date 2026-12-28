@@ -56,6 +56,10 @@ export default {
   },
   home: {
     title: "영상을 시뮬레이션으로 바꿔 보세요",
+    go_on: "이어서 하기",
+    looking: "영상을 살펴보는 중",
+    open: "답할 것이 남았습니다",
+    ready: "바로 만들 수 있습니다",
     reading: "장면을 읽는 중",
     more: "{n}개 더 보기",
     starting: "시작하는 중",
@@ -64,6 +68,7 @@ export default {
     why: "이유 보기",
   },
   scene: {
+    places: "이 장면 보기",
     compare: "비교",
     move: "움직이기",
     lab: "실험",

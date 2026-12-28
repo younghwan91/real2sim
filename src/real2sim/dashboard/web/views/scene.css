@@ -1,27 +1,18 @@
 /* The places of a scene: they are the same in every tab. */
 
-.scene-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  margin-bottom: var(--s-4);
-}
-
+/* The stage is as wide as there is room, and never so high that what stands under it leaves the window. It has the shape of the film. */
 .scene {
+  --high: calc(100dvh - var(--around));
+
   display: grid;
-  grid-template: "stage beside" auto "under beside" 1fr / minmax(0, 1fr) var(--beside);
+  grid-template: "stage beside" auto "under beside" 1fr / minmax(0, calc(max(var(--high), var(--around)) * var(--film))) minmax(var(--beside), 1fr);
   gap: var(--s-4);
   padding-bottom: var(--s-6);
 }
 
 .scene .stage {
   grid-area: stage;
-  /* as wide as there is room, and never so high that what stands under it leaves the window */
-  max-height: max(100dvh - var(--around), var(--around));
   aspect-ratio: var(--film);
-  width: 100%;
 }
 
 .scene-under {
@@ -40,5 +31,11 @@
 @media (width < 900px) {
   .scene {
     grid-template: "stage" auto "under" auto "beside" auto / minmax(0, 1fr);
+  }
+
+  /* here one scrolls anyway: a phone that is turned shows a film as high as itself */
+  .scene .stage {
+    justify-self: center;
+    width: min(100%, calc((100dvh - var(--s-5)) * var(--film)));
   }
 }

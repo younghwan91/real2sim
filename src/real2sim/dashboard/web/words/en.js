@@ -56,6 +56,10 @@ export default {
   },
   home: {
     title: "Turn a video into a simulation",
+    go_on: "Go on with",
+    looking: "Looking at the film",
+    open: "A few questions are left",
+    ready: "Ready to be made",
     reading: "Reading the scenes",
     more: "Show {n} more",
     starting: "Starting",
@@ -64,6 +68,7 @@ export default {
     why: "See why",
   },
   scene: {
+    places: "Views of this scene",
     compare: "Compare",
     move: "Move",
     lab: "Try out",
