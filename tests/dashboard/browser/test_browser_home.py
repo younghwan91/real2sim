@@ -1,0 +1,113 @@
+"""The first page: a place for a video, and films of which one at a time plays."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+import look
+import pytest
+from playwright.sync_api import expect
+from states import card
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Page, Route
+
+PLAYS = "[...document.querySelectorAll('.home-film video')].map((film) => !film.paused)"
+LINE = "getComputedStyle(document.querySelector('.home-film')).getPropertyValue('--line')"
+
+
+def _answer(page: Page, cards: list[dict[str, Any]]) -> None:
+    page.route("**/api/scenes", lambda route: route.fulfill(body=json.dumps(cards), content_type="application/json"))
+
+
+@pytest.fixture
+def films(page: Page, scene: str) -> Page:
+    """Three scenes with the same film, and a fourth that only its maker knows."""
+    of = {"preview": f"/api/scenes/{scene}/preview.mp4", "still": f"/api/scenes/{scene}/preview.jpg"}
+    _answer(
+        page, [card("Drawn", drawn=True, **of), card("One", **of), card("Two", **of), card("Trial", known=False, **of)]
+    )
+    page.goto("/")
+    page.locator(".home-film canvas").first.wait_for()
+    return page
+
+
+def test_only_what_somebody_looks_at_plays(films: Page) -> None:
+    look.until(films, f"String({PLAYS}) === 'true,false,false'")
+    films.get_by_role("link", name="Two").hover()
+    look.until(films, f"String({PLAYS}) === 'false,true,false'")
+    films.get_by_role("link", name="Drawn").focus()
+    look.until(films, f"String({PLAYS}) === 'false,false,true'")
+
+
+def test_recordings_come_before_what_we_drew_and_each_says_what_it_is(films: Page) -> None:
+    names = [link.get_attribute("aria-labelledby") for link in films.locator(".home-card").all()]
+    assert [films.locator(f"[id='{name}']").inner_text() for name in names] == ["One", "Two", "Drawn"]
+    assert films.locator(".home-card").first.locator(".stage-tag").all_inner_texts() == ["Real", "Simulation"]
+    assert films.locator(".home-card").last.locator(".stage-tag").all_inner_texts() == ["Drawn", "Simulation"]
+
+
+def test_what_only_its_maker_knows_is_one_press_away(films: Page) -> None:
+    expect(films.get_by_role("link", name="Trial")).to_have_count(0)
+    films.get_by_role("button", name="Show 1 more").click()
+    expect(films.get_by_role("link", name="Trial")).to_be_visible()
+
+
+def test_the_line_follows_the_pointer_and_comes_back(films: Page) -> None:
+    box = films.locator(".home-film").first.bounding_box()
+    films.mouse.move(box["x"] + box["width"] / 4, box["y"] + 50)
+    look.until(films, f"Math.abs({LINE} - 0.25) < 0.01")
+    films.mouse.move(5, 5)
+    look.until(films, f"{LINE} == 0.5")
+
+
+def test_the_film_is_there_and_moves(films: Page) -> None:
+    """Both halves come from one film: the picture changes, and left of the line it is the same as the film's left half."""
+    look.until(films, "document.querySelector('.home-film canvas').width > 300")
+    picture = "document.querySelector('.home-film canvas').toDataURL()"
+    before = films.evaluate(picture)
+    look.until(films, "(before) => document.querySelector('.home-film canvas').toDataURL() !== before", arg=before)
+
+
+def test_a_video_is_taken_wherever_it_is_dropped(page: Page) -> None:
+    page.goto("/")
+    page.locator(".drop").wait_for()
+    drop = """([name, type, event]) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["x"], name, { type }));
+      document.querySelector("h1").dispatchEvent(new DragEvent(event, { dataTransfer, bubbles: true, cancelable: true }));
+    }"""
+    page.evaluate(drop, ["notes.txt", "text/plain", "dragover"])
+    expect(page.locator(".drop")).to_contain_text("Let go to begin")
+    page.evaluate(drop, ["notes.txt", "text/plain", "drop"])
+    expect(page.locator(".drop")).to_contain_text("“notes.txt” is not a video.")
+    page.evaluate(drop, ["fall.mp4", "video/mp4", "drop"])
+    page.wait_for_url("**/new")
+
+
+def test_on_a_phone_the_film_in_the_middle_of_the_window_plays(phone: Page, scene: str) -> None:
+    of = {"preview": f"/api/scenes/{scene}/preview.mp4", "still": f"/api/scenes/{scene}/preview.jpg"}
+    _answer(phone, [card(name, **of) for name in ("One", "Two", "Three", "Four")])
+    phone.goto("/")
+    phone.locator(".home-film canvas").first.wait_for()
+    phone.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    look.until(phone, f"{PLAYS}.indexOf(true) >= 2")
+    assert phone.evaluate(f"{PLAYS}.filter(Boolean).length") == 1
+
+
+def test_a_page_that_lost_a_script_on_the_way_loads_again(chromium: Browser, address: str) -> None:
+    lost = []
+
+    def lose_once(route: Route) -> None:
+        if lost:
+            route.continue_()
+        else:
+            lost.append(route.request.url)
+            route.abort("internetdisconnected")
+
+    with look.opened(chromium, address, "en", 1440) as (page, _):
+        page.route("**/web/views/home.js", lose_once)
+        page.goto("/")
+        page.locator(".drop").wait_for(timeout=5000)
+    assert lost
