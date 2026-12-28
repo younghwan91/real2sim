@@ -50,6 +50,13 @@ def test_a_longer_film_costs_more_and_a_smaller_one_less() -> None:
     assert long > 1.5 * price.of(recipe, DOMINO).usd > 1.5 * small
 
 
+def test_what_is_done_already_costs_nothing_again() -> None:
+    recipe = load(RECIPES / "domino.toml")
+    whole, left = price.of(recipe, DOMINO), price.of(recipe, DOMINO, kept={"film", "masks", "register", "track"})
+    assert left.usd == pytest.approx(whole.usd - sum(whole.steps[name].usd for name in ("masks", "register", "track")))
+    assert left.at_most_usd < whole.at_most_usd and left.seconds < whole.seconds - 200
+
+
 @pytest.mark.parametrize("chain", sorted((RECIPES / "chains").glob("*.toml")), ids=lambda path: path.stem)
 def test_every_step_of_a_chain_was_measured(chain) -> None:
     used = {step["use"] for step in tomllib.loads(chain.read_text())["steps"].values()}

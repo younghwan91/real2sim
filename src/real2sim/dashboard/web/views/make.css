@@ -11,6 +11,7 @@
 
 .make-give {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-4);
 }
@@ -29,6 +30,7 @@
 
 .make-rules {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-4);
 }
@@ -100,9 +102,11 @@
   object-fit: contain;
 }
 
+/* has the shape of the film, whatever shape the stage has */
 .make-picture {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  height: 100%;
+  aspect-ratio: var(--film);
 }
 
 .make-picture > * {
@@ -155,6 +159,7 @@
 
 .make-beside {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-2);
 }
@@ -186,6 +191,7 @@
 /* the open one */
 .make-questions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-1);
 }
 
@@ -200,6 +206,10 @@
 
 .make-open:focus {
   outline: none;
+}
+
+.make-open > .segmented {
+  justify-self: start;
 }
 
 .make-open h3 {
@@ -259,6 +269,7 @@
   border-radius: var(--r-1);
   background: var(--sunken);
   font-size: var(--fs-small);
+  text-wrap: balance;
 }
 
 .make-things > button[aria-pressed="true"] {
@@ -288,6 +299,7 @@
 
 .make-chosen {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
 }
 
@@ -382,6 +394,7 @@
 /* the whole of a long film, what is not used is dark */
 .make-part {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
 }
 
@@ -486,10 +499,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* the picture is the question: it stays in the window while one answers */
-  .make-stage {
+  /* the picture is the question: it stays in the window while one answers, an upright one with half the height at most, and the open question comes
+     right under it */
+  .make-stage.stage {
     position: sticky;
     z-index: 1;
     top: 0;
+    width: 100%;
+    height: min((100vw - 2 * var(--edge)) / var(--film), 45dvh);
+    aspect-ratio: auto;
+  }
+
+  .make-open {
+    scroll-margin-top: calc(min((100vw - 2 * var(--edge)) / var(--film), 45dvh) + var(--s-3));
+  }
+
+  .make-open > .segmented {
+    justify-self: stretch;
+  }
+
+  /* nothing stands between the two */
+  .make-beside {
+    grid-row: under / beside;
   }
 }

@@ -167,7 +167,11 @@ class Answers:
         named = self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
         known = named and size is not None and size["by"] in ("known", "said")
-        called = _line_of(_both(what["name"]), common.in_words(common.MATERIALS, what["material"]))
+        offered = what["material"] in common.ids(
+            common.MATERIALS
+        )  # a tennis ball is made of tennis ball: nobody wants to hear it
+        made_of = [common.in_words(common.MATERIALS, what["material"])] if offered else []
+        called = _line_of(_both(what["name"]), *made_of)
         long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
         return [
             _question(f"what.{head}", named, called, answer=what, names=names, **its),
@@ -200,6 +204,7 @@ class Answers:
                     size_m=tuple(size["size_m"]) if size and what else None,
                     comes_later=thing["comes_later"],
                     starter=self.starter["kind"] if driver else None,
+                    begins=thing["begins"],
                 )
             )
         rest = None if when["rest"] is None else (when["rest"], count)
@@ -232,7 +237,15 @@ def _as_answer(name: common.Name) -> dict[str, str]:
 def _thing(entry: dict[str, Any], pieces: dict[str, Found]) -> dict[str, Any]:
     """An entry of the list with all that is known of its pieces. What `drafts` has cut out for it lies in the entry already."""
     own = [pieces[name] for name in entry.get("pieces", () if "box" in entry else (entry["id"],))]
-    its = {"role": "dynamic", "colour": "grey", "shape": "box", "frame": 0, "outline": [], "picture": None}
+    its = {
+        "role": "dynamic",
+        "colour": "grey",
+        "shape": "box",
+        "frame": 0,
+        "outline": [],
+        "picture": None,
+        "begins": None,
+    }
     its |= own[0] if own else {}
     its |= {key: any(piece[key] for piece in own) for key in ("comes_later", "many_colours", "cut_off")}
     return its | entry | {"pieces": [piece["id"] for piece in own]}

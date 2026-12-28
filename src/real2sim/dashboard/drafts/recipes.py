@@ -6,6 +6,7 @@ import functools
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import numpy as np
 from ...contract import media
 from ...core import discover
 from ...core.recipe import load
+from ...core.store import Store, digest, step_key
 from . import price as prices
 from . import takes
 from .answers import Answers
@@ -40,14 +42,44 @@ def base(answers: Answers, example: bool) -> Path:
 
 
 @functools.lru_cache(maxsize=256)
-def price(chain: Path, clip: Path, its: prices.Clip) -> prices.Price:
+def price(chain: Path, clip: Path, its: prices.Clip, kept: frozenset[str] = frozenset()) -> prices.Price:
     discover.discover()
     facts = [f"facts.{name}={json.dumps(value)}" for name, value in ANY.items()]
-    return prices.of(load(chain, clip, facts), its)
+    return prices.of(load(chain, clip, facts), its, kept)
+
+
+def kept(recipe: Path) -> frozenset[str]:
+    """The steps that a run would take from the store, because an earlier one has done them with the same answers."""
+    discover.discover()
+    its, store = load(recipe), Store()
+    keys: dict[tuple[str, str], str] = {}  # of what is there, by step or source and output
+    for name, source in its.sources.items():
+        if entry := store.load("source", _digest(source.path, source.path.stat().st_mtime_ns)):
+            keys |= {(name, output): made["key"] for output, made in entry.record["outputs"].items()}
+    found, waiting = set(), dict(its.steps)
+    while ready := [name for name, step in waiting.items() if all(ref in keys for ref in step.inputs.values())]:
+        for name in ready:
+            step = waiting.pop(name)
+            inputs = {asked: keys[ref] for asked, ref in step.inputs.items()}
+            key = step_key(step.module, step.params, step.runtime.image, step.seed, inputs)
+            if (entry := store.load(step.module.name, key)) and not entry.record["refusal"]:
+                found.add(name)
+                keys |= {(name, output): made["key"] for output, made in entry.record["outputs"].items()}
+    return frozenset(found)
+
+
+@functools.lru_cache(maxsize=64)
+def _digest(video: Path, changed: int) -> str:
+    return digest(video)
 
 
 def length(found: dict[str, Any]) -> prices.Clip:
     return prices.Clip(found["count"], tuple(found["size"]))
+
+
+def place(folder: Path) -> Path:
+    """Where the recipe of a draft lies. A run, and with it the scene, is called after it."""
+    return folder / f"{folder.name}.toml"
 
 
 def write(path: Path, answers: Answers, example: bool) -> Path:
@@ -62,8 +94,9 @@ def write(path: Path, answers: Answers, example: bool) -> Path:
         lines += ["", "[steps.prior.params.materials]", *_rows(_materials(answers))]
     for step, limit in price(chain, clip, length(found)).limits.items():
         lines += ["", f"[steps.{step}.runtime]", *_rows({"timeout_s": limit})]
-    path.write_text("\n".join(lines) + "\n")
-    return path
+    part = path.with_name(f".{uuid.uuid4().hex}.toml")  # a run may read the old one now
+    part.write_text("\n".join(lines) + "\n")
+    return part.replace(path)
 
 
 def _object(answers: Answers, thing: dict[str, Any]) -> dict[str, Any]:

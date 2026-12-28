@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import os
 import re
 import uuid
@@ -30,7 +31,10 @@ OVER = {"done", "kept"}
 LAST_WORDS = 1200  # characters of what a run printed
 UNSEEN = price.Clip(240, (1280, 720))  # of a clip that is not here yet
 DRAWN = price.Clip(60, (384, 216))  # that of recipes/offline.toml
-CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
+CAP = re.compile("STOP: ")  # what `core.remote` says when the sum for this run is used up, and `spend.py` at its limits
+TOTAL = re.compile(
+    r"everything (\d+\.\d+) of (\d+\.\d+); this may cost (\d+\.\d+)"
+)  # `spend.py`, about all runs on this computer
 
 EMPTY: dict[str, Any] = {
     "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "size": None, "trouble": None, "steps": []
@@ -141,16 +145,22 @@ def _trouble(folder: Path, record: dict[str, Any], steps: list[dict[str, Any]]) 
             refusal = says.refusal(row["refusal"]["code"], _public(row["refusal"]["detail"]))
             return refusal | {"state": "refused", "step": step["step"]}
         if step["state"] == "failed":
-            return says.ended(_whose(row["error"]), _public(row["error"])) | {"state": "failed", "step": step["step"]}
+            how, values = _whose(row["error"])
+            return says.ended(how, _public(row["error"]), **values) | {"state": "failed", "step": step["step"]}
     if all(step["state"] in OVER for step in steps):
         return None
     stopped = _read(folder / "stopped.json")
     return says.ended(stopped["why"] if stopped else "gone") | {"state": "stopped", "step": None}
 
 
-def _whose(error: str) -> str:
-    """A name under `[ended]`."""
-    return "cap" if CAP.search(error) else "account" if remote.CLOSED.search(error) else "broke"
+def _whose(error: str) -> tuple[str, dict[str, Any]]:
+    """A name under `[ended]`, and the numbers in its words."""
+    if CAP.search(error):
+        used, most, may = map(float, found.groups()) if (found := TOTAL.search(error)) else (0.0, math.inf, 0.0)
+        if used + may < most:
+            return "cap", {}
+        return "total", {"usd": f"{most:g}", "more": 10 * math.ceil(most / 5)}
+    return "account" if remote.CLOSED.search(error) else "broke", {}
 
 
 def _last_words(folder: Path) -> str:

@@ -43,6 +43,9 @@ class Cost:
     limit_s: int | None  # of its container; None: it runs here
 
 
+KEPT = Cost(0.0, 0.0, 0.0, None)
+
+
 @dataclass(frozen=True)
 class Price:
     usd: float
@@ -55,8 +58,9 @@ class Price:
         return {name: cost.limit_s for name, cost in self.steps.items() if cost.limit_s is not None}
 
 
-def of(recipe: Recipe, clip: Clip) -> Price:
-    steps = {name: _cost(step, clip) for name, step in recipe.steps.items()}
+def of(recipe: Recipe, clip: Clip, kept: Collection[str] = ()) -> Price:
+    """`kept`: steps that are done already, from an earlier run."""
+    steps = {name: KEPT if name in kept else _cost(step, clip) for name, step in recipe.steps.items()}
     needs = {
         name: {producer for producer, _ in step.inputs.values()} & set(steps) for name, step in recipe.steps.items()
     }

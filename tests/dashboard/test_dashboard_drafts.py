@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 
 import filmed
+import made_up_draft
 import numpy as np
 import pytest
 from starlette.testclient import TestClient
@@ -16,7 +20,8 @@ from real2sim.contract import media
 from real2sim.core import PROJECT, discover
 from real2sim.core.recipe import load
 from real2sim.dashboard import drafts
-from real2sim.dashboard.drafts import look
+from real2sim.dashboard.drafts import draft, look
+from real2sim.intake.event import Event
 from real2sim.synth.truth import Truth
 
 CHAIN = tomllib.loads((PROJECT / "recipes" / "chains" / "rigid.toml").read_text())
@@ -139,6 +144,24 @@ def test_what_is_no_video_leaves_nothing_behind(page: TestClient, runs: Path) ->
     assert list((runs / "drafts").iterdir()) == []
 
 
+@pytest.mark.usefixtures("at_once")
+def test_copies_that_nobody_can_go_on_with_go_after_a_day(
+    page: TestClient, video: Path, runs: Path, tmp_path: Path
+) -> None:
+    media.write_video(tmp_path / "dark.mp4", np.array(media.read_video(video)) // 8, 30)
+    good, dark = (filmed.upload(page, one)["id"] for one in (video, tmp_path / "dark.mp4"))
+    torn = runs / "drafts" / "torn-00ff"
+    torn.mkdir()
+    (torn / "video.mov").write_bytes(b"half of it")
+    there = {good, dark, torn.name}
+    filmed.upload(page, video)
+    assert there <= {folder.name for folder in (runs / "drafts").iterdir()}
+    for name in there:
+        os.utime(runs / "drafts" / name, (0, 0))
+    filmed.upload(page, video)
+    assert there & {folder.name for folder in (runs / "drafts").iterdir()} == {good}
+
+
 def test_a_file_that_is_too_large_is_not_taken(page: TestClient, video: Path, runs: Path, monkeypatch) -> None:
     monkeypatch.setattr(drafts, "MOST_BYTES", 1000)
     answer = page.post("/api/drafts", params={"name": "large.mp4"}, content=video.read_bytes())
@@ -165,6 +188,62 @@ def test_a_finder_that_is_wrong_does_not_have_the_last_word(
 
 
 @pytest.mark.usefixtures("at_once")
+def test_a_film_is_used_from_when_the_stick_turns(
+    page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch, runs: Path
+) -> None:
+    """Somebody has pressed record before switching the turntable on: the finder takes the stick for a thing that something has pushed."""
+    moving = np.array(media.read_video(video))
+    waiting = moving[:1] + np.random.default_rng(0).integers(-2, 3, (45, *moving.shape[1:]))
+    film = np.concatenate([waiting, moving]).clip(0, 255).astype(np.uint8)
+    media.write_video(tmp_path / "late.mp4", film, 30)
+
+    def finder(small: np.ndarray, fps: float) -> Event:
+        gone = 105 - len(small)
+        its = made_up_draft.event(truth_domino)
+        for n, thing in enumerate(its.things):
+            thing.first = max(15 - gone, 0) if n == 0 else 50 + 4 * n - gone
+        its.things[0].role = "dynamic" if its.things[0].first else "driver"
+        return dataclasses.replace(
+            its,
+            still=(0, 13 if gone == 0 else 48 - gone),
+            end=90 - gone,
+            count=len(small),
+            rest=(95 - gone, 105 - gone),
+        )
+
+    monkeypatch.setattr(look, "find_event", finder)
+    its = filmed.upload(page, tmp_path / "late.mp4")
+    assert [thing["role"] for thing in its["things"]] == ["driver", *["dynamic"] * 6]
+    begin = 15 + (54 - 15) // 2
+    found = json.loads((runs / "drafts" / its["id"] / "found.json").read_text())
+    assert (found["first"], found["count"], found["still"]) == (begin, 105 - begin, [0, 48 - begin])
+    [note] = next(check["notes"] for check in its["checks"] if check["id"] == "event")
+    assert f"from {begin / 30:.1f} s on" in note["en"]
+    its = filmed.answer_all(page, truth_domino, its)
+    part = tomllib.loads(drafts.recipe(its["id"]).read_text())["steps"]["film"]["params"]
+    assert part["start_s"] == pytest.approx(begin / 30, abs=1e-3) and part["duration_s"] == pytest.approx(
+        (105 - begin) / 30, abs=1e-3
+    )
+
+
+@pytest.mark.usefixtures("at_once")
+def test_somebody_chooses_the_part_of_a_film(page: TestClient, video: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(look, "LONGEST_S", 1.0)
+    monkeypatch.setattr(draft, "LEAST_CHOICE_S", 1.0)
+    media.write_video(tmp_path / "long.mp4", np.array(media.read_video(video)), 29)
+    its = filmed.upload(page, tmp_path / "long.mp4")
+    assert (
+        its["refused"]["code"] == "too_long" and page.get(its["film"]["strip"]).headers["content-type"] == "image/jpeg"
+    )
+    pictures = {its["film"]["first"]}
+    for part in ([0.0, 1.8], [0.2, 2.0]):
+        its = filmed.told(page, its["id"], part=part)
+        assert its["film"]["part"] == part and (its["refused"] or {}).get("code") != "too_long"
+        pictures.add(its["film"]["first"])
+    assert len(pictures) == 3  # a browser would show the old one again under its old address
+
+
+@pytest.mark.usefixtures("at_once")
 def test_a_look_that_ended_without_a_word_is_begun_again(page: TestClient, video: Path, runs: Path) -> None:
     its = filmed.upload(page, video)
     found = runs / "drafts" / its["id"] / "found.json"
@@ -185,6 +264,15 @@ def test_only_pictures_and_the_film_are_handed_out(page: TestClient, video: Path
     its = filmed.upload(page, video)
     assert page.get(f"/api/drafts/{its['id']}/{name}").status_code == 404
     assert page.get(f"/api/drafts/{its['id']}/film.mp4").status_code == 200
+
+
+@pytest.mark.usefixtures("at_once")
+def test_a_moment_is_found_quickly_in_the_film_of_the_page(page: TestClient, video: Path, runs: Path) -> None:
+    film = runs / "drafts" / filmed.upload(page, video)["id"] / "film.mp4"
+    ask = ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,flags", "-of", "json"]
+    packets = json.loads(subprocess.check_output([*ask, str(film)]))["packets"]
+    keys = [float(packet["pts_time"]) for packet in packets if "K" in packet["flags"]]
+    assert len(packets) >= 50 and np.diff(keys).max() <= 0.51
 
 
 def test_the_page_learns_what_works_before_anybody_films(page: TestClient) -> None:

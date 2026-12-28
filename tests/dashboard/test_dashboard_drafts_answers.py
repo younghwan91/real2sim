@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from real2sim.dashboard import Trouble
-from real2sim.dashboard.drafts import answers
+from real2sim.dashboard.drafts import answers, takes
 from real2sim.dashboard.drafts.answers import Answers
 
 NAMES = ("purple", "blue", "green", "pink", "red", "yellow")
@@ -132,6 +132,13 @@ def test_somebody_draws_a_box_and_says_what_it_does(found: dict[str, Any]) -> No
     assert thing["role"] == "static" and thing["box"] == [100, 200, 160, 300] and thing["pieces"] == []
 
 
+def test_what_pushes_has_to_move_from_the_first_picture_on(found: dict[str, Any]) -> None:
+    found["pieces"][0] |= {"role": "dynamic", "begins": 19}
+    its = said(found, {"things": {"list": [{"id": "driver", "role": "driver"}, *({"id": name} for name in NAMES)]}})
+    assert [obstacle["code"] for obstacle in takes.choose(its.scene())[1]] == ["turning_at_first"]
+    assert takes.choose(said(found).scene())[1][0]["code"] == "starter"  # nobody has said yet that it pushes
+
+
 def test_what_is_not_alike_gets_questions_of_its_own(found: dict[str, Any]) -> None:
     its = said(found, *ALL, {"like": {"red": "red", "yellow": "red"}})
     assert its.group("purple") == list(NAMES[:4]) and its.group("yellow") == ["red", "yellow"]
@@ -145,6 +152,12 @@ def test_a_common_thing_brings_its_size_and_material_along(found: dict[str, Any]
     assert its.what("blue") == {"name": "Jenga block", "material": "wood", "shape": "box"}
     assert its.size("blue") == {"size_m": [0.015, 0.025, 0.075], "sigma": 0.02, "by": "known"}
     assert its.open() == "starter"
+
+
+def test_what_is_made_of_itself_is_said_once(found: dict[str, Any]) -> None:
+    its = said(found, RIGHT, {"what": {"of": "purple", "name": "tennis ball"}})
+    lines = {question["id"]: question["said"] for question in its.questions()}
+    assert lines["what.purple"] == {"en": "Tennis ball", "ko": "테니스공"}
 
 
 def test_a_name_in_either_language_is_the_same_thing(found: dict[str, Any]) -> None:

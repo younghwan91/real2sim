@@ -33,9 +33,10 @@ def refusal(code: str, detail: str) -> dict[str, Any]:
     return _trouble(REFUSED.get(code, ENDED["inside"])) | {"code": code, "detail": detail}
 
 
-def ended(how: str, detail: str = "") -> dict[str, Any]:
+def ended(how: str, detail: str = "", **values: Any) -> dict[str, Any]:
     """The run ended without a refusal; `how` is a name under `[ended]`."""
-    return _trouble(ENDED[how]) | {"code": how, "detail": detail}
+    its = _trouble(ENDED[how])
+    return its | {key: _filled(its[key], values) for key in ("say", "next")} | {"code": how, "detail": detail}
 
 
 def check(name: str, state: str, **values: Any) -> dict[str, Any]:

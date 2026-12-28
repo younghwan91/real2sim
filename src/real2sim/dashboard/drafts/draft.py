@@ -24,6 +24,7 @@ CHECKED_BY = {  # which check a refusal of the film belongs to
 }
 KNOWN_AT = {"reading": 1, "looking": 4, "over": 5}  # so many checks are done when the first look is there
 EXAMPLE = {"en": "Example", "ko": "예제"}
+LEAST_CHOICE_S = 3.0  # of a shorter film there is no part to choose
 
 
 def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
@@ -49,7 +50,6 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
     _, obstacles = takes.choose(answers.scene())
-    price = recipes.price(recipes.base(answers, its["example"]), folder / found["clip"], recipes.length(found))
     ready = answers.open() is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],
@@ -62,11 +62,24 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
         "line": said.get("line"),
         "when": answers.when,
         "ground": found["ground"],
-        "price": {
-            "usd": round(price.usd, 2),
-            "at_most_usd": math.ceil(price.at_most_usd * 10) / 10,
-            "minutes": round(price.seconds / 60, 1),
-        },
+        "price": _price(folder, answers, its, ready),
+    }
+
+
+def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
+    """What the run would cost, without the steps that an earlier one has done with the same answers."""
+    chain, found = recipes.base(answers, its["example"]), answers.found
+    asked = chain, folder / found["clip"], recipes.length(found)
+    whole = left = recipes.price(*asked)
+    kept: frozenset[str] = frozenset()
+    if ready and its["job"]:
+        kept = recipes.kept(recipes.write(recipes.place(folder), answers, its["example"]))
+        left = recipes.price(*asked, kept)
+    return {
+        "usd": round(left.usd, 2),
+        "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.limits else 0.0,
+        "minutes": round(left.seconds / 60, 1),
+        "kept": len(kept),
     }
 
 
@@ -75,18 +88,23 @@ def named(about: Found) -> says.Say:
     return {"en": about["name"], "ko": about["name"]} if about["name"] else EXAMPLE
 
 
+def _at(folder: Path, name: str) -> str:
+    """The address of a file. Another part of the film gives other pictures under the same names, and a browser asks for none of them twice."""
+    return f"/api/drafts/{folder.name}/{name}?{(folder / name).stat().st_mtime_ns // 10**6}"
+
+
 def _film(folder: Path, found: Found) -> Found:
-    at = f"/api/drafts/{folder.name}"
     first = next((name for name in ("frame-0.jpg", "first.jpg") if (folder / name).exists()), None)
+    chosen = first is not None and found["seconds"] > LEAST_CHOICE_S
     return {
         "seconds": found.get("seconds"),
         "fps": found.get("fps"),
         "size": found.get("size"),
         "count": found.get("count"),
         "part": found.get("part"),
-        "strip": f"{at}/strip.jpg" if found.get("strip") else None,
-        "first": first and f"{at}/{first}",
-        "film": f"{at}/film.mp4" if found.get("preview") else None,
+        "strip": f"/api/drafts/{folder.name}/strip.jpg" if chosen else None,
+        "first": first and _at(folder, first),
+        "film": _at(folder, "film.mp4") if found.get("preview") else None,
     }
 
 
@@ -118,7 +136,8 @@ def _numbers(found: Found) -> Found:
     event = found.get("event")
     return {
         "whole": f"{found.get('seconds', 0):.0f}",
-        "seconds": f"{part[1] - part[0]:.1f}",
+        "seconds": f"{found['count'] / fps if 'count' in found else part[1] - part[0]:.1f}",
+        "late": f"{part[0] + found.get('late_s', 0):.1f}",
         "fps": f"{fps:.0f}",
         "begin": f"{event[0] / fps:.1f}" if event else f"{part[0]:.0f}",
         "end": f"{part[1]:.0f}",
@@ -157,4 +176,4 @@ def _piece(folder: Path, piece: Found) -> Found:
 
 
 def _picture(folder: Path, its: Found) -> str:
-    return f"/api/drafts/{folder.name}/{its['picture']}"
+    return _at(folder, its["picture"])

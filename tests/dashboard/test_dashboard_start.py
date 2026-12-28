@@ -59,7 +59,7 @@ def test_the_films_of_known_scenes_are_there_before_somebody_asks(
     made: set[str] = set()
     scenes.prepare(runs, made)
     assert made == {known.name, broken.name}, "one that breaks is not tried again and again, and holds up no other"
-    monkeypatch.setattr("real2sim.dashboard.media._encode", lambda *_: pytest.fail("the film was there"))
+    monkeypatch.setattr("real2sim.dashboard.media.encode", lambda *_: pytest.fail("the film was there"))
     assert scenes.film(runs, known.name, "both.mp4").stat().st_size > 0
 
 

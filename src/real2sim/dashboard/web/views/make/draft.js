@@ -23,7 +23,7 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {{id: string, state: "good" | "doubt" | "bad" | "waiting", say: Say, more: Say | null, notes: Say[]}} Check */
 /** @typedef {{id: string, title: Say, state: "looking" | "refused" | "open" | "ready", example: boolean, job: string | null, film: FilmFacts, checks: Check[],
  *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
- *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null},
+ *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null},
  *   line: {from: [number, number], to: [number, number], length_m: number} | null}} Draft */
 /** @typedef {(answer: Record<string, any>) => Promise<Draft | null>} Tell */
 
@@ -111,11 +111,12 @@ function Asking({ its, at, tell, wrong }) {
     goTo(next?.id ?? MAKE);
   };
   const first = useRef(true);
+  const drawing = Boolean(mode?.drawing);
   useEffect(() => {
-    if (!first.current) list.current.querySelector("[data-open]")?.focus();
+    if (!first.current) open(list.current);
     first.current = false;
-    return () => setMode(null);
-  }, [at]);
+  }, [at, drawing]);
+  useEffect(() => () => setMode(null), [at]);
 
   const Open = question && kindOf(question).View;
   return html`
@@ -128,7 +129,6 @@ function Asking({ its, at, tell, wrong }) {
             ${one.id === at
               ? html`<section class="make-open" tabindex="-1" data-open aria-label=${kindOf(one).title(one)}>
                   <${Open} key=${at} its=${its} question=${one} tell=${tell} onward=${onward} mode=${mode} setMode=${setMode} />
-                  <${InTheWay} its=${its} question=${one} />
                   ${wrong && html`<${Note} kind="bad">${say(wrong.say)}<//>`}
                 </section>`
               : one.answered
@@ -142,6 +142,13 @@ function Asking({ its, at, tell, wrong }) {
   `;
 }
 
+/** The open question gets the focus and comes into the window, on a phone right under the picture. @param {any} list */
+function open(list) {
+  const card = list.querySelector("[data-open]");
+  card?.focus({ preventScroll: true });
+  card?.scrollIntoView({ block: matchMedia("(width < 900px)").matches ? "start" : "nearest" });
+}
+
 /** @param {Question} question */
 const kindOf = (question) => QUESTIONS[question.id.split(".")[0]];
 
@@ -151,13 +158,6 @@ function Answered({ said, title, icon, onOpen }) {
   return html`<button type="button" class="make-settled" aria-label=${`${title} ${line}`} title=${title} onClick=${onOpen}><strong>${line}</strong><${Icon} name=${icon} /></button>`;
 }
 
-/** What a chain cannot take, said at the answer that can change it. @param {{its: Draft, question: Question}} props */
-function InTheWay({ its, question }) {
-  const [kind] = question.id.split(".");
-  const ways = its.obstacles.filter((one) => one.ask === kind && (!question.things || !one.things.length || one.things.some((id) => question.things?.includes(id))));
-  return ways.map((one) => html`<${Note} key=${one.code} kind="warn"><p><strong>${say(one.say)}</strong></p><p>${say(one.next)}</p><//>`);
-}
-
 /** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void}} props */
 function MakeIt({ its, goTo }) {
   const { value: here } = useAnswer("here", (now) => (now.account ? null : 3));
@@ -165,7 +165,7 @@ function MakeIt({ its, goTo }) {
   const [busy, setBusy] = useState(false);
   const { price, obstacles } = its;
   const missing = its.questions.filter((one) => !one.answered);
-  const poor = price.usd > 0 && here && !here.account;
+  const poor = price.usd > 0 && !obstacles.length && here && !here.account; // nobody opens an account for a scene that cannot be made
   const start = () => {
     setBusy(true);
     send("jobs", { draft: its.id, at_most_usd: price.at_most_usd }).then(
@@ -190,7 +190,7 @@ function MakeIt({ its, goTo }) {
       ${!obstacles.length && !missing.length && html`<p>${t(its.example ? "make.example_free" : "make.what_happens")}</p>`}
       ${poor && html`<${NoAccount} />`}
       <${Spend} say=${t("make.start")} usd=${price.usd} most=${price.at_most_usd} minutes=${price.minutes} busy=${busy} off=${its.state !== "ready" || poor} onStart=${start} />
-      ${price.usd > 0 && html`<p><small>${t("make.stops_early")}</small></p>`}
+      ${price.usd > 0 && html`<p><small>${t(price.kept ? "make.goes_on" : "make.stops_early")}</small></p>`}
       ${trouble && html`<${Note} kind="bad">${say(trouble.say)}<//>`}
     </section>
   `;
