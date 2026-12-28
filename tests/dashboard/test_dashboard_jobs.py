@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import app, drafts, guard, jobs
+from real2sim.dashboard import drafts, jobs
 
 PROJECT = Path(__file__).parents[2]
 PRETENDED = Path(__file__).with_name("pretended_run.py")
@@ -142,14 +142,26 @@ def test_the_run_knows_its_own_cap(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_page_hears_what_happens(
-    runs: Path, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
+    page: TestClient, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pretend(0.5)
-    monkeypatch.setattr(jobs.progress, "told", lambda folder, alive: {"alive": alive, "folder": folder.name})
-    monkeypatch.setattr(guard, "new_token", lambda: "token")
-    page = TestClient(app.build(), base_url="http://127.0.0.1:8800", headers={guard.TOKEN: "token"})
+    monkeypatch.setattr(jobs, "LOOK_S", 0.05)
     job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
     lines = [line for line in page.get(f"/api/jobs/{job}/events").text.splitlines() if line]
-    states = [json.loads(line.removeprefix("data: ")) for line in lines if line.startswith('data: {"alive')]
-    assert len(states) >= 3 and states[0] == {"alive": True, "folder": job} and states[-1]["alive"] is False
-    assert lines[-2] == "event: end"
+    states = [json.loads(line.removeprefix("data: ")) for line in lines[:-2]]
+    assert lines[-2:] == ["event: end", "data: {}"], "a browser would ask again and again"
+    assert states[0]["state"] == "running" and states[-1]["state"] == "done"
+    assert {step["step"] for step in states[-1]["steps"]} == {"film"} and 0 < states[-2]["usd"] < 0.5
+
+
+def test_a_run_that_never_began_says_so(
+    page: TestClient, runs: Path, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pretend(0)
+    monkeypatch.setattr(jobs, "_command", lambda recipe, name: [sys.executable, "-c", "raise SystemExit('no network')"])
+    job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
+    until(lambda: jobs.running(runs) is None)
+    [state] = [
+        json.loads(line[6:]) for line in page.get(f"/api/jobs/{job}/events").text.splitlines() if "state" in line
+    ]
+    assert state["state"] == "failed" and state["trouble"]["detail"] == "no network"

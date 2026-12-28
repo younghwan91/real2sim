@@ -32,7 +32,7 @@ from . import Trouble, drafts
 from .drafts import progress
 
 LOCK = ".job"
-LOOK_S = 0.5
+LOOK_S = 1.0
 SMALL = 0.001  # USD, what is left out of an amount when it is compared
 
 _asking = threading.Lock()  # whoever looks for the lock of the job holds it for a moment, and would be taken for one
@@ -128,14 +128,13 @@ def read(runs: Path, job: str) -> dict[str, Any]:
 
 
 async def told(runs: Path, job: str) -> AsyncIterator[dict[str, Any]]:
-    """What is to be said about a job, at once and whenever it has changed, until it is over."""
-    seen = None
+    """What is to be said about a job, at once and whenever that changes, until it is over."""
+    last = None
     while True:
         alive = await asyncio.to_thread(running, runs) == job
-        now = alive, *(_stamp(runs / job / name) for name in ("run.json", "stopped.json"))
-        if now != seen:
-            seen = now
-            yield await asyncio.to_thread(progress.told, runs / job, alive=alive)
+        state = await asyncio.to_thread(progress.told, runs / job, alive)
+        if state != last:
+            yield (last := state)
         if not alive:
             return
         await asyncio.sleep(LOOK_S)
@@ -197,11 +196,3 @@ def _write(path: Path, value: dict[str, Any]) -> None:
     part = path.with_name(f".{path.name}.part")
     part.write_text(json.dumps(value) + "\n")
     os.replace(part, path)
-
-
-def _stamp(path: Path) -> tuple[int, int] | None:
-    try:
-        its = path.stat()
-    except FileNotFoundError:
-        return None
-    return its.st_mtime_ns, its.st_ino
