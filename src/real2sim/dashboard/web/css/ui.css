@@ -790,7 +790,7 @@ main {
     right: 0;
     bottom: 0;
     left: 0;
-    max-height: 56dvh;
+    max-height: max(43dvh, var(--around)); /* the stage and the row with Play stay in sight */
     padding: 0 var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
     overflow-y: auto;
     border: var(--hair) solid var(--line);
