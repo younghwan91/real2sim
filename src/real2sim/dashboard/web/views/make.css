@@ -1,25 +1,5 @@
 /* Only names that begin with `make-`; values from css/tokens.css. */
 
-.make-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-  margin-block: var(--s-1) var(--s-4);
-  color: var(--ink-quiet);
-}
-
-.make-steps > li[aria-current] {
-  color: var(--ink);
-  font-weight: var(--fw-strong);
-}
-
-.make-steps > li + li::before {
-  margin-right: var(--s-2);
-  color: var(--ink-quiet);
-  content: "›";
-  font-weight: var(--fw-text);
-}
-
 /* --- the first step --- */
 
 .make-begin {
@@ -112,35 +92,17 @@
   object-fit: cover;
 }
 
-/* --- the film and the questions beside it --- */
+/* --- the film and the questions beside it: `.scene` with its stage --- */
 
-.make-draft {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--beside);
-  align-items: start;
-  gap: var(--s-4);
-}
-
-.make-stage {
-  position: sticky;
-  top: var(--s-3);
-  aspect-ratio: var(--film, 16 / 9);
-  max-height: max(100dvh - var(--around), var(--around));
-  width: 100%;
-}
-
-.make-stage > img,
-.make-stage > video {
-  position: absolute;
+.make-stage > img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
 .make-picture {
-  position: relative;
-  width: min(100%, max(100dvh - var(--around), var(--around)) * var(--film));
-  aspect-ratio: var(--film);
+  position: absolute;
+  inset: 0;
 }
 
 .make-picture > * {
@@ -193,6 +155,7 @@
 
 .make-beside {
   display: grid;
+  align-content: start;
   gap: var(--s-2);
 }
 
@@ -226,8 +189,7 @@
   gap: var(--s-1);
 }
 
-.make-open,
-.make-checks {
+.make-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
@@ -355,6 +317,17 @@
   align-items: center;
   justify-content: space-between;
   color: var(--ink-quiet);
+}
+
+.make-edges {
+  justify-self: center;
+  width: calc(var(--control) * 3.4);
+  color: var(--ink-quiet);
+}
+
+.make-edges > .lit {
+  stroke: var(--accent);
+  stroke-width: 4;
 }
 
 .make-few {
@@ -509,12 +482,13 @@
 }
 
 @media (width < 900px) {
-  .make-begin,
-  .make-draft {
+  .make-begin {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* the picture is the question: it stays in the window while one answers */
   .make-stage {
+    position: sticky;
     z-index: 1;
     top: 0;
   }

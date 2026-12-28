@@ -2,7 +2,7 @@
 // box around one, or a line along something whose length is known.
 
 import { html } from "htm/preact";
-import { useId, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { t } from "../../state.js";
 
 /** @typedef {[number, number]} Point px of the film */
@@ -17,7 +17,6 @@ const FAST = 5;
  * @param {{src: string, size: Point, says: string, marks?: Mark[], chosen?: string[], onPress?: (id: string) => void, wall?: Point[] | null,
  *   drawing?: Drawing | null, onDraw?: (drawing: Drawing) => void, onDone?: () => void}} props */
 export function Picture({ src, size, says, marks = [], chosen = [], onPress, wall, drawing, onDraw, onDone }) {
-  const veil = useId();
   const board = useRef(/** @type {any} */ (null));
   const from = useRef(/** @type {Point | null} */ (null));
   const [width, height] = size;
@@ -51,17 +50,14 @@ export function Picture({ src, size, says, marks = [], chosen = [], onPress, wal
     },
   };
   return html`
-    <div class=${drawing ? "make-picture drawing" : "make-picture"} style=${`--film: ${width} / ${height}`}>
+    <div class=${drawing ? "make-picture drawing" : "make-picture"}>
       <img src=${src} alt=${says} />
       <svg ref=${board} viewBox=${`0 0 ${width} ${height}`} tabindex=${drawing ? 0 : undefined} role=${drawing ? "application" : undefined}
         aria-label=${drawing ? t(drawing.kind === "box" ? "make.box_keys" : "make.line_keys") : undefined} aria-hidden=${drawing ? undefined : "true"} ...${pen ?? {}}>
-        ${lit.length > 0 && html`
-          <mask id=${veil}><rect width=${width} height=${height} fill="white" />${lit.map((mark) => html`<${Shape} mark=${mark} fill="black" />`)}</mask>
-          <rect class="make-veil" width=${width} height=${height} mask=${`url(#${veil})`} />
-        `}
+        ${lit.length > 0 && html`<path class="make-veil" fill-rule="evenodd" d=${`M0 0H${width}V${height}H0Z${lit.map(lines).join("")}`} />`}
         ${wall && html`<line class="make-wall" x1=${wall[0][0]} y1=${wall[0][1]} x2=${wall[1][0]} y2=${wall[1][1]} />`}
         ${marks.map((mark) => html`
-          <${Shape} key=${mark.id} mark=${mark} class=${`make-thing${mark.aside ? " aside" : ""}${chosen.includes(mark.id) ? " chosen" : ""}`}
+          <path key=${mark.id} d=${lines(mark)} class=${`make-thing${mark.aside ? " aside" : ""}${chosen.includes(mark.id) ? " chosen" : ""}`}
             onClick=${onPress && !drawing ? () => onPress(mark.id) : undefined} />
         `)}
         ${drawing && html`<${Drawn} drawing=${drawing} unit=${width / 100} />`}
@@ -70,11 +66,8 @@ export function Picture({ src, size, says, marks = [], chosen = [], onPress, wal
   `;
 }
 
-/** @param {{mark: Mark, [more: string]: any}} props */
-function Shape({ mark, ...more }) {
-  const path = mark.outline.map((line) => `M${line.map(([x, y]) => `${x} ${y}`).join("L")}Z`).join("");
-  return html`<path d=${path} ...${more} />`;
-}
+/** The outline of a thing as a path. @param {Mark} mark */
+const lines = ({ outline }) => outline.map((line) => `M${line.map(([x, y]) => `${x} ${y}`).join("L")}Z`).join("");
 
 /** @param {{drawing: Drawing, unit: number}} props */
 function Drawn({ drawing, unit }) {

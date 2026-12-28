@@ -33,7 +33,7 @@ DRAWN = price.Clip(60, (384, 216))  # that of recipes/offline.toml
 CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
 
 EMPTY: dict[str, Any] = {
-    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "trouble": None, "steps": []
+    "state": "failed", "usd": 0.0, "seconds": 0.0, "left_s": None, "scene": None, "draft": None, "size": None, "trouble": None, "steps": []
 }  # fmt: skip
 
 
@@ -65,6 +65,7 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
         "left_s": _left(needs, steps) if alive else None,
         "scene": folder.name if state == "done" else None,
         "draft": draft,
+        "size": list(clip.size),
         "trouble": trouble and {key: value for key, value in trouble.items() if key != "state"},
         "steps": steps,
     }

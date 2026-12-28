@@ -76,7 +76,7 @@ function asked(its, wanted) {
 function Arriving({ its, tell }) {
   const { film, refused } = its;
   return html`
-    <div class="stage">
+    <div class="stage make-stage">
       ${film.first && film.size ? html`<${Picture} src=${film.first} size=${film.size} says=${t("make.first_picture")} />` : !refused && html`<${Waiting} what=${t(its.example ? "make.drawing" : "common.looking")} />`}
     </div>
     <aside class="scene-beside make-beside">

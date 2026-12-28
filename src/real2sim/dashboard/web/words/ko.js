@@ -242,7 +242,6 @@ export default {
     forget_title: "{name:을} 지울까요?",
     forget_what: "복사해 둔 영상과 답을 지웁니다. 원본 영상은 그대로 있습니다.",
     forget_yes: "지우기",
-    opening: "영상을 여는 중",
     drawing: "예제 영상을 그리는 중입니다. 처음에는 20초쯤 걸립니다.",
     first_picture: "영상의 첫 화면",
     another_video: "다른 영상 고르기",

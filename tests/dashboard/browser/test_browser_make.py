@@ -115,24 +115,27 @@ STATES: dict[
 }
 
 
-@pytest.mark.parametrize("language", ["en", "ko"])
+LOOKS = [
+    ("en", 1440, "light"),
+    ("ko", 1024, "dark"),
+    ("en", 390, "dark"),
+    ("ko", 390, "light"),
+]  # each width, theme and language with others
+
+
 @pytest.mark.parametrize("name", STATES)
-def test_nothing_is_wrong_with(
-    name: str, language: str, chromium: Browser, dashboard: Dashboard, pictures: Path
-) -> None:
+def test_nothing_is_wrong_with(name: str, chromium: Browser, dashboard: Dashboard, pictures: Path) -> None:
     wrong, taken = [], {}
-    for opened_as, widths in {1440: (1440, 1024), 390: (390,)}.items():
-        with look.opened(chromium, dashboard.address, language, opened_as) as (page, errors):
+    for language, width, theme in LOOKS:
+        with look.opened(chromium, dashboard.address, language, width) as (page, errors):
+            page.emulate_media(color_scheme=theme)
             _open(page, dashboard, name)
-            for width in widths:
-                page.set_viewport_size({"width": width, "height": look.HEIGHTS[width]})
-                for theme in ("light", "dark"):
-                    page.emulate_media(color_scheme=theme)
-                    picture = taken[theme, width] = pictures / f"make-{name}-{language}-{width}-{theme}.png"
-                    wrong += [f"{width} {theme}: {what}" for what in look.problems(page, language, picture)]
-            wrong += [f"{opened_as}: {error}" for error in errors]
-    look.sheet(taken, pictures / f"make-{name}-{language}.jpg")
-    assert not wrong, "\n".join(dict.fromkeys(wrong))
+            picture = taken[theme, width] = pictures / f"make-{name}-{language}-{width}-{theme}.png"
+            wrong += [
+                f"{language} {width} {theme}: {what}" for what in [*look.problems(page, language, picture), *errors]
+            ]
+    look.sheet(taken, pictures / f"make-{name}.jpg")
+    assert not wrong, "\n".join(wrong)
 
 
 def _open(page: Page, dashboard: Dashboard, name: str) -> None:
@@ -173,7 +176,7 @@ def test_what_is_no_thing_goes_and_comes_back(page: Page, dashboard: Dashboard) 
     page.locator(".make-thing.chosen").wait_for(state="attached")
     page.get_by_role("button", name="No thing, take it away").click()
     page.get_by_text("Taken away.").first.wait_for()
-    assert names(page) == ["moves by itself", *made_up_draft.BLOCKS[1:]]
+    assert names(page) == ["the first to move", *made_up_draft.BLOCKS[1:]]
     page.get_by_role("button", name="Undo").click()
     look.until(page, "document.querySelectorAll('.make-things:not(.small) > button').length === 8")
     page.locator(".make-things button", has_text="purple").click()

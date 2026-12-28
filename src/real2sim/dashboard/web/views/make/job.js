@@ -5,16 +5,17 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { listen, send } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
-import { Button, Dialog, Icon, Lost, Note, Tag, timeLeft, Waiting } from "../../ui/parts.js";
+import { Button, Dialog, Halves, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
 import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
  *   picture: boolean, expected_s: number}} Step */
-/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null,
+/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null, size: [number, number] | null,
  *   trouble: {code: string, step: string | null, say: Say, next: Say, ask: string | null, detail: string} | null, steps: Step[]}} Told */
 
+const WIDE = 16 / 9;
 const SIGNS = /** @type {Record<string, import("../../ui/icon.js").IconName>} */ ({ done: "check", kept: "check", refused: "alert", failed: "alert" });
 
 /** @param {{id: string}} props */
@@ -37,8 +38,8 @@ export function JobView({ id }) {
     </ol>
   `;
   return html`
-    <div class="scene" style=${`--film: ${shape}`}>
-      <div class="stage">
+    <div class="scene" style=${`--film: ${its.size ? its.size[0] / its.size[1] : WIDE}`}>
+      <div class="stage make-stage">
         ${its.scene
           ? html`<${Finished} scene=${its.scene} />`
           : shown
@@ -61,13 +62,10 @@ export function JobView({ id }) {
   `;
 }
 
-/** Both sides of the finished scene. @param {{scene: string}} props */
+/** The finished scene, real on one side of the line and simulated on the other. @param {{scene: string}} props */
 function Finished({ scene }) {
   const { value } = useAnswer(`scenes/${scene}`);
-  return html`
-    <video src=${`/api/scenes/${scene}/preview.mp4`} autoplay muted loop playsinline aria-label=${t("make.finished")}></video>
-    ${value && html`<${Tag} is=${value.drawn ? "drawn" : "real"} /><${Tag} is="simulated" right />`}
-  `;
+  return value && html`<${Halves} film=${value.preview} still=${value.still} drawn=${value.drawn} />`;
 }
 
 /** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, now: Step | undefined, silent: boolean}} props */

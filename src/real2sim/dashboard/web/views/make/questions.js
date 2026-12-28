@@ -93,6 +93,7 @@ function Things({ its, tell, onward, mode, setMode }) {
   return html`
     <h2>${its.things.length ? t("make.are_these") : t("make.none_found")}</h2>
     <p>${its.things.length ? t("make.are_these_how") : t("make.none_found_how")}</p>
+    ${its.example && html`<${Note}>${t("make.example_answers")}<//>`}
     <div class="make-things">
       ${its.things.map((thing) => html`
         <button type="button" key=${thing.id} aria-pressed=${chosen.includes(thing.id)} onClick=${() => toggle(thing.id)}>
@@ -185,6 +186,7 @@ function Size({ its, question, tell, onward, mode, setMode }) {
   const [edges, setEdges] = useState(() => sorted(question.answer?.size_m ?? words.map(() => null)));
   const drawing = /** @type {Drawing | undefined} */ (mode?.drawing);
   const [length, setLength] = useState(/** @type {number | null} */ (its.line?.length_m ?? null));
+  const [lit, light] = useState(-1); // the edge whose field has the focus
   const whole = edges.length === words.length && edges.every((edge) => edge !== null);
   useEffect(() => {
     if (question.answer) setEdges(sorted(question.answer.size_m)); // the line has given a first size
@@ -212,15 +214,17 @@ function Size({ its, question, tell, onward, mode, setMode }) {
     `;
   return html`
     <h2>${QUESTIONS.size.title(question)}</h2>
-    <p>${t("make.size_how")}</p>
+    ${!its.example && html`<p>${t("make.size_how")}</p>`}
+    <${Edges} shape=${shape} lit=${lit} />
     ${words.map((word, i) => html`
-      <p class="make-edge" key=${word}>
+      <p class="make-edge" key=${word} onFocusCapture=${() => light(i)} onBlurCapture=${() => light(-1)}>
         <span>${t(word)}</span>
         <${NumberField} label=${t(word)} value=${edges[i] && edges[i] * CM} low=${0.1} high=${LONGEST_CM} unit="cm" by=${0.1}
           onChange=${(/** @type {number} */ cm) => setEdges(edges.map((edge, k) => (k === i ? Number((cm / CM).toPrecision(4)) : edge)))} />
       </p>
     `)}
     ${question.answer?.by === "known" && html`<p><small>${t("make.size_known")}</small></p>`}
+    ${question.answer?.by === "example" && html`<p><small>${t("make.size_example")}</small></p>`}
     ${question.answer?.by === "line" && html`<${Note} kind="warn">${t("make.size_guessed")}<//>`}
     ${(question.sizes?.length ?? 0) > 0 && html`
       <h3>${t("make.as_large_as")}</h3>
@@ -233,6 +237,22 @@ function Size({ its, question, tell, onward, mode, setMode }) {
     </div>
   `;
 }
+
+/** Which edge is meant, drawn on a box, a can or a ball, in the order of the fields. @param {{shape: string, lit: number}} props */
+function Edges({ shape, lit }) {
+  const { body, edges } = DRAWN[shape];
+  return html`
+    <svg class="make-edges" viewBox="0 0 120 92" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d=${body} />
+      ${edges.map((edge, i) => html`<path key=${edge} class=${i === lit ? "lit" : ""} d=${edge} />`)}
+    </svg>
+  `;
+}
+const DRAWN = /** @type {Record<string, {body: string, edges: string[]}>} */ ({
+  box: { body: "M44 24v58l13 6V30zM57 30l22-9v58l-22 9M44 24l22-9 13 6", edges: ["M57 30v58", "M57 88l22-9", "M44 82l13 6"] },
+  cylinder: { body: "M36 18c0 11 48 11 48 0s-48-11-48 0v56c0 11 48 11 48 0V18", edges: ["M84 18v56", "M36 18h48"] },
+  sphere: { body: "M60 12a34 34 0 1 0 0 68 34 34 0 0 0 0-68", edges: ["M26 46h68"] },
+});
 const EDGES = /** @type {Record<string, string[]>} */ ({ box: ["make.long_edge", "make.middle_edge", "make.short_edge"], cylinder: ["make.length", "make.across"], sphere: ["make.across"] });
 
 /** The longest first, as they are asked. @param {any[]} edges */
@@ -305,13 +325,12 @@ function When({ its, tell, onward }) {
 /** The used part, standing at `clock`. @param {{its: Draft}} props */
 function Moment({ its }) {
   const film = useRef(/** @type {any} */ (null));
-  const [width, height] = its.film.size;
   useEffect(() => {
     const seek = () => film.current && (film.current.currentTime = clock.peek());
     return clock.subscribe(seek);
   }, []);
   return html`
-    <div class="make-picture" style=${`--film: ${width} / ${height}`}><video ref=${film} src=${its.film.film} muted playsinline preload="auto" aria-label=${t("make.first_picture")}></video></div>
+    <div class="make-picture"><video ref=${film} src=${its.film.film} muted playsinline preload="auto" aria-label=${t("make.first_picture")}></video></div>
   `;
 }
 

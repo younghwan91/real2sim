@@ -242,7 +242,6 @@ export default {
     forget_title: "Forget {name}?",
     forget_what: "The copy of the video and your answers are deleted. The video itself stays where it was.",
     forget_yes: "Forget it",
-    opening: "Opening the video",
     drawing: "Drawing the example. The first time takes about 20 seconds.",
     first_picture: "The first picture of the video",
     another_video: "Take another video",
