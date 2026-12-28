@@ -1108,6 +1108,8 @@ PARAMETERS = {
     "/pairs/<a>__<b>:restitution": "1; rebound speed / approach speed; absent = 0",
     "/pairs/<a>__<b>:rolling": "m; the lever with which the normal force of the contact holds back a thing that rolls, about 0.0005 for "
     "hard things; over the radius it is the usual coefficient of rolling resistance; absent = 0",
+    "/tables/support:lean_x": "1; how far the table goes down per metre towards world x: gravity pulls that way by this share; absent = 0",
+    "/tables/support:lean_y": "1; the same towards y",
     "/objects/<id>:density": "kg/m^3; mass and inertia follow from the asset, of a soft thing from its cells at t0; absent = 1000",
     "/objects/<id>:fluffed_share": "1; stiffness of the loose top of a solid, see `fluffed`, over that of the rest; absent = 1",
     # Of what soft things are made of, `Soft.material`. The first two must be given:
@@ -1142,6 +1144,7 @@ PARAMETERS = {
 }
 PARAM_NAME = re.compile(
     rf"/(?:objects/{_ID}:(?:density|fluffed_share)|pairs/(?P<a>{_ID})__(?P<b>{_ID}):(?:friction|restitution|rolling)"
+    rf"|tables/support:lean_[xy]"
     rf"|materials/(?P<material>{_ID}):(?:young|poisson|exponent|tension|loss|cover|cover_shear|slack|rub|bending)"
     rf"|(?P<take>objects/{_ID}:(?:fluffed|dx|dy|dyaw)|drivers/{_ID}:(?:delay|leads)|ropes/{_ID}:(?:let_go|stretch)))"
 )

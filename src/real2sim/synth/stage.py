@@ -20,7 +20,7 @@ class Body:
 
     id: str
     label: str
-    role: str  # dynamic | driver
+    role: str  # dynamic | driver | static
     surface: str
     mesh: Mesh  # visual
     shapes: list[Shape]  # collision
@@ -41,15 +41,17 @@ class Body:
 
 
 def body(
-    id: str, label: str, role: str, parts: list[tuple[Mesh, Shape]], *, motion: Motion | None = None, **kw
-) -> Body:
-    """A body from (visual, collision) parts in any design frame; `pos`, `quat` and `motion` place that frame."""
-    volume, com, inertia = solid(join(*(mesh for mesh, _ in parts)))
+    id: str, label: str, role: str, parts: list[tuple[Mesh, Shape]], *, motion: Motion | None = None,
+    skin: Mesh | None = None, **kw
+) -> Body:  # fmt: skip
+    """A body from (visual, collision) parts in any design frame; `pos`, `quat` and `motion` place that frame. `skin`: its surface in one
+    piece, for a body whose parts are only there for the collisions."""
+    skin = skin or join(*(mesh for mesh, _ in parts))
+    volume, com, inertia = solid(skin)
     moments, axes = principal(inertia)
     shapes = [s if s.kind == "convex" else replace(s, pos=list(np.asarray(s.pos) - com)) for _, s in parts]
     hulls = {s.mesh: mesh.moved(-com) for mesh, s in parts if s.kind == "convex"}
-    mesh = join(*(mesh.moved(-com) for mesh, _ in parts))
-    made = Body(id, label, role, mesh=mesh, shapes=shapes, hulls=hulls, volume=volume, inertia=moments,
+    made = Body(id, label, role, mesh=skin.moved(-com), shapes=shapes, hulls=hulls, volume=volume, inertia=moments,
                 inertia_quat=axes, **kw)  # fmt: skip
     if motion is None:
         made.pos = made.pos + geom.quat_to_mat(made.quat) @ com
@@ -88,6 +90,7 @@ class Stage:
     table: np.ndarray  # sRGB image of the table top
     background: dict[str, tuple[Mesh, Color]]  # what is seen but never touched, in the world
     restitution: dict[tuple[str, str], float] = field(default_factory=dict)  # pairs that bounce
+    rolling: dict[tuple[str, str], float] = field(default_factory=dict)  # m, of pairs that slow down what rolls
     T_world_table: np.ndarray = field(default_factory=lambda: np.eye(4))
     reach: float = 0.3  # m around the middle of the table in which things throw shadows
 
@@ -101,6 +104,8 @@ class Stage:
             values[f"/pairs/{a}__{b}:friction"] = Quantity(float(value), "1", 0.0, 0.02, 2, "truth", source, True)
         for (a, b), value in self.restitution.items():
             values[f"/pairs/{a}__{b}:restitution"] = Quantity(float(value), "1", 0.0, 0, 1, "truth", source)
+        for (a, b), value in self.rolling.items():
+            values[f"/pairs/{a}__{b}:rolling"] = Quantity(float(value), "m", 0.0, 0, 0.1, "truth", source)
         return Params(values)
 
     def in_world(self) -> Stage:

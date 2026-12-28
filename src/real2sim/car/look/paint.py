@@ -37,7 +37,12 @@ PAPER = 0.85  # what white paper sends back
 FULL = 0.80  # share of the most that a channel can hold from which on it may have been more
 METAL = 0.48  # roughness of the metallic share of the paint: of 0.28 to 0.6 the one that explains the doors of the first film best
 SHARES = np.linspace(0, 1, 11)  # metallic shares that are tried
-PLAIN = ("black", "plate", "silver")  # one even colour each, taken from the film when it shows enough of them
+PLAIN = (
+    "black",
+    "black_film",
+    "plate",
+    "silver",
+)  # one even colour each, taken from the film when it shows enough of them
 FEW = 150  # pixels
 SQUARE = 0.8  # cosine of the angle at which the paint is seen; beyond it the hall behind the camera is mirrored more than its colour shows
 CLEAR = {"coat": 1.0, "coat_roughness": 0.02}
@@ -100,12 +105,16 @@ class Studio:
         return floor_paint(self.worn, self.impact, self.camera, self.look, samples=self.samples)
 
     def trial(self, name: str, t: float) -> np.ndarray:
-        """The car with everything that the camera sees from outside in one trial material; what lies behind glass stays as it is."""
+        """The car with everything that the camera sees from outside in one trial material; what lies behind glass stays as it is. Where the
+        paint shows its coat alone, the plain materials show their own sheen alone."""
         kept = ("support", "obstacle") if self.below else INSIDE
         its = {
             key: m if m.clear or key.removeprefix("car/") in kept else TRIALS[name]
             for key, m in self.look.materials.items()
         }
+        if name == "coat":
+            plain = [key for key in its if key.removeprefix("car/") in PLAIN]
+            its |= {key: replace(self.look.materials[key], base_color=[0.0] * 3) for key in plain}
         return self.draw(replace(self.look, materials=its), t, self.floor)
 
     def trials(self, t: float) -> dict[str, np.ndarray]:
@@ -178,10 +187,10 @@ def beside(studio: Studio, folder: Path, when: Iterable[int]) -> tuple[dict[str,
     for group in PLAIN:
         its = of(group)
         if len(its["film"]) > FEW:
-            ratio = np.median(its["film"] / np.maximum(its["chalk"], 0.05), 0)
-            found[f"car/{group}"] = replace(
-                look.materials[f"car/{group}"], base_color=np.clip(ratio, 0.001, PAPER).tolist()
-            )
+            plain = look.materials[f"car/{group}"]
+            back = (1 - plain.metallic) * its["chalk"] + plain.metallic * its["metal"]
+            ratio = np.median((its["film"] - its["coat"]) / np.maximum(back, 0.05), 0)
+            found[f"car/{group}"] = replace(plain, base_color=np.clip(ratio, 0.001, PAPER).tolist())
     chalk = np.median([d["chalk"] for d in drawn], 0)
     for group in groups:
         if group.startswith("sticker_"):

@@ -115,7 +115,8 @@ Codecs keep colour less sharp than brightness; `CameraProfile.chroma_px` does th
   still before everything that moves.
 - **A crash** has a function of its own, because each of its vertices goes its own way: `real2sim.render.crash_layers(worn, impact, camera, look, t)` with
   `t` in s after the first touch, the rest as `layers`. The car's materials are `car/<group>` of its skin, those of floor and wall `support` and `obstacle`.
-  Who sits in the car is a second skin with a course of its own, in `riders/<group>`.
+  Who sits in the car is a second skin with a course of its own, in `riders/<group>`. Smoke is no body: a `Haze` says what it adds and takes along each line
+  of sight, already in the light of the hall, and `look.finish` lays it over car and hall.
   While the shutter is open a vertex goes straight. A camera below the floor looks through glass. `Material.clear` is a pane that one sees through, `worn` what
   shows where paint has flaked off, `inner` the back of a sheet.
 
@@ -282,7 +283,8 @@ Its types stand in `contract/crash.py`.
 - An adapter calls `contract.only_simulated` with the names it computes with: what it would pass over in silence is refused (`not_simulated`).
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
   (in MuJoCo: explicit `<pair>`s). `rolling` is a length: the contact holds back the turning of one thing on the other, about every
-  axis that lies in the surface, with `rolling` times its normal force. A ball of radius r that rolls at speed v stops after 0.7 v² r / (g · `rolling`). The adapter refuses an unknown name, a touching pair without friction, and a contact
+  axis that lies in the surface, with `rolling` times its normal force. A ball of radius r that rolls at speed v stops after 0.7 v² r / (g · `rolling`).
+  The world stands level on its table: when that leans, `lean_x` and `lean_y` say which way gravity pulls instead. The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.
 - Start offsets (`dx`, `dy`, `dyaw`), driver delays, how a hand is led and the hands on the ropes belong to one take: the fit needs them, because an
   error of the start would otherwise end up in friction. `contract.placed(scene, values)` applies them for every engine;

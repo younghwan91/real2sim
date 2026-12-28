@@ -4,6 +4,7 @@
     search      `strategy` "fixed": `search.explore`; "agent": the rows of `decisions`, see `agent`
     conclude    see `search`, like the verdict on each number
     start       with the numbers settled, the start of this take, and the delay that puts its first motion in time
+    lowered     all of them led to the lowest loss near by, where a motion follows its numbers smoothly
 
 What holds for any scene is in `search`, `agent` and `distances`; here and in `motion` things have a pose and nothing else.
 """
@@ -19,7 +20,7 @@ import numpy as np
 from ..contract import Assets, Camera, Params, Poses, Quantity, Refused, Scene, load_engine
 from .agent import Search
 from .motion import Motion
-from .search import BOTH, IDENTIFIED, PRIOR, Answer, Bench, Unknown, conclude, explore, guessed, verdict
+from .search import BOTH, IDENTIFIED, PRIOR, Answer, Bench, Unknown, conclude, explore, guessed, settle, verdict
 
 COARSER = {
     "mujoco": {"dt": 1 / 480}
@@ -32,6 +33,7 @@ TRIED = 16  # runs for the check
 JUDGES = 16  # runs that judge a candidate of the agent's
 NEIGHBOURS = 8  # runs a hair's breadth apart that judge one start
 SCATTERED = 32  # the same, for the errors that are reported
+LOWER, WORTH = 5, 0.9  # rounds of `lowered` at most, each only as long as the loss falls to this share
 UNITS = {"dx": "m", "dy": "m", "dyaw": "rad", "delay": "s"}
 
 
@@ -84,6 +86,7 @@ def fit(
     words, value, sigma = verdict(bench, answer)
     spent = bench.spent + sum(c.spent for c in coarse.values())
     value = start(bench, rng, answer, value, rollouts - spent - 2 * SCATTERED - NEIGHBOURS)
+    words, value, sigma = lowered(bench, coarse[name], (words, value, sigma))
 
     scattered = [bench.rollouts(bench.near(rng, x, SCATTERED)) for x in (bench.guess, value)]
     losses = [float((motion.residuals(r) ** 2).sum(1).mean()) for r in scattered]
@@ -183,6 +186,19 @@ def start(bench: Bench, rng: np.random.Generator, answer: Answer, value: np.ndar
     first = np.argsort(bench.score(drawn))[:best]
     around = np.concatenate([bench.near(rng, drawn[k], NEIGHBOURS) for k in first])
     return in_time(bench, rng, drawn[first[np.argmin(bench.score(around).reshape(best, NEIGHBOURS).mean(1))]])
+
+
+def lowered(bench: Bench, coarse: Bench, found: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """What was `found`, and what `settle` makes of it as long as the loss falls. Runs that are drawn at random come near two balls that meet, and
+    no nearer; blocks that fall on each other leave it nothing to do."""
+    lowest = bench.score(found[1][None])[0]
+    for _ in range(LOWER):
+        made = settle(bench, coarse, found[1])
+        loss = bench.score(made[1][None])[0]
+        if not loss < WORTH * lowest:
+            break
+        found, lowest = made, loss
+    return found
 
 
 def in_time(bench: Bench, rng: np.random.Generator, value: np.ndarray) -> np.ndarray:
