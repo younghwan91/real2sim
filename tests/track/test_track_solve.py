@@ -178,14 +178,17 @@ def test_where_two_blocks_end_is_found_without_being_told(truth_domino):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("knows_the_end", [True, False])
-def test_every_block_is_found_in_every_frame(truth_domino, knows_the_end, tmp_path):
-    """As a step of a recipe: in processes of its own with one thread each. Called from here, `solve` had not ended after three hours."""
+@pytest.mark.parametrize("silent", [None, "purple"])
+def test_every_block_is_found_in_every_frame(truth_domino, silent, tmp_path):
+    """As a step of a recipe, in processes of its own with one thread each: called from here, `solve` had not ended after three hours.
+    `silent`: `register` may say nothing about where a block comes to rest, but the recipe says when. Without that, and with fewer than
+    ten quiet frames at its end, a clip is followed forwards only and its blocks are lost in the fall."""
     camera, assets, true = (truth_domino.load(k) for k in ("camera", "assets", "poses"))
     rng, count, blocks = np.random.default_rng(0), len(true.frames), [a.id for a in assets.items if a.role == "dynamic"]
     pos, quat = ({i: np.full_like(x[i], np.nan) for i in x} for x in (true.pos, true.quat))
-    for rows in [np.arange(8), np.arange(count - 6, count)][: 1 + knows_the_end]:
-        for i in true.pos:
+    rest_from = count - 6
+    for rows, bodies in ((np.arange(8), true.pos), (np.arange(rest_from, count), true.pos.keys() - {silent})):
+        for i in sorted(bodies):
             pose = true.pos[i][rows[-1]], true.quat[i][rows[-1]]
             pos[i][rows], quat[i][rows] = (
                 _shaken(pose, rng, 0.7, 0.009) if i in blocks else (true.pos[i][rows], true.quat[i][rows])
@@ -195,7 +198,7 @@ def test_every_block_is_found_in_every_frame(truth_domino, knows_the_end, tmp_pa
     given = {k: truth_domino.dir(k) for k in ("clip", "masks", "camera", "assets")} | {
         "poses": start.save(tmp_path / "start")
     }
-    out = Poses.load(call(follow, given, tmp_path / "out").outputs["poses"])
+    out = Poses.load(call(follow, given, tmp_path / "out", {"rest": [rest_from, count]}).outputs["poses"])
     assert out.check() == []
     rest, moving = [], []
     for i in blocks:
