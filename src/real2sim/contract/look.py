@@ -60,8 +60,11 @@ def behind(layers: Layers, look: Appearance) -> np.ndarray:
     return own + (lit - mirrored) * blur(layers.shadow, p.psf_px) + after * share
 
 
-def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None) -> np.ndarray:
-    """Compose one frame over the plate and add what the camera does. Returns display values 0..1, (H, W, 3) float32.
+def finish(
+    layers: Layers, look: Appearance, seed: int, frame: int | None = None, haze: np.ndarray | None = None
+) -> np.ndarray:
+    """Compose one frame over the plate and add what the camera does. Returns display values 0..1, (H, W, 3) float32. `haze` (H, W, 4) is
+    smoke over car and hall, see `contract.Haze`.
 
     The plate gets noise only when the noise of the clip changes from frame to frame. `frame`: which one of the clip it is;
     a camera whose exposure moves (`CameraProfile.gain_t`) has to know.
@@ -73,8 +76,9 @@ def finish(layers: Layers, look: Appearance, seed: int, frame: int | None = None
         seen, plate = (np.minimum(x, a * np.float32(p.limit)) for x, a in ((seen, layers.alpha[..., None]), (plate, 1)))
     things = sharpen(blur(seen, p.psf_px), p.sharpen)
     light = plate * (1 - cover) + things
-    if look.front is not None:
-        light = light * (1 - look.front[..., 3:]) + look.front[..., :3]
+    for over in (haze, look.front):
+        if over is not None:
+            light = light * (1 - over[..., 3:]) + over[..., :3]
     if p.gain_t:
         if frame is None:
             raise ValueError("the exposure of this camera moves: say which frame of the clip is drawn")

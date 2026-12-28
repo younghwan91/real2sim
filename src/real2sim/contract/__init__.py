@@ -33,7 +33,7 @@ from .artifacts import (
     Tracks,
     rescale,
 )
-from .crash import LOOKS, Archive, Axle, Course, Impact, Load, Obstacle, Part, Skin, Stance, Structure
+from .crash import LOOKS, Archive, Axle, Course, Haze, Impact, Load, Obstacle, Part, Skin, Stance, Structure
 from .engine import Simulator, firmness, load_engine, only_simulated, placed
 from .module import REGISTRY, Job, Module, Refused, Runtime, call, module
 
@@ -56,6 +56,7 @@ __all__ = [
     "Clip",
     "Course",
     "Frames",
+    "Haze",
     "Impact",
     "Job",
     "Light",

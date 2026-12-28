@@ -15,7 +15,7 @@ from real2sim.contract.mesh import box
 from real2sim.render import layers
 from real2sim.render.cycles import BLENDER
 from real2sim.render.denoise import clean
-from real2sim.render.layers import _poses, _scene, studio
+from real2sim.render.layers import Moment, _poses, _scene, studio
 
 pytestmark = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 
@@ -46,7 +46,7 @@ def test_no_row_of_a_crop_is_lost(tmp_path) -> None:
     poses = _poses(_scene(*table.given()), table.motion, 0.0, table.profile)
     for row in (55, 59, 63, 67):
         for crop in ((100, row, 120, row + 30), (100, row - 30, 120, row)):
-            assert studio()._draw(["things"], crop, 1, 0, poses)["things/Combined"].shape[:2] == (30, 20)
+            assert studio().draw({"things": 1}, crop, 0, Moment(poses))["things/Combined"].shape[:2] == (30, 20)
 
 
 def test_length_of_the_blur(tmp_path) -> None:

@@ -1,7 +1,9 @@
-"""What a door mirror weighs, how hard it folds and what holds its cap and its glass, written down before anything was computed with it.
+"""What a door mirror weighs, how hard it folds and what holds its cap and its glass; how much smoke a bag gives and what that does to light. Written
+down before anything was computed with it.
 
-The film of the crash had been seen by then: its mirror folds ahead, and later a red cap flies through the picture. None of these numbers was read off
-it or changed because of it, and what the run makes of them stays, whether or not it looks the same.
+The film of the crash had been seen by then: its mirror folds ahead, and later a red cap flies through the picture; from 58 ms on a haze stands in the
+front window, soon above the roof as well. None of these numbers was read off it or changed because of it, and what the run makes of them stays, whether
+or not it looks the same.
 """
 
 from __future__ import annotations
@@ -39,6 +41,27 @@ class Mirror:
     back: float = 0.4
     rub: float = 0.3
     air: float = 1.2  # drag of a bowl or a plate, over the area that it shows to its way
+
+    def plain(self) -> dict[str, float]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Smoke:
+    # g in all the gas of a bag: US 6234521 washed them out of a tank into which such inflators had blown, 0.3 g with 1 mol of gas and 0.6 g with the
+    # 4 mol of one for a passenger. In cars whose bags had both fired 150 to 220 mg/m3 were measured, which is as much in a cabin of 3 m3
+    driver_g: float = 0.3
+    passenger_g: float = 0.6
+    # m2 of shadow of a gram. Such smoke is fine salt; the haze formula of the US national parks (IMPROVE, revised) has 1.7 for fine sea salt and
+    # 2.2 for small sulphate. It takes no light away, it only turns it: on average by this cosine, as specks of half a micrometre do
+    m2_g: float = 2.0
+    ahead: float = 0.6
+    thrown_back: float = 0.1  # of a lamp's light gets into its shadow by way of the walls of hall and cabin: a guess, added after a toy in a closed cabin
+
+    # Where the driver's bag blows, which no picture of before the crash shows: two round holes in its back, as such bags have them, so far from the
+    # middle as a share of its radius, and so many degrees from the top. The passenger's bag has its two holes in the sides, as photographed
+    driver_out: float = 0.6
+    driver_from_top: float = 45.0
 
     def plain(self) -> dict[str, float]:
         return asdict(self)
