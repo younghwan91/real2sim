@@ -42,6 +42,12 @@ def test_an_empty_table_before_the_event_is_the_other_picture(seen):
     assert [bench.brightness(f) for f in (0, 10, 11, 40)] == [0.9, 0.9, 1.0, 1.0]
 
 
+def test_where_nothing_lies_still_before_the_event_a_calm_frame_is_the_other_picture(seen):
+    """One in which things are elsewhere and nearly stand: of those just before the end, with everything in its last place, there are many."""
+    ((first, stop), last) = fit.bench(*seen, [[], [37, 42]]).windows
+    assert 9 <= first <= 11 and stop == first + 1 and last == (37, 42)
+
+
 def test_a_small_shadow_tells_where_the_lamp_stands(seen):
     """Of 1500 places spread over the table too few lie in it."""
     look, _ = fit.first(fit.bench(*seen, WINDOWS), seen[-1])

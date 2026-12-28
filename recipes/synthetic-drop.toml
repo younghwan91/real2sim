@@ -20,6 +20,3 @@ sheet = [0, 2, 3, 4, 5, 6, 8, 41]
 
 [steps.truth]
 params = { scene = "edge_drop" }
-
-[steps.light] # in the first frame the box is still held
-params = { still = [[0, 1], "$rest"] }

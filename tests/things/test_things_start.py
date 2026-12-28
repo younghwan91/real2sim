@@ -6,7 +6,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Assets, Camera, Clip, Poses, Refused, Rollout, Scene, call, geom
+from real2sim.contract import (
+    Asset,
+    Assets,
+    Camera,
+    Clip,
+    Poses,
+    Refused,
+    Rollout,
+    Scene,
+    Shape,
+    call,
+    geom,
+    mesh,
+)
 from real2sim.scene.modules import build
 from real2sim.things import conditions
 from real2sim.things.kinds import Body
@@ -58,6 +71,26 @@ def test_a_ball_rolls_in_and_all_else_lies_there(rolled, tmp_path):
     assert not scene.linvel0["cup"].any() and set(scene.pos0) == {"ball", "cup"}
 
 
+def _nearer(truth, i: str, share: float) -> Poses:
+    """The poses as somebody sees them who takes thing i for so much nearer than it is: in the picture hardly anything changes."""
+    poses, eye = truth.load("poses"), truth.load("camera").T()[:3, 3]
+    poses.pos[i] = poses.pos[i] - share * (poses.pos[i] - eye)
+    return poses
+
+
+def test_what_seems_to_hang_low_over_the_table_rolls_on_it(rolled, tmp_path):
+    notes, scene = _begun(rolled, 0.1333, tmp_path, _nearer(rolled, "ball", 0.03))
+    assert notes["ball"]["sets_out"] == "rolls" and notes["ball"]["looked_until_frame"] > 11
+    assert scene.linvel0["ball"] == pytest.approx(_true(rolled, "ball", 0.1333)[0], abs=0.03)
+
+
+def test_what_seems_to_lie_on_the_table_and_rises_flies(truth_slide_bounce, tmp_path):
+    """The ball just after its first bounce, taken for so much further away that it seems to touch the table."""
+    notes, scene = _begun(truth_slide_bounce, 0.2333, tmp_path, _nearer(truth_slide_bounce, "ball", -0.09))
+    assert notes["ball"]["sets_out"] == "flies" and notes["ball"]["on"] is None
+    assert scene.linvel0["ball"] == pytest.approx(_true(truth_slide_bounce, "ball", 0.2333)[0], abs=0.1)
+
+
 def test_a_falling_box_has_a_spin(dropped, tmp_path):
     notes, scene = _begun(dropped, 0.0333, tmp_path)
     speed, spin = _true(dropped, "box", 0.0333)
@@ -67,27 +100,26 @@ def test_a_falling_box_has_a_spin(dropped, tmp_path):
     assert (np.abs(scene.angvel0["box"] - spin) < 3 * sigma[1] + 0.1).all() and sigma[1].max() < 1
 
 
-def test_nothing_after_the_first_touch_has_a_say(dropped, tmp_path, monkeypatch):
+def test_nothing_after_the_first_touch_has_a_say(rolled, tmp_path, monkeypatch):
     """With noise in the place of all later frames, and other masks and poses there, the start is the same to the last digit."""
-    given = [dropped.load(name) for name in NEEDED]
+    given = [rolled.load(name) for name in NEEDED]
 
-    def way() -> np.ndarray:
-        begun = Start(*given, first=1, folder=tmp_path)
+    def way() -> tuple[np.ndarray, int]:
+        begun = Start(*given, first=4, folder=tmp_path)
         begun.set_out()
-        one = begun.free["box"]
-        return np.r_[one.pos, one.quat, one.vel, one.spin]
+        one = begun.free["ball"]
+        return np.r_[one.pos, one.quat, one.vel, one.spin, one.slows], begun.looked["ball"]
 
-    clear, read, rng = way(), Clip.read, np.random.default_rng(0)
-    noise = rng.integers(0, 255, (24, *SMALL[::-1], 3), np.uint8)
-    monkeypatch.setattr(
-        Clip, "read", lambda clip, a=0, b=None, *more: np.concatenate([read(clip, 0, 6), noise[6:]])[a:b]
-    )
+    (clear, last), read, rng = way(), Clip.read, np.random.default_rng(0)
+    after, noise = last + 1, rng.integers(0, 255, (24, *SMALL[::-1], 3), np.uint8)
+    mixed = lambda clip, a=0, b=None, *more: np.concatenate([read(clip, 0, after), noise[after:]])[a:b]
+    monkeypatch.setattr(Clip, "read", mixed)
     masks, poses = given[1], given[4]
-    masks.bits["box"] = np.concatenate(
-        [masks.bits["box"][:6], rng.integers(0, 255, masks.bits["box"][6:].shape, np.uint8)]
-    )
-    poses.pos["box"][7:] += 0.05
-    assert (way() == clear).all()
+    bits = masks.bits["ball"].copy()
+    bits[after:] = rng.integers(0, 255, bits[after:].shape, np.uint8)
+    masks.bits["ball"] = bits
+    poses.pos["ball"][after + 1 :] += 0.05
+    assert 10 < last < 16 and (way()[0] == clear).all()
 
 
 def test_a_driver_is_heard_until_it_touches_something(truth_stack_push, tmp_path):
@@ -113,22 +145,29 @@ def test_what_stands_on_something_touches_it_and_no_more(truth_stack_push, tmp_p
     assert touch.gap("bracket", at["bracket"], TABLE).wide == pytest.approx(0, abs=1e-5)
 
 
+def _start(assets: Assets, ways: dict, sure: dict[str, float], folder: Path) -> Start:
+    """Six frames, a camera 60 cm away. `ways`: positions (6, 3) and one turn of each thing, `sure`: sigmas in m and rad."""
+    many = lambda x: np.tile(x, (6, *[1] * np.ndim(x)))
+    poses = Poses(
+        np.arange(6),
+        np.arange(6) / 30,
+        {i: np.asarray(pos) for i, (pos, _) in ways.items()},
+        {i: many(quat) for i, (_, quat) in ways.items()},
+        {i: many(np.eye(6) / s**2) for i, s in sure.items()},
+        {i: np.zeros(6, int) for i in ways},
+        metric=True,
+    )
+    looks = geom.look_at(np.array([0, 0, 0.3]), np.array([0, 0.5, 0]))
+    camera = Camera((640, 360), np.array([[600.0, 0, 320], [0, 600, 180], [0, 0, 1]]), looks, poses.t)
+    return Start(None, None, camera, assets, poses, 0, folder / "touch")
+
+
 def _boxes(folder: Path, apart: float) -> Start:
     """Two boxes of 40 mm side by side; the place of the second one is four times as sure as that of the first."""
     folder.mkdir(exist_ok=True)
     items = [Body("box", np.array([0.04, 0.04, 0.04]), 0.001).asset(i, "dynamic", "", folder)[0] for i in "ab"]
-    pos = {"a": np.array([0.0, 0.5, 0.02]), "b": np.array([apart, 0.5, 0.02])}
-    info = {"a": np.eye(6) / 0.002**2, "b": np.eye(6) / 0.001**2}
-    many = lambda x: np.tile(x, (6, *[1] * np.ndim(x)))
-    poses = Poses(np.arange(6), np.arange(6) / 30, {i: many(p) for i, p in pos.items()}, dict.fromkeys("ab", many(UPRIGHT)),
-                  {i: many(x) for i, x in info.items()}, dict.fromkeys("ab", np.zeros(6, int)), metric=True)  # fmt: skip
-    camera = Camera(
-        (640, 360),
-        np.array([[600.0, 0, 320], [0, 600, 180], [0, 0, 1]]),
-        geom.look_at(np.array([0, 0, 0.3]), np.array([0, 0.5, 0])),
-        poses.t,
-    )
-    return Start(None, None, camera, Assets(items, folder, metric=True), poses, 0, folder / "touch")
+    ways = {i: (np.tile([x, 0.5, 0.02], (6, 1)), UPRIGHT) for i, x in (("a", 0.0), ("b", apart))}
+    return _start(Assets(items, folder, metric=True), ways, {"a": 0.002, "b": 0.001}, folder)
 
 
 def test_things_that_seem_to_be_in_each_other_are_moved_apart(tmp_path):
@@ -140,6 +179,26 @@ def test_things_that_seem_to_be_in_each_other_are_moved_apart(tmp_path):
     beside = _boxes(tmp_path / "beside", 0.045)
     beside.set_out()
     assert beside.free["b"].pos[0] == pytest.approx(0.045)
+
+
+@pytest.mark.parametrize("steep", [5.0, 15.0])
+def test_what_begins_on_a_slope_is_refused(steep, tmp_path):
+    """A box of 4 cm slides down a wedge."""
+    folder, rise = tmp_path / "meshes", np.tan(np.radians(steep))
+    folder.mkdir()
+    corners = np.array([[x, y, z] for y in (-0.1, 0.1) for x, z in ((0, 0), (0.3, 0), (0, 0.3 * rise))])
+    volume, middle, inertia = mesh.solid(mesh.hull(corners))
+    mesh.write_obj(folder / "wedge.obj", mesh.hull(corners).moved(-middle))
+    wedge = Asset(
+        "wedge", "static", [Shape("convex", mesh="wedge.obj")], "wedge.obj", volume, np.diag(inertia).tolist()
+    )
+    box = Body("box", np.array([0.04, 0.04, 0.04]), 0.001).asset("box", "dynamic", "", folder)[0]
+    leans = geom.rotvec_to_quat(np.radians([0, steep, 0]))
+    over = geom.quat_to_mat(leans)[:, 2] * 0.02
+    places = np.array([[x, 0.5, (0.3 - x) * rise] for x in np.linspace(0.08, 0.2, 6)]) + over
+    ways = {"wedge": (np.tile(middle + [0, 0.5, 0], (6, 1)), UPRIGHT), "box": (places, leans)}
+    with pytest.raises(Refused, match="on_a_slope: box begins on a slope of wedge.*on the level"):
+        _start(Assets([wedge, box], folder, metric=True), ways, dict.fromkeys(ways, 0.001), tmp_path).set_out()
 
 
 def test_refusals_say_what_to_film_instead(rolled, tmp_path):
@@ -159,7 +218,7 @@ def test_every_refusal_of_the_chain_is_a_condition():
     """The page shows the conditions to people before they pay, so none may be missing there."""
     code = "\n".join(file.read_text(encoding="utf-8") for file in Path(conditions.__file__).parent.glob("*.py"))
     used = set(re.findall(r'refused\(\s*"(\w+)"', code))
-    assert used and used <= set(conditions.CONDITIONS)
+    assert used and used <= {code for code, one in conditions.CONDITIONS.items() if one.must}
     assert {"driver_not_steady"} < set(conditions.CONDITIONS)  # refused by `scene.build`
     for one in conditions.CONDITIONS.values():
         assert one.takes.endswith(".") and one.instead.endswith(".") and one.told_by in ("look", "person", "run")

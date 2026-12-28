@@ -38,9 +38,6 @@ inputs = { clip = "truth" }
 use = "synth.segment"
 inputs = { masks = "truth", clip = "film" }
 
-[steps.light] # nothing lies still before the event; in frame 10 the ball is at the top of its bounce and the box nearly at rest
-params = { still = [[10, 11], "$rest"] }
-
 [steps.against]
 use = "synth.against"
 inputs = { true_masks = "truth", made_masks = "masks", true_camera = "truth", made_camera = "shapes", true_assets = "truth", made_assets = "shapes", true_poses = "truth", made_poses = "track", true_scene = "truth", made_scene = "scene", true_params = "truth", made_params = "fit.params", true_rollout = "truth", made_rollout = "roll", true_appearance = "truth", made_appearance = "plate", true_frames = "truth", made_frames = "frames" }

@@ -10,8 +10,9 @@ from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refu
     inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses, "appearance": Appearance},
     outputs={"assets": Assets, "appearance": Appearance},
     params={
-        # [[first, end], [first, end]]: frames in which only the driver moves, before and after the event. A single window: nothing
-        # lies still again after it, and the lamps are told from the shading of what is soft and the shadows on the scenery
+        # [[first, end], [first, end]]: frames in which only the driver moves, before and after the event. An empty one of the two: nothing lies
+        # still then, and the calmest frame takes its place. A single window: nothing lies still again after it, and the lamps are told from the
+        # shading of what is soft and the shadows on the scenery
         "still": None,
         "rounds": 2,  # of drawing and solving; 0: only what the shadows and the mean colours tell
         "clean": 10,  # frames of each window from which the plate is worked out again

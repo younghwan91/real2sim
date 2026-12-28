@@ -58,6 +58,7 @@ def test_the_true_course_leaves_nothing_but_the_error_of_reading(itself: Report)
     assert m["film/stop_off_ms"] < 0.5 and m["film/rise_off_share"] < 0.02 and m["film/fender_rms_mm"] < 4
     assert m["film/bonnet_rms_mm"] < 15 and abs(m["film/clock_off_ms"]) <= 0.1
     assert m["film/outline_before_mm"] < 15 and m["film/outline_rms_mm"] < 15
+    assert m["film/scale_sigma_share"] == 0.002
     assert min(m[f"lab/{n}"] for n in ("speed_left", "speed_right", "engine_top", "force")) > 0.99
     assert m["lab/force_peak_off_share"] < 0.01 and m["lab/force_end_off_ms"] < 0.3
     kept = {gate["name"] for gate in itself.gates if gate["passed"]}
@@ -105,7 +106,9 @@ def test_a_touch_that_is_not_known_well_enough_decides_nothing_about_the_clock(i
     assert said["film/rise_off_share"] == said["lab/force_peak_off_share"] == "kept"
 
 
-def test_nobody_scores_without_a_touch_or_without_the_limits(crash, tmp_path: Path) -> None:
+def test_nobody_scores_the_course_of_another_mesh_or_without_a_touch_or_the_limits(crash, tmp_path: Path) -> None:
+    with pytest.raises(Refused, match="other_car"):
+        scored(crash, replace(crash.course, car="0" * 64), tmp_path)
     replace(crash.impact, touch_s=None).save(tmp_path / "impact")
     inputs = crash.inputs | {"impact": tmp_path / "impact"}
     with pytest.raises(Refused, match="no_touch"):

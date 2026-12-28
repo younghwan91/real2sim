@@ -8,8 +8,8 @@
 extends = "chains/things.toml"
 
 objects = [
-  { id = "blue", label = "blue tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, prompt = { frame = 200, box = [152, 209, 232, 283] } },
-  { id = "yellow", label = "yellow tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, prompt = { frame = 200, box = [859, 88, 931, 160] } },
+  { id = "blue", label = "blue tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, wall_m = 0.0065, prompt = { frame = 200, box = [152, 209, 232, 283] } },
+  { id = "yellow", label = "yellow tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, wall_m = 0.0065, prompt = { frame = 200, box = [859, 88, 931, 160] } },
 ]
 
 [inputs]

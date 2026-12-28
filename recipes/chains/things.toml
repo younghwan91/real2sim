@@ -4,16 +4,17 @@
 # drawn clip for it whose truth is known. What it takes and what it cannot do yet stands in `things/conditions.py`.
 #
 # Every thing needs a `kind`, and `size_m` where the size is known: things/kinds.py says what they are. One known size of a thing on the table is
-# enough. `on` names the thing that carries it, `role = "static"` is for what is touched and never moves, "driver" for what comes from outside.
+# enough. `wall_m` says how thick the wall of a hollow one is: a tennis ball has 0.0065. `on` names the thing that carries it, `role = "static"`
+# is for what is touched and never moves, "driver" for what comes from outside.
 
 # Frames are counted from the start of the clip, and [first, stop) leaves the second number out.
 [asks]
 exposure_s = "how long the shutter was open, in seconds: the smear of fast edges shows it"
 readout_s = "how much later the last row was read than the first, in seconds: the bend of fast edges shows it"
-focal_px = "[pixels, sigma] of the lens in the picture of the first step, 720 on the shorter side; the file of a phone tells it; [] when nobody knows"
-known = "a length on the table: { px = [[x, y], [x, y]], m = 0.155, sigma = 0.02 }; {} when the size of a thing is known"
-still = "[first, stop) from the first frame on, in which all that is seen lies still but for what pushes from outside; what comes in later is not there yet"
-rest = "[first, stop) up to the end, in which everything has come to rest"
+focal_px = "[pixels, sigma] of the lens in the picture of the first step, 720 on the shorter side: the phone's model tells it; [] when nobody knows, and then a sheet of paper under `known` helps"
+known = "a length on the table: { px = [[x, y], [x, y]], m = 0.155, sigma = 0.02 }, or better a sheet of paper, whose corners one after the other tell the lens as well: { px = [[x, y], [x, y], [x, y], [x, y]], m = [0.297, 0.210], sigma = 0.01 }; {} when the size of a thing is known"
+still = "[first, stop) from the first frame on, in which all that is seen lies still but for what pushes from outside; what comes in later is not there yet; [] when something moves from the first frame on"
+rest = "[first, stop) up to the end, in which everything has come to rest; [] when it never does, but one of the two is needed"
 start = "seconds into the clip at which the simulation begins: all things are in the picture, nothing has touched yet, and nobody holds what will move"
 support = "what the table or floor is made of, such as wood or laminate: its friction is guessed from the word"
 event = "[first, last] of what the film shows slowly"

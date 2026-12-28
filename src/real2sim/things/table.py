@@ -18,7 +18,7 @@ ROWS = 360  # of the picture in which the line is looked for first
 BAND, APART = 6, 1  # rows of it: how much is compared above and below a line, twice, and what is left out at the line
 LEANS = 0.25  # picture heights, from one side to the other
 COLUMNS = 64
-OFTEN = 30  # percentile: at so many of the columns a line may be weaker, where something stands before it
+OFTEN = 0.3  # share of the columns at which a line may be weaker, where something stands before it
 CLEAR = (
     0.45  # ln: the light or a colour changes by this much at the end of a table; from plank to plank it is below 0.35
 )
@@ -99,10 +99,10 @@ def _first_step(light: np.ndarray, covered: np.ndarray, lowest: float) -> np.nda
     near = np.abs(left - right) <= LEANS * ROWS
     left, right, share = left[near], right[near], np.linspace(0, 1, COLUMNS)
     at = np.round(left[:, None] * (1 - share) + right[:, None] * share).astype(int)
-    seen = change[at, x.astype(int)]
-    enough = np.isfinite(seen).mean(1) > 0.5
-    clear = np.full(len(seen), -np.inf)
-    clear[enough] = np.nanpercentile(seen[enough], OFTEN, axis=1)
+    seen = np.sort(change[at, x.astype(int)], axis=1)  # what is covered comes last
+    count = np.isfinite(seen).sum(1)
+    weak = np.take_along_axis(seen, (OFTEN * np.maximum(count - 1, 0)).astype(int)[:, None], 1)[:, 0]
+    clear = np.where(count > COLUMNS / 2, weak, -np.inf)
     if clear.max() < CLEAR:
         return None
     middle = (left + right) / 2

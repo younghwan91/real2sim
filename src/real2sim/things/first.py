@@ -54,17 +54,31 @@ class Thing:
 
 @dataclass(frozen=True)
 class Ruler:
-    """Two places on the table whose distance is known."""
+    """Places on the table whose distances are known: the two ends of something, or the four corners of a sheet of paper, one after the other."""
 
-    px: np.ndarray  # (2, 2)
-    m: float
-    sigma: float  # relative
+    px: np.ndarray  # (N, 2)
+    size: np.ndarray  # m, (1,) between the two, or (2,) of the first side of the sheet and of the next one
+    sigma: float  # relative, of every distance
 
-    def reads(self, camera: Camera) -> float:
-        """m, how far apart they are for this camera."""
-        way = np.c_[(self.px - camera.K[:2, 2]) / camera.K[[0, 1], [0, 1]], [1.0, 1.0]] @ camera.T()[:3, :3].T
-        a, b = way[:, :2] * (camera.T()[2, 3] / np.maximum(-way[:, 2:], 1e-6))
-        return float(np.linalg.norm(a - b))
+    def off(self, camera: Camera) -> np.ndarray:
+        """By how many sigmas each distance is another one for this camera."""
+        return np.log(self._read(camera) / self._true) / self.sigma
+
+    def larger(self, camera: Camera) -> float:
+        """How much larger the world is than this camera has it."""
+        return float(np.median(self._true / self._read(camera)))
+
+    @property
+    def _true(self) -> np.ndarray:
+        """(P,) m, between the pairs of `_read`: the sides and both ways across."""
+        return self.size if len(self.size) == 1 else np.r_[self.size, np.linalg.norm(self.size)].repeat(2)
+
+    def _read(self, camera: Camera) -> np.ndarray:
+        way = (self.px - camera.K[:2, 2]) / camera.K[[0, 1], [0, 1]]
+        way = np.c_[way, np.ones(len(way))] @ camera.T()[:3, :3].T
+        at = way[:, :2] * (camera.T()[2, 3] / np.maximum(-way[:, 2:], 1e-6))
+        one, other = ([0], [1]) if len(at) == 2 else ([0, 2, 1, 3, 0, 1], [1, 3, 2, 0, 2, 3])
+        return np.linalg.norm(at[one] - at[other], axis=1)
 
 
 @dataclass(frozen=True)
@@ -116,6 +130,12 @@ def view(eye: np.ndarray, size: tuple[int, int], t: np.ndarray | None = None) ->
     T[:3, :3], T[2, 3] = camera_axes(eye[PITCH], eye[ROLL]), np.exp(eye[LOG_HEIGHT])
     K = np.array([[focal, 0, eye[1]], [0, focal, eye[2]], [0, 0, 1.0]])
     return Camera(size, K, T, np.array([0.0, 1.0]) if t is None else t)
+
+
+def far_from_table(camera: Camera) -> float:
+    """m, from the camera to the table in the middle of its picture, or to one five heights away."""
+    up = camera.T()[2]
+    return float(up[3] / max(-up[2], 0.2))
 
 
 def reach(points: np.ndarray, radius: float, camera: Camera) -> np.ndarray:
@@ -178,7 +198,7 @@ class Search:
             parts.append(weights @ np.log(scene.bodies[thing.id].size) - expected)
         parts.append(((scene.eye - self.told.eye) / self.told.sigma)[self.free])
         if ruler := self.told.ruler:
-            parts.append([np.log(ruler.reads(camera) / ruler.m) / ruler.sigma])
+            parts.append(ruler.off(camera))
         return np.concatenate(parts)
 
     def settle(self, x: np.ndarray, turns: int = 30) -> tuple[np.ndarray, Scene]:
@@ -291,7 +311,7 @@ def _cameras(
         if np.isfinite(told.sigma[LOG_HEIGHT]):
             found.append(eye)
         elif told.ruler:
-            eye[LOG_HEIGHT] = np.log(told.ruler.m / told.ruler.reads(view(eye * np.r_[np.ones(5), 0], size)))
+            eye[LOG_HEIGHT] = np.log(told.ruler.larger(view(eye * np.r_[np.ones(5), 0], size)))
             found.append(eye)
         else:
             heights = [one for thing in things if thing.known and thing.on is None

@@ -1,20 +1,22 @@
 """`things.track` against drawn clips, with the true camera and shapes: every thing in every frame, from the frames in which it lies still."""
 
 import dataclasses
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from real2sim.contract import Poses, Refused, call, geom
+from real2sim.contract import Assets, Poses, Refused, call, geom
 from real2sim.register.start import WAYS
 from real2sim.things.follow import visible
+from real2sim.things.kinds import Body
 from real2sim.things.modules import track
 
 SAME = [np.array(turn, float) for turn in np.eye(4)]  # turns after which a box looks the same
 
 
-def _tracked(truth, folder, still: tuple[int, int], keep=lambda i: True) -> Poses:
-    """From the true poses in the frames `still` = [first, stop)."""
+def _tracked(truth, folder, still: tuple[int, int], keep=lambda i: True, only: str | None = None) -> Poses:
+    """From the true poses in the frames `still` = [first, stop). `only`: the one thing that is looked for."""
     true = truth.load("poses")
     rows = (true.frames >= still[0]) & (true.frames < still[1])
     known = {i: rows & np.isfinite(true.pos[i][:, 0]) & keep(i) for i in true.pos}
@@ -25,7 +27,10 @@ def _tracked(truth, folder, still: tuple[int, int], keep=lambda i: True) -> Pose
         "state": {i: np.where(on, 0, 3) for i, on in known.items()},
     }
     dataclasses.replace(true, **tables).save(folder / "still")
-    inputs = {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets")} | {"poses": folder / "still"}
+    assets = truth.load("assets")
+    assets.items = [a for a in assets.items if only in (None, a.id)]
+    inputs = {name: truth.dir(name) for name in ("clip", "masks", "camera")}
+    inputs |= {"assets": assets.save(folder / "assets"), "poses": folder / "still"}
     return Poses.load(call(track, inputs, folder / "out").outputs["poses"])
 
 
@@ -82,7 +87,7 @@ def test_what_is_not_seen_has_no_pose_and_says_why(truth_slide_bounce, tmp_path)
             "load": lambda _, name: truth_slide_bounce.load(name),
         },
     )()
-    made = _tracked(truth, tmp_path, (37, 42))
+    made = _tracked(truth, tmp_path, (37, 42), only="ball")
     assert np.isnan(made.pos["ball"][20:25]).all() and (made.state["ball"][20:25] == 1).all()  # hidden
     assert np.isfinite(made.pos["ball"][25:, 0]).all() and (made.state["ball"][25:] == 0).all()
 
@@ -90,6 +95,20 @@ def test_what_is_not_seen_has_no_pose_and_says_why(truth_slide_bounce, tmp_path)
 def test_nobody_knows_how_a_box_is_turned_that_never_lies_still(truth_slide_bounce, tmp_path):
     with pytest.raises(Refused, match="never_at_rest"):
         _tracked(truth_slide_bounce, tmp_path, (37, 42), keep=lambda i: i == "ball")
+
+
+def test_what_rolls_is_held_on_the_table(synth, tmp_path):
+    """The ball is said to be 2 % larger than it is. It seems to be that much further away then, and to roll 5 mm deep in the table."""
+    truth, folder = synth("roll_into", size=(384, 216), frames=24, views=()), tmp_path / "meshes"
+    folder.mkdir()
+    size = 1.02 * 2 * truth.load("assets").get("ball").collision[0].size[0]
+    ball = Body("sphere", np.array([size])).asset("ball", "dynamic", "ball", folder)[0]
+    told = SimpleNamespace(
+        dir=truth.dir, load=lambda name: Assets([ball], folder, metric=True) if name == "assets" else truth.load(name)
+    )
+    made = _tracked(told, tmp_path, (22, 24), only="ball")
+    assert made.pos["ball"][4:22, 2] == pytest.approx(size / 2, abs=0.0015)
+    assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
 
 
 def test_what_covers_a_corner_may_hide_more_than_it_shows():

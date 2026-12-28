@@ -27,6 +27,3 @@ inputs = { models = "truth" }
 
 [steps.shapes]
 inputs = { models = "truth" }
-
-[steps.light]
-params = { still = ["$still", [41, 42]] }

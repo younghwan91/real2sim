@@ -22,16 +22,17 @@ from ..scene.start import on_table
 from ..track.outline import Film, Pose
 from ..track.rim import look_of
 from .conditions import refused
-from .first import reach
+from .first import far_from_table, reach
 from .follow import FEWEST, Follower, Track, alike
 from .kinds import body_of
 from .touch import TABLE, Gap, Touch
 from .ways import Family, Way
 
 AHEAD = 0.25  # s of the free ways that are handed on
-OFF_WAY = 3.0  # px at 1280 px width: two frames so far beside its way, and a thing has left it
-CLOSE = 0.003  # m: things as near to each other as this may touch
-NEAR = 0.01  # m, over or in the place that seems to carry a thing
+OFF_WAY = 5.0  # px at 1280 px width: two frames so far beside its way, and a thing has left it; hops of a real ball are 2 or 3
+CLOSE = 0.004  # as a share of the distance to the table: things as near to each other as this may touch
+# sigma, as a share of its distance, by which a thing may seem too near or too far beyond what its edges say
+AFAR = 0.015
 LEVEL_TOP = 0.999  # cosine: a place that carries something is level when it leans by less, 2.6 degrees
 LATE = 3  # frames after the first one in which a thing may still come in
 CALM = 1.0  # px at 1280 px width, by which a thing at rest may seem to move in its first frames
@@ -48,16 +49,23 @@ class Start:
         self.clip, self.masks, self.camera, self.assets, self.poses, self.first = (
             clip, masks, camera, assets, poses, first,
         )  # fmt: skip
-        self.fine = camera.size[0] / 1280
+        self.fine, self.close = camera.size[0] / 1280, CLOSE * far_from_table(camera)
         self.touch = Touch(assets, folder)
         roles = {a.id: a.role for a in assets.items if a.id in poses.pos and a.role in ("dynamic", "static", "driver")}
         self.things = [i for i, role in roles.items() if role != "driver"]
         self.drivers = [i for i, role in roles.items() if role == "driver"]
-        self.tracks = {i: Track.of(poses, i, first) for i in roles}
+        self.tracks = {i: self._as_known(Track.of(poses, i, first)) for i in roles}
         self.free: dict[str, Way] = {}
         self.unsure: dict[str, np.ndarray] = {}  # (6,) sigmas of the speed and the spin of what moves
         self.carrier: dict[str, str] = {}  # what each thing lies on, slides on or rolls on
         self.looked: dict[str, int] = {}  # the last clip frame that was asked how a thing sets out
+
+    def _as_known(self, track: Track) -> Track:
+        """The poses, each as unsure in its distance as `AFAR` says."""
+        rays = track.pos - self.camera.T()[:3, 3]
+        unsure = np.linalg.inv(track.info + np.diag(WEAK))
+        unsure[:, :3, :3] += AFAR**2 * np.einsum("ni,nj->nij", rays, rays)
+        return replace(track, info=np.linalg.inv(unsure))
 
     def set_out(self) -> None:
         """First what lies there, from the lowest up, then what moves, then what comes from outside."""
@@ -100,8 +108,6 @@ class Start:
     def _laid(self, i: str, pose: Pose) -> Pose | None:
         """The pose on the level place that carries it; None when there is none."""
         carrier, gap = self._under(i, pose)
-        if abs(gap.wide) > NEAR:
-            return None
         floor = np.array([0, 0, gap.place[2]])
         laid = on_table(self.assets.get(i), self.assets.meshes, pose[0] - floor, pose[1], self.tracks[i].info[0])
         if laid is None:
@@ -110,11 +116,11 @@ class Start:
         return laid[0] + floor, laid[1]
 
     def _under(self, i: str, pose: Pose) -> tuple[str, Gap]:
-        """The nearest of all things that lie below it, or the table."""
+        """The nearest of all things that lie below it, up to a slope of 45 degrees, or the table."""
         below = {
             j: self.touch.gap(i, pose, j, (way.pos, way.quat)) for j, way in self.free.items() if way.kind == "rests"
         }
-        below = {j: gap for j, gap in below.items() if gap.way[2] < -0.9} | {TABLE: self.touch.gap(i, pose, TABLE)}
+        below = {j: gap for j, gap in below.items() if gap.way[2] < -0.7} | {TABLE: self.touch.gap(i, pose, TABLE)}
         return min(below.items(), key=lambda one: abs(one[1].wide))
 
     def _part(self, lying: Sequence[str]) -> None:
@@ -136,32 +142,44 @@ class Start:
 
     def _unsure(self, i: str) -> np.ndarray:
         """(2, 2) m^2: covariance of its place along the level."""
-        return np.linalg.inv(self.tracks[i].info[0] + np.diag(WEAK))[:2, :2]
+        return np.linalg.inv(self.tracks[i].info[0])[:2, :2]
 
     # --- what moves ----------------------------------------------------------------------------------
 
     def _go(self, i: str) -> None:
-        track = self.tracks[i]
-        carrier, gap = self._under(i, track.at(0))
-        if abs(gap.wide) < NEAR and gap.way[2] > -LEVEL_TOP:
+        """On what seems to carry it; and when it does not keep to that, through the air, if that says more of its way."""
+        pose = self.tracks[i].at(0)
+        carrier, gap = self._under(i, pose)
+        if gap.way[2] > -LEVEL_TOP and abs(gap.wide) < 3 * AFAR * far_from_table(self.camera):
             raise refused("on_a_slope", f"{i} begins on a slope of {carrier}")
-        laid = self._laid(i, track.at(0))
-        kind = "flies" if laid is None else "rolls" if self._can_roll(i) else "slides"
-        free, count = self._before_touch(i, self.carrier.get(i)), FEWEST
+        laid = self._laid(i, pose)
+        tries = [self._along(i, "rolls" if self._can_roll(i) else "slides", laid)] if laid else []
+        if not any(whole for *_, whole in tries):
+            tries.append(self._along(i, "flies", pose))
+        free, ways, x, _ = max(tries, key=lambda one: len(one[0]))
         if len(free) < FEWEST:
             say = f"{i} moves freely in only {len(free)} frames before it may touch something; it takes {FEWEST}"
             raise refused("too_few_frames", say)
-        ways = Family.of(kind, laid or track.at(0), free, body_of(self.assets, i).size[0] / 2)
+        frames = self.poses.frames[free.rows].tolist()
+        x, covariance, _ = ways.seen(self._follower(i, frames[-1]), frames, free.t, x)
+        self.free[i], self.looked[i] = ways.way(x), frames[-1]
+        if self.free[i].kind == "flies":
+            self.carrier.pop(i, None)
+        sigma = np.zeros(len(ways.open))
+        sigma[ways.open] = np.sqrt(np.diag(covariance))
+        self.unsure[i] = np.r_[sigma[3:6], sigma[7:10]]
+
+    def _along(self, i: str, kind: str, begin: Pose) -> tuple[Track, Family | None, np.ndarray | None, bool]:
+        """The first frames in which it goes a free way of this kind, that way, and whether it only ends where the thing may touch something."""
+        free, count = self._before_touch(i, None if kind == "flies" else self.carrier[i]), FEWEST
+        if len(free) < FEWEST:
+            return free, None, None, True
+        ways = Family.of(kind, begin, free, body_of(self.assets, i).size[0] / 2)
         x = ways.through(free[:count])
         while count < len(free) and not self._leaves(i, ways.way(x), free[count : count + 2]):
             count += 1
             x = ways.through(free[:count])
-        frames = self.poses.frames[free.rows[:count]].tolist()
-        x, covariance, _ = ways.seen(self._follower(i, frames[-1]), frames, free.t[:count], x)
-        self.free[i], self.looked[i] = ways.way(x), frames[-1]
-        sigma = np.zeros(len(ways.open))
-        sigma[ways.open] = np.sqrt(np.diag(covariance))
-        self.unsure[i] = np.r_[sigma[3:6], sigma[7:10]]
+        return free[:count], ways, x, count == len(free)
 
     def _come(self, i: str) -> None:
         """What something outside moves, on its even way until it may touch something."""
@@ -188,13 +206,15 @@ class Start:
         return body.kind == "sphere" or (body.kind == "cylinder" and across)
 
     def _before_touch(self, i: str, carrier: str | None) -> Track:
-        """The first poses of a thing, until it may touch something new."""
+        """The first poses of a thing, until it may touch something new before the shutter has closed."""
         track, others = self.tracks[i], [j for j in (*self.things, *self.drivers) if j not in (i, carrier)]
-        further = CLOSE + np.linalg.norm(track.speed()[:, :3], axis=1) * self._after(track)
+        over = {} if carrier or i in self.drivers else {TABLE: None}
+        after, wide = self._after(track), {}
         for k, row in enumerate(track.rows):
-            near = [] if carrier or i in self.drivers else [self.touch.gap(i, track.at(k), TABLE)]
-            near += [self.touch.gap(i, track.at(k), j, there) for j in others if (there := self._there(j, row))]
-            if any(gap.wide < further[k] for gap in near):
+            there = over | {j: pose for j in others if (pose := self._there(j, row))}
+            was, wide = wide, {j: self.touch.gap(i, track.at(k), j, pose).wide for j, pose in there.items()}
+            closing = {j: max(was.get(j, gap) - gap, 0) / (track.t[k] - track.t[k - 1]) for j, gap in wide.items()}
+            if any(gap - closing[j] * after[k] < self.close for j, gap in wide.items()):
                 return track[:k]
         return track
 

@@ -1,5 +1,6 @@
 """A thing's sizes against its surface, its outline and its mass."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -96,3 +97,18 @@ def test_how_things_lie() -> None:
         for quat in rests(kind):
             high = points @ geom.quat_to_mat(quat)[2]
             assert (high < high.min() + 1e-9).sum() >= {"sphere": 1, "cylinder": 2}.get(kind, 4)
+
+
+@pytest.mark.parametrize(
+    ("kind", "wall", "more"),
+    [
+        ("sphere", 0.0065, [1.381] * 3),
+        ("box", 0.001, [1.454, 1.616, 1.428]),
+        ("cylinder", 0.001, [1.490, 1.490, 1.713]),
+    ],
+)
+def test_what_is_hollow_weighs_as_much_and_is_harder_to_turn(kind, wall, more, tmp_path: Path) -> None:
+    """The density of something closed is that of all it encloses, as scales and a ruler tell it. The first one is like a tennis ball."""
+    solid, hollow = (replace(body(kind), wall=w).asset("it", "dynamic", "", tmp_path)[0] for w in (None, wall))
+    assert hollow.volume == solid.volume
+    assert np.divide(hollow.inertia, solid.inertia) == pytest.approx(more, abs=0.005)
