@@ -126,6 +126,9 @@ def test_both_sides_play_the_same_picture(stage: Page, speed: str) -> None:
 
 
 def test_every_picture_can_be_gone_to(stage: Page) -> None:
+    stage.get_by_role("button", name="Play").click()
+    stage.wait_for_timeout(1500)  # by then the player believes a browser whose times were right while it played
+    stage.get_by_role("button", name="Pause").click()
     order = np.random.default_rng(3).permutation(COUNT).tolist()
     for number in order:
         stage.evaluate(

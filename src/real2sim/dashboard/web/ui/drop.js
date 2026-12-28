@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals";
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { t } from "../state.js";
 import { Icon } from "./icon.js";
 
@@ -20,7 +20,7 @@ export function Drop({ onVideo, children }) {
     if (file.type && !file.type.startsWith("video/")) setRefused(file.name);
     else onVideo(file); // some browsers know no type for the .MOV of a phone; the server looks into the file
   };
-  useEffect(() => dropping(setOver, take), [onVideo]);
+  useLayoutEffect(() => dropping(setOver, take), [onVideo]); // whoever sees the card can already drop something
   return html`
     <label class=${over ? "drop over" : "drop"}>
       <input type="file" accept="video/*" class="unseen" aria-label=${t("drop.choose")} onChange=${(/** @type {any} */ event) => take(event.currentTarget.files[0])} />
