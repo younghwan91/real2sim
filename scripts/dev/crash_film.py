@@ -21,15 +21,18 @@ CLIP = "nhtsa-yaris-5677"
 MODEL = "2010-toyota-yaris-coarse-v1l.zip"
 FILMS = {"right": "films/v05677C013.avi", "below": "films/v05677C008.avi"}
 VIEWS = {"right_drawn": ("right", "car"), "below_drawn": ("below", "car"), "steel": ("right", "strain")}
-CROPS = {
-    "right": [4, 4, 1528, 972],
-    "below": [2, 14, 1500, 810],
-}  # without the edges of the films and what is written into them
+# From the tail at the touch to the wall's edge and from the boxes on the roof to the floor; below without what is written into the film
+CROPS = {"right": [4, 292, 1500, 568], "below": [2, 14, 1500, 810]}
 PICTURES = 151  # of the films: 20 ms before the laboratory's trigger and 130 after it
 EXPOSURE = 0.00097  # s, as long as the smear of what stands on the car's door
 SAMPLES = 8
 SHEET = [10, 25, 35, 45, 60, 80, 100, 140]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
+ABOUT = [
+    "The computed crash is one run of OpenCourant from the first touch on. Nothing in its motion comes from the film.",
+    "It is a first run, to see whether the engine is sound: the car as its makers published it, without dummies and not yet settled on its springs, "
+    + "and nothing fitted.",
+]
 
 
 def fetched(*names: str) -> list[Path]:
@@ -87,7 +90,8 @@ def film(inputs: Path, drawn: Path, out: Path) -> None:
         what[name] = Clip(timed, camera.size, camera.t, view=name).save(out / name)
     for view in VIEWS:
         what[view] = joined([Frames.load(part) for part in sorted(drawn.glob(f"*/{view}/frames"))], out / view)
-    want = {"crops": CROPS, "event": [5, PICTURES - 1], "sheet": SHEET, "credit": CREDIT}
+    said = [] if Course.load(inputs / "course").made_up else ABOUT
+    want = {"crops": CROPS, "event": [5, PICTURES - 1], "sheet": SHEET, "credit": CREDIT, "about": said}
     call(views, what, out, want)
 
 

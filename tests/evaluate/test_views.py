@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Clip, Course, Frames, Impact, Obstacle, Quantity, Refused, call, media
+from real2sim.crash.modules import MADE_UP
 from real2sim.evaluate import views as shown
 from real2sim.evaluate.modules import views
 
@@ -61,30 +62,38 @@ def pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         shot[:] = [picture[::4, ::4].copy() for picture in pictures]
         path.write_bytes(b"")
 
-    def film(given: dict[str, Path], name: str = "out") -> np.ndarray:
-        want = {"crops": {"right": CROP, "below": CROP}, "event": [1, 9], "sheet": [2, 5], "credit": "Whose film"}
+    def film(given: dict[str, Path], crop: list[int] = CROP) -> np.ndarray:
+        want = {"crops": {"right": crop, "below": crop}, "event": [1, 9], "sheet": [2, 5], "credit": "Whose film"}
         with monkeypatch.context() as patch:
             patch.setattr(media, "write_video", write)
-            call(views, given, tmp_path / name, want)
+            call(views, given, tmp_path / "out", want)
         return np.stack(shot)
 
     return film
 
 
-HEAD, END, HALF = (
-    shown.HEAD // 4,
-    (shown.HEAD + shown.HIGH) // 4,
-    shown.page.WIDTH // 8,
-)  # on a page that is four times smaller
+# On a page that is four times smaller
+HEAD, END, HALF = shown.HEAD // 4, (shown.HEAD + shown.HIGH) // 4, shown.page.WIDTH // 8
 
 
 def test_every_picture_of_the_event_stays_as_long_as_the_others(given: dict[str, Path], pages) -> None:
-    """Fifty times slower, so three pages each at sixty a second; the first and the last one are held."""
+    """The film begins with it, fifty times slower: three pages each at sixty a second; the first and the last one are held."""
     film = pages({k: given[k] for k in ("impact", "course", "right", "right_drawn")})
     left = film[:, (HEAD + END) // 2, HALF // 2, 1].astype(int)
-    slow = left[shown.pages_in_real_time(N / 1000) :]
-    steps = np.flatnonzero(np.abs(np.diff(slow)) > 2)
-    assert np.diff(steps)[:7].tolist() == [3] * 7
+    steps = np.flatnonzero(np.abs(np.diff(left)) > 2)
+    assert steps[0] == round(shown.FIRST * shown.RATE) + 2 and np.diff(steps)[:7].tolist() == [3] * 7
+
+
+def test_a_wide_pair_lies_above_each_other(given: dict[str, Path], pages) -> None:
+    """That shows it larger than side by side, and the titles stand beside it."""
+    first = pages(given, crop=[0, 0, W, 60])[0].astype(int)
+    real, drawn = first[(3 * HEAD + END) // 4, HALF], first[(HEAD + 3 * END) // 4, HALF]
+    assert abs(real[0] - 24) < 8 and abs(drawn[0] - 130) < 8
+    ink = [
+        (first[rows, : shown.ASIDE // 4] > 150).any()
+        for rows in (slice(HEAD, (HEAD + END) // 2), slice((HEAD + END) // 2, END))
+    ]
+    assert all(ink) and first[:HEAD, : HALF // 2].max() < 40
 
 
 def test_nothing_of_what_is_written_into_the_film_is_seen(given: dict[str, Path], pages) -> None:
@@ -93,14 +102,16 @@ def test_nothing_of_what_is_written_into_the_film_is_seen(given: dict[str, Path]
     assert white.any() and white.sum(2).max() <= 1
 
 
-def test_what_no_engine_computed_is_not_called_a_simulation(given: dict[str, Path], tmp_path: Path, pages) -> None:
+def test_what_no_engine_computed_is_called_that(given: dict[str, Path], tmp_path: Path, pages) -> None:
+    """Whether the course says so or the drawing that was made of it."""
     impact, course = crash(tmp_path / "x", "mock@1")
-    computed, made_up = (
-        pages(some)[0, :HEAD].astype(int) for some in (given, given | {"impact": impact, "course": course})
-    )
-    assert (computed[:, :HALF] == made_up[:, :HALF]).all() and np.abs(
-        computed[:, HALF:] - made_up[:, HALF:]
-    ).max() > 100
+    drawing = Frames.load(given["right_drawn"])
+    drawing.about = [MADE_UP]
+    drawing = drawing.save(tmp_path / "drawing")
+    cases = given, given | {"impact": impact, "course": course}, given | {"right_drawn": drawing}
+    computed, made_up, drawn = (pages(some)[0, :HEAD].astype(int) for some in cases)
+    assert (made_up == drawn).all() and (computed[:, :HALF] == made_up[:, :HALF]).all()
+    assert np.abs(computed - made_up).max() > 100
 
 
 def test_there_is_a_part_for_each_camera_that_is_there(given: dict[str, Path], pages) -> None:
@@ -115,11 +126,8 @@ def test_what_has_to_be_known_of_the_drawing_is_said_at_the_end(given: dict[str,
     drawn = Frames.load(given["right_drawn"])
     drawn.about = ["Computed long before."]
     told = pages(alone | {"right_drawn": drawn.save(tmp_path / "known")})
-    assert (
-        (told[-1] == told[-shown.page.WIDTH // 8]).all()
-        and (told[-1, HEAD:END] > 150).any()
-        and told[-1, :HEAD].max() < 40
-    )
+    last = told[-round(shown.READING * shown.RATE) :]
+    assert (last == last[-1]).all() and (last[-1, HEAD:END] > 150).any() and last[-1, :HEAD].max() < 40
 
 
 def test_a_sheet_for_each_camera(given: dict[str, Path], tmp_path: Path, pages) -> None:

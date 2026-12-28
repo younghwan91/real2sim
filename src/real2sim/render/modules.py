@@ -167,7 +167,7 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
 
 
 def answer(pictures: list[dict[str, Any]], began: float, about: str = "") -> dict[str, Any]:
-    """`about`: what whoever sees the film has to know."""
+    """What one call hands back. `about`: what whoever sees the film has to know."""
     from .layers import studio
 
     blender = studio().blender.about
