@@ -1,5 +1,5 @@
 import { html } from "htm/preact";
-import { useEffect } from "preact/hooks";
+import { useLayoutEffect } from "preact/hooks";
 import { t } from "../state.js";
 import { Button } from "./button.js";
 import { Segmented } from "./choice.js";
@@ -26,7 +26,7 @@ export function Transport({ player, moments, note, children }) {
     seek(Math.min(seconds, Math.max(0, (Math.round(at.peek() * fps) + pictures) / fps)));
   };
   const hold = holding(player);
-  useEffect(() => {
+  useLayoutEffect(() => {
     /** The space bar plays and stops, as everywhere, unless what has the focus takes it for itself. @param {KeyboardEvent} event */
     const key = (event) => {
       if (event.key !== " " || event.repeat || event.defaultPrevented || /** @type {Element} */ (event.target).closest(TAKES_SPACE)) return;
