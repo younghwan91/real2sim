@@ -94,6 +94,12 @@ inputs = { camera = "truth" }
 use = "synth.points"
 inputs = { tracks = "truth" }
 
+[steps.folds] # has none: the cloth is drawn as the engine left it
+use = false
+
+[steps.frames]
+inputs = { rollout = "roll" }
+
 # ---- every answer is known ----
 
 [steps.against]

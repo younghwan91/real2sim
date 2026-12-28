@@ -113,6 +113,10 @@ params = { settings = { push = 2.5 }, touch = "$touch", last = "$fit_until", hel
 use = "engines.superdex.rollout"
 inputs = { scene = "scene", params = "fit.params" }
 
+[steps.folds] # the weight goes the same way once more and presses a woven cover with edges of 3 mm: fine folds, for the pictures alone
+use = "engines.zozo.folds"
+inputs = { rollout = "roll", assets = "shape" }
+
 # ---- how it looks ----
 
 [steps.plate]
@@ -133,7 +137,7 @@ params = { photos = [0, "$lowers_to"] }
 
 [steps.frames]
 use = "render.frames"
-inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
+inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "folds" }
 params = { frames = "$drawn" }
 
 [steps.compare] # show.mp4: the film for people, with titles, the event slowly and a line between both. compare.mp4: the plain pair. sheet.png: single frames
