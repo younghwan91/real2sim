@@ -4,11 +4,12 @@ import dataclasses
 
 import numpy as np
 import pytest
+from scipy.special import ndtr
 
-from real2sim.contract import geom, mesh
+from real2sim.contract import Camera, geom, mesh
 from real2sim.plate.background import background
 from real2sim.plate.table import table_of, top_of
-from real2sim.things.table import far_end, top
+from real2sim.things.table import _corners, far_end, side_end, top
 
 GAP = 0.15  # m
 
@@ -56,6 +57,29 @@ def test_all_that_is_seen_of_the_table_lies_on_it_and_all_of_it_in_front_of_the_
     assert camera.project(np.c_[np.array(assets.support), np.zeros(4)])[1].min() > 0.05
     y, x = np.mgrid[:360, :640] + 0.5
     assert top_of(camera, assets)[y - np.interp(x, *_end(rolled).T) > 1].all()
+
+
+def test_a_table_ends_at_its_sides_as_well():
+    """1.2 m wide and 1 m away from us at its far end, light wood before a dark room. Its near end is out of the picture."""
+    width, height = 640, 360
+    looks = geom.look_at(np.array([0.0, 0.0, 0.7]), np.array([0.0, 0.75, 0.0]))
+    camera = Camera((width, height), np.array([[520.0, 0, 320], [0, 520, 180], [0, 0, 1]]), looks, np.arange(2) / 30)
+    corners = np.array([[0.65, 1.0], [-0.55, 1.05], [-0.6, 0.2], [0.6, 0.15]])
+    pixel, (y, x) = camera.project(np.c_[corners, np.zeros(4)])[0], np.mgrid[:height, :width] + 0.5
+    share = np.ones((height, width, 1), np.float32)
+    for (u, v), (s, t) in zip(pixel, np.roll(pixel, -1, 0)):
+        share[..., 0] *= ndtr(((x - u) * (t - v) - (y - v) * (s - u)) / np.hypot(s - u, t - v) / 0.8)
+    noise = np.random.default_rng(0).normal(1, 0.02, (height, width, 1)).astype(np.float32)
+    light = (share * np.float32([0.45, 0.36, 0.27]) + (1 - share) * np.float32([0.06, 0.07, 0.03])) * noise
+    covered, feet = np.zeros((height, width), bool), camera.project(np.array([[0.1, 0.7, 0.0], [-0.2, 0.6, 0.0]]))[0]
+    line = far_end(light, covered, feet[:, 1].min())
+    sides = [side_end(light, covered, line, feet, way) for way in (-1, 1)]
+    found = np.array(_corners(camera, line, sides))
+    assert found[:2] == pytest.approx(corners[:2], abs=0.004)
+    for one, two, (a, b) in ((found[1], found[2], corners[1:3]), (found[0], found[3], corners[[0, 3]])):
+        along = (b - a) / np.linalg.norm(b - a)
+        beside = [np.cross(np.r_[along, 0], np.r_[place - a, 0])[2] for place in (one, two)]
+        assert np.abs(beside).max() < 0.004, "m beside the true side"
 
 
 def test_from_plank_to_plank_no_table_ends(rolled):
