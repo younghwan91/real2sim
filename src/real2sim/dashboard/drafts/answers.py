@@ -1,48 +1,44 @@
-"""What somebody says about a film, laid over what the program has found in it.
+"""What somebody says about a film, laid over what the program has found in it: whatever nobody has said yet is guessed where that can be done.
 
-Every question has a guess filled in where there is one, and its answer can be changed or taken back (`null`) at any time. An answer about a kind of
-thing is kept for each of its things, so that it stays when the group changes. The keys of an answer, as `PUT drafts/{id}` takes them:
-
-    part     [from, to] in seconds, of a long film
-    go_on    true: the film is right although the finder has found nothing in it
-    things   {"list": [{"id", "pieces": [...]} | {"id", "box": [x0, y0, x1, y1], "frame"}, each with "role" if it is another], "right": true};
-             "frame" is the picture in which the box was drawn, when it is not the first one
-    like     {thing: the thing whose kind it is of}
-    what     {"of": thing, "name", "material", "shape"}
-    size     {"of": thing, "size_m": [...]}
-    line     {"from": [x, y], "to": [x, y], "length_m"}
-    on       {thing: the thing on which it stands, or null when it stands on the table}
-    starter  {"kind", "material"}, and the "shape" of the part that pushes, where the chain asks for it
-    ground   {"material", "wall"}
-    when     {"still", "rest"}: the picture in which the first thing begins to move, and the one from which on all lies still; and "start", from
-             which on nobody touches anything, where the chain asks for it
-
-Which of them are asked hangs on the chain that takes the scene, see `takes`; so far as nothing speaks against it that is the first one.
+`given.py` says which answers there are, `questions.py` which of them are asked.
 """
 
 from __future__ import annotations
 
 import functools
 import math
-from typing import Any, get_args
+from collections.abc import Callable
+from typing import Any, TypeVar
 
-from ...contract.artifacts import OBJECT_ID, Role
-from .. import Trouble, names
-from . import common, takes, things
+from .. import names
+from . import common, sheet, takes, things
 from .takes import Scene, Thing
 
 Found = dict[str, Any]
 Said = dict[str, Any]
 
-LONGEST_M, SHORTEST_M = 3.0, 0.0005  # what can be a thing on a table
-LEAST_PX, LEAST_LINE_PX = 6, 12  # of a box and of a line that somebody draws
 MEASURED_M = 0.0007  # how exactly somebody measures with a ruler
 BY_LINE = 0.15  # sigma of a size that comes from a line in the picture, as a share of it
-SUGGESTED = 8  # names and sizes that are offered at once
+RULED = 0.02  # the same of a length in the picture at whose ends somebody has pointed
+ON_EDGES = 0.004  # and of the sides of a sheet of paper whose edges were found
+THIN = 0.05  # of its shortest side: the wall of a hollow thing, a tenth of its half width, when nobody knows it
+LIKELIEST = 3  # so many names for things of the shape that something seems to have come before one of every other shape
 PUSHER = "box"  # the shape of what comes from outside, until somebody says another: a stick, a blade
 GUESSED = "line", "same"  # where a size comes from that a run can measure better
-MEASURED = {"en": "Its size is measured", "ko": "크기는 영상에서 잽니다"}
-ON_THE_TABLE = {"en": "Each on the table", "ko": "모두 바닥에 놓임"}
+T = TypeVar("T")
+
+
+def _once(method: Callable[[Any, str], T]) -> Callable[[Any, str], T]:
+    """For a method of `Answers` that takes the name of a thing: they ask each other a lot, and nothing in there changes."""
+
+    @functools.wraps(method)
+    def kept(self: Any, name: str) -> T:
+        known = self.__dict__.setdefault(f"_{method.__name__}", {})
+        if name not in known:
+            known[name] = method(self, name)
+        return known[name]
+
+    return kept
 
 
 class Answers:
@@ -70,6 +66,11 @@ class Answers:
         first: dict[str, str] = {}
         return {name: first.setdefault(head, name) for name, head in heads.items()}
 
+    @functools.cached_property
+    def heads(self) -> list[str]:
+        """The first thing of every kind."""
+        return list(dict.fromkeys(self.like.values()))
+
     def group(self, name: str) -> list[str]:
         """The things of one kind with it. What sets the others going is alone."""
         return [other for other, head in self.like.items() if head == self.like[name]] if name in self.like else [name]
@@ -77,29 +78,34 @@ class Answers:
     @functools.cached_property
     def chain(self) -> takes.Chain:
         """That which takes the scene as far as it is known."""
-        return takes.choose(self.scene())[0]
+        return takes.choose(self.scene)[0]
 
     # --- one answer each ------------------------------------------------------------------------------
 
-    def what(self, name: str) -> dict[str, str]:
-        """What was said, or the first name that fits."""
+    @_once
+    def what(self, name: str) -> dict[str, Any]:
+        """What was said, or the first name that fits. `hollow` is None when somebody has to say it."""
         if name not in self.like:
             pusher = common.PUSHERS[self.starter["kind"]]["en"]
-            return {"name": pusher, "shape": PUSHER} | {
-                key: self.starter[key] for key in ("material", "shape") if key in self.starter
-            }
-        return self._kept("what", name) or _as_answer(self.names(name)[0])
+            its = {key: self.starter[key] for key in ("material", "shape") if key in self.starter}
+            return {"name": pusher, "shape": PUSHER, "hollow": False} | its
+        said = self._kept("what", name)
+        if not said:
+            return as_answer(self.names(self.like[name])[0])
+        known = common.named(said["name"])
+        return {"hollow": known["hollow"] if known else False} | said
 
+    @_once
     def size(self, name: str) -> dict[str, Any] | None:
         """What was said; else what the example knows of its things; else what was said of others of this name; else what is known of such a thing; else
-        what a line in the picture gives."""
+        what something of known size in the picture gives."""
         called, shape = self.what(name)["name"], self.what(name)["shape"]
         said = self._kept("size", name)
         if said and _fits(said, shape):  # else it was said while this was another shape
             return said
         if known := self.found.get("known"):
             return {"size_m": known["size_m"], "sigma": MEASURED_M / min(known["size_m"]), "by": "example"}
-        named_so = [other for other in dict.fromkeys(self.like.values()) if self.what(other)["name"] == called]
+        named_so = [other for other in self.heads if self.what(other)["name"] == called]
         for other in named_so if self._kept("what", name) else ():
             if other != self.like.get(name) and (said := self._kept("size", other)) and _fits(said, shape):
                 return said | {"by": "same"}
@@ -108,21 +114,69 @@ class Answers:
             return {"size_m": what["size_m"], "sigma": what["sigma"], "by": "known"}
         if (scale := self.scale) is None or not common.EDGES[shape]:
             return None
-        return {"size_m": common.size_from(shape, *self._seen(name), scale), "sigma": BY_LINE, "by": "line"}
+        return {"size_m": common.size_from(shape, *self.seen(name), scale), "sigma": BY_LINE, "by": "line"}
 
     def measured(self, name: str) -> bool:
         """Whether the run finds out how large it is: the chain can, and it knows something else to measure by."""
-        its = self.size(name)
-        if name not in self.like or not self.chain.several or (its and its["by"] not in GUESSED):
+        if name not in self.like or not self.chain.several or self.is_sure(name):
             return False  # what pushes lies nowhere, so only its own size tells how far away it is
-        others = (self.size(other) for other in dict.fromkeys(self.like.values()) if self._kept("what", other))
-        return "line" in self.said or any(size and size["by"] not in GUESSED for size in others)
+        others = (other for other in self.telling if self._kept("what", other))
+        return self.ruler is not None or any(map(self.is_sure, others))
+
+    def is_sure(self, name: str) -> bool:
+        return (its := self.size(name)) is not None and its["by"] not in GUESSED
+
+    @functools.cached_property
+    def telling(self) -> set[str]:
+        """The kinds whose size tells that of everything: one of them lies on the table itself, and is seen lying still."""
+        lying = {thing.id for thing in self.scene.things if thing.on is None and self.scene.lies(thing)}
+        return {head for name, head in self.like.items() if name in lying}
+
+    @property
+    def ruler(self) -> dict[str, Any] | None:
+        """Something of known size that lies on the table, as a chain wants it. A sheet of paper whose edges are not clear in the picture is as good as
+        one length, from corner to corner: that is the same whichever of its sides is the long one, and it claims nothing about the lens."""
+        its = self.said.get("ruler", {})
+        px, m = its.get("px"), its.get("m")
+        if not px:
+            return None
+        if len(px) == 4 and its["by"] == "edges":
+            return {"px": px, "m": m, "sigma": ON_EDGES}
+        if len(px) == 4:
+            px, m = max((px[::2], px[1::2]), key=lambda ends: math.dist(*ends)), [math.hypot(*m)]
+        return {"px": px, "m": m[0], "sigma": RULED}
 
     @property
     def scale(self) -> float | None:
-        """Metres of a pixel, where somebody has drawn a line."""
-        line = self.said.get("line")
-        return line["length_m"] / math.dist(line["from"], line["to"]) if line else None
+        """Metres of a pixel, where something of known size lies."""
+        if not (its := self.ruler):
+            return None
+        return sheet.scale(its["px"], its["m"]) if len(its["px"]) == 4 else its["m"] / math.dist(*its["px"])
+
+    def weight(self, name: str) -> float | None:
+        """kg, where somebody has said it, or where all things that are called so weigh the same."""
+        what, size = self.what(name), self._kept("size", name)
+        known = common.named(what["name"])
+        as_large = known and (not known["size_m"] or not size or size["size_m"] == known["size_m"])
+        return what.get("mass_kg") or (common.weight(known, what["hollow"]) if as_large else None)
+
+    def wall(self, name: str) -> float | None:
+        """m, of a hollow thing; None: it is solid, or a cup, of which nobody knows it."""
+        what = self.what(name)
+        if not what["hollow"] or what["shape"] not in common.CLOSED:
+            return None
+        known, size = common.named(what["name"]), self.size(name)
+        if known and known["wall_m"]:
+            return known["wall_m"]
+        if not size and (scale := self._scale_of_things):
+            size = {"size_m": common.size_from(what["shape"], *self.seen(name), scale)}
+        return size and round(THIN * min(size["size_m"]), 5)
+
+    @functools.cached_property
+    def _scale_of_things(self) -> float | None:
+        """Metres of a pixel as things of known size tell it, which are not all equally far away: for what need not be exact."""
+        known = [head for head in self.heads if self.is_sure(head)]
+        return max(self.size(known[0])["size_m"]) / max(self.seen(known[0])) if known else None
 
     @property
     def starter(self) -> dict[str, str]:
@@ -130,8 +184,10 @@ class Answers:
 
     @property
     def ground(self) -> dict[str, Any]:
-        guess = self.found["ground"]
-        return self.said.get("ground") or {"material": guess["material"], "wall": guess["wall"] is not None}
+        """`falls` is None when something is gone at the end: it may have fallen off the table, or have gone out of the picture."""
+        guess, gone = self.found["ground"], any(thing["gone"] for thing in self.things)
+        its = {"material": guess["material"], "wall": guess["wall"] is not None, "falls": None if gone else False}
+        return its | self.said.get("ground", {})
 
     @property
     def on(self) -> dict[str, str | None]:
@@ -151,28 +207,50 @@ class Answers:
 
     @property
     def when(self) -> dict[str, int | None]:
+        """See `given.py`. None: there is no such moment, or nobody knows it."""
         still, rest = self.found["still"], self.found["rest"]
-        begins = max((thing["frame"] for thing in self.things if thing["comes_later"]), default=0)
-        return {"still": still and still[1], "rest": rest and rest[0], "start": begins} | self.said.get("when", {})
+        guess = {
+            "still": still[1] or None if still else None,
+            "rest": rest[0] if rest else None,
+            "start": self.free_from,
+        }
+        return guess | self.said.get("when", {})
+
+    @property
+    def free_from(self) -> int | None:
+        """The picture from which on nothing is held or touched any more, as far as the program can tell: whatever comes in is alone, or else the first
+        thing sets out by itself. 0 when something from outside pushes. None: nobody can tell."""
+        alone = [thing["alone"] for thing in self.things if thing["comes_later"]]
+        if alone or any(thing["role"] == "driver" for thing in self.things):
+            return None if None in alone else max(alone, default=0)
+        sets_out = [
+            thing["begins"] for thing in self.things if thing["role"] == "dynamic" and thing["begins"] is not None
+        ]
+        return None if self.by_hand else min(sets_out, default=None)
+
+    @property
+    def by_hand(self) -> bool:
+        """A hand has set it all going."""
+        return "hand" in self.found.get("changes", ())
 
     def label(self, name: str) -> dict[str, str]:
         """What a thing is called: by its colour and its name."""
         thing = next(thing for thing in self.things if thing["id"] == name)
         if thing["role"] == "driver":
             return common.PUSHERS[self.starter["kind"]]
-        colour, called = names.thing(thing["colour"]), _both(self.what(name)["name"])
+        colour, called = names.thing(thing["colour"]), both(self.what(name)["name"])
         return {language: f"{colour[language]} {called[language]}" for language in ("en", "ko")}
 
     def title(self) -> dict[str, str] | None:
         """`6 wooden blocks, 2 balls and 3 more`, as soon as somebody has said what they are."""
-        if not (self.example or "what" in self.said) or not (heads := list(dict.fromkeys(self.like.values()))):
+        if not (self.example or "what" in self.said) or not self.heads:
             return None
         counts: dict[str, int] = {}
-        for head in heads:
+        for head in self.heads:
             called = self.what(head)["name"]
             counts[called] = counts.get(called, 0) + len(self.group(head))
         first, others = list(counts.items())[:2], sum(list(counts.values())[2:])
-        korean = [_both(called)["ko"] + (f" {n}개" if n > 1 else "") for called, n in first]
+        korean = [both(called)["ko"] + (f" {n}개" if n > 1 else "") for called, n in first]
         english = []
         for called, n in first:
             name = common.named(called)
@@ -181,13 +259,24 @@ class Answers:
         title = ", ".join(english) + more[0]
         return {"en": title[:1].upper() + title[1:], "ko": ", ".join(korean) + more[1]}
 
+    @_once
     def names(self, name: str) -> list[common.Name]:
+        """What it may be called, the likeliest first. Where many shapes can be made one of each comes early, because a look tells few of them apart."""
         thing = next(thing for thing in self.things if thing["id"] == name)
-        return common.fitting(thing["shape"], *self._seen(name), self.scale)
+        shape = things.look(thing["box"], thing["outline"], thing["shape"]).kind
+        fitting = common.fitting(shape, *self.seen(name), self.scale)
+        if not takes.chains()[-1].several:
+            return fitting
+        first = {its["shape"]: its for its in reversed(fitting)}  # of each shape the one that fits best
+        early = [its for its in fitting if its["shape"] == shape][:LIKELIEST]
+        early += [its for its in fitting if its["shape"] != shape and its is first[its["shape"]]]
+        return early + [its for its in fitting if its not in early]
 
-    def _seen(self, name: str) -> tuple[float, float]:
+    @_once
+    def seen(self, name: str) -> tuple[float, float]:
         """How high and how wide the things of its kind are in the picture, px: the middle one of them."""
-        boxes = [thing["box"] for thing in self.things if thing["id"] in self.group(name)]
+        alike = set(self.group(name))
+        boxes = [thing["box"] for thing in self.things if thing["id"] in alike]
         return tuple(sorted(box[k + 2] - box[k] for box in boxes)[len(boxes) // 2] for k in (1, 0))
 
     def _kept(self, question: str, name: str) -> dict[str, Any] | None:
@@ -195,100 +284,13 @@ class Answers:
         said = self.said.get(question, {})
         return next((said[one] for one in (name, *self.group(name)) if one in said), None)
 
-    # --- the questions --------------------------------------------------------------------------------
-
-    def questions(self) -> list[dict[str, Any]]:
-        """In the order in which they are asked, each with its answer, or the guess, in one line."""
-        if self.refused:
-            return []
-        count, pushed = len(self.things), [thing for thing in self.things if thing["role"] == "driver"]
-        right = self.example or self.said.get("things", {}).get("right", False)
-        made = [_question("things", right, {"en": f"{count} thing{'s'[: count != 1]}", "ko": f"물건 {count}개"})]
-        kinds = [question for head in dict.fromkeys(self.like.values()) for question in self._of_a_kind(head)]
-        # what is still asked about a size comes behind all names: one of them is enough, and it may be known by its name
-        made += sorted(
-            kinds,
-            key=lambda question: self.chain.several and not question["answered"] and question["id"].startswith("size."),
-        )
-        if self.chain.several and (on := self.on):
-            count = sum(below is not None for below in on.values())
-            line = {"en": f"{count} on top of others", "ko": f"다른 물건 위에 {count}개"} if count else ON_THE_TABLE
-            below = {name: list(others) for name, others in self.stacked.items()}
-            made.append(_question("on", "on" in self.said, line, answer=on, below=below))
-        if pushed:
-            its = self.starter
-            line = _line_of(common.PUSHERS[its["kind"]], common.in_words(common.MATERIALS, its["material"]))
-            made.append(
-                _question("starter", self.example or "starter" in self.said, line, answer={"shape": PUSHER} | its)
-            )
-            if self.chain.several:
-                made += [self._how_large(thing["id"]) for thing in pushed]
-        ground, asks = self.ground, self.chain.asks
-        behind = [{"en": "with a wall behind", "ko": "뒤에 벽 있음"}] if ground["wall"] and "wall" in asks else []
-        under = common.in_words(common.GROUNDS, ground["material"])
-        line = _line_of({"en": f"on {under['en']}", "ko": f"{under['ko']} 위"}, *behind)
-        made.append(_question("ground", self.example or "ground" in self.said, line, answer=ground))
-        comes = "start" in asks and any(thing["comes_later"] for thing in self.things)
-        if self.found["rest"] is None or self.found["still"] is None or comes:
-            begins, ends = (self.when[name] for name in ("still", "rest"))
-            line = {"en": "", "ko": ""}
-            if begins is not None and ends is not None:
-                begins, ends = begins / self.found["fps"], ends / self.found["fps"]
-                line = {
-                    "en": f"It happens from {begins:.1f} to {ends:.1f} s",
-                    "ko": f"{begins:.1f}초에서 {ends:.1f}초 사이",
-                }
-            made.append(_question("when", "when" in self.said, line, answer=self.when))
-        return made
-
-    def _of_a_kind(self, head: str) -> list[dict[str, Any]]:
-        what = self.what(head)
-        # a tennis ball is made of tennis ball, and nobody wants to hear it
-        offered = what["material"] in common.ids(common.MATERIALS)
-        made_of = [common.in_words(common.MATERIALS, what["material"])] if offered else []
-        line, names = _line_of(_both(what["name"]), *made_of), self.names(head)[:SUGGESTED]
-        asked = [
-            _question(f"what.{head}", self._is_named(head), line, answer=what, names=names, things=self.group(head))
-        ]
-        return [*asked, self._how_large(head)] if common.EDGES[what["shape"]] else asked
-
-    def _how_large(self, head: str) -> dict[str, Any]:
-        shape, size = self.what(head)["shape"], self.size(head)
-        known = self._is_named(head) and size is not None and size["by"] not in GUESSED
-        long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
-        line = {"en": long, "ko": long}
-        # where one known size is enough nobody is asked for a second one, but anybody may give it
-        quiet = (
-            not known and head in self.like and self.chain.several and (self.measured(head) or head != self._asked_for)
-        )
-        if quiet:
-            known, size, line = True, None, MEASURED
-        sizes = common.sizes(shape, *self._seen(head), self.scale)[:SUGGESTED] if head in self.like else []
-        its = {"things": self.group(head), "shape": shape, "sizes": sizes, "quiet": quiet}
-        return _question(f"size.{head}", known, line, answer=size, **its)
-
-    def _is_named(self, head: str) -> bool:
-        return self.example or head not in self.like or self._kept("what", head) is not None
+    def is_named(self, name: str) -> bool:
+        return self.example or name not in self.like or self._kept("what", name) is not None
 
     @functools.cached_property
-    def _asked_for(self) -> str | None:
-        """The one kind whose size is asked when nobody knows any: the first one that lies there from the beginning, as soon as all have a name."""
-        heads = list(dict.fromkeys(self.like.values()))
-        later = {thing["id"] for thing in self.things if thing["comes_later"]}
-        sized = [head for head in heads if common.EDGES[self.what(head)["shape"]]]
-        return (
-            next((head for head in sized if head not in later), next(iter(sized), None))
-            if all(map(self._is_named, heads))
-            else None
-        )
-
-    def open(self) -> str | None:
-        """The first question that nobody has settled."""
-        return next((question["id"] for question in self.questions() if not question["answered"]), None)
-
     def scene(self) -> Scene:
         """For the conditions of a chain: only what is known counts."""
-        when, count = self.when, self.found["count"]
+        when, count, ruler = self.when, self.found["count"], self.ruler
         made = []
         for thing in self.things:
             name, driver = thing["id"], thing["role"] == "driver"
@@ -305,19 +307,15 @@ class Answers:
                     starter=self.starter["kind"] if driver else None,
                     begins=thing["begins"],
                     share=wide,
+                    gone=thing["gone"],
+                    on=self.on.get(name),
+                    material=what["material"] if what and "material" in what else None,
                 )
             )
         rest = None if when["rest"] is None else (when["rest"], count)
-        return Scene(made, still=(0, when["still"] or 0), rest=rest, start=when["start"])
-
-
-def _question(name: str, answered: bool, said: dict[str, str], **its: Any) -> dict[str, Any]:
-    return {"id": name, "answered": bool(answered), "said": said, **its}
-
-
-def _line_of(*parts: dict[str, str]) -> dict[str, str]:
-    line = {language: ", ".join(part[language] for part in parts) for language in ("en", "ko")}
-    return line | {"en": line["en"][:1].upper() + line["en"][1:]}
+        start = count if when["start"] is None else when["start"]
+        lens = bool(self.found.get("focal_px")) or (ruler is not None and len(ruler["px"]) == 4)
+        return Scene(made, (0, when["still"] or 0), rest, start, bool(self.ground["falls"]), lens)
 
 
 def _fits(size: dict[str, Any], shape: str) -> bool:
@@ -329,13 +327,13 @@ def _is_doubt(found: Found) -> bool:
     return found["refused"] is not None and found["refused"]["of"] == "event"
 
 
-def _both(name: str) -> dict[str, str]:
+def both(name: str) -> dict[str, str]:
     known = common.named(name)
     return known["name"] if known else {"en": name, "ko": name}
 
 
-def _as_answer(name: common.Name) -> dict[str, str]:
-    return {"name": name["name"]["en"], "material": name["material"], "shape": name["shape"]}
+def as_answer(name: common.Name) -> dict[str, Any]:
+    return {"name": name["name"]["en"], "material": name["material"], "shape": name["shape"], "hollow": name["hollow"]}
 
 
 def _thing(entry: dict[str, Any], pieces: dict[str, Found]) -> dict[str, Any]:
@@ -349,143 +347,9 @@ def _thing(entry: dict[str, Any], pieces: dict[str, Found]) -> dict[str, Any]:
         "outline": [],
         "picture": None,
         "begins": None,
+        "alone": (own[0] if own else entry).get("frame", 0),
     }
     its |= own[0] if own else {}
-    its |= {key: any(piece[key] for piece in own) for key in ("comes_later", "many_colours", "cut_off")}
+    its |= {key: any(piece.get(key) for piece in own) for key in ("comes_later", "many_colours", "cut_off", "gone")}
     its["comes_later"] = its["comes_later"] or entry.get("frame", 0) > 0 and not own
     return its | entry | {"pieces": [piece["id"] for piece in own]}
-
-
-# --- taking an answer ------------------------------------------------------------------------------
-
-
-def taken(found: Found, said: Said, answer: dict[str, Any]) -> Said:
-    """`said` with one more answer in it; None takes the answer to a question back. Raises Trouble when it cannot be one."""
-    if unknown := set(answer) - set(_TAKES):
-        raise _wrong(f"nobody asks for {', '.join(sorted(unknown))}")
-    said = dict(said)
-    for question, given in answer.items():
-        if given is None:
-            said.pop(question, None)
-            continue
-        try:
-            said[question] = _TAKES[question](found, said, given)
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
-            raise _wrong(f"{question}: {error!r}") from None
-    return said
-
-
-def _wrong(why: str) -> Trouble:
-    return Trouble(400, "not_an_answer", f"This answer cannot be used ({why}).", "이 답은 쓸 수 없습니다.")
-
-
-def _things(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    pieces = {piece["id"] for piece in found["pieces"]}
-    width, height = found["size"]
-    if "list" not in given:
-        return said.get("things", {}) | {"right": bool(given["right"])}
-    made, used = [], set()
-    for entry in given["list"]:
-        one: dict[str, Any] = {"id": entry["id"]}
-        _need(OBJECT_ID.fullmatch(one["id"]) and one["id"] not in {other["id"] for other in made}, "its name")
-        if "box" in entry:
-            x0, y0, x1, y1 = one["box"] = [round(float(v)) for v in entry["box"]]
-            _need(0 <= x0 and x0 + LEAST_PX <= x1 <= width and 0 <= y0 and y0 + LEAST_PX <= y1 <= height, "its box")
-            if frame := int(entry.get("frame", 0)):  # it is not in the first picture
-                _need(0 < frame < found["count"], "its picture")
-                one["frame"] = frame
-        else:
-            one["pieces"] = list(entry.get("pieces") or [one["id"]])
-            _need(set(one["pieces"]) <= pieces and not used & set(one["pieces"]), "its pieces")
-            used |= set(one["pieces"])
-        if "role" in entry:
-            _need(entry["role"] in get_args(Role)[:3], "its role")
-            one["role"] = entry["role"]
-        made.append(one)
-    return {"list": made, "right": bool(given.get("right", False))}
-
-
-def _what(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    text = given["name"].strip()
-    _need(0 < len(text) <= 60 and text.isprintable(), "its name")
-    known = common.named(text)
-    its = _as_answer(known) if known else {"name": text}
-    its |= {key: given[key] for key in ("material", "shape") if key in given or not known}
-    _need(its["material"] in common.ids(common.MATERIALS) | {name["material"] for name in common.NAMES}, "its material")
-    _need(its["shape"] in common.EDGES, "its shape")
-    answers = Answers(found, said)
-    _need(given["of"] in answers.like, "a thing")
-    return said.get("what", {}) | dict.fromkeys(answers.group(given["of"]), its)
-
-
-def _size(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    answers, size = Answers(found, said), [float(edge) for edge in given["size_m"]]
-    _need(given["of"] in {thing["id"] for thing in answers.things}, "a thing")
-    right = len(size) == common.EDGES[answers.what(given["of"])["shape"]]
-    _need(right and all(SHORTEST_M <= edge <= LONGEST_M for edge in size), "its size")
-    known = next((name for name in common.NAMES if name["size_m"] == size), None)
-    sigma = known["sigma"] if known else min(max(MEASURED_M / min(size), 0.01), 0.05)
-    its = {"size_m": size, "sigma": round(sigma, 4), "by": "said"}
-    return said.get("size", {}) | dict.fromkeys(answers.group(given["of"]), its)
-
-
-def _like(found: Found, said: Said, given: dict[str, str]) -> dict[str, str]:
-    known = set(Answers(found, said).like)
-    _need(set(given) <= known and set(given.values()) <= known, "a thing")
-    return dict(given)
-
-
-def _line(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    ends, length = [[float(v) for v in given[key]] for key in ("from", "to")], float(given["length_m"])
-    _need(math.dist(*ends) >= LEAST_LINE_PX and SHORTEST_M <= length <= LONGEST_M, "its length")
-    return {"from": ends[0], "to": ends[1], "length_m": length}
-
-
-def _starter(found: Found, said: Said, given: dict[str, str]) -> dict[str, str]:
-    _need(given["kind"] in common.PUSHERS and given["material"] in common.ids(common.MATERIALS), "what it is")
-    its = {key: given[key] for key in ("kind", "material", "shape") if key in given}
-    _need(its.get("shape", PUSHER) in common.EDGES, "its shape")
-    return its
-
-
-def _ground(found: Found, said: Said, given: dict[str, Any]) -> dict[str, Any]:
-    _need(given["material"] in common.ids(common.GROUNDS) and type(given["wall"]) is bool, "what it is")
-    return {"material": given["material"], "wall": given["wall"]}
-
-
-def _when(found: Found, said: Said, given: dict[str, int]) -> dict[str, int]:
-    its = {name: int(given[name]) for name in ("still", "rest", "start") if name in given}
-    _need(0 < its["still"] < its["rest"] < found["count"] and 0 <= its.get("start", 0) < its["rest"], "the order")
-    return its
-
-
-def _on(found: Found, said: Said, given: dict[str, str | None]) -> dict[str, str | None]:
-    below = Answers(found, said).stacked
-    _need(all(name in below and (other is None or other in below[name]) for name, other in given.items()), "a thing")
-    return dict(given)
-
-
-def _part(found: Found, said: Said, given: list[float]) -> list[float]:
-    begin, end = map(float, given)
-    _need(0 <= begin < end - 0.5 and end <= found["seconds"] + 0.5, "the order")
-    return [round(begin, 2), round(end, 2)]
-
-
-def _need(holds: Any, what: str) -> None:
-    if not holds:
-        raise ValueError(what)
-
-
-_TAKES = {
-    "part": _part,
-    "go_on": lambda found, said, given: bool(given),
-    "things": _things,
-    "like": _like,
-    "what": _what,
-    "size": _size,
-    "line": _line,
-    "on": _on,
-    "starter": _starter,
-    "ground": _ground,
-    "when": _when,
-}

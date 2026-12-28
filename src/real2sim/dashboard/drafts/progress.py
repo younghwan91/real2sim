@@ -10,6 +10,7 @@ import datetime
 import math
 import os
 import re
+import tomllib
 import uuid
 from pathlib import Path
 from typing import Any
@@ -185,13 +186,14 @@ def _public(text: str) -> str:
 
 
 def _clip(folder: Path, record: dict[str, Any]) -> price.Clip:
-    """How long the clip is and how large its pictures are: as it lies here, or as it was found before the run."""
+    """How long the clip is and how large its pictures are: as it lies here, or as it was found before the run. And how many things the recipe names."""
+    draft = (notes.found(folder / "job.json") or {}).get("draft")
+    recipe = folder / f"{draft}.toml"
+    things = len(tomllib.loads(recipe.read_text()).get("objects", ())) if recipe.exists() else UNSEEN.things
     here = sorted((folder / "artifacts").glob("*clip/clip.json"), key=lambda file: file.parent.name != "film.clip")
     if here:
         clip = Clip.load(here[0].parent)
-        return price.Clip(len(clip), clip.size)
-    draft = notes.found(folder / "job.json") or {}
-    found = notes.found(folder.parent / "drafts" / str(draft.get("draft")) / "found.json")
-    if found:
-        return price.Clip(found["count"], tuple(found["size"]))
+        return price.Clip(len(clip), clip.size, things)
+    if found := notes.found(folder.parent / "drafts" / str(draft) / "found.json"):
+        return price.Clip(found["count"], tuple(found["size"]), things)
     return DRAWN if any(row["module"] == "synth.film" for row in record["steps"].values()) else UNSEEN

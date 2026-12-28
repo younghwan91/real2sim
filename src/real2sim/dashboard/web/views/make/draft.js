@@ -18,14 +18,16 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {{id: string, role: string, frame: number, box: number[], outline: [number, number][][], pieces: string[], many_colours: boolean, cut_off: boolean,
  *   comes_later: boolean, like: string | null, say: Say, called: Say, picture: string}} Thing */
 /** @typedef {{id: string, frame: number, box: number[], outline: [number, number][][], small: boolean, picture: string}} Piece */
-/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], shape?: string, quiet?: boolean, below?: Record<string, string[]>}} Question */
+/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], lengths?: Length[], shape?: string, quiet?: boolean, tells?: boolean, below?: Record<string, string[]>,
+ *   free?: boolean, by_hand?: boolean}} Question */
+/** @typedef {{id: string, say: Say, m: number[]}} Length something that is as large everywhere: both sides of a sheet of paper, or one length */
 /** @typedef {{code: string, say: Say, next: Say, ask: string, things: string[]}} Obstacle */
 /** @typedef {{seconds: number, fps: number, size: [number, number], count: number, part: [number, number] | null, strip: string | null, first: string | null, film: string | null}} FilmFacts */
 /** @typedef {{id: string, state: "good" | "doubt" | "bad" | "waiting", say: Say, more: Say | null, notes: Say[]}} Check */
 /** @typedef {{id: string, title: Say, state: "looking" | "refused" | "open" | "ready", example: boolean, job: string | null, film: FilmFacts, checks: Check[],
  *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
- *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number}, several: boolean,
- *   line: {from: [number, number], to: [number, number], length_m: number} | null}} Draft */
+ *   obstacles: Obstacle[], better: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number | null}, several: boolean}} Draft
+ * `better` stands in the way of nothing */
 /** @typedef {(answer: Record<string, any>) => Promise<Draft | null>} Tell */
 
 const LOOK_S = 0.4;
@@ -112,7 +114,12 @@ const Played = ({ its }) => html`<video class="make-played" src=${its.film.film}
 
 /** One question at a time, the video beside it. @param {{its: Draft, at: string, tell: Tell, wrong: Trouble | null}} props */
 function Asking({ its, at, tell, wrong }) {
-  const [mode, setMode] = useState(/** @type {any} */ (null)); // what the open question does on the stage: things chosen, a box or a line being drawn
+  const [kept, keepMode] = useState({ of: at, mode: /** @type {any} */ (null) });
+  const mode = kept.of === at ? kept.mode : null; // what the open question does on the stage: things chosen, a box or a line being drawn
+  const here = useRef(at);
+  here.current = at;
+  /** It goes with its question, and one that has been left has no say any more. @param {any} mode */
+  const setMode = (mode) => here.current === at && keepMode({ of: at, mode });
   const list = useRef(/** @type {any} */ (null));
   const question = its.questions.find((one) => one.id === at) ?? null;
 
@@ -130,7 +137,6 @@ function Asking({ its, at, tell, wrong }) {
     if (!first.current) open(list.current);
     first.current = false;
   }, [at, drawing]);
-  useEffect(() => () => setMode(null), [at]);
 
   const Open = question && kindOf(question).View;
   return html`
@@ -206,6 +212,13 @@ function MakeIt({ its, goTo, wrong }) {
           <p><strong>${say(one.say)}</strong></p>
           <p>${say(one.next)}</p>
           <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t("make.change")}<//>
+        <//>
+      `)}
+      ${!obstacles.length && its.better.map((one) => html`
+        <${Note} key=${one.code}>
+          <p>${say(one.say)}</p>
+          <p>${say(one.next)}</p>
+          <${Button} kind="quiet" icon="pencil" onPress=${() => goTo(one.ask)}>${t("make.point_at_it")}<//>
         <//>
       `)}
       ${missing.length > 0 && html`<p>${t("make.missing", { what: missing.map((one) => kindOf(one).title(one)).join(", ") })}</p>`}

@@ -27,15 +27,20 @@ def _choices(kind: str) -> list[dict[str, Any]]:
 
 
 def _name(row: dict[str, Any]) -> Name:
-    size = KNOWN[row["known"]] if "known" in row else {}
+    size, hollow = KNOWN[row["known"]] if "known" in row else {}, row.get("hollow", False)
     its = {"name": _say(row), "shape": row["shape"], "material": row["material"], "many": row.get("many")}
-    return its | {"size_m": size.get("size_m"), "sigma": size.get("size_sigma")}
+    its |= {"size_m": size.get("size_m"), "sigma": size.get("size_sigma"), "hollow": None if hollow == "?" else hollow}
+    return its | {key: row.get(key) for key in ("mass_kg", "empty_kg", "wall_m")}
 
 
 NAMES: list[Name] = [_name(row) for row in _TABLE["name"]]
 SHAPES, MATERIALS, GROUNDS, STARTERS = (_choices(kind) for kind in ("shape", "material", "ground", "starter"))
 PUSHERS = {row["id"]: row["label"] for row in _TABLE["starter"]}
-LENGTHS = [{"say": _say(row), "length_m": KNOWN[row["known"]]["size_m"][0]} for row in _TABLE["length"]]
+LENGTHS = [
+    {"id": row["known"], "say": _say(row), "m": KNOWN[row["known"]]["size_m"][: 2 if row.get("sheet") else 1]}
+    for row in _TABLE["length"]
+]  # `m`: both sides of a sheet of paper, of anything else its long side
+SHEETS = {its["id"]: its["m"] for its in LENGTHS if len(its["m"]) == 2}
 EDGES = {
     "box": 3,
     "cylinder": 2,
@@ -43,6 +48,7 @@ EDGES = {
     "cup": 3,
     "other": 0,
 }  # how many numbers a size has; a cup is wider at its upper rim
+CLOSED = {"box", "cylinder", "sphere"}  # shapes that may be hollow
 FITS = 0.15  # by so much of itself what is seen of a thing may differ from what one of a known size would show
 
 
@@ -97,6 +103,11 @@ def size_from(shape: str, high: float, wide: float, scale: float) -> list[float]
     round_ones = {"cylinder": (wide, high), "sphere": ((wide + high) / 2,), "cup": (wide, deep, high), "other": ()}
     metres = round_ones.get(shape, (deep, deep, high))
     return [max(round(length * scale, 3), 0.001) for length in metres]
+
+
+def weight(name: Name, hollow: bool | None) -> float | None:
+    """kg, where all things of this name weigh the same."""
+    return name["empty_kg"] if hollow and name["empty_kg"] else name["mass_kg"]
 
 
 def many(name: Name, count: int) -> str:

@@ -223,7 +223,7 @@ def test_a_finder_that_is_wrong_does_not_have_the_last_word(
     page: TestClient, video: Path, truth_domino: Truth, tmp_path: Path, monkeypatch
 ) -> None:
     def refuses(*_):
-        raise look.Refused("hand", "something that comes from the edge of the picture sets the things in motion")
+        raise look.Refused("no_event", "one thing moves from the first frame to the last, and nothing reacts to it")
 
     monkeypatch.setattr(look, "find_event", refuses)
     its = filmed.upload(page, video)
@@ -503,7 +503,7 @@ def test_a_moment_is_found_quickly_in_the_film_of_the_page(page: TestClient, vid
 def test_the_page_learns_what_works_before_anybody_films(page: TestClient) -> None:
     its = page.get("/api/drafts").json()
     assert its["drafts"] == [] and len(its["takes"]) >= 3 and set(its["takes"][0]) == {"en", "ko"}
-    assert {"materials", "grounds", "starters", "lengths", "names"} <= set(its["offers"])
+    assert {"materials", "grounds", "starters", "names"} <= set(its["offers"])
 
 
 def test_nothing_is_left_of_what_a_test_has_made(runs: Path) -> None:
