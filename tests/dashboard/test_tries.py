@@ -1,0 +1,147 @@
+"""What the page asks for when things are tried out: computed by the scene's own engine in processes of their own, and kept."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import time
+import zipfile
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from made_up_run import SCENE
+from starlette.testclient import TestClient
+
+from real2sim.dashboard import tries
+
+ON_TABLE = "/pairs/block__support:friction"
+PATIENCE_S = 60
+
+
+@pytest.fixture
+def lab(page: TestClient) -> Iterator[TestClient]:
+    yield page
+    tries.close()
+
+
+def until(page: TestClient, path: str, true: Callable[[Any], bool]) -> Any:
+    end = time.monotonic() + PATIENCE_S
+    while not true(answer := page.get(f"/api/{path}").json()):
+        assert time.monotonic() < end, answer
+        time.sleep(0.05)
+    return answer
+
+
+def finished(page: TestClient, name: str) -> Any:
+    return until(page, f"tries/{name}", lambda one: one["state"] in ("done", "failed"))
+
+
+def start(page: TestClient, changes: dict) -> str:
+    answer = page.post("/api/tries", json={"scene": SCENE, "changes": changes})
+    assert answer.status_code == 201, answer.text
+    return answer.json()["id"]
+
+
+def test_what_can_be_tried_is_said_and_how_long_it_takes_is_measured(lab: TestClient) -> None:
+    said = lab.get(f"/api/tries?scene={SCENE}").json()
+    assert said["here"] and said["engine"]["name"] == "MuJoCo" and said["at_once"] == 2
+    assert ON_TABLE in {knob["name"] for knob in said["knobs"]}
+    assert said["pace"] is None  # nothing has run yet, so nobody knows, and nobody says a number
+    said = until(lab, f"tries?scene={SCENE}", lambda said: said["pace"])
+    assert 0 < said["pace"] < 30 and said["original"]["state"] == "done"
+    luck = until(lab, f"tries?scene={SCENE}", lambda said: said["luck"])["luck"]
+    assert 0 < luck["way"] < 0.01 and 0 < luck["rest"] < 0.01
+
+
+def test_one_try_from_the_change_to_the_facts(lab: TestClient) -> None:
+    name = start(lab, {"numbers": {ON_TABLE: 0.6}})
+    one = finished(lab, name)
+    assert one["state"] == "done" and one["changes"] == {"numbers": {ON_TABLE: 0.6}} and one["seconds"] > 0
+    assert (
+        one["against"]["real"]["way"] > 1e-3 and one["against"]["original"]["rest"] > 1e-3
+    )  # so grippy it ends elsewhere
+    facts = {fact["id"]: fact for fact in one["facts"]}
+    assert facts["touches"]["value"] and facts["first_falls"]["real"] and facts["first_falls"]["original"]
+    assert all(set(line) == {"en", "ko"} for line in one["say"]) and "0.6" in one["say"][0]["en"]
+
+
+def test_the_same_change_is_computed_once(lab: TestClient) -> None:
+    first = finished(lab, start(lab, {"gravity": 5.0}))
+    again = lab.post("/api/tries", json={"scene": SCENE, "changes": {"gravity": 5.0, "seconds": 2.0}}).json()
+    assert again == {"id": first["id"], "state": "done"}
+
+
+def test_what_cannot_be_is_refused_before_it_runs(lab: TestClient) -> None:
+    answer = lab.post("/api/tries", json={"scene": SCENE, "changes": {"numbers": {ON_TABLE: -1}}})
+    assert answer.status_code == 422 and answer.json()["code"] == "out_of_range"
+    wrong = {"scene": SCENE, "changes": {}, "vary": {"name": ON_TABLE, "low": 0.5, "high": 0.1, "count": 4}}
+    assert lab.post("/api/tries/sweep", json=wrong).json()["code"] == "out_of_range"
+    many = {"scene": SCENE, "changes": {}, "vary": {"name": ON_TABLE, "low": 0.1, "high": 0.5, "count": 4000}}
+    assert lab.post("/api/tries/sweep", json=many).json()["code"] == "out_of_range"
+    assert lab.post("/api/tries", json={"scene": "nothing"}).status_code == 404
+    assert lab.get("/api/tries/0123456789abcdef").status_code == 404
+    assert lab.get("/api/tries/..%2F..%2Fsecret").status_code == 404
+
+
+def test_a_range_of_values_and_the_nearest_of_them(lab: TestClient) -> None:
+    ask = {"scene": SCENE, "changes": {}, "vary": {"name": ON_TABLE, "low": 0.08, "high": 0.8, "count": 4}}
+    made = lab.post("/api/tries/sweep", json=ask)
+    assert made.status_code == 201 and len(made.json()["tries"]) == 4
+    path = f"tries/sweep/{made.json()['id']}"
+    swept = until(lab, path, lambda sweep: sweep["state"] == "done" and sweep["luck"])
+    assert [one["value"] for one in swept["tries"]] == [0.08, 0.17, 0.37, 0.8]
+    assert all(one["state"] == "done" and one["far"]["way"] >= 0 for one in swept["tries"])
+    own = swept["own"]
+    assert own["value"] == pytest.approx(0.251, abs=1e-3)  # the truth of this drawn scene
+    assert swept["nearest"]["way"]["values"] == [own["value"]] and swept["nearest"]["way"]["kind"] == "nearest"
+    assert lab.post("/api/tries/sweep", json=ask).json()["id"] == made.json()["id"]
+
+    rows = list(csv.reader(io.StringIO(lab.get(f"/api/{path}/numbers.csv").text)))
+    assert rows[0][0] == "friction: block on the table" and len(rows) >= 6
+    assert {row[0] for row in rows[1:6]} == {"0.08", "0.17", "0.251159", "0.37", "0.8"}
+
+
+def test_what_waits_and_what_runs_can_be_stopped(lab: TestClient) -> None:
+    ask = {"scene": SCENE, "changes": {}, "vary": {"name": ON_TABLE, "low": 0.1, "high": 0.9, "count": 32}}
+    made = lab.post("/api/tries/sweep", json=ask).json()
+    until(lab, f"tries/sweep/{made['id']}", lambda sweep: any(one["state"] == "done" for one in sweep["tries"]))
+    assert lab.post(f"/api/tries/sweep/{made['id']}/stop").status_code == 200
+    states = {one["state"] for one in lab.get(f"/api/tries/sweep/{made['id']}").json()["tries"]}
+    assert "stopped" in states and not states & {"running", "waiting"}
+    assert lab.get(f"/api/tries/sweep/{made['id']}").json()["state"] == "stopped"
+    lab.post("/api/tries/sweep", json=ask)  # and it goes on where it was stopped
+    assert lab.get(f"/api/tries/sweep/{made['id']}").json()["state"] == "running"
+
+
+def test_a_name_keeps_it_and_finds_it_again(lab: TestClient) -> None:
+    name = start(lab, {"gravity": 1.62})
+    assert lab.get(f"/api/tries?scene={SCENE}").json()["kept"] == []
+    assert lab.put(f"/api/tries/{name}", json={"name": "  On the Moon "}).status_code == 200
+    [kept] = lab.get(f"/api/tries?scene={SCENE}").json()["kept"]
+    assert (kept["id"], kept["kind"], kept["name"]) == (name, "try", "On the Moon")
+    assert lab.get(f"/api/tries/{name}").json()["name"] == "On the Moon"
+    lab.put(f"/api/tries/{name}", json={"name": None})
+    assert lab.get(f"/api/tries?scene={SCENE}").json()["kept"] == []
+    assert lab.put(f"/api/tries/{name}", json={"name": "x" * 500}).status_code == 422
+
+
+def test_a_try_can_be_taken_along_as_a_scene_for_mujoco(lab: TestClient, tmp_path: Path) -> None:
+    import mujoco
+
+    ball = {"id": "ball_1", "kind": "ball", "size_m": [0.02], "pos": [0.0, 0.7, 0.1]}
+    name = start(lab, {"added": [ball], "things": {"yellow": {"gone": True}}, "gravity": 3.0})
+    finished(lab, name)
+    answer = lab.get(f"/api/tries/{name}/scene.zip")
+    if answer.status_code == 501:
+        pytest.skip("lane move brings the model")
+    assert answer.headers["content-disposition"].startswith("attachment")
+    with zipfile.ZipFile(io.BytesIO(answer.content)) as packed:
+        packed.extractall(tmp_path)
+    model = mujoco.MjModel.from_xml_path(str(next(tmp_path.rglob("model.xml"))))
+    names = {model.body(k).name for k in range(model.nbody)}
+    assert "ball_1" in names and "yellow" not in names and model.opt.gravity[2] == -3.0
+    assert next(tmp_path.rglob("LICENCES.txt")).read_text()
+    assert json.loads(next(tmp_path.rglob("numbers.json")).read_text())[ON_TABLE] == pytest.approx(0.251, abs=1e-3)

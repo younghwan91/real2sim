@@ -1,25 +1,201 @@
-"""Runs as scenes."""
+"""Runs as scenes: which ones are shown, and what is said about them."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import made_up_run
 import pytest
 from made_up_run import SCENE
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import media
+from real2sim.dashboard import drafts, jobs
+from real2sim.synth.truth import Truth
+
+BLOCKS = ["purple", "blue", "green", "pink", "red", "yellow"]
 
 
-def test_a_run_with_a_film_is_a_scene(page: TestClient) -> None:
-    [card] = page.get("/api/scenes").json()
-    assert card["id"] == SCENE and card["kind"] == "rigid" and card["state"] == "ready"
-    scene = page.get(f"/api/scenes/{SCENE}").json()
-    assert scene["film"]["frames"] == 60 and scene["film"]["size"] == [384, 216] and scene["film"]["drawn"]
-    assert {thing["id"] for thing in scene["things"]} == {"purple", "blue", "green", "pink", "red", "yellow", "stick"}
+@pytest.fixture
+def another(runs: Path, truth_domino: Truth):
+    return lambda name, **changes: made_up_run.make(runs.parent, truth_domino, name, **changes)
 
 
-@pytest.mark.parametrize("name", media.FILES)
-def test_its_films_can_be_read_in_parts(page: TestClient, name: str) -> None:
-    part = page.get(f"/api/scenes/{SCENE}/{name}", headers={"range": "bytes=0-99"})
+def shown(page: TestClient) -> dict[str, dict]:
+    answer = page.get("/api/scenes")
+    assert answer.status_code == 200
+    return {card["id"]: card for card in answer.json()}
+
+
+# --- which ones ------------------------------------------------------------------------------------
+
+
+def test_the_newest_run_of_a_recipe_is_its_scene(page: TestClient, another) -> None:
+    another("drawn-20261228T020000.000Z")
+    another("other-20261228T010000.000Z")
+    assert list(shown(page)) == ["drawn-20261228T020000.000Z", "other-20261228T010000.000Z"]
+    assert page.get(f"/api/scenes/{SCENE}").status_code == 200, "an address that somebody kept still leads there"
+
+
+def test_a_run_that_is_broken_costs_its_own_line(page: TestClient, another, runs: Path) -> None:
+    for number, text in enumerate(
+        ["", "{", "[]", "{}", '{"recipe": "x", "steps": []}', '{"recipe": "drawn", "steps": {"compare": {}}}']
+    ):
+        (runs / f"broken{number}-20261228T030000.000Z").mkdir()
+        (runs / f"broken{number}-20261228T030000.000Z" / "run.json").write_text(text)
+    gone = another("drawn-20261228T040000.000Z")
+    for link in (gone / "artifacts").iterdir():
+        link.unlink()
+        link.symlink_to(runs / "deleted")
+    assert list(shown(page)) == [SCENE], "the newest that can be shown"
+    for name in ("broken1-20261228T030000.000Z", "drawn-20261228T040000.000Z"):
+        assert page.get(f"/api/scenes/{name}").json()["code"] == "no_such_scene"
+
+
+def test_a_run_without_a_film_is_no_scene(page: TestClient, another) -> None:
+    folder = another("bench-20261228T020000.000Z")
+    record = json.loads((folder / "run.json").read_text())
+    del record["steps"]["compare"]
+    (folder / "run.json").write_text(json.dumps(record))
+    assert list(shown(page)) == [SCENE]
+
+
+@pytest.mark.parametrize("artifact", ["film.clip", "register.poses", "roll.rollout"])
+def test_what_is_held_out_is_never_shown(page: TestClient, another, artifact: str) -> None:
+    folder = another("exam-20261228T020000.000Z")
+    made_up_run.with_own(folder, artifact)
+    (folder / "artifacts" / artifact / "note.json").write_text('{"holdout": true}')
+    assert list(shown(page)) == [SCENE]
+    assert page.get("/api/scenes/exam-20261228T020000.000Z").json()["code"] == "no_such_scene"
+    assert page.get("/api/scenes/exam-20261228T020000.000Z/real.mp4").json()["code"] == "no_such_scene"
+
+
+def test_the_second_take_is_nobodys_scene(page: TestClient, another) -> None:
+    """A recipe that also predicts another take has two films. The one that was fitted comes first."""
+    folder = another("both-20261228T020000.000Z")
+    record = json.loads((folder / "run.json").read_text())
+    steps = record["steps"]
+    steps["compare2"] = steps["compare"] | {"inputs": {"clip": "film2.clip", "frames": "frames2.frames"}}
+    steps["physics2"] = {
+        "module": "evaluate.physics",
+        "inputs": {"rollout": "roll2.rollout", "poses": "track2.poses"},
+        "outputs": {},
+    }
+    (folder / "run.json").write_text(json.dumps(record))
+    film = page.get("/api/scenes/both-20261228T020000.000Z").json()
+    assert film["title"]["en"] == "Both"
+
+
+# --- what a card says ------------------------------------------------------------------------------
+
+
+def test_a_card(page: TestClient, another) -> None:
+    another("offline-20261228T020000.000Z")
+    another("mine-20261228T030000.000Z", source="clip")
+    cards = {card["id"].partition("-")[0]: card for card in shown(page).values()}
+    assert {name: card["drawn"] for name, card in cards.items()} == {"drawn": True, "offline": True, "mine": False}
+    assert {name: card["known"] for name, card in cards.items()} == {"drawn": False, "offline": True, "mine": False}
+    assert (
+        cards["offline"]["title"] == {"en": "Drawn domino", "ko": "그려서 만든 도미노"}
+        and cards["mine"]["title"]["en"] == "Mine"
+    )
+    for key in ("preview", "still"):
+        assert page.get(cards["offline"][key]).status_code == 200
+
+
+def begun(runs: Path, job: str, **about: str | None) -> Path:
+    """The folder of a job as `jobs.start` leaves it."""
+    (folder := runs / job).mkdir(exist_ok=True)
+    its = {
+        "recipe": job.rpartition("-")[0],
+        "draft": None,
+        "at_most_usd": None,
+        "started": "2026-12-28T05:00:00+00:00",
+        "pid": 1,
+    }
+    (folder / "job.json").write_text(json.dumps(its | about))
+    return folder
+
+
+def test_what_is_being_made_is_a_card_too(page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    job = "offline-20261228T050000.000Z"
+    begun(runs, job)
+    monkeypatch.setattr(jobs, "running", lambda _: job)
+    card = shown(page)[job]
+    assert card["state"] == "running" and card["job"] == job and card["preview"] is None and card["known"]
+    record = json.loads((runs / SCENE / "run.json").read_text())
+    record["steps"]["frames"]["status"] = "running"
+    (runs / job / "run.json").write_text(json.dumps(record))
+    progress = shown(page)[job]["progress"]
+    assert 0 <= progress["share"] <= 1 and set(progress["say"]) == {"en", "ko"} and progress["seconds_left"] >= 0
+
+
+def test_what_was_not_made_is_said_until_it_is_made(page: TestClient, runs: Path, another) -> None:
+    job = "mine-20261228T050000.000Z"
+    begun(runs, job)
+    assert shown(page)[job]["state"] == "failed" and shown(page)[job]["job"] == job
+    another("mine-20261228T060000.000Z")
+    assert job not in shown(page)
+
+
+def test_what_somebody_stopped_or_forgot_did_not_fail(
+    page: TestClient, runs: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (begun(runs, "one-20261228T050000.000Z") / "stopped.json").write_text('{"why": "person"}')
+    begun(runs, "two-20261228T050000.000Z", draft="two")
+    monkeypatch.setattr(drafts, "title", lambda _: None)
+    assert list(shown(page)) == [SCENE]
+
+
+# --- what a scene says -----------------------------------------------------------------------------
+
+
+def test_the_things_have_names_and_weights(page: TestClient) -> None:
+    things = {thing["id"]: thing for thing in page.get(f"/api/scenes/{SCENE}").json()["things"]}
+    assert list(things) == [*BLOCKS, "stick"]
+    assert things["purple"]["label"]["ko"] == "보라색 나무 블록" and things["purple"]["kind"] == "box"
+    assert 0.01 < things["purple"]["mass_kg"] < 0.03 and things["stick"]["mass_kg"] is None
+
+
+def test_the_moments_are_those_of_the_simulation(page: TestClient) -> None:
+    moments = page.get(f"/api/scenes/{SCENE}").json()["moments"]
+    assert [moment["id"] for moment in moments] == ["touches", "first_falls", "last_falls", "rests"]
+    assert [moment["t"] for moment in moments] == sorted(moment["t"] for moment in moments)
+    assert moments[0]["t"] == pytest.approx(0.30, abs=0.03) and set(moments[0]["say"]) == {"en", "ko"}
+
+
+def test_the_facts_are_few_and_say_who_measured(page: TestClient) -> None:
+    facts = {fact["id"]: fact for fact in page.get(f"/api/scenes/{SCENE}").json()["facts"]}
+    assert 3 <= len(facts) <= 5
+    assert facts["fall"]["value"] == facts["fall"]["real"] == 6
+    assert facts["way"]["unit"] == "m" and 0 <= facts["way"]["value"] < 0.001, (
+        "the film was drawn from this very motion"
+    )
+    assert all(set(fact["measured_by"]) == {"en", "ko"} for fact in facts.values())
+
+
+def test_the_numbers_are_those_that_somebody_can_vary(page: TestClient) -> None:
+    numbers = {number["name"]: number for number in page.get(f"/api/scenes/{SCENE}").json()["numbers"]}
+    friction = numbers["/pairs/block__support:friction"]
+    assert friction["low"] < friction["value"] < friction["high"] and friction["provenance"] == "truth"
+    assert friction["say"]["ko"] == "미끄러움"
+
+
+def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> None:
+    folder = another("bound-20261228T020000.000Z")
+    record = json.loads((folder / "run.json").read_text())
+    record["steps"]["compare"]["terms"] = ["for research only"]
+    record["steps"]["masks"]["terms"] = ["of something that is not in the film"]
+    (folder / "run.json").write_text(json.dumps(record))
+    scene = page.get("/api/scenes/bound-20261228T020000.000Z").json()
+    assert scene["terms"] == ["for research only"] and scene["credit"] == "Drawn, its truth is known"
+
+
+# --- its files -------------------------------------------------------------------------------------
+
+
+def test_its_films_can_be_read_in_parts(page: TestClient) -> None:
+    part = page.get(f"/api/scenes/{SCENE}/simulated.mp4", headers={"range": "bytes=0-99"})
     assert part.status_code == 206 and len(part.content) == 100
 
 

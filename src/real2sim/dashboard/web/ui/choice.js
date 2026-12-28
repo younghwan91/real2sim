@@ -17,7 +17,7 @@ export function Segmented({ label, options, value, onChange }) {
 export function Tabs({ label, places }) {
   return html`
     <nav class="segmented" aria-label=${label}>
-      ${places.map(({ to, say, here }) => html`<${Link} key=${to} to=${to} aria-current=${here ? "page" : undefined}>${say}<//>`)}
+      ${places.map(({ to, say, here }) => html`<${Link} key=${to} to=${to} aria-current=${here ? "page" : undefined}><span>${say}</span><//>`)}
     </nav>
   `;
 }

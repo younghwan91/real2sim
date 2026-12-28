@@ -110,7 +110,7 @@ export function Stage({ scene }) {
     <video ref=${video} hidden></video>
     <canvas ref=${canvas} class=${`compare-picture ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("compare.picture")}
       onKeyDown=${press} ...${hands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 })}></canvas>
-    <${Names} drawn=${film.drawn} />
+    <${Names} drawn=${scene.drawn} />
     ${over && html`<${Line} slide=${slide} />`}
     <div class="compare-closer">
       ${zoom > 1 && html`<${Button} kind="film" icon="expand" label=${t("compare.whole")} onPress=${() => (eye.value = WHOLE)} />`}

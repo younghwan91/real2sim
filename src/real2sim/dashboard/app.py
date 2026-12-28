@@ -12,7 +12,7 @@ from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp
@@ -20,6 +20,7 @@ from starlette.types import ASGIApp
 from .. import __version__
 from ..core import runs
 from . import Trouble, drafts, export, guard, jobs, libraries, media, scenes, tries
+from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
@@ -32,9 +33,11 @@ def build() -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        fetching = asyncio.create_task(_fetch_libraries(app))
+        beside = [asyncio.create_task(work) for work in (_fetch_libraries(app), _hold_to_the_cap())]
         yield
-        fetching.cancel()
+        for task in beside:
+            task.cancel()
+        await asyncio.to_thread(tries.close)
 
     routes = [
         *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
@@ -84,6 +87,12 @@ async def _fetch_libraries(app: Starlette) -> None:
             await asyncio.sleep(AGAIN_S)
 
 
+async def _hold_to_the_cap() -> None:
+    while True:
+        await asyncio.to_thread(jobs.hold_to_the_cap, runs())
+        await asyncio.sleep(jobs.LOOK_S)
+
+
 # --- /api -------------------------------------------------------------------------------------------
 
 
@@ -93,7 +102,7 @@ def here(request: Request) -> Response:
         {
             "version": __version__,
             "libraries": "ready" if ready else "failed" if request.app.state.lost else "fetching",
-            "account": (Path.home() / ".modal.toml").exists(),
+            "account": jobs.account(),
             "language": "ko" if request.headers.get("accept-language", "").lower().startswith("ko") else "en",
         }
     )
@@ -115,15 +124,55 @@ def scene_file(request: Request) -> Response:
 
 
 async def start_try(request: Request) -> Response:
-    return answer(tries.start(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.start, runs(), await _body(request)), 201)
 
 
 async def start_sweep(request: Request) -> Response:
-    return answer(tries.sweep(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.sweep, runs(), await _body(request)), 201)
+
+
+def tries_of_scene(request: Request) -> Response:
+    return answer(tries.about(runs(), request.query_params.get("scene", "")))
 
 
 def read_try(request: Request) -> Response:
-    return answer(tries.read(request.path_params["id"]))
+    return answer(tries.find(runs(), request.path_params["id"]))
+
+
+def read_sweep(request: Request) -> Response:
+    return answer(tries.find_sweep(runs(), request.path_params["id"]))
+
+
+def stop_try(request: Request) -> Response:
+    return answer(tries.stop(runs(), request.path_params["id"]))
+
+
+def stop_sweep(request: Request) -> Response:
+    return answer(tries.stop_sweep(runs(), request.path_params["id"]))
+
+
+async def keep_try(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request)))
+
+
+async def keep_sweep(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request), sweeps=True))
+
+
+def try_file(request: Request) -> Response:
+    name = request.path_params["id"]
+    if request.path_params["name"] == "scene.zip":
+        return download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+def sweep_numbers(request: Request) -> Response:
+    name = request.path_params["id"]
+    return download(tries.as_table(runs(), name), "text/csv; charset=utf-8", f"range-{name[:6]}.csv")
+
+
+def download(body: str | bytes, media_type: str, name: str) -> Response:
+    return Response(body, media_type=media_type, headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
 async def begin_draft(request: Request) -> Response:
@@ -139,15 +188,30 @@ def read_draft(request: Request) -> Response:
 
 
 async def start_job(request: Request) -> Response:
-    return answer(jobs.start(await _body(request)), 201)
-
-
-def read_job(request: Request) -> Response:
-    return answer(jobs.read(request.path_params["id"]))
+    body = await _body(request)
+    return answer(await asyncio.to_thread(jobs.start, runs(), body), 201)
 
 
 def stop_job(request: Request) -> Response:
-    return answer(jobs.stop(request.path_params["id"]))
+    return answer(jobs.stop(runs(), request.path_params["id"], "person"))
+
+
+def job_events(request: Request) -> Response:
+    job = request.path_params["id"]
+    jobs.read(runs(), job)
+
+    async def lines() -> AsyncIterator[str]:
+        async for state in jobs.told(runs(), job):
+            yield f"data: {guard.text(state)}\n\n"
+        yield "event: end\ndata: {}\n\n"
+
+    return StreamingResponse(lines(), media_type="text/event-stream", headers={"cache-control": "no-store"})
+
+
+def job_picture(request: Request) -> Response:
+    job = request.path_params["id"]
+    jobs.read(runs(), job)
+    return guard.file(progress.picture(runs() / job, request.path_params["step"]))
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -169,14 +233,23 @@ API = [
     Route("/scenes", scene_list),
     Route("/scenes/{id}", scene),
     Route("/scenes/{id}/{name:path}", scene_file),
+    Route("/tries", tries_of_scene),
     Route("/tries", start_try, methods=["POST"]),
     Route("/tries/sweep", start_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}", read_sweep),
+    Route("/tries/sweep/{id}", keep_sweep, methods=["PUT"]),
+    Route("/tries/sweep/{id}/stop", stop_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}/numbers.csv", sweep_numbers),
     Route("/tries/{id}", read_try),
+    Route("/tries/{id}", keep_try, methods=["PUT"]),
+    Route("/tries/{id}/stop", stop_try, methods=["POST"]),
+    Route("/tries/{id}/{name:path}", try_file),
     Route("/drafts", begin_draft, methods=["POST"]),
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
     Route("/drafts/{id}", read_draft),
     Route("/jobs", start_job, methods=["POST"]),
-    Route("/jobs/{id}/events", read_job),
+    Route("/jobs/{id}/events", job_events),
+    Route("/jobs/{id}/{step}.jpg", job_picture),
     Route("/jobs/{id}/stop", stop_job, methods=["POST"]),
     Route("/{rest:path}", unknown),
 ]
