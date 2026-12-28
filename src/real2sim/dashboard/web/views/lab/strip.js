@@ -26,19 +26,20 @@ const AFTER_S = 0.4;
 const VIDEO = "video"; // the name of its reel among those of the runs
 
 const reels = signal(/** @type {Map<string, Reel>} */ (new Map())); // a new map whenever one more reel has its first page
+const undrawn = signal(false); // this browser cannot draw the runs: then there is no row, the chart says the same without pictures
 
 /** Draws what the rows show, as long as the view is open. @param {Scene} scene */
 export function useReels(scene) {
   const its = range.value;
   useEffect(() => {
     reels.value = new Map();
+    undrawn.value = false;
   }, [scene.id]);
   useEffect(() => {
     if (!its) return;
     const over = new AbortController();
-    const quiet = () => {}; // the stage says why there are no pictures; the row has its numbers all the same
-    copy(scene, over.signal).catch(quiet);
-    draw(scene, over.signal).catch(quiet);
+    copy(scene, over.signal).catch(() => {}); // the runs have their pictures all the same
+    draw(scene, over.signal).catch(() => (undrawn.value ||= !over.signal.aborted));
     return () => over.abort();
   }, [its?.id, its?.state]);
 }
@@ -60,7 +61,7 @@ export function Strip({ phone = false }) {
     const pages = setInterval(turn, PAGE_MS);
     return () => clearInterval(pages);
   }, []);
-  if (!its) return null;
+  if (!its || undrawn.value) return null;
   return html`
     <ul ref=${box} class=${`lab-strip${phone ? " phone" : ""}`} aria-label=${t("lab.runs")}>
       <li><button type="button" class="lab-tile" onClick=${() => lay(null)}><${Moving} name=${VIDEO} waits=${true} /><b>${t("common.video")}</b><small>${t("lab.to_match")}</small></button></li>
@@ -128,7 +129,7 @@ async function draw(scene, over) {
       const [wanted, computing] = [next(), range.peek()?.state === "running"];
       if (!wanted && !computing) return;
       await new Promise((done) => requestAnimationFrame(done));
-      if (!wanted || !painter.rested(computing)) continue;
+      if (!wanted || (wanted.page !== PAGES - 1 && !painter.rested(computing))) continue; // how it ends is there at once
       const { id, page } = wanted;
       if (!motions.has(id)) motions.set(id, await Motion.of(`/api/tries/${id}/motion.bin`, over));
       put(id, page, painter.draw(/** @type {Motion} */ (motions.get(id)), from + ((to - from) * page) / (PAGES - 1)), SMALL);

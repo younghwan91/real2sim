@@ -1,17 +1,17 @@
-// What shall we change? One number, a range around the one the scene has, how many runs, and how long that takes on this very computer.
+// What shall we change? One number, a range around the one the scene has, how many runs, how long that takes, and what it costs when a computer is
+// rented for it.
 
 import { signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
 import { keep, say, t } from "../../state.js";
-import { Button, Chips, Lost, Menu, Note, Panel, Slider, Spend, Waiting } from "../../ui/parts.js";
-import { apart } from "./chart.js";
+import { Chips, Lost, Menu, Note, Panel, Slider, Waiting } from "../../ui/parts.js";
 import { about, start, trouble } from "./runs.js";
 import { Span } from "./span.js";
-import { exact, Unfolds, written } from "./values.js";
+import { Start } from "./start.js";
+import { Unfolds, written } from "./values.js";
 
 const RUNS = { least: 3, most: 24, usual: 8 };
-const TELLS_M = 1e-3; // a difference that is worth a word
 
 /** What was asked for last: it is still there when one comes back from the answer. `which` and `ends` by kind and by name. */
 const asked = signal({
@@ -28,9 +28,8 @@ export function Ask() {
   if (!its) return trouble.value ? html`<${Lost} trouble=${trouble.value} />` : html`<${Waiting} what=${t("lab.reading")} />`;
   return html`
     <${Panel} title=${t("lab.what")}>
-      ${its.here ? html`<${Question} its=${its} />` : html`<${Elsewhere} its=${its} />`}
+      <${Question} its=${its} />
       <${KeptOnes} kept=${its.kept} />
-      ${its.drift !== null && its.drift > TELLS_M && html`<p class="lab-quiet"><small>${t("lab.drift", { far: apart(its.drift) })}</small></p>`}
     <//>
   `;
 }
@@ -44,16 +43,13 @@ function Question({ its }) {
   const same = its.knobs.filter((knob) => knob.kind === kind);
   const knob = same.find(({ name }) => name === which[kind]) ?? same.find(({ tells }) => tells) ?? same[0];
   const [low, high] = ends[knob.name] ?? [knob.low, knob.high];
-  const seconds = its.pace === null ? null : Math.ceil((count + 1) / its.at_once) * its.pace; // one more for the scene as it was
-  const go = () => {
+  const go = (/** @type {number | null} */ most) => {
     setRefused(null);
-    start(knob, low, high, count).catch(setRefused);
+    start(knob, low, high, count, most).catch(setRefused);
   };
   return html`
-    <div class="lab-kinds">
-      <${Chips} label=${t("lab.what")} value=${kind} onChange=${(/** @type {string} */ to) => change({ kind: to })}
-        options=${kinds.map((one) => ({ value: one.kind, say: say(one.say), exact: exact(one.kind) }))} />
-    </div>
+    <${Chips} label=${t("lab.what")} value=${kind} onChange=${(/** @type {string} */ to) => change({ kind: to })}
+      options=${kinds.map((one) => ({ value: one.kind, say: say(one.say) }))} />
     ${same.length > 1 && html`
       <div class="lab-which">
         <${Menu} items=${same.map((one) => ({ say: say(/** @type {any} */ (one.of)), checked: one === knob, onPress: () => change({ which: { ...which, [kind]: one.name } }) }))}>
@@ -64,9 +60,8 @@ function Question({ its }) {
     <${Known} knob=${knob} />
     <${Span} knob=${knob} low=${low} high=${high} onChange=${(/** @type {number} */ from, /** @type {number} */ to) => change({ ends: { ...ends, [knob.name]: [from, to] } })} />
     <${Slider} label=${t("lab.how_many")} value=${count} low=${RUNS.least} high=${RUNS.most} step=${1} onInput=${(/** @type {number} */ to) => change({ count: to })} />
-    ${seconds === null
-      ? html`<div class="acts"><${Button} kind="main" busy=${true}>${t("lab.start")}<//><p class="lab-quiet" role="status">${t("lab.measuring")}</p></div>`
-      : html`<${Spend} say=${t("lab.start")} usd=${0} minutes=${seconds / 60} onStart=${go} />`}
+    ${its.price && html`<p class="lab-quiet">${t("lab.rented", { engine: its.engine.name })}</p>`}
+    <${Start} say=${t("lab.start")} count=${count} onStart=${go} />
     ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
   `;
 }
@@ -81,12 +76,6 @@ function Known({ knob }) {
     : knob.tells === false ? t("lab.guessed", { value })
     : t("lab.now", { value });
   return html`<p class="lab-quiet">${said}</p>`;
-}
-
-/** The scene's own engine does not run here. @param {{its: import("./runs.js").About}} props */
-function Elsewhere({ its }) {
-  const minutes = Math.max(1, Math.round(its.made.seconds / 60));
-  return html`<p>${t("lab.elsewhere", { engine: its.engine.name, time: t("unit.min", { n: minutes }), usd: t("unit.usd", { n: its.made.usd.toFixed(2) }) })}</p>`;
 }
 
 /** What somebody gave a name to find it again. @param {{kept: import("./runs.js").Kept[]}} props */

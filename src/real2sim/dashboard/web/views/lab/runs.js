@@ -4,6 +4,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { get, send } from "../../api.js";
 import { keep, query } from "../../state.js";
+import { named, written } from "./values.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
@@ -14,18 +15,20 @@ import { keep, query } from "../../state.js";
 /** @typedef {{id: string, value: number, state: "waiting" | "running" | "done" | "failed" | "stopped", far: Far | null, why: Say | null}} Run */
 /** @typedef {{kind: "nearest" | "alike" | "flat", values: number[], far: number, edge: "low" | "high" | null}} Nearest */
 /** @typedef {{id: string, name: string | null, vary: Knob, say: Say[], tries: Run[], own: Run, luck: Far | null,
- *   nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
+ *   luck_to_come: boolean, nearest: Record<Measure, Nearest | null>, state: "running" | "stopped" | "done", left_s: number}} Range */
 /** @typedef {{id: string, kind: "try" | "sweep", name: string, say: Say[]}} Kept */
 /** @typedef {{id: string, say: Say}} Told */
 /** @typedef {{id: string, say: Say, unit: string, value: number | null, real: number | null, original: number | null, measured_by: Say}} Fact */
 /** @typedef {{id: string, name: string | null, say: Say[], state: Run["state"], why: Say | null, facts: Fact[], own_world: boolean,
  *   against: {real: Far | null, original: Far | null} | null}} Try */
-/** @typedef {{scene: string, here: boolean, engine: {name: string, version: string}, made: {seconds: number, usd: number}, at_once: number,
- *   pace: number | null, original: Run, luck: Far | null, measured_from: "video" | "original",
- *   drift: number | null, knobs: Knob[], kept: Kept[]}} About `drift`: m between the end of the scene as it is computed today and the run that the
- *   film in Compare was drawn from */
+/** @typedef {{usd: number, at_most_usd: number, minutes: number}} Price of one try on a rented computer */
+/** @typedef {{scene: string, engine: {name: string, version: string}, price: Price | null, at_once: number, pace: number | null, original: Run,
+ *   drift: number | null, engine_changed: boolean, luck: Far | null, luck_to_come: boolean, measured_from: "video" | "original", knobs: Knob[],
+ *   kept: Kept[]}} About `price` null: this computer does it, in `pace` s. `drift`: m between the end of the scene as it is computed today and
+ *   the run that the film in Compare was drawn from */
 
-const OFTEN_MS = 250; // while something is being computed
+const OFTEN_MS = 250; // while something is being computed here
+const SELDOM_MS = 3000; // while it is on a rented computer
 
 export const about = signal(/** @type {About | null} */ (null));
 export const range = signal(/** @type {Range | null} */ (null));
@@ -47,6 +50,9 @@ export const shown = computed(() => {
 /** What stands beside it: another run, or null for the film. */
 export const other = computed(() => query.value.get("with"));
 
+/** Whether it is the scene as it was, in its film or in the room that the tries have. @param {string | null} id */
+export const isBefore = (id) => id === about.value?.original.id || id === range.value?.own.id;
+
 /** @param {string} id */
 export const choose = (id) => keep({ run: id });
 /** @param {string | null} id null: the film */
@@ -64,7 +70,7 @@ function nearestRun(its) {
 export function open(scene) {
   about.value = range.value = alone.value = trouble.value = null;
   // The scene as it was runs first; when it is done one knows how long a run takes, and a little later how much of a difference is luck.
-  const settled = (/** @type {About} */ its) => !its.here || (its.pace !== null && (its.luck !== null || its.measured_from === "original"));
+  const settled = (/** @type {About} */ its) => !isGoing(its.original.state) && !its.luck_to_come;
   const ends = [follow(`tries?scene=${encodeURIComponent(scene)}`, (its) => (about.value = its), settled)];
   let shows = "";
   const followed = effect(() => {
@@ -75,8 +81,8 @@ export function open(scene) {
     ends.splice(1).forEach((end) => end());
     if (range.peek()?.id !== wanted) range.value = null;
     if (wanted || alone.peek()?.id !== one) alone.value = null;
-    if (wanted) ends.push(follow(now, (its) => (range.value = its), (its) => its.state !== "running" && its.luck));
-    else if (one) ends.push(follow(now, (its) => (alone.value = its), (its) => !["waiting", "running"].includes(its.state)));
+    if (wanted) ends.push(follow(now, (its) => (range.value = its), (its) => its.state !== "running" && !its.luck_to_come));
+    else if (one) ends.push(follow(now, (its) => (alone.value = its), (its) => !isGoing(its.state)));
   });
   return () => {
     followed();
@@ -84,10 +90,14 @@ export function open(scene) {
   };
 }
 
-/** Every value of a range, one run each. @param {Knob} knob @param {number} low @param {number} high @param {number} count */
-export async function start(knob, low, high, count) {
-  const its = /** @type {About} */ (about.peek());
-  const { id } = await send("tries/sweep", { scene: its.scene, changes: {}, vary: { name: knob.name, low, high, count } });
+const isGoing = (/** @type {Run["state"]} */ state) => state === "waiting" || state === "running";
+
+/** Every value of a range, one run each. What is paid for gets a name at once, so that nobody loses it who closes the page meanwhile.
+ * @param {Knob} knob @param {number} low @param {number} high @param {number} count @param {number | null} most USD that may be spent on it */
+export async function start(knob, low, high, count, most) {
+  const { scene } = /** @type {About} */ (about.peek());
+  const { id } = await send("tries/sweep", { scene, vary: { name: knob.name, low, high, count }, ...(most !== null && { at_most_usd: most }) });
+  if (most !== null) await rename("tries/sweep", id, `${named(knob)}: ${written(knob, low)} \u2013 ${written(knob, high)}`);
   keep({ range: null }); // the same range asked for again goes on where it was stopped
   keep({ range: id, run: null, with: null });
 }
@@ -104,8 +114,13 @@ export async function stop() {
 export async function call(name) {
   const [its, path] = range.peek() ? [range, "tries/sweep"] : [alone, "tries"];
   const now = /** @type {any} */ (its.peek());
-  await send(`${path}/${now.id}`, { name }, "PUT");
+  await rename(path, now.id, name);
   its.value = { ...now, name };
+}
+
+/** @param {string} path @param {string} id @param {string | null} name */
+async function rename(path, id, name) {
+  await send(`${path}/${id}`, { name }, "PUT");
   about.value = await get(`tries?scene=${encodeURIComponent(/** @type {About} */ (about.peek()).scene)}`);
 }
 
@@ -124,7 +139,7 @@ function follow(path, heard, settled) {
     }
     const refused = trouble.peek()?.status ?? 0;
     if ((answer && settled(answer)) || (refused >= 400 && refused < 500)) return;
-    setTimeout(ask, OFTEN_MS);
+    setTimeout(ask, about.peek()?.price ? SELDOM_MS : OFTEN_MS);
   };
   ask();
   return () => {

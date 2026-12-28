@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { send } from "../../api.js";
 import { go, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
+import { NoAccount, useAccount } from "./account.js";
 import { FilmChecks } from "./film.js";
 import { Head } from "./head.js";
 import { Picture } from "./picture.js";
@@ -165,12 +166,12 @@ function InTheWay({ its, question }) {
 
 /** The last step: what is missing, what it costs, and the button. @param {{its: Draft, goTo: (question: string) => void}} props */
 function MakeIt({ its, goTo }) {
-  const { value: here } = useAnswer("here", (now) => (now.account ? null : 3));
+  const account = useAccount();
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   const [busy, setBusy] = useState(false);
   const { price, obstacles } = its;
   const missing = its.questions.filter((one) => !one.answered);
-  const poor = price.usd > 0 && here && !here.account;
+  const poor = price.usd > 0 && account === false;
   const start = () => {
     setBusy(true);
     send("jobs", { draft: its.id, at_most_usd: price.at_most_usd }).then(
@@ -200,18 +201,3 @@ function MakeIt({ its, goTo }) {
     </section>
   `;
 }
-
-/** What is missing on this computer. The page notices by itself when it is there. */
-function NoAccount() {
-  return html`
-    <${Note} kind="warn">
-      <p><strong>${t("make.no_account")}</strong></p>
-      <p>${t("make.account_why")}</p>
-      <ol class="make-how">
-        <li><a href="https://modal.com/signup" target="_blank" rel="noreferrer">${t("make.account_open")}</a></li>
-        <li>${t("make.account_command")} <code>uv run modal setup</code></li>
-      </ol>
-    <//>
-  `;
-}
-

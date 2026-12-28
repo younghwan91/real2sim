@@ -166,7 +166,7 @@ export function Both({ film, view, sides, onPlayer }) {
 
 /** The line between the two sides: with the mouse, a finger, or the arrow keys.
  * @param {{at: number, put: (to: number) => void, slide: (x: number) => void}} props */
-function Line({ at, put, slide }) {
+export function Line({ at, put, slide }) {
   /** @param {KeyboardEvent} event */
   const press = (event) => {
     const to = {

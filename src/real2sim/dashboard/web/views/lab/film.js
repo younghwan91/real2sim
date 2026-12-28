@@ -6,8 +6,9 @@ import { upload } from "../../api.js";
 import { say, t } from "../../state.js";
 import { toast } from "../../ui/parts.js";
 import { Motion, Painter } from "./painter.js";
-import { other, range, shown } from "./runs.js";
+import { alone, other, range, shown } from "./runs.js";
 import { called, calledVideo, player, worldOf } from "./stage.js";
+import { named } from "./values.js";
 
 /** @typedef {import("../../api.js").Scene} Scene */
 
@@ -17,8 +18,8 @@ const QUALITY = 0.94; // of the pictures on their way to the server
 
 /** The scene whose films are made; the view sets it. */
 export const filmed = signal(/** @type {Scene | null} */ (null));
-/** How much of the film that is being made is done, from 0 to 1; null: none is. */
-export const making = signal(/** @type {number | null} */ (null));
+/** The film that is being made: how much of it is done, from 0 to 1, and about how many seconds are left. */
+export const making = signal(/** @type {{done: number, left_s: number | null} | null} */ (null));
 let over = new AbortController();
 
 /** @param {string} address */
@@ -31,7 +32,7 @@ export async function makeFilm() {
   const [scene, id] = [filmed.peek(), shown.peek()];
   if (!scene || !id || making.peek() !== null) return;
   over = new AbortController();
-  making.value = 0;
+  making.value = { done: 0, left_s: null };
   player.peek()?.pause(); // the stage draws with the same hands
   try {
     const pictures = await draw(scene, id, over.signal);
@@ -59,7 +60,7 @@ async function draw(scene, id, over) {
   const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d", { alpha: false }));
   const names = [left ? `${called(left)}, ${t("stage.exact")}` : calledVideo(scene.drawn), `${called(id)}, ${t("stage.exact")}`];
   foot(g, width, height, names, [credit(scene), changed()]);
-  const pictures = [];
+  const [pictures, begin] = [/** @type {Blob[]} */ ([]), performance.now()];
   try {
     for (let k = 0; k < film.frames; k++) {
       const at = film.t0 + k / film.fps;
@@ -71,7 +72,8 @@ async function draw(scene, id, over) {
       g.drawImage(painter.draw(/** @type {Motion} */ (run), at), width, 0);
       pictures.push(await new Promise((done) => canvas.toBlob((made) => done(/** @type {Blob} */ (made)), "image/jpeg", QUALITY)));
       over.throwIfAborted();
-      making.value = (k + 1) / film.frames;
+      const done = (k + 1) / film.frames;
+      making.value = { done, left_s: ((performance.now() - begin) / 1000) * (1 / done - 1) };
     }
   } finally {
     painter.close();
@@ -115,8 +117,5 @@ function foot(g, width, height, names, small) {
 /** @param {Scene} scene */
 const credit = ({ credit: whose, terms }) => [whose, ...terms].filter(Boolean).join(" · ");
 
-/** What is varied, in one line; the names of the sides have the values. */
-const changed = () => {
-  const its = range.peek();
-  return its ? `${say(its.vary.say)}${its.vary.of ? `, ${say(its.vary.of)}` : ""} · real2sim` : "real2sim";
-};
+/** What was changed, in one line; in a range the names of the sides have the values. */
+const changed = () => [...(range.peek() ? [named(/** @type {any} */ (range.peek()).vary)] : (alone.peek()?.say ?? []).map(say)), "real2sim"].join(" · ");
