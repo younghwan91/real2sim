@@ -1,0 +1,40 @@
+# The score of the sealed test. It opens the whole film: once for each course, by whoever leads the project, and only when the course was
+# published before, its sha256 in data/clips/nhtsa-yaris-6059/source.json.
+#
+#     r2s run crash-unseal
+#
+# `most_m` is read out of the record right before: `python -m real2sim.crash.exam.sealed crush RECORD`. A course that crash-score.toml has not scored
+# on test 5677 with the same settings is refused, and so is a second score.
+
+extends = "crash-sealed.toml"
+
+[asks]
+most_m = "the largest crush that the laboratory measured after the test, m"
+
+[inputs]
+course = "../data/clips/nhtsa-yaris-6059/course-1"
+before = "stage:nhtsa-yaris-5677/report" # the last one of crash-score.toml
+
+[facts]
+most_m = 0.0
+
+[steps.engine]
+use = "crash.placed"
+inputs = { course = "course", structure = "car", impact = "admitted" }
+
+[steps.whole]
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { rate_hz = "$rate_hz", height = 1024, enlarge = true, still_by = "crash.camera.solve" }
+
+[steps.targets]
+use = "crash.exam.watch"
+inputs = { clip = "whole", impact = "admitted" }
+
+[steps.score]
+use = "crash.exam.unseal"
+inputs = { clip = "whole", camera = "camera", structure = "car", impact = "admitted", course = "engine", tracks = "targets", before = "before" }
+params = { sha256 = "440aee15486df19c7eb9917fc9987cce16a6929e6735ae74e7bed13af4af0349", course = "A", trigger_picture = "$trigger_picture", most_m = "$most_m" }
+
+[results]
+score = "score"

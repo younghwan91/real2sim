@@ -21,6 +21,7 @@ CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
 COMING = {
     "crash.camera.solve", "engines.courant.run", "crash.hall.build", "car.look.skin", "car.look.paint", "render.crash",
     "render.plain", "crash.exam.watch", "crash.exam.score",
+    "crash.exam.first", "crash.exam.cut", "crash.exam.admit", "crash.exam.unseal", "evaluate.views",
 }  # fmt: skip
 
 
