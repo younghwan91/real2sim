@@ -24,7 +24,7 @@ jobs:
     steps:
       - id: which
         run: |
-          all="synthetic synthetic-bounce synthetic-push synthetic-roll synthetic-drop balls mock-pillow domino-cpu mock-crash"
+          all="synthetic synthetic-bounce synthetic-push synthetic-roll synthetic-drop balls ball-train mock-pillow domino-cpu mock-crash"
           word=${GITHUB_REF_NAME#whole/} word=${word%-[0-9]*}
           mine=$(tr ' ' '\n' <<< "$all" | { grep -Fx -- "$word" || tr ' ' '\n' <<< "$all" | grep -E -- "(^|-)$word(-|$)" || tr ' ' '\n' <<< "$all"; })
           echo "recipes=$(jq -cRn '[inputs]' <<< "$mine")" >> "$GITHUB_OUTPUT"
@@ -45,7 +45,7 @@ jobs:
         with:
           blender: true
           superdex: ${{ matrix.recipe == 'mock-pillow' }}
-          sam: ${{ matrix.recipe == 'balls' }}
+          sam: ${{ startsWith(matrix.recipe, 'ball') }}
       - uses: actions/cache/restore@v4
         with:
           path: ${{ env.R2S_STORE }}

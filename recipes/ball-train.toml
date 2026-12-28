@@ -4,6 +4,10 @@
 #
 # Take 1, centre camera, up to frame 116. In frame 118 the orange ball falls off the table, which the chain does not take: with the whole clip
 # it says so and stops before anything expensive runs.
+#
+# On 28 December 2026: all three simulated balls stay within 13 px of the real ones, in a picture 1280 px wide in which a ball is about 70. Fitted
+# on this same take, so it is no exam: bounce 0.70 +- 0.09, friction on the table 0.26 (+- 40 %), both within their sigmas of balls.toml. What gives
+# the film away: the seams, and a patch at the right end of the table, because only its far end is looked for.
 
 extends = "chains/things.toml"
 

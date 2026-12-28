@@ -24,7 +24,7 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `synthetic-soft` | a weight let down on a drawn pillow, moved by MuJoCo | a small file: `uv run r2s fetch mock-pillow` |
 | `domino`, `domino-score` | the first clip; its scores, and take 2 predicted from its first 81 frames | a Modal account |
 | `pillow`, `pillow-score` | the second clip; its scores | the account, and the weights of SAM 3.1 and Memor, which are given out by hand: `python -m real2sim.strong.probe` says whether your account may use them |
-| `balls` | two tennis balls that roll into each other, from one video and their size | the account |
+| `balls`, `ball-train` | two tennis balls that roll into each other, and one that rolls into two others, each from one video and the size of the balls | the account |
 | `synthetic-bounce`, `-push`, `-roll`, `-drop` | four drawn clips for the same chain, each step beside the truth: a box slides and a ball bounces; a pusher shoves a bracket with a can on it; a ball rolls into a cup; a box is dropped on its edge | the account, or with `--local` Blender on your computer |
 | `synthetic`, `mock-pillow` | the same steps on two drawn clips, each step beside the truth. Only networks that need a graphics card have a stand-in, and the folds of the pillow, which need one too, are left out | the account, or with `--local` Blender on your computer, for the pillow also SuperDex and the small file |
 | `domino-cpu` | take 1 of the domino from its masks on | with `--local` Blender on your computer |
