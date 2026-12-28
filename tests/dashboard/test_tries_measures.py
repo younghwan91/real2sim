@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Rollout, load_engine
-from real2sim.dashboard.tries.changes import Case, changed, plain
+from real2sim.dashboard.tries.asked import plain
+from real2sim.dashboard.tries.changes import Case, changed
 from real2sim.dashboard.tries.measures import Ruler
 from real2sim.synth.truth import Truth
 
@@ -113,6 +114,18 @@ def test_a_run_that_is_shorter_than_the_film_is_measured_as_far_as_it_goes(
     assert far["way"] < 1e-3 and far["rest"] is None
 
 
+def test_a_run_from_the_middle_is_measured_from_there_on(ruler: Ruler, run: Rollout, case: Case) -> None:
+    late = run.t >= 1.0
+    cut = dataclasses.replace(
+        run, t=run.t[late], overlap=run.overlap[late], contacts=[c for c in run.contacts if c["t"] > 1.0],
+        pos={i: x[late] for i, x in run.pos.items()}, quat={i: x[late] for i, x in run.quat.items()},
+    )  # fmt: skip
+    far, facts = ruler.from_film(cut, case), {fact["id"]: fact for fact in ruler.facts(cut, case, run)}
+    assert far["way"] < 1e-3 and far["rest"] == ruler.from_film(run, case)["rest"]
+    assert facts["rests"]["value"] == pytest.approx(facts["rests"]["original"], abs=0.05)
+    assert "first_falls" not in facts and "fall" not in facts  # some lay there already
+
+
 def test_a_film_in_which_nothing_was_followed(truth_domino: Truth, run: Rollout, case: Case) -> None:
     blind = Ruler(case, truth_domino.load("camera"), None)
     assert blind.from_film(run, case) is None
@@ -121,5 +134,5 @@ def test_a_film_in_which_nothing_was_followed(truth_domino: Truth, run: Rollout,
 
 def test_luck_is_what_a_hair_changes(ruler: Ruler, case: Case) -> None:
     engine = load_engine("mujoco", case.scene, case.params, threads=1)
-    luck = ruler.luck(engine.run, runs=4)
+    luck = ruler.luck(engine.run, case.params, runs=4)
     assert 0 < luck["way"] < 0.005 and 0 < luck["rest"] < 0.010

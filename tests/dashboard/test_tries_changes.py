@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 
 from real2sim.contract import geom, load_engine
-from real2sim.dashboard import Trouble
-from real2sim.dashboard.tries.changes import Case, changed, places, plain, settled
+from real2sim.dashboard import Trouble, export
+from real2sim.dashboard.tries.asked import plain
+from real2sim.dashboard.tries.changes import Case, changed, places, settled, standing_apart, with_room
 from real2sim.synth.truth import Truth
 
 ON_TABLE = "/pairs/block__support:friction"
@@ -21,7 +22,9 @@ NAMES = {i: {"en": f"{i} block", "ko": f"{i} 블록"} for i in ("purple", "blue"
 @pytest.fixture(scope="module")
 def case(truth_domino: Truth) -> Case:
     names = NAMES | {"stick": {"en": "stick", "ko": "막대"}}
-    return Case(*(truth_domino.load(name) for name in ("scene", "params", "assets")), names)
+    around = export._room({"assets": truth_domino.dir("assets")}, truth_domino.load("camera"))
+    room = {its["id"]: np.array(its["solid"]) for its in around if its["solid"]}
+    return standing_apart(Case(*(truth_domino.load(name) for name in ("scene", "params", "assets")), names, room))
 
 
 def roll(case: Case):
@@ -229,6 +232,109 @@ def test_turning_goes_with_unit_quaternions(case: Case, tmp_path: Path) -> None:
     made = make(case, {"things": {"yellow": {"quat": [2.0, 0, 0, 0]}}}, tmp_path)
     assert np.linalg.norm(made.scene.quat0["yellow"]) == pytest.approx(1)
     assert geom.quat_angle(made.scene.quat0["yellow"], np.array([1.0, 0, 0, 0])) < 1e-6
+
+
+# --- a start in the middle of the film -------------------------------------------------------------
+
+
+def as_it_is(run, at: float) -> dict[str, dict]:
+    """Where everything that can move is at a moment, and how fast, as a live simulation knows it."""
+    k, step = int(np.searchsorted(run.t, at - 1e-9)), run.t[1] - run.t[0]
+    turn = lambda i: geom.quat_to_rotvec(geom.quat_mul(run.quat[i][k + 1], geom.quat_conj(run.quat[i][k]))) / step
+    speed = lambda i: (run.pos[i][k + 1] - run.pos[i][k]) / step
+    free = [i for i in run.pos if i != "stick"]
+    return {
+        i: {
+            "pos": run.pos[i][k].tolist(),
+            "quat": run.quat[i][k].tolist(),
+            "linvel": speed(i).tolist(),
+            "angvel": turn(i).tolist(),
+        }
+        for i in free
+    }
+
+
+def test_a_run_goes_on_from_the_middle_of_the_film(case: Case, tmp_path: Path) -> None:
+    """Handed the state of a run in full swing, the engine carries on as if nobody had touched it."""
+    whole, at = roll(case), 1.0
+    made = make(case, {"at": at, "things": as_it_is(whole, at)}, tmp_path)
+    rest = roll(made)
+    assert rest.t[0] == at and rest.t[-1] == pytest.approx(whole.t[-1], abs=0.005)
+    later = int(np.searchsorted(whole.t, at + 0.2))
+    beside = int(np.searchsorted(rest.t, at + 0.2))
+    for i in ("purple", "red", "yellow"):
+        assert np.linalg.norm(rest.pos[i][beside] - whole.pos[i][later]) < 2e-3
+    k = int(np.searchsorted(whole.t, at))
+    np.testing.assert_allclose(
+        rest.pos["stick"][0], whole.pos["stick"][k], atol=1e-6
+    )  # the driver is where the film has it
+
+
+def test_what_is_thrown_flies(case: Case, tmp_path: Path) -> None:
+    up = (case.scene.pos0["yellow"] + [0, 0.2, 0.1]).tolist()
+    made = make(case, {"things": {"yellow": {"pos": up, "linvel": [0, 0, 1.5], "angvel": [0, 0, 3.0]}}}, tmp_path)
+    run = roll(made)
+    highest = run.pos["yellow"][:, 2].max() - up[2]
+    assert highest == pytest.approx(1.5**2 / (2 * 9.81), rel=0.02)
+    assert make(case, {"things": {"yellow": {"linvel": [0, 0, 0]}}}, tmp_path / "b").scene.linvel0[
+        "yellow"
+    ].tolist() == [0, 0, 0]
+
+
+def test_from_the_middle_everything_has_to_be_somewhere(case: Case, tmp_path: Path) -> None:
+    """Where a thing is in the middle of a film only a run knows: a place that is left out is not guessed."""
+    known = as_it_is(roll(case), 1.0)
+    del known["red"]
+    for changes, code in (
+        ({"at": 1.0, "things": known}, "no_place"),
+        ({"at": 50.0, "things": known}, "out_of_range"),
+        ({"things": {"blue": {"linvel": [0, 0, 1e9]}}}, "out_of_range"),
+        ({"things": {"stick": {"linvel": [0, 0, 1]}}}, "driven"),
+    ):
+        with pytest.raises(Trouble) as refused:
+            make(case, changes, tmp_path)
+        assert refused.value.code == code
+
+
+# --- what stands around ----------------------------------------------------------------------------
+
+
+def on_the_disc(case: Case) -> list[float]:
+    """Where a block stands on the turntable, beside the stick that lies over its middle."""
+    corners = np.asarray(case.room["disc"])
+    (left, near, _), (right, _, top) = corners.min(0), corners.max(0)
+    return [float(left + right) / 2, float(near) + 0.03, float(top + case.scene.pos0["yellow"][2] + 5e-4)]
+
+
+def test_what_stands_around_holds_things(case: Case, tmp_path: Path) -> None:
+    """A block that is put on the turntable stays on it; the engine's own scene knows nothing of a turntable."""
+    where = on_the_disc(case)
+    made = make(case, {"things": {"yellow": {"pos": where}, "stick": {"gone": True}}}, tmp_path / "try")
+    held, falls = roll(with_room(made, tmp_path / "held")), roll(made)
+    assert abs(held.pos["yellow"][-1][2] - where[2]) < 2e-3 and falls.pos["yellow"][-1][2] < where[2] - 0.03
+
+
+def test_the_room_changes_nothing_before_something_touches_it(case: Case, tmp_path: Path) -> None:
+    before, after = roll(case), roll(with_room(case, tmp_path))
+    touch = min((c["t"] for c in after.contacts if case.room.keys() & {c["a"], c["b"]}), default=np.inf)
+    rows = before.t < touch
+    assert rows.sum() > 100
+    assert all(np.abs(before.pos[i] - after.pos[i])[rows].max() < 1e-6 for i in before.pos)
+
+
+def test_nothing_is_put_into_what_stands_around(case: Case, tmp_path: Path) -> None:
+    where = np.subtract(on_the_disc(case), [0, 0, 0.02]).tolist()
+    with pytest.raises(Trouble) as refused:
+        make(case, {"things": {"yellow": {"pos": where}, "stick": {"gone": True}}}, tmp_path / "try")
+    assert refused.value.code == "inside_each_other" and "20 mm" in refused.value.say["en"]
+
+
+def test_a_hull_that_is_larger_than_its_thing_holds_nothing(case: Case) -> None:
+    """The hull of a hollow thing may reach over a block that stands beside it: then it is left out."""
+    over = np.asarray(case.room["disc"]) + [case.scene.pos0["blue"][0] - case.room["disc"][:, 0].mean(), 0, 0]
+    assert set(standing_apart(dataclasses.replace(case, room={"wall": case.room["wall"], "lid": over})).room) == {
+        "wall"
+    }
 
 
 # --- a thing on a strap over a soft one ------------------------------------------------------------

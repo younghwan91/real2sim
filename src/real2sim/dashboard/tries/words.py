@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from .. import Trouble
 
 Say = dict[str, str]
-SOUNDS = {"l", "m", "n", "r", "1", "3", "6", "7", "8", "0"}  # what ends a word that is read with a consonant at its end
+CLOSED = {"l", "m", "n", "r", "0", "1", "3", "6", "7", "8"}  # what is read with a consonant at its end
+GRAMS, METRES = re.compile(r"[\d\s]k?g$"), re.compile(r"\d\s*[cm]?m$")  # 그램, 미터
 
 
 def particle(word: str, after_consonant: str, after_vowel: str) -> str:
     """The Korean particle that fits the last sound of the word before it."""
-    last = word.rstrip()[-1:].lower()
-    closed = (ord(last) - 0xAC00) % 28 > 0 if "가" <= last <= "힣" else last in SOUNDS
+    said = word.rstrip()
+    last = said[-1:].lower()
+    if METRES.search(said):
+        closed = False
+    elif "가" <= last <= "힣":
+        closed = (ord(last) - ord("가")) % 28 > 0
+    else:
+        closed = last in CLOSED or bool(GRAMS.search(said))
     return after_consonant if closed else after_vowel
 
 

@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import dataclasses
 import json
 import os
 import signal
 import sys
+import tempfile
 import time
 import warnings
 from pathlib import Path
 from typing import Any
 
 from ...contract import Refused, Rollout, load_engine
-from .changes import Case
+from .changes import Case, with_room
 from .lab import ENGINE, Lab, case_of, lab, paced, rollout_of, took, write
 from .words import Say
 
@@ -46,16 +48,21 @@ def compute(runs: str, scene: str, name: str, original: str) -> None:
 
 
 def _roll(case: Case) -> tuple[Rollout | None, Say | None]:
-    with warnings.catch_warnings(record=True) as heard:
+    """The run, without what only stands around, or why there is none."""
+    with warnings.catch_warnings(record=True) as heard, tempfile.TemporaryDirectory() as here:
         warnings.simplefilter("always")
+        whole = with_room(case, Path(here))
         try:
-            [run] = load_engine(ENGINE, case.scene, case.params, threads=1).run([{}])
+            [run] = load_engine(ENGINE, whole.scene, whole.params, threads=1).run([{}])
         except Refused as refusal:
             en, ko = "The physics engine does not take this", "물리 엔진이 받아들이지 않습니다"
             return None, {"en": f"{en}: {refusal.detail}", "ko": f"{ko}: {refusal.detail}"}
     for warning in heard:
         print(warning.message, file=sys.stderr, flush=True)
-    return run, None if run is not None else BROKE
+    if run is None:
+        return None, BROKE
+    pos, quat = ({i: x for i, x in table.items() if i in case.scene.roles} for table in (run.pos, run.quat))
+    return dataclasses.replace(run, pos=pos, quat=quat), None
 
 
 def _against(its: Lab, run: Rollout, case: Case, was: Rollout | None) -> dict[str, Any]:
@@ -69,8 +76,10 @@ def luck(runs: str, scene: str, file: str) -> None:
     """How much of a difference between two runs says nothing. The more a run costs, the fewer have to do."""
     its = lab(Path(runs), scene)
     count = min(max(int(LUCK_S / (paced(its) or LUCK_S)), LUCK_RUNS[0]), LUCK_RUNS[1])
-    engine = load_engine(ENGINE, its.case.scene, its.case.params, threads=1)
-    write(its.folder / file, its.ruler.luck(engine.run, count))
+    with tempfile.TemporaryDirectory() as here:
+        whole = with_room(its.case, Path(here))
+        engine = load_engine(ENGINE, whole.scene, whole.params, threads=1)
+        write(its.folder / file, its.ruler.luck(engine.run, whole.params, count))
 
 
 DOES = {"compute": compute, "luck": luck}
