@@ -28,11 +28,10 @@ import mujoco
 import numpy as np
 
 from ...contract import Assets, Camera, Params, Poses, Rollout, Scene
-from ...core.store import content_key, is_holdout
-from .. import export, kept, scenes
+from ...core.store import content_key
+from .. import export, kept, names, scenes
 from .changes import Case, standing_apart
 from .measures import Ruler
-from .words import Say
 
 HERE = Path(__file__).resolve().parents[2]
 CODE = ("contract", "engines/mujoco", "evaluate", "scene", "dashboard/tries")  # what decides a result besides the scene
@@ -49,7 +48,8 @@ class Lab:
     engine: str  # name@version, that of the run that is shown
     seconds: float  # that it took
     usd: float  # that it cost
-    terms: tuple[str, ...]
+    terms: tuple[str, ...]  # that bind the scene and whatever is made from it
+    credit: str | None  # whose film it is
     key: str  # of everything but the change
 
     @property
@@ -75,48 +75,15 @@ def _lab(runs: Path, scene: str, _: int) -> Lab:
     camera = Camera.load(parts["camera"])
     room = {its["id"]: np.array(its["solid"]) for its in export._room(parts, camera) if its["solid"]}
     made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
-    case = standing_apart(Case(*made, _names(said["things"]), room))
-    track = parts.get("track") or _followed(runs / scene, record)
-    ruler = Ruler(case, camera, Poses.load(track) if track else None)
+    called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
+    case = standing_apart(Case(*made, called, room))
+    ruler = Ruler(case, camera, Poses.load(track) if (track := parts.get("track")) else None)
     engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
     step = record["steps"].get(parts["rollout"].name.partition(".")[0], {})
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
     key = hashlib.sha256(json.dumps([made_of, track and content_key(track.resolve()), _code()]).encode()).hexdigest()
     took = float(step.get("seconds") or 0), float(step.get("cost_usd") or 0)
-    return Lab(scene, parts, case, ruler, engine, *took, tuple(said["terms"]), key)
-
-
-def _names(things: list[dict[str, Any]]) -> dict[str, Say]:
-    """`the purple block` where the label says only `purple` and there are more blocks."""
-    kinds = [thing["surface"] for thing in things]
-    made = {}
-    for thing in things:
-        label, kind = dict(thing["label"]), thing["surface"].replace("_", " ")
-        if kinds.count(thing["surface"]) > 1 and kind not in label["en"]:
-            label = {"en": f"{label['en']} {kind}", "ko": f"{label['ko']} {scenes.WORDS.get(kind, kind)}"}
-        made[thing["id"]] = label
-    return made
-
-
-def _followed(folder: Path, record: dict[str, Any]) -> Path | None:
-    """Where a tracker saw the things of this take: what the scores were made with, else the poses that cover the most of the film."""
-    steps = record["steps"]
-    scored = [
-        step["inputs"].get("poses", "")
-        for step in steps.values()
-        if step["module"] in ("evaluate.physics", "evaluate.bends")
-    ]
-    made = [
-        f"{name}.{output}"
-        for name, step in steps.items()
-        for output, its in (step.get("outputs") or {}).items()
-        if its["type"] == "poses"
-    ]
-    for refs in (scored, made):
-        found = [path for ref in refs if ref and not is_holdout(path := folder / "artifacts" / ref)]
-        if found:
-            return max(found, key=lambda path: len(Poses.load(path).t))
-    return None
+    return Lab(scene, parts, case, ruler, engine, *took, tuple(said["terms"]), said["credit"], key)
 
 
 @functools.cache

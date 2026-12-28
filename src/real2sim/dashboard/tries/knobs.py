@@ -19,7 +19,7 @@ import numpy as np
 
 from ...contract import Quantity, geom
 from ...engines.mujoco import POSSIBLE
-from ..scenes import WORDS as KNOWN
+from .. import names as calling
 from .asked import LIMITS
 from .changes import Case, mass_of, places, settled
 from .words import Say, impossible, named, with_particle
@@ -178,13 +178,8 @@ def _between(case: Case, pair: str) -> Say:
 
 def _called(surface: str, case: Case) -> Say:
     """A surface by the thing that has it; when several have it, by its own name, which is what they all are."""
-    if surface == "support":
-        return {"en": "table", "ko": "탁자"}
-    things = [i for i, own in case.scene.surfaces.items() if own == surface]
-    if len(things) == 1:
-        return named(case.names, things[0])
-    word = surface.replace("_", " ")
-    return {"en": word, "ko": KNOWN.get(word, word)}
+    having = [i for i, own in case.scene.surfaces.items() if own == surface]
+    return named(case.names, having[0]) if len(having) == 1 else calling.surface(surface)
 
 
 def _kinds(case: Case) -> dict[str, list[str]]:
