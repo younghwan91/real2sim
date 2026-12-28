@@ -53,6 +53,16 @@
   gap: var(--s-4);
 }
 
+.make-sketch {
+  width: 100%;
+  color: var(--ink-quiet);
+}
+
+.make-sketch .thing {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
 .make-rules li {
   display: flex;
   gap: var(--s-3);
@@ -121,7 +131,10 @@
 
 .make-stage > img,
 .make-stage > video {
-  max-height: 100%;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .make-picture {

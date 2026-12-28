@@ -1,10 +1,11 @@
-# How long a step took on the computer it asks for, in seconds: `start` whatever the clip, `picture` more for each picture of it. `items` are the
-# seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28 December 2026 with 60 to 240 pictures of 1280 x 720 and off
-# their bills; what only an estimate stands for says so. A step that runs here costs nothing.
+# How long a step took on the computer it asks for, in seconds: `start` whatever the clip, `picture` more for each picture of 1280 x 720. With
+# `by_area` a smaller picture takes so much less. `items` are the seconds of all containers of its `Job.map` together. Read off the runs of 27 and 28
+# December 2026 with 60 to 240 pictures and off their bills; what only an estimate stands for says so. A step that runs here costs nothing.
 
 ["ingest.clip"]
 start = 1
 picture = 0.01
+by_area = true
 
 ["segment.track"] # 60 pictures 54 to 82, 240 pictures 150
 start = 35
@@ -44,10 +45,12 @@ start = 370
 start = 10
 picture = 1.42
 items = { start = 0, picture = 5.92 }
+by_area = true
 
-["evaluate.compare"] # 31 to 49
-start = 10
-picture = 0.13
+["evaluate.compare"] # 31 to 49, 9 for 60 pictures of 960 x 540
+start = 3
+picture = 0.15
+by_area = true
 
 # ---- a weight on something soft ----
 
@@ -90,13 +93,15 @@ start = 120
 
 # ---- the drawn film, whose stand-ins hand on what is true ----
 
-["synth.film"] # 60 pictures 8 to 12
-start = 2
-picture = 0.12
+["synth.film"] # 60 pictures: 5 at 384 x 216, 15 at 960 x 540, 28 at 1280 x 720
+start = 4
+picture = 0.4
+by_area = true
 
 ["synth.draw"]
-start = 2
-picture = 0.12
+start = 4
+picture = 0.4
+by_area = true
 
 ["synth.segment"]
 start = 1
@@ -125,7 +130,7 @@ start = 3
 start = 4
 
 ["evaluate.look"]
-start = 4
+start = 8
 
 ["evaluate.speed"]
 start = 4

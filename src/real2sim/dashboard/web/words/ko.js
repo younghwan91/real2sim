@@ -214,6 +214,7 @@ export default {
     go_on: "계속하기",
     kept: "저장해 둔 것",
     finished: "다 만들었습니다",
+    steps: "거친 단계",
     took: "{time} 걸렸고 {usd:이} 들었습니다.",
     took_free: "{time} 걸렸고 돈은 들지 않았습니다.",
     look_at_it: "보러 가기",

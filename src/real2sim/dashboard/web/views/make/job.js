@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { listen, send } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
-import { Button, Dialog, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
+import { Button, Dialog, Icon, Lost, Note, Tag, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
 import { Head } from "./head.js";
 
@@ -29,35 +29,49 @@ export function JobView({ id }) {
 
   const pictured = its.steps.filter((step) => step.picture);
   const shown = pictured.find((step) => step.step === looked) ?? pictured.at(-1);
-  const running = its.steps.filter((step) => step.state === "running");
+  const [now] = its.steps.filter((step) => step.state === "running").sort((a, b) => b.expected_s - a.expected_s); // of several the one that takes longest
+  const steps = html`
+    <ol class="make-run">
+      ${its.steps.map((step) => html`<li key=${step.step} class=${step.state}><${Row} step=${step} here=${shown?.step === step.step && !its.scene} onLook=${() => setLooked(step.step)} /></li>`)}
+    </ol>
+  `;
   return html`
     ${head}
     <div class="make-draft">
       <div class="stage make-stage">
         ${its.scene
-          ? html`<video src=${`/api/scenes/${its.scene}/preview.mp4`} autoplay muted loop playsinline aria-label=${t("make.finished")}></video>`
+          ? html`<${Finished} scene=${its.scene} />`
           : shown
             ? html`<img key=${shown.step} src=${`/api/jobs/${id}/${shown.step}.jpg`} alt=${say(shown.say)} /><span class="stage-tag">${say(shown.say)}</span>`
-            : html`<${Waiting} what=${t("make.first_step")} />`}
+            : its.draft
+              ? html`<img src=${`/api/drafts/${its.draft}/frame-0.jpg`} alt=${t("make.first_picture")} />`
+              : html`<${Waiting} what=${t("make.first_step")} />`}
       </div>
       <aside class="make-beside">
-        ${its.state === "running" && html`<${Going} id=${id} its=${its} running=${running} silent=${silent} />`}
+        ${its.state === "running" && html`<${Going} id=${id} its=${its} now=${now} silent=${silent} />`}
         ${its.state === "done" && html`
           <section class="make-open"><h2>${t("make.finished")}</h2><p>${its.usd > 0 ? t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) }) : t("make.took_free", { time: timeLeft(its.seconds) })}</p>
             <div class="acts"><${Button} kind="main" to=${`/scene/${its.scene}/compare`}>${t("make.look_at_it")}<//></div>
           </section>
         `}
         ${its.trouble && html`<${Ended} its=${its} />`}
-        <ol class="make-run">
-          ${its.steps.map((step) => html`<li key=${step.step} class=${step.state}><${Row} step=${step} here=${shown?.step === step.step && !its.scene} onLook=${() => setLooked(step.step)} /></li>`)}
-        </ol>
+        ${its.state === "done" ? html`<details class="make-exact"><summary>${t("make.steps")}</summary>${steps}</details>` : steps}
       </aside>
     </div>
   `;
 }
 
-/** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, running: Step[], silent: boolean}} props */
-function Going({ id, its, running, silent }) {
+/** Both sides of the finished scene. @param {{scene: string}} props */
+function Finished({ scene }) {
+  const { value } = useAnswer(`scenes/${scene}`);
+  return html`
+    <video src=${`/api/scenes/${scene}/preview.mp4`} autoplay muted loop playsinline aria-label=${t("make.finished")}></video>
+    ${value && html`<${Tag} is=${value.drawn ? "drawn" : "real"} /><${Tag} is="simulated" right />`}
+  `;
+}
+
+/** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, now: Step | undefined, silent: boolean}} props */
+function Going({ id, its, now, silent }) {
   const [asked, ask] = useState(false);
   const left = its.left_s ?? 0;
   const stop = () => {
@@ -68,7 +82,7 @@ function Going({ id, its, running, silent }) {
     <section class="make-open">
       <h2>${left ? t("make.still", { time: timeLeft(left) }) : t("home.starting")}</h2>
       <progress aria-label=${t("home.progress")} max="1" value=${its.seconds / Math.max(its.seconds + left, 1)}></progress>
-      ${running.map((step) => html`<p key=${step.step}>${say(step.now)}</p>`)}
+      ${now && html`<p>${say(now.now)}</p>`}
       ${silent && html`<${Note} kind="warn">${t("make.silent")}<//>`}
       <p><small>${its.usd > 0 ? t("make.spent", { usd: dollars(its.usd) }) : ""} ${t("make.leave")}</small></p>
       <div class="acts"><${Button} icon="stop" onPress=${() => ask(true)}>${t("make.stop")}<//></div>

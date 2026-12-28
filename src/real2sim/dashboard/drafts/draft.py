@@ -49,7 +49,7 @@ def told(folder: Path, about: Found, found: Found, said: Found) -> Found:
     if answers.refused:
         return its | {"state": "refused", "refused": _refused(found) | {"may_go_on": True}}
     _, obstacles = takes.choose(answers.scene())
-    price = recipes.price(recipes.base(answers, its["example"]), folder / found["clip"], found["count"])
+    price = recipes.price(recipes.base(answers, its["example"]), folder / found["clip"], recipes.length(found))
     ready = answers.open() is None and not obstacles
     return its | {
         "title": answers.title() or its["title"],

@@ -213,7 +213,7 @@ def _answers(folder: Path) -> answers.Answers:
 
 def _open(draft_id: str) -> Path:
     if not ID.fullmatch(draft_id) or not (_folder(draft_id) / "about.json").is_file():
-        raise Trouble(404, "no_such_draft", "This film is not here any more.", "이 영상은 더 이상 없습니다.")
+        raise Trouble(404, "no_such_draft", "This video is not here any more.", "이 영상은 더 이상 없습니다.")
     return _folder(draft_id)
 
 

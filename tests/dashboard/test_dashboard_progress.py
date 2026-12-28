@@ -47,6 +47,16 @@ def test_a_run_that_is_through_is_a_scene(run: Path) -> None:
     assert said["steps"][1]["say"] == {"en": "Find the things in every picture", "ko": "화면마다 물건 찾기"}
 
 
+def test_a_step_stands_behind_those_that_it_needs(run: Path) -> None:
+    """In recipes/offline.toml the film is drawn first and stands last."""
+    file = run / "run.json"
+    record = json.loads(file.read_text())
+    record["steps"]["truth"] = {**record["steps"]["film"], "module": "synth.film", "inputs": {}}
+    record["steps"]["film"]["inputs"] = {"clip": "truth.clip"}
+    file.write_text(json.dumps(record))
+    assert [step["step"] for step in told(run, alive=False)["steps"]] == ["truth", *ORDER]
+
+
 def test_a_run_on_its_way(run: Path) -> None:
     leave(run, "running", masks={"status": "running"})
     said = told(run, alive=True, after_s=11)

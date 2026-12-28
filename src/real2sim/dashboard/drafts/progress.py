@@ -28,7 +28,8 @@ STATES = {
 }  # those that the page calls otherwise or looks for
 OVER = {"done", "kept"}
 LAST_WORDS = 1200  # characters of what a run printed
-PICTURES = 240  # of a clip that is not here yet
+UNSEEN = price.Clip(240, (1280, 720))  # of a clip that is not here yet
+DRAWN = price.Clip(60, (384, 216))  # that of recipes/offline.toml
 CAP = re.compile("STOP: ")  # what `spend.py` says at the limit
 
 EMPTY: dict[str, Any] = {
@@ -44,16 +45,17 @@ def told(folder: Path, alive: bool, now: datetime.datetime | None = None) -> dic
         return EMPTY | {"state": "running" if alive else "failed", "trouble": trouble, "draft": draft}
     began = datetime.datetime.fromisoformat(record["started"])
     passed = ((now or datetime.datetime.now(datetime.UTC)) - began).total_seconds()
-    pictures_of_clip, needs = _length(folder), _needs(record)
+    clip, needs = _clip(folder, record), _needs(record)
     steps = [_step(name, row, alive) for name, row in record["steps"].items()]
     since = price.ends(needs, {step["step"]: step["seconds"] for step in steps})
     for step in steps:
         its = record["steps"][step["step"]]["module"]
-        step["expected_s"] = round(price.took(its, pictures_of_clip), 1)
+        step["expected_s"] = round(price.took(its, clip), 1)
         if step["state"] == "running":
             step["seconds"] = round(
                 max(passed - max((since[need] for need in needs[step["step"]]), default=0.0), 0.0), 1
             )
+    steps = [next(step for step in steps if step["step"] == name) for name in _in_turn(needs)]
     trouble = None if alive else _trouble(folder, record, steps)
     state = "running" if alive else trouble["state"] if trouble else "done"
     return {
@@ -112,6 +114,14 @@ def _needs(record: dict[str, Any]) -> dict[str, set[str]]:
     return {name: {ref.partition(".")[0] for ref in row["inputs"].values()} & set(steps) for name, row in steps.items()}
 
 
+def _in_turn(needs: dict[str, set[str]]) -> list[str]:
+    """The order of the recipe, but none before a step that it needs."""
+    turn: list[str] = []
+    while len(turn) < len(needs):
+        turn.append(next(name for name, its in needs.items() if name not in turn and its <= set(turn)))
+    return turn
+
+
 def _left(needs: dict[str, set[str]], steps: list[dict[str, Any]]) -> int:
     """Seconds, if what is left takes as long as it did in earlier runs. A step that takes longer than that is nearly done."""
     rest = {step["step"]: max(step["expected_s"] - step["seconds"], step["expected_s"] / 10) for step in steps}
@@ -162,7 +172,14 @@ def _read(file: Path) -> dict[str, Any] | None:
         return None
 
 
-def _length(folder: Path) -> int:
-    """How many pictures the clip has."""
-    clips = sorted((folder / "artifacts").glob("*clip/clip.json"), key=lambda file: file.parent.name != "film.clip")
-    return len(Clip.load(clips[0].parent)) if clips else PICTURES
+def _clip(folder: Path, record: dict[str, Any]) -> price.Clip:
+    """How long the clip is and how large its pictures are: as it lies here, or as it was found before the run."""
+    here = sorted((folder / "artifacts").glob("*clip/clip.json"), key=lambda file: file.parent.name != "film.clip")
+    if here:
+        clip = Clip.load(here[0].parent)
+        return price.Clip(len(clip), clip.size)
+    draft = _read(folder / "job.json") or {}
+    found = _read(folder.parent / "drafts" / str(draft.get("draft")) / "found.json")
+    if found:
+        return price.Clip(found["count"], tuple(found["size"]))
+    return DRAWN if any(row["module"] == "synth.film" for row in record["steps"].values()) else UNSEEN

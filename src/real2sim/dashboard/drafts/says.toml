@@ -3,7 +3,7 @@
 # a chain (see `takes.py`), as the page says it before anybody films, and what it says when a scene breaks it.
 
 [steps."ingest.clip"]
-en = "Read the film"
+en = "Read the video"
 ko = "영상 읽기"
 now_en = "It is checked whether the camera stands still and the clock is even."
 now_ko = "카메라가 그대로 서 있는지, 시간이 고르게 흐르는지 확인하고 있습니다."
@@ -23,7 +23,7 @@ now_ko = "알려 주신 크기로 카메라와 물건이 어디에 서 있는지
 [steps."track.poses"]
 en = "Follow the things"
 ko = "물건 따라가기"
-now_en = "Every thing is followed through the film, picture by picture."
+now_en = "Every thing is followed through the video, picture by picture."
 now_ko = "화면을 한 장씩 넘기며 물건의 움직임을 따라가고 있습니다."
 
 [steps."scene.build"]
@@ -41,13 +41,13 @@ now_ko = "재질별 자료에서 첫 값을 고르고 있습니다."
 [steps."sysid.fit"]
 en = "Find weight and friction"
 ko = "무게와 미끄러움 찾기"
-now_en = "Physics runs thousands of times, until the things move as in the film."
+now_en = "Physics runs thousands of times, until the things move as in the video."
 now_ko = "영상처럼 움직일 때까지 물리 계산을 수천 번 돌려 보고 있습니다."
 
 [steps."engines.mujoco.rollout"]
 en = "Let physics run"
 ko = "물리 계산"
-now_en = "One run from start to end, without a look at the film."
+now_en = "One run from start to end, without a look at the video."
 now_ko = "영상을 보지 않고 처음부터 끝까지 한 번 계산하고 있습니다."
 
 [steps."plate.build"]
@@ -69,9 +69,9 @@ now_en = "Every picture is drawn as your camera would have filmed it."
 now_ko = "카메라로 찍은 것처럼 화면을 한 장씩 그리고 있습니다."
 
 [steps."evaluate.compare"]
-en = "Put both films side by side"
+en = "Put both videos side by side"
 ko = "두 영상 나란히 놓기"
-now_en = "The recording and the simulation become one film."
+now_en = "The recording and the simulation become one video."
 now_ko = "실제 영상과 시뮬레이션을 한 영상으로 붙이고 있습니다."
 
 [steps."shapes.dress"]
@@ -109,7 +109,7 @@ now_ko = "닿기 전의 화면만 보고 있습니다."
 [steps."track.hanging"]
 en = "Follow the weight"
 ko = "추 따라가기"
-now_en = "The weight is followed through the film, picture by picture."
+now_en = "The weight is followed through the video, picture by picture."
 now_ko = "화면을 한 장씩 넘기며 추의 움직임을 따라가고 있습니다."
 
 [steps."track.band"]
@@ -121,7 +121,7 @@ now_ko = "띠의 너비를 보고 무게를 얼마나 받치는지 읽고 있습
 [steps."points.track"]
 en = "Follow places on the cloth"
 ko = "천 위의 점 따라가기"
-now_en = "Hundreds of places on the cloth are followed through the film."
+now_en = "Hundreds of places on the cloth are followed through the video."
 now_ko = "천 위의 점 수백 개를 영상 내내 따라가고 있습니다."
 
 [steps."track.tie"]
@@ -133,13 +133,13 @@ now_ko = "따라간 점마다 컴퓨터 속 천에서 제자리를 찾고 있습
 [steps."sysid.soft"]
 en = "Find out how stiff it is"
 ko = "단단함 찾기"
-now_en = "Physics runs some 180 times, until the weight sinks in as in the film."
+now_en = "Physics runs some 180 times, until the weight sinks in as in the video."
 now_ko = "영상처럼 가라앉을 때까지 물리 계산을 180번쯤 돌려 보고 있습니다."
 
 [steps."engines.superdex.rollout"]
 en = "Let physics run"
 ko = "물리 계산"
-now_en = "One run from start to end, without a look at the film."
+now_en = "One run from start to end, without a look at the video."
 now_ko = "영상을 보지 않고 처음부터 끝까지 한 번 계산하고 있습니다."
 
 [steps."engines.zozo.folds"]
@@ -151,7 +151,7 @@ now_ko = "계산이 끝난 움직임 위에 더 고운 천을 씌워 주름을 �
 [steps."render.skin"]
 en = "Paint the things"
 ko = "물건에 색 입히기"
-now_en = "The things get their paint from pictures of the film before the event."
+now_en = "The things get their paint from pictures of the video before the event."
 now_ko = "일이 벌어지기 전의 화면에서 물건의 색을 가져와 입히고 있습니다."
 
 # ---- the drawn film ----
@@ -159,7 +159,7 @@ now_ko = "일이 벌어지기 전의 화면에서 물건의 색을 가져와 입
 [steps."synth.film"]
 en = "Draw the example"
 ko = "예제 영상 그리기"
-now_en = "The example is a drawn film, so everything about it is known."
+now_en = "The example is a drawn video, so everything about it is known."
 now_ko = "예제는 그려서 만든 영상이라 모든 값을 알고 있습니다."
 
 [steps."synth.segment"]
@@ -215,13 +215,13 @@ now_ko = "예제는 모든 값을 알고 있어서 단계마다 맞는지 확인
 [steps."evaluate.physics"]
 en = "Compare the motion"
 ko = "움직임 비교"
-now_en = "It is measured how far the simulation is from the film."
+now_en = "It is measured how far the simulation is from the video."
 now_ko = "시뮬레이션이 영상과 얼마나 다른지 재고 있습니다."
 
 [steps."evaluate.look"]
 en = "Compare the look"
 ko = "모습 비교"
-now_en = "Light, shadow and smear are laid beside those of the film."
+now_en = "Light, shadow and smear are laid beside those of the video."
 now_ko = "빛과 그림자, 번짐을 영상과 견주고 있습니다."
 
 [steps."evaluate.speed"]
@@ -233,7 +233,7 @@ now_ko = "물리 계산이 얼마나 빠른지 재고 있습니다."
 [steps."evaluate.audit"]
 en = "Look for short cuts"
 ko = "지름길이 없는지 확인"
-now_en = "It is checked that the motion comes from physics and not from the film."
+now_en = "It is checked that the motion comes from physics and not from the video."
 now_ko = "움직임이 영상이 아니라 물리 계산에서 나왔는지 확인하고 있습니다."
 
 [steps."evaluate.preflight"]
@@ -302,9 +302,9 @@ ko = "HDR로 찍은 영상이라 색을 바꿨습니다"
 # ---- what the first look at a film refuses ----
 
 [refused.look_broke]
-en = "The program broke while it looked at this film."
+en = "The program broke while it looked at this video."
 ko = "이 영상을 살펴보다가 프로그램 오류가 났습니다."
-next_en = "Try another film. This one stays where it was."
+next_en = "Try another video. This one stays where it was."
 next_ko = "다른 영상으로 해 주세요. 원본 파일은 그대로 있습니다."
 ask = "video"
 
@@ -316,21 +316,21 @@ next_ko = "카메라가 저장한 파일(.mp4, .mov 등)을 그대로 골라 주
 ask = "video"
 
 [refused.hdr]
-en = "This film is in HDR, and its colours could not be converted."
+en = "This video is in HDR, and its colours could not be converted."
 ko = "HDR로 찍은 영상인데 색을 바꾸지 못했습니다."
 next_en = "Switch HDR video off and film again. On an iPhone it is under Settings > Camera > Record Video."
 next_ko = "HDR 비디오를 끄고 다시 찍어 주세요. iPhone에서는 설정 > 카메라 > 비디오 녹화에 있습니다."
 ask = "video"
 
 [refused.too_short]
-en = "The film is too short."
+en = "The video is too short."
 ko = "영상이 너무 짧습니다."
 next_en = "Film for about ten seconds: one second in which nothing moves, then the event, then one second in which all lies still again."
 next_ko = "10초쯤 찍어 주세요. 처음 1초는 아무것도 움직이지 않게, 마지막 1초는 모두 멈춘 채로 찍습니다."
 ask = "video"
 
 [refused.too_long]
-en = "The film is too long."
+en = "The video is too long."
 ko = "영상이 너무 깁니다."
 next_en = "Choose the ten seconds around the event."
 next_ko = "일이 벌어지는 앞뒤 10초쯤을 골라 주세요."
@@ -351,14 +351,14 @@ next_ko = "낮에 찍거나 조명을 켜고 찍어 주세요."
 ask = "video"
 
 [refused.cut]
-en = "The film is cut somewhere."
+en = "The video is cut somewhere."
 ko = "중간에 잘라 붙인 곳이 있습니다."
 next_en = "Take one uncut take."
 next_ko = "한 번에 이어서 찍은 영상을 골라 주세요."
 ask = "video"
 
 [refused.repeated_frames]
-en = "Many pictures are in it twice, as in screen recordings and in films that came through a messenger."
+en = "Many pictures are in it twice, as in screen recordings and in videos that came through a messenger."
 ko = "같은 화면이 두 번씩 들어 있는 곳이 많습니다. 화면을 녹화했거나 메신저로 받은 영상이 그렇습니다."
 next_en = "Take the file as the camera wrote it."
 next_ko = "카메라가 저장한 원본 파일을 골라 주세요."
@@ -395,7 +395,7 @@ ask = "video"
 [refused.no_event]
 en = "One thing moves all the time, and nothing reacts to it."
 ko = "하나만 계속 움직이고, 다른 것은 그대로입니다."
-next_en = "The film has to show how something is hit or pushed."
+next_en = "The video has to show how something is hit or pushed."
 next_ko = "무언가 부딪히거나 밀리는 순간이 영상에 있어야 합니다."
 ask = "video"
 
@@ -409,7 +409,7 @@ ask = "video"
 # ---- what the steps refuse and an answer can change ----
 
 [refused.clip_too_short]
-en = "The chosen part is longer than the film."
+en = "The chosen part is longer than the video."
 ko = "고른 부분이 영상보다 깁니다."
 next_en = "Choose the part again."
 next_ko = "쓸 부분을 다시 골라 주세요."
@@ -458,7 +458,7 @@ next_ko = "상자 모양이 아닌 것은 빼 주세요."
 ask = "things"
 
 [refused.no_known_size]
-en = "No size is known, and nothing in a film tells how large things are."
+en = "No size is known, and nothing in a video tells how large things are."
 ko = "아는 크기가 없습니다. 영상만으로는 물건이 얼마나 큰지 알 수 없습니다."
 next_en = "Say how large one of them is."
 next_ko = "물건 하나의 크기를 알려 주세요."
@@ -570,7 +570,7 @@ next_ko = "무엇으로 만들어졌는지 골라 주세요."
 ask = "what"
 
 [refused.upstream_error]
-en = "In the simulation one thing begins to move at another time than in the film, whatever its friction."
+en = "In the simulation one thing begins to move at another time than in the video, whatever its friction."
 ko = "미끄러움을 어떻게 바꿔도 물건 하나가 영상과 다른 때에 움직이기 시작합니다."
 next_en = "Mostly the size is not quite right: measure one of the things again."
 next_ko = "크기가 조금 다를 때 자주 생기는 일입니다. 물건 하나를 다시 재 주세요."
@@ -633,7 +633,7 @@ next_ko = "조금 더 위에서 찍어 주세요."
 ask = "video"
 
 [refused.bad_event]
-en = "The moment of the event lies outside of the film."
+en = "The moment of the event lies outside of the video."
 ko = "일이 벌어지는 때가 영상 밖에 있습니다."
 next_en = "Say when it begins and when all lies still."
 next_ko = "시작하는 때와 모두 멈춘 때를 다시 정해 주세요."
@@ -644,12 +644,12 @@ ask = "when"
 [ended.inside]
 en = "This step could not do its work, and it says so instead of guessing."
 ko = "이 단계는 일을 끝내지 못했습니다. 값을 지어내지 않고 멈췄습니다."
-next_en = "Another film of the same things may go through."
+next_en = "Another video of the same things may go through."
 next_ko = "같은 물건을 다시 찍은 영상은 될 수도 있습니다."
 ask = "video"
 
 [ended.broke]
-en = "The program broke in this step. That is no fault of your film."
+en = "The program broke in this step. That is no fault of your video."
 ko = "이 단계에서 프로그램 오류가 났습니다. 영상의 잘못이 아닙니다."
 next_en = "Go on from here: what is finished is kept and costs nothing again."
 next_ko = "여기서부터 이어서 할 수 있습니다. 끝난 단계는 저장되어 있어서 다시 돈이 들지 않습니다."
