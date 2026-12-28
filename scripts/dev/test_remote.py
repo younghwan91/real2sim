@@ -348,8 +348,7 @@ def worst_case(base: Path, gpu: str, cores: float, mem_gib: float, timeout: floa
     spec = importlib.util.spec_from_file_location("spend", base / SPEND)
     prices = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(prices)
-    rate = prices.GPU_PER_SECOND[gpu] + cores * prices.CPU_PER_CORE_SECOND + mem_gib * prices.MEMORY_PER_GIB_SECOND
-    return timeout * rate
+    return timeout * prices.per_second(gpu, cores, mem_gib)
 
 
 def recorder(base: Path, *arguments: str) -> int:
