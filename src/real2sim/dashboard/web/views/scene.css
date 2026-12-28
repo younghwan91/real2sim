@@ -19,8 +19,7 @@
 .scene .stage {
   grid-area: stage;
   /* as wide as there is room, and never so high that what stands under it leaves the window */
-  max-height: calc(100dvh - 15rem);
-  min-height: 12rem;
+  max-height: max(100dvh - var(--around), var(--around));
   aspect-ratio: var(--film);
   width: 100%;
 }
@@ -38,7 +37,7 @@
   font-size: var(--fs-small);
 }
 
-@media (max-width: 60rem) {
+@media (width < 900px) {
   .scene {
     grid-template: "stage" auto "under" auto "beside" auto / minmax(0, 1fr);
   }

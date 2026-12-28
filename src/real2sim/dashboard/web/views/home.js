@@ -28,12 +28,12 @@ export function Home() {
   const list = useLooking(known);
   return html`
     <h1>${t("home.title")}</h1>
+    <div class="home-drop"><${Drop} onVideo=${begin} /></div>
     <ul class="home-cards" ref=${list}>
-      <li><${Drop} onVideo=${begin} /></li>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
     </ul>
-    ${more > 0 && html`<${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//>`}
+    ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
   `;
 }
 

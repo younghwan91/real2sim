@@ -24,7 +24,8 @@ class State:
     act: Callable[[Page], None] | None = None
 
 
-def _card(name: str, **changes: Any) -> dict[str, Any]:
+def card(name: str, **changes: Any) -> dict[str, Any]:
+    """A scene as `GET /api/scenes` lists it."""
     says = {"en": name, "ko": f"{name} 장면"}
     its = {
         "id": f"{name}-20261228T010203.456Z",
@@ -46,11 +47,11 @@ FITTING = {
     "seconds_left": 250,
 }
 BUSY = [
-    _card("Falling blocks", state="running", job="a", progress=FITTING),
-    _card("Just begun", state="running", job="b", progress=None),
-    _card("Ball", state="failed", job="c"),
-    _card("A name that somebody gave without thinking of how much room there is for it on a phone", known=True),
-    _card("Trial", known=False),
+    card("Falling blocks", state="running", job="a", progress=FITTING),
+    card("Just begun", state="running", job="b", progress=None),
+    card("Ball", state="failed", job="c"),
+    card("A name that somebody gave without thinking of how much room there is for it on a phone", known=True),
+    card("Trial", known=False),
 ]
 
 STATES = [
