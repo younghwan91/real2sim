@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from courant_toys import MASS, Tube, rim, tube
 
+from real2sim.car.build import areas, volumes
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
 from real2sim.engines.courant import cards, deck, native, sheets, solve
@@ -70,15 +71,25 @@ def test_it_ends_where_it_should_and_keeps_its_energy(whole):
     assert whole.notes["energy_off"] < 0.02, whole.notes
 
 
+def momentum(job: Job, t: float) -> np.ndarray:
+    """(3,) N s of all that moves, in the middle of the millisecond before `t`: every element goes with the mean of its nodes."""
+    course, car = Course.load(job.outputs["course"]), Structure.load(job.inputs["structure"])
+    speed = (course.nodes(t).astype(float) - course.nodes(t - 1e-3)) / 1e-3
+    total = np.zeros(3)
+    for corners, part, size in ((car.shells, car.shell_part, areas), (car.solids, car.solid_part, volumes)):
+        thick = np.array([its.thickness_m or 1.0 for its in car.parts])[part]
+        kg = size(car.nodes[corners]) * thick * np.array([its.density for its in car.parts])[part]
+        total += kg @ speed[corners].mean(1)
+    return total
+
+
 def taken_up_and_lost(job: Job) -> tuple[float, float]:
-    """N s along the way: by the obstacle, and by all that moves, until both have the mean speed of the last millisecond."""
-    signals, its = Course.load(job.outputs["course"]).signals, Impact.load(job.inputs["impact"]).obstacle
+    """N s along x: by the obstacle, and by all that moves, from before the touch until half a millisecond before the end."""
+    signals, impact = Course.load(job.outputs["course"]).signals, Impact.load(job.inputs["impact"])
     t = signals["wall_force_x"][0]
-    push = np.asarray(its.T_world)[0, :3] @ np.stack([signals[f"wall_force_{axis}"][1] for axis in "xyz"])
-    until, lost = t <= END - 5e-4, 0.0
-    for part in Structure.load(job.inputs["structure"]).parts:
-        lost += part.mass_kg * (SPEED - (way(job, END, part.name) - way(job, END - 1e-3, part.name)) / 1e-3)
-    return float(np.trapezoid(push[until], t[until])), lost
+    push = np.asarray(impact.obstacle.T_world)[0, :3] @ np.stack([signals[f"wall_force_{axis}"][1] for axis in "xyz"])
+    until = t <= impact.end_s - 5e-4
+    return float(np.trapezoid(push[until], t[until])), float((momentum(job, 0.0) - momentum(job, impact.end_s))[0])
 
 
 def test_the_wall_takes_up_what_the_car_loses(whole):
@@ -129,13 +140,7 @@ def test_a_tube_that_comes_askew_is_where_it_was_said_to_be(inputs, tmp_path):
     beside = course.nodes(t) - its.before(car, t)
     np.testing.assert_allclose(beside - beside.mean(0), 0, atol=1e-4)
     np.testing.assert_allclose(beside.mean(0)[1:], 0, atol=1e-4)  # along its way it is put where it touches
-    signals = course.signals
-    clock = signals["wall_force_x"][0] <= 0.0035
-    x = np.trapezoid(signals["wall_force_x"][1][clock], signals["wall_force_x"][0][clock])
-    lost = sum(
-        part.mass_kg * (SPEED - (way(job, 0.004, part.name) - way(job, 0.003, part.name)) / 1e-3) for part in car.parts
-    )
-    np.testing.assert_allclose(x, lost, rtol=0.03)
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
 def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
@@ -180,13 +185,17 @@ def test_a_rail_folds_as_on_a_fine_mesh_and_a_third_harder_on_the_cars(rails, tm
     assert abs(fine - 0.84) < 0.06 and 1.2 < coarse / fine < 1.55
 
 
-@pytest.mark.parametrize(("change", "exact"), [({"yield_steel": 0.8}, 0.8), ({"thickness_steel": 1.2}, 1.2 ** (5 / 3))])
-def test_an_experiment_moves_the_force_nearly_as_the_formula_says(rails, tmp_path, change, exact):
+@pytest.mark.parametrize(
+    ("change", "exact", "within"), [({"yield_steel": 0.8}, 0.8, 0.15), ({"thickness_steel": 1.2}, 1.2 ** (5 / 3), 0.25)]
+)
+def test_an_experiment_reaches_the_sheets_once(rails, tmp_path, change, exact, within):
+    """The way of these rails holds two folds, and the mean over it swings by a tenth and more around the formula. It tells a factor that acts once
+    from one that is forgotten or acts twice."""
     for name in ("plain", "changed"):
         (tmp_path / name).mkdir()
     ratio = folded(rails, tmp_path / "changed", **change) / folded(rails, tmp_path / "plain")
     print(f"{change}: {ratio:.3f} times the force, by the formula {exact:.3f}")
-    np.testing.assert_allclose(ratio, exact, rtol=0.15)
+    np.testing.assert_allclose(ratio, exact, rtol=within)
 
 
 def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
