@@ -12,6 +12,7 @@ from real2sim.contract import (
     ArtifactError,
     Axle,
     Course,
+    Haze,
     Impact,
     Load,
     Obstacle,
@@ -363,3 +364,29 @@ def skin(**change: object) -> Skin:
 def test_what_a_reader_could_misread_is_refused(tmp_path: Path, given, said: str) -> None:
     with pytest.raises(ArtifactError, match=said):
         given().save(tmp_path)
+
+
+def test_haze_lies_in_its_box_and_between_its_times(tmp_path: Path) -> None:
+    light = np.zeros((2, 4, 6, 4), np.float16)
+    light[1] = [0.2, 0.3, 0.4, 0.5]
+    haze = Haze(
+        t=np.array([0.010, 0.030]),
+        light=light,
+        box=[10, 20, 40, 40],
+        source={"about": "how much smoke is in it is a guess"},
+    )
+    haze = Haze.load(haze.save(tmp_path / "haze"))
+    half = haze.at(0.020, (60, 50))
+    assert half.shape == (50, 60, 4) and half.dtype == np.float32
+    np.testing.assert_allclose(half[30, 25], [0.1, 0.15, 0.2, 0.25], atol=1e-3)
+    assert half[:20].max() == half[40:].max() == half[:, :10].max() == half[:, 40:].max() == 0
+    assert haze.at(0.009, (60, 50)).max() == 0
+    np.testing.assert_allclose(haze.at(0.5, (60, 50))[30, 25], light[1, 0, 0], atol=1e-3)
+
+
+def test_haze_that_makes_no_sense_is_not_stored(tmp_path: Path) -> None:
+    right = Haze(t=np.array([0.01, 0.03]), light=np.zeros((2, 4, 6, 4), np.float16), box=[10, 20, 40, 40])
+    for wrong, said in ((replace(right, box=[40, 20, 10, 40]), "box"), (replace(right, light=right.light + 2), "cover"),
+                        (replace(right, t=right.t[:1]), "light has shape")):  # fmt: skip
+        with pytest.raises(ArtifactError, match=said):
+            wrong.save(tmp_path / "wrong")

@@ -82,13 +82,14 @@ def obstacle(code: str, alone: bool = False) -> dict[str, Any]:
     return said | {"next": _both(its, "alone_")} if alone and "alone_en" in its else said
 
 
-def seems(obstacle: dict[str, Any], shape: str | None) -> Say:
-    """What stands in the way, before anybody has said what the thing is: only its look tells its shape."""
-    its = TAKES[obstacle["code"]]
-    if "seems_en" not in its or shape is None:
-        return obstacle["say"]
-    called = common.in_words(common.SHAPES, shape)
-    return {language: its[f"seems_{language}"].format(shape=called[language]) for language in ("en", "ko")}
+def hopeless(obstacle: dict[str, Any], shape: str | None, chain: str) -> dict[str, Say]:
+    """What stands in the way before anybody has said what the thing is, for only its look tells its shape; and what one can film instead."""
+    its, other = TAKES[obstacle["code"]], instead(chain)
+    if "seems_en" in its and shape:
+        called = common.in_words(common.SHAPES, shape)
+        seems = {language: its[f"seems_{language}"].format(shape=called[language]) for language in ("en", "ko")}
+        return {"say": seems, "next": other}  # better filming would not help
+    return {"next": {language: f"{obstacle['next'][language]} {other[language]}" for language in ("en", "ko")}}
 
 
 def instead(name: str) -> Say:
