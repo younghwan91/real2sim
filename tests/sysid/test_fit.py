@@ -99,7 +99,7 @@ def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, mo
     monkeypatch.setattr(fit_module, "JUDGES", 2)
     monkeypatch.setattr(fit_module, "SCATTERED", 8)
     said = {"strategy": "agent", "models": {"dead": {"without": ["restitution"]}, "bouncing": {}}, "rollouts": 240}
-    rows = [{"operation": "sample", "reach": "large"}, {"operation": "sample", "reach": "large", "model": "bouncing"}]
+    rows = [{"operation": "sample", "reach": "large"}, {"operation": "lm", "model": "bouncing"}]
     first, _, _ = fitted(truth_slide_bounce, tmp_path, **said, decisions=rows[:1])
     assert first.fit["status"] == "undecided" and first.fit["model"] == {"dead": {"without": ["restitution"]}}
     assert not any(name.endswith("restitution") for name in first.values)
@@ -109,6 +109,9 @@ def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, mo
     assert params.fit["status"] == "fitted" and params.fit["model"] == {"bouncing": {}}
     assert log[0] == first.fit["search"]["log"][0] and log[1]["gain"] > 0 and log[2]["model"] == "bouncing"
     assert params.values["/pairs/ball__support:restitution"].value > 0.3
+    dead = {"strategy": "agent", "models": {"dead": {"without": ["restitution"]}}, "rollouts": 120}
+    params, _, _ = fitted(truth_slide_bounce, tmp_path, **dead, decisions=[{"operation": "stop"}])
+    assert params.fit["status"] == "fitted" and not any(name.endswith("restitution") for name in params.values)
     with pytest.raises(Refused, match="bad_model: without 'stiffness'"):
         fitted(truth_slide_bounce, tmp_path, strategy="agent", models={"soft": {"without": ["stiffness"]}})
     with pytest.raises(Refused, match="bad_strategy"):
