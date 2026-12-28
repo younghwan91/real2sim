@@ -173,7 +173,7 @@ class Crash:
         look = np.array([its.look for its in self.car.parts])[self.car.shell_part]
         name = np.array([its.name for its in self.car.parts])[self.car.shell_part]
         brittle = (look == "lamp") | (name == "bumperplastic")
-        torn = (strain > 0.5) & brittle
+        torn = (strain > 0.35) & brittle
         when = np.where(torn.any(0), t_strain[np.argmax(torn, 0)], np.inf)
         centre = self.car.nodes[self.car.shells].mean(1)
         for part, count in BREAKS.items():
