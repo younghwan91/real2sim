@@ -26,11 +26,12 @@ import numpy as np
 
 from ..contract import Appearance, Assets, Camera, Params, Rollout, Scene, geom, media, mesh, placed
 from ..contract.artifacts import Material
-from . import Trouble
+from . import Trouble, kept
 
 MOTION_HZ = 120  # samples per second of `motion.bin`, at most: twice as many as a screen shows
 STILL_M, STILL_RAD = 5e-4, 4e-3  # what moves less than this before a driver touches anything stands still at the start
 AROUND = 0.12  # m
+THICK = 0.03  # m; so far behind its picture something flat ends, a wall for example
 ROUND = 0.1  # share by which the hull of a thing in the room may be larger than the thing and still stand for it
 
 Parts = dict[str, Path]
@@ -60,7 +61,7 @@ def _nothing() -> Trouble:
 def _folder(parts: Parts) -> Path:
     made_from = sorted(f"{kind} {folder.resolve()}" for kind, folder in parts.items())
     code = Path(__file__).read_bytes()
-    return media.cache_dir() / "dashboard" / "worlds" / hashlib.sha256(repr(made_from).encode() + code).hexdigest()[:24]
+    return kept("scenes", hashlib.sha256(repr(made_from).encode() + code).hexdigest()[:24])
 
 
 def pack(target: Path, head: dict[str, Any], **arrays: np.ndarray) -> None:
@@ -103,7 +104,7 @@ def _world(parts: Parts, _: str, target: Path) -> None:
                     "plate": "plate.png",
                     "glow": _glow(camera, look, scene),
                     "support": scene.support,
-                    "things": _room(parts),
+                    "things": _room(parts, camera),
                 },
                 "lights": [asdict(light) for light in look.lights],
                 "materials": {name: _paint(material) for name, material in look.materials.items()},
@@ -159,6 +160,7 @@ def _engine(scene: Scene, params: Params) -> tuple[dict[str, Any], list[dict[str
                 "quat": (start.quat0[i] if moves else body.quat).tolist(),
                 "linvel": (start.linvel0[i] if moves else np.zeros(3)).tolist(),
                 "angvel": (start.angvel0[i] if moves else np.zeros(3)).tolist(),
+                "density": values.get(f"/objects/{i}:density", adapter.DENSITY),
                 "mass": float(body.mass[0]),
                 "inertia": body.inertia.tolist(),
                 "centre": {"pos": body.ipos.tolist(), "quat": body.iquat.tolist()},
@@ -198,24 +200,27 @@ def _rests(scene: Scene, rollout: Rollout) -> bool:
     )
 
 
-def _room(parts: Parts) -> list[dict[str, Any]]:
+def _room(parts: Parts, camera: Camera) -> list[dict[str, Any]]:
     """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself."""
     return [
-        {"id": i, "solid": _solid(path)}
+        {"id": i, "solid": _solid(mesh.read_obj(path), camera.T()[:3, 3])}
         for i, path in _things(parts).items()
-        if Path(path).stem and _role(parts, i) == "background"
+        if _role(parts, i) == "background"
     ]
 
 
-def _solid(path: Path) -> list[list[float]] | None:
-    from scipy.spatial import ConvexHull, QhullError
+def _solid(shape: mesh.Mesh, eye: np.ndarray) -> list[list[float]] | None:
+    """Something flat gets a back that the film's camera did not see."""
+    from scipy.spatial import ConvexHull
 
-    shape = mesh.read_obj(path)
-    try:
-        hull = ConvexHull(shape.vertices)
-    except QhullError:  # flat
-        return None
-    return shape.vertices[hull.vertices].tolist() if mesh.solid(shape)[0] > (1 - ROUND) * hull.volume else None
+    points = shape.vertices
+    middle = points.mean(0)
+    _, sizes, (*_, across) = np.linalg.svd(points - middle, full_matrices=False)
+    if sizes[-1] < 1e-6:
+        behind = across * THICK * (1 if across @ (middle - eye) > 0 else -1)
+        return np.concatenate([points, points + behind]).tolist()
+    hull = ConvexHull(points)
+    return points[hull.vertices].tolist() if mesh.solid(shape)[0] > (1 - ROUND) * hull.volume else None
 
 
 # --- what is drawn ----------------------------------------------------------------------------------
@@ -313,7 +318,9 @@ def _drivers(parts: Parts, _: str, target: Path) -> None:
     params = Params.load(parts["params"])
     scene = placed(Scene.load(parts["scene"]), {name: q.value for name, q in params.values.items()})
     tables = {"t": scene.driver_t, "pos": scene.driver_pos, "quat": scene.driver_quat}
-    target.write_text(json.dumps({i: {name: table[i].tolist() for name, table in tables.items()} for i in scene.driver_t}))
+    target.write_text(
+        json.dumps({i: {name: table[i].tolist() for name, table in tables.items()} for i in scene.driver_t})
+    )
 
 
 Maker = Callable[[Parts, str, Path], None]

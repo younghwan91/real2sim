@@ -70,8 +70,16 @@ export default {
   },
   compare: {},
   move: {
-    preview: "실시간 미리보기",
+    stage: "살아 움직이는 장면",
+    opening: "장면을 준비하는 중",
+    no_3d: "이 브라우저는 장면을 3D로 그릴 수 없습니다.",
+    film_view: "영상 시점으로",
     start: "처음으로",
+    undo: "되돌리기",
+    as_filmed: "영상 그대로",
+    things: "장면의 물건",
+    hint: "물건을 잡아 다른 곳에 놓아 보세요.",
+    holding: "놓으면 떨어집니다. 휠을 돌리면 들어 올립니다.",
   },
   lab: {},
   make: {

@@ -52,7 +52,7 @@ export class Engine {
   build(changes) {
     const before = this.data ? this.places() : {};
     const things = bodies(this.world, changes);
-    const model = this.mujoco.MjModel.from_xml_string(mjcf(this.world, things));
+    const model = this.mujoco.MjModel.from_xml_string(mjcf(this.world, changes, things));
     this.model?.delete();
     this.data?.delete();
     this.model = model;

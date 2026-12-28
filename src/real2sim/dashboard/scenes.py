@@ -139,10 +139,13 @@ def _parts(folder: Path, record: Record) -> dict[str, Path]:
                 built_from = steps[producer]["inputs"].get("assets") if kind == "scene" and producer in steps else None
                 if built_from:
                     found["shapes"] = folder / "artifacts" / built_from
-    for name, step in steps.items():
-        for output, its in (step.get("outputs") or {}).items():
-            if found and its["type"] == Appearance.TYPE and not is_holdout(path := folder / "artifacts" / f"{name}.{output}"):
-                found.setdefault(its["type"], path)
+    if found and Appearance.TYPE not in found:
+        made = ((name, *one) for name, step in steps.items() for one in (step.get("outputs") or {}).items())
+        looks = (
+            folder / "artifacts" / f"{name}.{output}" for name, output, its in made if its["type"] == Appearance.TYPE
+        )
+        if look := next((path for path in looks if not is_holdout(path)), None):
+            found[Appearance.TYPE] = look
     return found
 
 

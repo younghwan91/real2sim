@@ -1,6 +1,7 @@
 // The live stage as a picture: the film's empty room, and in it the things where the physics has them, lit by the lamps of the look.
 
 import * as THREE from "three";
+import { bring } from "./bring.js";
 import { small } from "./lamps.js";
 import { unpack } from "./pack.js";
 import { CASTERS, CHANGE, DEPTH, LAMP_TEXELS, ROOM, SIDE, THING } from "./shaders.js";
@@ -13,10 +14,10 @@ const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1);
 const HIT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // never drawn
 
 export class Scene3D {
-  /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world */
-  static async open(canvas, address, world) {
+  /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world @param {AbortSignal} [over] */
+  static async open(canvas, address, world, over) {
     const made = new Scene3D(canvas, world);
-    await made.load(address);
+    await made.load(address, over);
     return made;
   }
 
@@ -44,12 +45,14 @@ export class Scene3D {
     for (const scene of [this.things, this.room, this.casters]) scene.matrixWorldAutoUpdate = true;
   }
 
-  /** @param {string} address */
-  async load(address) {
+  /** @param {string} address @param {AbortSignal} [over] */
+  async load(address, over) {
     const { room, things } = this.world;
-    const pictures = new THREE.TextureLoader();
-    const fetchPicture = async (/** @type {string} */ name) => Object.assign(await pictures.loadAsync(`${address}/${name}`), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4 });
-    const fetchMesh = async (/** @type {string} */ id) => unpack(await (await fetch(`${address}/mesh/${id}.bin`)).arrayBuffer());
+    const fetchPicture = async (/** @type {string} */ name) => {
+      const drawn = await createImageBitmap(await (await bring(`${address}/${name}`, over)).blob(), { imageOrientation: "flipY", colorSpaceConversion: "none" });
+      return Object.assign(new THREE.Texture(drawn), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, flipY: false, needsUpdate: true });
+    };
+    const fetchMesh = async (/** @type {string} */ id) => unpack(await (await bring(`${address}/mesh/${id}.bin`, over)).arrayBuffer());
     const names = [...new Set(Object.values(this.world.materials).map((/** @type {any} */ its) => its.texture).filter(Boolean))];
     const [plate, textures, bodies, around] = await Promise.all([
       fetchPicture(room.plate),
@@ -69,8 +72,8 @@ export class Scene3D {
   /** @param {any[]} things */
   light(things) {
     const free = things.filter(({ role }) => role === "dynamic");
-    const middle = [0, 1, 2].map((axis) => free.reduce((sum, { pos }) => sum + pos[axis] / free.length, 0));
-    this.lamps = small(this.world.lights, middle, LAMPS);
+    this.middle = new THREE.Vector3(...[0, 1, 2].map((axis) => free.reduce((sum, { pos }) => sum + pos[axis] / free.length, 0)));
+    this.lamps = small(this.world.lights, this.middle.toArray(), LAMPS);
     this.table = new Float32Array(4 * LAMP_TEXELS * LAMPS);
     this.lamps.forEach(({ pos, power, normal }, k) => this.table?.set([...pos, 0, ...power, 0, ...(normal ?? [0, 0, 0]), normal ? 1 : 0], 4 * LAMP_TEXELS * k));
     this.lampTable = new THREE.DataTexture(this.table, LAMP_TEXELS, LAMPS, THREE.RGBAFormat, THREE.FloatType);
