@@ -94,7 +94,7 @@ def seems(obstacle: dict[str, Any], shape: str | None) -> Say:
 def instead(name: str) -> Say:
     """What one can film for a chain, for somebody whose video cannot be made."""
     said = works(name)
-    return {"en": f"What works today: {said['en']}", "ko": f"지금 되는 장면입니다. {said['ko']}"}
+    return {"en": f"What works today: {said['en']}", "ko": f"지금은 이런 영상만 됩니다. {said['ko']}"}
 
 
 def _trouble(its: dict[str, str]) -> dict[str, Any]:
