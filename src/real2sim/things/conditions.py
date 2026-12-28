@@ -84,6 +84,13 @@ CONDITIONS = {
         "Film one second more before and after.",
         "look",
     ),
+    "never_empty": Condition(
+        "For a second the film shows the place without the things, before they come in or after all have gone. Else it is a guess what the table "
+        "looks like in their shadows: under a tennis ball it was 8 of 255 levels off, and one saw the contour.",
+        "Let the camera run for a second before the first thing comes in.",
+        "look",
+        must=False,
+    ),
     "comes_in_later": Condition(
         "There is a moment before the first touch at which all things are in the picture. The simulation begins there.",
         "Let things come in one after the other only as long as nothing is touched.",
