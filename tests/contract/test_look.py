@@ -216,6 +216,19 @@ def test_what_stands_before_the_car_is_over_it():
     np.testing.assert_allclose(drawn[0, 0], 0.8, rtol=1e-3)
 
 
+def test_smoke_lies_over_the_car_and_the_hall_but_not_over_what_stands_before_both():
+    front, haze = np.zeros((2, 4, 4, 4), np.float32)
+    front[1, 1], haze[1] = [0.0, 0.0, 0.0, 1.0], [0.1, 0.1, 0.1, 0.25]
+    plate, seen = np.full((4, 4, 3), 0.2, np.float32), np.zeros((4, 4), np.float32)
+    seen[:, :3] = 1
+    made = Appearance(plate=plate, plate_count=np.ones((4, 4), int), front=front)
+    nothing = np.zeros((4, 4, 3), np.float32)
+    layers = look.Layers(3 * plate * seen[..., None], seen, nothing, nothing, nothing, nothing)
+    drawn = geom.srgb_to_linear(look.finish(layers, made, 0, haze=haze))[..., 0]
+    np.testing.assert_allclose(drawn[1], [0.55, 0.0, 0.55, 0.25], atol=1e-3)
+    np.testing.assert_allclose(drawn[0], [0.6, 0.6, 0.6, 0.2], atol=1e-3)
+
+
 def test_a_floor_mirrors_only_where_it_shines():
     """Glass plates beside concrete: what the car takes away and adds in the mirror is seen on the plates alone."""
     plate, shine = np.full((4, 8, 3), 0.5, np.float32), np.zeros((4, 8), np.float32)
