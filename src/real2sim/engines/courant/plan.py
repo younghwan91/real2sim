@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -49,7 +49,7 @@ def write(
         x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
         more = settling.cards(body, stands, speed, times)
     at = to_world(impact, x / 1e3, origin / 1e3, speed * touch / 1e3)
-    text = deck.main_file(car, speed, factors["thickness"], factors["yield"], _obstacle(impact, at, x / 1e3), more)
+    text = deck.main_file(car, speed, factors["thickness"], factors["yield"], obstacle_cards(impact, at, x / 1e3), more)
     (folder / f"{deck.RUN}_0000.rad").write_text(text)
     (folder / deck.MAKERS).write_text(deck.makers_file(car, speed))
     names = {int(structure.node_ids[row]): name for name, row in structure.sensors.items()}
@@ -93,16 +93,17 @@ def ahead_of(obstacle: Obstacle, x: np.ndarray, way: np.ndarray) -> np.ndarray:
     return np.where((beside <= 0) & (at[:, 2] + far * way[2] <= obstacle.size_m[-1]), far, np.inf)
 
 
-def _obstacle(impact: Impact, at: np.ndarray, x: np.ndarray) -> str:
-    """The cards of the obstacle in the engine's frame, mm, for a car whose nodes are at `x` in it, m."""
-    obstacle, there = impact.obstacle, geom.invert(at) @ np.asarray(impact.obstacle.T_world)
-    beside = np.abs(geom.transform(geom.invert(there), x)[:, 1]).max()
-    if obstacle.kind != "wall" or obstacle.size_m[1] / 2 < beside:
+def obstacle_cards(impact: Impact, at: np.ndarray, x: np.ndarray) -> str:
+    """The obstacle in the engine's frame, which is at `at` in the world, for a car whose nodes are at `x` in it, m. The cards are in mm."""
+    obstacle, high = impact.obstacle, [*impact.obstacle.size_m[:-1], np.inf]  # what is higher than a wall goes over it
+    missed = np.isinf(ahead_of(replace(obstacle, size_m=high), geom.transform(at, x), impact.ahead()))
+    if obstacle.kind != "wall" or missed.any():
         raise Refused(
             "no_such_obstacle",
             f"a {obstacle.kind} of {obstacle.size_m} m: only a wall wider than the car is computed so far",
         )
     _, width, height = obstacle.size_m
-    corners = 1e3 * geom.transform(there, np.array([[0, width / 2, 0], [0, -width / 2, 0], [0, width / 2, height]]))
+    corners = np.array([[0, width / 2, 0], [0, -width / 2, 0], [0, width / 2, height]])
+    corners = 1e3 * geom.transform(geom.invert(at) @ np.asarray(obstacle.T_world), corners)
     text = native.flat_wall(WALL, "the wall", *corners, obstacle.friction, 1e3 * np.ptp(x[:, 0]), True)
     return text + native.history("RWALL", WALL, "the wall", "DEF", [WALL])

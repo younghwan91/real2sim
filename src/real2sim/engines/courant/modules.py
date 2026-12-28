@@ -48,7 +48,7 @@ def run(job: Job) -> None:
     end = planned.touch + impact.end_s + 5 * step  # a little later, so that the last picture is still taken
     solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
-    finished = solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
+    solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
     cores = int(
         os.environ.get("OMP_NUM_THREADS") or os.cpu_count()
     )  # the runner tells a step in this way how many it has
@@ -65,6 +65,7 @@ def run(job: Job) -> None:
         told=impact.plain(),
     )
     reached = float(made.t[-1])
+    finished = reached > impact.end_s - EVERY
     made.origin = _origin(reached, state.spent)
     np.savez(folder / course.ROWS, **rows)
     kept = Path(folder / "state.zip")

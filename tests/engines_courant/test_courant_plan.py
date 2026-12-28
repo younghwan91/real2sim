@@ -1,9 +1,11 @@
 """Where a run puts the obstacle, so that the first touch is where and when the film has it."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-from real2sim.contract import Impact, Obstacle, Quantity, geom
+from real2sim.contract import Impact, Obstacle, Quantity, Refused, geom
 from real2sim.engines.courant import plan
 
 
@@ -55,3 +57,13 @@ def test_a_pole_is_met_first_in_its_middle():
     np.testing.assert_allclose(
         plan.ahead_of(pole, places, np.array([1.0, 0, 0])), [1.0, 1.0 + 0.127 * 0.2, np.inf], atol=1e-12
     )
+
+
+def test_a_wall_may_stand_askew_but_must_be_wider_than_what_comes():
+    car = np.array([[0.0, y, z] for y in (-0.8, 0.8) for z in (0.3, 1.45)] + [[-4.2, y, 0.3] for y in (-0.8, 0.8)])
+    askew = Obstacle("wall", turned(np.pi / 6, 0.0, [1.0, 0.0, 0.0]).tolist(), [0.5, 4.0, 1.4], 0.3)
+    text = plan.obstacle_cards(impact(askew, np.eye(4)), np.eye(4), car)
+    corners = np.array([[float(line[k : k + 20]) for k in (0, 20, 40)] for line in text.splitlines()[4:7]])
+    np.testing.assert_allclose(corners[0] - corners[1], 4000 * np.array([-0.5, np.sqrt(3) / 2, 0]), atol=1e-6)
+    with pytest.raises(Refused, match="no_such_obstacle"):
+        plan.obstacle_cards(impact(replace(askew, size_m=[0.5, 1.5, 1.4]), np.eye(4)), np.eye(4), car)
