@@ -38,12 +38,15 @@ class Chart:
         return np.einsum("pk,pk...->p...", self.shares[on], corners[self.triangle[on]])
 
 
-def chart(skin: Skin, groups: list[str], shape: tuple[int, int]) -> Chart:
-    """The texels of a picture (height, width) that these materials share. Where several sheets lie in one place of it, as those of a
-    wheel do, it shows the outermost, the one farthest from the middle of the car."""
+def chart(
+    skin: Skin, groups: list[str], shape: tuple[int, int], toward: tuple[float, float, float] | None = None
+) -> Chart:
+    """The texels of a picture (height, width) that these materials share. Where several sheets lie in one place of it, it shows the one that
+    is farthest `toward` a side of the car; without a side the outermost, left or right, as a wheel shows it."""
     height, width = shape
     its = np.flatnonzero(np.isin(skin.group, [skin.groups.index(g) for g in groups if g in skin.groups]))
-    its = its[np.argsort(np.abs(skin.rest[skin.faces[its], 1]).mean(1), kind="stable")]
+    middles = skin.rest[skin.faces[its]].mean(1)
+    its = its[np.argsort(middles @ np.array(toward) if toward else np.abs(middles[:, 1]), kind="stable")]
     at = skin.uv[skin.faces[its]].astype(np.float64) * [width, -height] + [0, height]
     number = np.full(shape, -1.0, np.float64)
     fixed = np.rint((at - 0.5) * 256).astype(np.int32)  # OpenCV puts the middle of a pixel at whole numbers
