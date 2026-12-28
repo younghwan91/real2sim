@@ -1,8 +1,9 @@
 """A skin on its way through a crash: where its vertices are at any time, and how far its paint is broken.
 
-worn = Worn(skin, course)
+worn = Worn(skin, course, loose=None)
 worn.surface(t)       # (K, V, 3) float32, m, world, for times t (K,)
 worn.normals(places)  # (V, 3) float32, what the paint mirrors with when the vertices are there
+worn.pose(name, t)    # (3, 3), (3,): how the car carries a stiff piece, from the skin's own frame into the world
 worn.wear(t)          # (V,) 0 to 1
 worn.there(t)         # (T,) bool: the triangles that have not broken away
 """
@@ -14,7 +15,7 @@ from functools import cached_property
 import numpy as np
 from scipy import sparse
 
-from ...contract import Course, Impact, Skin, Structure
+from ...contract import Course, Impact, Refused, Rollout, Skin, Structure, geom
 from .outside import OUTER
 
 # Plastic strain at which the first cracks show in the paint, and at which it has come off. Baked paint on steel is tough: in the film the
@@ -26,8 +27,14 @@ CALM, CREASE = 5, np.radians(15)
 
 
 class Worn:
-    def __init__(self, skin: Skin, course: Course) -> None:
-        self.skin, self.course = skin, course
+    def __init__(self, skin: Skin, course: Course, loose: Rollout | None = None) -> None:
+        """`loose`: how pieces go that are not carried by the car any more, by their names in `skin.source["pieces"]`, on the clock of the
+        course. The frame of such a body is the skin's own at rest."""
+        self.skin, self.course, self.loose = skin, course, loose
+        self.names = {number: name for name, number in skin.source.get("pieces", {}).items()}
+        unknown = set(loose.pos if loose else ()) - set(self.names.values())
+        if unknown:
+            raise Refused("unknown_piece", f"the skin has no piece called {', '.join(sorted(unknown))}")
         self.rows, at = np.unique(skin.on, return_inverse=True)
         at = at.reshape(skin.on.shape)
         many, held = skin.on.shape
@@ -72,10 +79,21 @@ class Worn:
         nodes = self.course.nodes(np.atleast_1d(t), self.rows)
         out = np.stack([self.hang @ x for x in nodes]).astype(np.float32)
         for (its, foot), rest in zip(self.pieces, self.feet):
+            name = self.names.get(int(self.skin.stiff[its[0]]))
+            if self.loose and name in self.loose.pos:
+                pos, quat = self.loose.at(name, np.atleast_1d(t))
+                out[:, its] = self.skin.rest[its] @ np.swapaxes(geom.quat_to_mat(quat), 1, 2) + pos[:, None]
+                continue
             for k, x in enumerate(nodes):
                 turn, shift = _onto(rest, x[foot])
                 out[k, its] = self.skin.rest[its] @ turn.T + shift
         return out.reshape(*np.shape(t), *out.shape[1:])
+
+    def pose(self, name: str, t: float) -> tuple[np.ndarray, np.ndarray]:
+        """(3, 3), (3,): the turn and shift with which the car carries this piece, whether or not it has come loose."""
+        number = self.skin.source["pieces"][name]
+        row = next(k for k, (its, _) in enumerate(self.pieces) if self.skin.stiff[its[0]] == number)
+        return _onto(self.feet[row], self.course.nodes(t, self.rows[self.pieces[row][1]]))
 
     def normals(self, places: np.ndarray) -> np.ndarray:
         """(V, 3) float32. Bends finer than its elements are the engine's own noise, a few tenths of a millimetre high, but paint is a mirror

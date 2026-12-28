@@ -1,6 +1,6 @@
-"""show.mp4 of a crash, for people: the recording and what was computed, slowly, with one clock for both that begins at the first touch; then as one
-picture with a line that travels across it; then in real time; then the same for the other cameras; then the computed car alone with its outer panels
-faded out; then all cameras at once; at the end what has to be known of it."""
+"""show.mp4 of a crash, for people: the recording and what was computed, slowly, with one clock for both that begins at the first touch, and beside
+them, small, what another camera saw; then as one picture with a line that travels across it; then in real time; then the other cameras, large; then
+the computed car alone, opened; at the end what has to be known of it."""
 
 from __future__ import annotations
 
@@ -21,11 +21,19 @@ NUMBER, WORDS, SMALL = (30, 700, 240, 0), (22, 400, 165, 0), (19, 400, 150, HEAD
 GAP = 8  # px between two rows of pictures
 COLUMN = 420  # px: beside pictures as high as the page, all words have at least so much room
 EDGE = 40  # px that words keep from the borders there
+AIR = 14  # px between them and a small picture
+LINE = 1.35  # from one line of words to the next, in sizes of the letters
 LEGEND = 1716  # px from the left, where the scale of the strain stands
-RATE, SLOWER = 60, 50  # pages a second. A film of 1000 pictures a second then shows each of them three times
+RATE = 60  # pages a second
+SLOW, BRISK, ON = (
+    50,
+    100 / 3,
+    10,
+)  # times slower than it happened: a thousandth of a second then lasts three pages, two, and less than one
 FIRST, LAST = 0.5, 1.0  # s for which the first and the last picture of a part stay
 CROSSING = 3.0  # s in which the line crosses the picture
 READING = 5.0  # s for the last page, if there is something to say about the drawing
+OLD = 0.005  # s that a small picture may be older than the large ones beside it, when fewer of its camera were drawn
 REAL, DRAWN = "Real crash test", "Drawn film, not a real one"  # left; and right:
 COMPUTED, MADE_UP = "Computed", "Made up by a formula, not computed"
 Box = tuple[int, int, int, int]  # x, y, width and height, px
@@ -53,9 +61,15 @@ class View:
     clip: Clip | video.Cut
     frames: Frames | video.Cut
     slow: np.ndarray  # rows of `frames` that are shown slowly
+    rest: np.ndarray  # and those after them
 
     def pair(self, row: int) -> tuple[np.ndarray, np.ndarray]:
         return next(video.pairs(self.clip, self.frames, np.array([row])))[1:]
+
+    def at(self, t: float) -> int | None:
+        """The row of the newest picture at a time, if it is not too old."""
+        row = int(np.searchsorted(self.t, t + 1e-6, side="right")) - 1
+        return row if row >= 0 and t - self.t[row] <= OLD else None
 
     @property
     def t(self) -> np.ndarray:
@@ -70,47 +84,55 @@ class Film:
     touch_s: float  # on the clock of the clips
     filmed: str  # the title of what the cameras saw
     computed: str  # and of what was drawn beside it
+    opened: str  # what one sees in `steel`
     credit: str
     scale: tuple[tuple[float, list[float]], ...]  # of the plastic strain in `steel`: share and colour, linear
     about: list[str]  # sentences for the last page
 
     def pages(self) -> Iterator[np.ndarray]:
-        first = self.views[0]
-        slowly = f"{SLOWER} times slower"
-        yield from self._pairs([first], first.slow, SLOWER, f"{first.name}, {slowly}")
+        first, *others = self.views
+        small, goes_on = (others or [None])[0], len(first.rest) > 0
+        yield from self._pairs(first, first.slow, SLOW, small, (FIRST, 0.0 if goes_on else LAST))
+        if goes_on:
+            yield from self._pairs(first, first.rest, ON, small, (0.0, LAST))
         yield from self._with_a_line(self.alone)
-        yield from self._pairs([first], np.arange(len(first.t)), 1, f"{first.name}, in real time")
-        for view in self.views[1:]:
-            yield from self._pairs([view], view.slow, SLOWER, f"{view.name}, {slowly}")
+        yield from self._pairs(first, np.arange(len(first.t)), 1)
+        for view in others:
+            yield from self._pairs(view, view.slow, BRISK)
         if self.steel is not None:
-            yield from self._opened(first.slow)
-        if len(self.views) > 1:
-            yield from self._pairs(self.views, first.slow, SLOWER, f"all cameras at once, {slowly}")
+            yield from self._opened(np.flatnonzero(self.steel.t <= first.t[first.slow[-1]] + 1e-6))
         if self.about:
             yield from [page.said(self.about, PAGE)] * round(READING * RATE)
 
-    def _pairs(self, views: list[View], rows: np.ndarray, slower: int, scene: str) -> Iterator[np.ndarray]:
-        """Real left and computed right, every camera in a row of its own; one camera alone above each other, when that shows more."""
-        high = (HIGH - GAP * (len(views) - 1)) // len(views)
-        places = [_beside(view.clip.size, HEAD + k * (high + GAP), high) for k, view in enumerate(views)]
-        above = _above(views[0].clip.size)
-        if len(views) == 1 and above[0][2] > places[0][0][2]:
-            places = [above]
-            sheet, clock = self._column(scene, above)
+    def _pairs(
+        self,
+        view: View,
+        rows: np.ndarray,
+        slower: float,
+        small: View | None = None,
+        holds: tuple[float, float] = (FIRST, LAST),
+    ) -> Iterator[np.ndarray]:
+        """Real left and computed right, or above each other when that shows more. Then there is room beside them for the `small` pair."""
+        places, above, panes = _beside(view.clip.size, HEAD, HIGH), _above(view.clip.size), []
+        if above[0][2] > places[0][2]:
+            places = above
+            sheet, clock, panes = self._column(_told(view.name, slower), above, small)
         else:
-            sheet, clock = self._sheet(scene), BELOW
+            sheet, clock = self._sheet(_told(view.name, slower)), BELOW
             for k, title in enumerate((self.filmed, self.computed)):
                 page.centred(sheet, title, TITLE, (k + 0.5) * page.WIDTH / 2)
-        for row, count in self._paced(views[0].t[rows], rows, slower):
+        for row, count in self._paced(view.t[rows], rows, slower, holds):
             made = sheet.copy()
-            for view, boxes in zip(views, places):
-                for picture, box in zip(view.pair(row), boxes):
+            for picture, box in zip(view.pair(row), places):
+                _put(made, picture, box)
+            if panes and (at := small.at(view.t[row])) is not None:
+                for picture, box in zip(small.pair(at), panes):
                     _put(made, picture, box)
-            self._tell(made, views[0].t[row], clock)
+            self._tell(made, view.t[row], clock)
             yield from [made] * count
 
     def _with_a_line(self, view: View) -> Iterator[np.ndarray]:
-        sheet = self._sheet(f"{view.name}, one picture, {SLOWER} times slower")
+        sheet = self._sheet(_told(f"{view.name}, one picture", BRISK))
         page.centred(
             sheet,
             f"Left of the line: {self.filmed.lower()}. Right of it: {self.computed.lower()}",
@@ -119,7 +141,7 @@ class Film:
         )
         x, y, wide, high = page.box(view.clip.size[::-1], page.WIDTH, HIGH)
         k, pace = 0, CROSSING * RATE
-        for row, count in self._paced(view.t[view.slow], view.slow, SLOWER):
+        for row, count in self._paced(view.t[view.slow], view.slow, BRISK):
             real, drawn = (_resized(picture, (wide, high)) for picture in view.pair(row))
             self._tell(made := sheet.copy(), view.t[row])
             for _ in range(count):
@@ -131,21 +153,23 @@ class Film:
                 k += 1
 
     def _opened(self, rows: np.ndarray) -> Iterator[np.ndarray]:
-        sheet = self._sheet(f"{self.views[0].name}, {SLOWER} times slower")
-        page.centred(sheet, f"{self.computed}: the steel below the outer panels", TITLE, page.WIDTH / 2)
+        sheet = self._sheet(_told(self.views[0].name, SLOW))
+        page.centred(sheet, f"{self.computed}: {self.opened}", TITLE, page.WIDTH / 2)
         _legend(sheet, self.scale)
         x, y, wide, high = page.box(self.steel.size[::-1], LEGEND - EDGE, HIGH)
-        for row, count in self._paced(self.steel.t[rows], rows, SLOWER):
+        for row, count in self._paced(self.steel.t[rows], rows, SLOW):
             made = sheet.copy()
             _put(made, self.steel.read(row, row + 1)[0], (x, HEAD + y, wide, high))
             self._tell(made, self.steel.t[row])
             yield from [made] * count
 
-    def _paced(self, t: np.ndarray, rows: np.ndarray, slower: int) -> Iterator[tuple[int, int]]:
-        """Each row and for how many pages it stays."""
+    def _paced(
+        self, t: np.ndarray, rows: np.ndarray, slower: float, holds: tuple[float, float] = (FIRST, LAST)
+    ) -> Iterator[tuple[int, int]]:
+        """Each row and for how many pages it stays; the first and the last one so many seconds longer."""
         stay = page.stays(t, 1 / np.diff(t).mean(), RATE * slower)
-        stay[0] += round(FIRST * RATE)
-        stay[-1] += round(LAST * RATE)
+        stay[0] += round(holds[0] * RATE)
+        stay[-1] += round(holds[1] * RATE)
         yield from ((int(row), count) for row, count in zip(rows, stay) if count)
 
     def _sheet(self, scene: str) -> np.ndarray:
@@ -154,15 +178,29 @@ class Film:
         page.centred(made, self.credit, SMALL, page.WIDTH / 2)
         return made
 
-    def _column(self, scene: str, boxes: list[Box]) -> tuple[np.ndarray, Clock]:
-        """A page whose words all stand left of two pictures that are as high as it."""
-        made, wide = page.blank(PAGE), boxes[0][0] - 2 * EDGE
-        _beside_pictures(made, page.sentence(scene), SCENE, wide, EDGE, 0.0)
-        for title, (_, y, _, high) in zip((self.filmed, self.computed), boxes):
-            _beside_pictures(made, title, TITLE, wide, y + high / 2, 0.5)
+    def _column(self, scene: str, boxes: list[Box], small: View | None) -> tuple[np.ndarray, Clock, list[Box]]:
+        """A page whose words all stand left of two pictures that are as high as it, the time in the middle; there the places of the `small`
+        pictures, each below the title of its large one."""
+        made, wide, middle = page.blank(PAGE), boxes[0][0] - 2 * EDGE, PAGE // 2
+        scene = page.sentence(f"{scene}. Small: {small.name}" if small else scene)
+        _beside_pictures(made, scene, SCENE, wide, EDGE, 0.0)
         _beside_pictures(made, self.credit, SMALL, wide, PAGE - EDGE, 1.0)
+        titles, panes = (self.filmed, self.computed), []
+        if small:
+            rooms = [
+                (EDGE + _tall(scene, SCENE, wide), middle - 40),
+                (middle + 40, PAGE - EDGE - _tall(self.credit, SMALL, wide)),
+            ]
+            free = min(end - start - _tall(title, TITLE, wide) for title, (start, end) in zip(titles, rooms))
+            _, _, w, h = page.box(small.clip.size[::-1], wide, round(free - 3 * AIR))
+            panes = [(EDGE, round(end - AIR - h), w, h) for _, end in rooms]
+            for title, (_, y, _, _) in zip(titles, panes):
+                _beside_pictures(made, title, TITLE, wide, y - AIR, 1.0)
+        else:
+            for title, (_, y, _, high) in zip(titles, boxes):
+                _beside_pictures(made, title, TITLE, wide, y + high / 2, 0.5)
         number = EDGE + page.width("888 ms", NUMBER)
-        return made, Clock((EDGE, EDGE + wide, PAGE // 2 + 24), number, number + 12, PAGE // 2)
+        return made, Clock((EDGE, EDGE + wide, middle + 24), number, number + 12, middle), panes
 
     def _tell(self, made: np.ndarray, t: float, clock: Clock = BELOW) -> None:
         """The time, for both sides alike, and how far it has gone."""
@@ -183,9 +221,14 @@ def view(name: str, clip: Clip, frames: Frames, crop: list[int], event: list[int
         clip, frames = video.Cut(clip, crop), video.Cut(frames, crop)
     number = video.same_moments(clip, frames)
     slow = np.flatnonzero((number >= event[0]) & (number <= event[1])) if event else np.arange(len(number))
+    rest = np.arange(slow[-1] + 1, len(number)) if len(slow) else slow
     if len(slow) < 2:
         raise Refused("bad_event", f"fewer than two of the pictures {event} of the film {name} were drawn")
-    return View(name, clip, frames, slow)
+    return View(name, clip, frames, slow, rest if len(rest) > 1 else rest[:0])
+
+
+def _told(name: str, slower: float) -> str:
+    return f"{name}, in real time" if slower == 1 else f"{name}, {slower:.0f} times slower"
 
 
 def grown(crop: list[int], clear: list[int], shape: float) -> list[int]:
@@ -221,9 +264,13 @@ def _resized(picture: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return cv2.resize(picture, size, interpolation=cv2.INTER_AREA if size[0] < picture.shape[1] else cv2.INTER_CUBIC)
 
 
+def _tall(text: str, style: page.Style, wide: int) -> float:
+    return LINE * style[0] * len(page.lines_of(text, style, wide))
+
+
 def _beside_pictures(sheet: np.ndarray, text: str, style: page.Style, wide: int, at: float, share: float) -> None:
     """Lines of this width at the left border. At the height `at` lies their upper end, share 0, their middle, 0.5, or their lower end, 1."""
-    rows, high = page.lines_of(text, style, wide), 1.35 * style[0]
+    rows, high = page.lines_of(text, style, wide), LINE * style[0]
     for k, row in enumerate(rows):
         page.write(sheet, row, (*style[:3], round(at + high * (k + 0.76 - share * len(rows)))), EDGE)
 

@@ -312,28 +312,89 @@ def test_a_camera_below_the_floor_looks_through_it() -> None:
     np.testing.assert_allclose(geom.srgb_to_linear(picture[4, 4]), 0.2, atol=0.01)
 
 
-@blender
-@pytest.mark.parametrize("dress", ["car", "strain"])
-def test_the_plain_film_needs_nothing_but_the_crash_and_a_camera(low: Camera, dress: str) -> None:
-    nodes = np.array([[x, y, z] for x in (-1.2, 0.0) for y in (-0.3, 0.3) for z in (0.0, 0.8)], np.float32)
-    parts = [
-        contract.Part(1, "doorfrontouter", "paint", True, 0.001, 7890.0, 2e8, 5.0),
-        contract.Part(2, "rail", "bare", False, 0.001, 7890.0, 2e8, 5.0),
-    ]
+def sheets(*parts: tuple[str, str, float, float]) -> tuple[Structure, Course, Impact]:
+    """Upright sheets of 1.2 m x 0.8 m one behind the other, in the car's own frame, which come as the board does. Of each its name, its look,
+    how far it is beside the middle of the car, m to the left, and its plastic strain, 0 to 1."""
+    nodes = np.array(
+        [[x, y, z] for *_, y, _ in parts for x, z in ((-1.2, 0), (0, 0), (0, 0.8), (-1.2, 0.8))], np.float32
+    )
+    count = len(parts)
     car = Structure(
-        nodes=nodes, node_ids=np.arange(8), shells=np.array([[0, 1, 5, 4], [2, 3, 7, 6]], np.int32), shell_part=np.array([0, 1], np.int32),
-        solids=np.empty((0, 8), np.int32), solid_part=np.empty(0, np.int32), parts=parts,
+        nodes=nodes, node_ids=np.arange(4 * count), shells=np.arange(4 * count, dtype=np.int32).reshape(-1, 4),
+        shell_part=np.arange(count, dtype=np.int32), solids=np.empty((0, 8), np.int32), solid_part=np.empty(0, np.int32),
+        parts=[contract.Part(k, name, look, look == "paint", 0.001, 7890.0, 2e8, 5.0) for k, (name, look, *_) in enumerate(parts, 1)],
     )  # fmt: skip
     _, course, impact = board()
     x = nodes + np.array([0.0, 5.0, 0.0]) + 10 * course.t[:, None, None] * [1, 0, 0]
-    course = replace(course, x0=x[0].astype(np.float32), move=np.stack([Course.way(now, x[0]) for now in x]),
-                     strain=np.full((1, 2), 255, np.uint8), gone=np.full(2, np.inf, np.float32))  # fmt: skip
-    drawing = Plain(car, course, impact, low, dress=dress, exposure_s=0.001, samples=16)
-    x, y = np.round(low.project(np.array([-0.55, 4.7, 0.4]))[0]).astype(int)
-    before, after = (drawing.at(t)[y - 3 : y + 3, x - 3 : x + 3].mean((0, 1)) for t in (-0.02, 0.0))
+    strain = np.array([[round(255 * strain) for *_, strain in parts]], np.uint8)
+    course = replace(course, x0=x[0].astype(np.float32), move=np.stack([Course.way(now, x[0]) for now in x]), strain=strain,
+                     gone=np.full(count, np.inf, np.float32))  # fmt: skip
+    T = np.eye(4)
+    T[:3, 3] = [0.0, 5.0, 0.0]
+    return car, course, replace(impact, T_world_car=T)
+
+
+def colour_at(drawing: Plain, camera: Camera, place: tuple[float, float, float], t: float) -> np.ndarray:
+    x, y = np.round(camera.project(np.array([place]))[0][0]).astype(int)
+    return drawing.at(t)[y - 3 : y + 3, x - 3 : x + 3].mean((0, 1))
+
+
+@blender
+@pytest.mark.parametrize("dress", ["car", "strain"])
+def test_the_plain_film_needs_nothing_but_the_crash_and_a_camera(low: Camera, dress: str) -> None:
+    drawing = Plain(
+        *sheets(("doorfrontouterR", "paint", -0.3, 1.0), ("rail", "bare", 0.3, 1.0)),
+        low,
+        dress=dress,
+        exposure_s=0.001,
+        samples=16,
+    )
+    before, after = (colour_at(drawing, low, (-0.55, 4.7, 0.4), t) for t in (-0.02, 0.0))
     print(f"before {before.round()}, after {after.round()}")
     red = lambda color: color[0] > 1.4 * color[2]  # the paint, with the hall mirrored in its clear coat
     assert red(before) and red(after) == (dress == "car")  # or the steel behind it, stretched far, in its dark violet
+
+
+@blender
+def test_doors_and_wheels_before_the_cabin_fade_with_the_panels(low: Camera) -> None:
+    """Their steel, too: what counts lies behind them. The door on the far side stays."""
+    near, far = ("doorfrontinnerR", "bare", -0.3, 0.0), ("doorfrontinner", "bare", 0.3, 1.0)
+    drawing = Plain(
+        *sheets(near, ("tirefrontright", "rubber", -0.2, 0.0), far), low, dress="strain", exposure_s=0.0, samples=16
+    )
+    before, after = (colour_at(drawing, low, (-0.55, 4.7, 0.4), t) for t in (-0.02, 0.0))
+    print(f"before {before.round()}, after {after.round()}")
+    assert np.ptp(before) < 25  # grey steel without strain
+    assert after[1] < 0.75 * after[2] and after.mean() < 0.6 * before.mean()  # the violet of the far door
+
+
+@blender
+def test_a_ghost_mirrors_no_lamp(low: Camera) -> None:
+    """Few rays meet it, and each that found a lamp in it would leave a white speck."""
+    before = [("doorfrontwindow", "glass", y, 0.0) for y in (-0.4, -0.35, -0.3)] + [("sidepanelR", "paint", -0.25, 0.0)]
+    car, course, impact = sheets(*before, ("rail", "bare", 0.3, 0.0))
+    impact.T_world_car[2, 3] = -2.6  # so low that the sheets mirror the lamps to the camera
+    drawing = Plain(car, course, impact, low, dress="strain", exposure_s=0.0, samples=8)
+    grey = drawing.at(0.0).astype(np.float32).mean(-1)
+    near = np.median(np.stack([np.roll(grey, step, axis) for axis in (0, 1) for step in (-3, -2, 2, 3)]), 0)
+    x, y = np.round(low.project(np.array([[-1.0, 4.7, 0.65], [-0.2, 4.7, 0.15]]))[0]).astype(int).T
+    white = (grey - near)[y[0] : y[1], x[0] : x[1]] > 25
+    print(f"{white.sum()} specks in {white.size} pixels")
+    assert white.sum() <= 1
+
+
+@blender
+def test_who_rides_is_seen_in_the_bare_steel(low: Camera) -> None:
+    """In the colours of their look, behind the panels that fade."""
+    sheet, ride, _ = board((BOARD * [0.5, 1, 0.5] + [-0.3, 0.0, 0.2]).astype(np.float32), ("shirt", "belt"))
+    green = Material([0.02, 0.6, 0.02], roughness=1.0, ior=1.0)
+    look = Appearance({"riders/shirt": green, "riders/belt": green}, [], CameraProfile())
+    given = sheets(("doorfrontouterR", "paint", -0.3, 0.0), ("rail", "bare", 0.3, 0.0))
+    drawing = Plain(*given, low, dress="strain", exposure_s=0.0, samples=16, riders=Worn(sheet, ride), look=look)
+    before, after = (colour_at(drawing, low, (-0.6, 5.0, 0.4), t) for t in (-0.02, 0.0))
+    print(f"before {before.round()}, after {after.round()}")
+    green = lambda color: color[1] > 1.5 * max(color[0], color[2])
+    assert green(after) and not green(before)
 
 
 @blender
