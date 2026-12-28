@@ -151,7 +151,9 @@ def joined(parts: list[Frames], out: Path) -> Path:
         shutil.copy(picture, images / f"{k:06d}.png")
     seconds = float(np.average([part.seconds_per_frame for part in parts], weights=[len(part.t) for part in parts]))
     one, t = parts[0], np.array([t for t, _ in every])
-    return Frames(images, one.size, t, one.mode, renderer=one.renderer, seconds_per_frame=seconds).save(out / "frames")
+    shares = {name: float(np.mean([getattr(part, name) for part in parts])) for name in ("plate_share", "relit_share")}
+    made = replace(one, images=images, t=t, seconds_per_frame=seconds, **shares)
+    return made.save(out / "frames")
 
 
 def main() -> None:

@@ -305,3 +305,14 @@ def test_the_car_mirrors_the_floor_that_was_there(low: Camera) -> None:
     assert true.color[row, left].mean() > 4 * true.color[row, right].mean()
     assert even.color[row, left].mean() == pytest.approx(even.color[row, right].mean(), rel=0.1)
     assert np.abs(true.shadow - even.shadow).mean() < 0.01  # and the shadow on the floor stays what it was
+
+
+@blender
+def test_nothing_is_written_beside_what_was_given(low: Camera, tmp_path: Path) -> None:
+    """A look may be the finished result of another step."""
+    np.save(tmp_path / "board.npy", np.ones((2, 2, 3), np.float32))
+    look = hall(textures=tmp_path)
+    look.lights[1].picture = "board.npy"
+    skin, course, impact = board()
+    now = crash_layers(Worn(skin, course), impact, low, look, 0.0, samples=8)
+    assert now.lit.max() > 0 and [file.name for file in tmp_path.iterdir()] == ["board.npy"]

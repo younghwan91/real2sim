@@ -466,7 +466,8 @@ class Studio:
         )
         if shape != self.shape:
             parts = [{**p, "mesh": str(self._mesh(p["mesh"])), "material": materials[p["name"]]} for p in scene.parts]
-            self.blender.ask("scene", camera=scene.optics, plate=scene.projector, parts=parts, lamps=scene.lamps)
+            lamps = self._with_pictures(scene.lamps)
+            self.blender.ask("scene", camera=scene.optics, plate=scene.projector, parts=parts, lamps=lamps)
             self.shape, self.painted, self.lit_by = shape, dict(materials), (scene.lamps, 1.0)
         self._paint(materials)
         ground = _digest(shape, {p["name"]: materials[p["name"]] for p in scene.parts if p["plate"]})
@@ -490,8 +491,12 @@ class Studio:
 
     def shine(self, lamps: list[dict[str, Any]], glow: float) -> None:
         if self.lit_by != (lamps, glow):
-            self.blender.ask("lamps", lamps=lamps, glow=glow)
+            self.blender.ask("lamps", lamps=self._with_pictures(lamps), glow=glow)
         self.lit_by = (lamps, glow)
+
+    def _with_pictures(self, lamps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The lamps with copies of their pictures: Blender's side writes beside a picture what it reads instead."""
+        return [{**one, "picture": self._texture(one["picture"])} if one["picture"] else one for one in lamps]
 
     def picture(
         self, scene: Scene, lamps: list, glow: float, moment: Moment, crop: Crop | None, effort: Effort, seed: int,
