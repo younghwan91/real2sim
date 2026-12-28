@@ -2,7 +2,8 @@ name: whole runs
 # Whole recipes on a free runner, from the video to the film and its scores. Every step stays here (`--local`): Blender and SuperDex compute on the
 # CPU, and what needs a graphics card has a stand-in. The run's folder is kept for a few days, whatever happened. By hand, or:
 #   git push origin HEAD:whole/all && gh run watch
-# whole/synthetic, whole/pillow and whole/domino run that one alone, with or without another word behind it: whole/domino/2.
+# whole/synthetic, whole/pillow and whole/domino run that one alone, with or without another word behind it: whole/domino/2. A branch that is
+# pushed again goes on from what its last run has finished; a new one begins with an empty store.
 permissions:
   contents: read
 on:
@@ -30,6 +31,8 @@ jobs:
     needs: which
     runs-on: ubuntu-latest
     timeout-minutes: 350 # GitHub ends a job after 360
+    env:
+      R2S_STORE: ${{ github.workspace }}/.cache/store
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +45,17 @@ jobs:
           superdex: ${{ matrix.recipe == 'pillow' }}
       - if: matrix.recipe == 'domino'
         run: uv run python scripts/dev/fetch_clip.py physiq-block-domino
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.R2S_STORE }}
+          key: store-${{ matrix.recipe }}-${{ github.run_id }}
+          restore-keys: store-${{ matrix.recipe }}-
       - run: uv run r2s run "recipes/whole-${{ matrix.recipe }}.toml" --local
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.R2S_STORE }}
+          key: store-${{ matrix.recipe }}-${{ github.run_id }}
       - if: always()
         run: uv run r2s show "$(ls runs)"
       - if: always()

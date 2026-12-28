@@ -1,0 +1,55 @@
+# On branch feat/whole-run alone, until lane chain's recipes are there: the drawn pillow with every module that a CPU can run.
+extends = "mock-pillow.toml"
+
+objects = [
+  { id = "pillow", label = "white pillow with dark piping", role = "dynamic", surface = "cotton", material = "pillow", prompt = { frame = 0, box = [340, 306, 943, 554] }, sewn = { panel = [0.70, 0.52], gathered = 0.08, cover_m = 0.0005, cord_m = 0.012, piping = [[345, 455], [381, 471], [458, 481], [551, 484], [642, 485], [732, 484], [826, 481], [902, 471], [934, 459]] } },
+  { id = "kettlebell", label = "black kettlebell", role = "dynamic", surface = "iron", mass_kg = 13.6, kind = "round", size_m = [0.17], size_sigma = 0.01, prompt = { frame = 30, box = [558, 15, 730, 321] } },
+  { id = "strap", label = "black band on the handle", role = "drawn", surface = "strap", strap = { width_m = 0.04 }, prompt = { frame = 125, box = [622, 0, 672, 158] } },
+]
+
+[steps.masks]
+use = "synth.segment"
+inputs = { masks = "truth", clip = "film" }
+
+[steps.eye]
+use = "synth.geometry"
+inputs = { camera = "truth" }
+
+[steps.points]
+use = "synth.points"
+inputs = { tracks = "truth" }
+
+[steps.shape]
+use = "softshape.build"
+inputs = { clip = "film", masks = "masks", camera = "eye" }
+params = { weight_frames = [22, 25, 28, 31], touch_frame = 32.25, readout_s = 0.03, table = { front = [[238.3, 728.9], [1041.7, 728.9]], left = [[13.7, 484.4], [78.5, 442.5]], right = [[1266.3, 484.4], [1201.5, 442.5]] }, nodes = 1200, cloth_m = 0.025 }
+runtime = { timeout_s = 6000 }
+
+[steps.fit]
+use = "sysid.soft"
+inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape" }
+params = { settings = { push = 2.5 }, touch = 32.25, last = 73, held = ["exponent", "loss", "bending"], lag = 0.0, scale = [[38, 41, 3.8, 1.0], [42, 45, 9.3, 1.0], [46, 49, 14.6, 1.0], [50, 53, 18.8, 1.0], [54, 57, 22.6, 1.0], [58, 61, 26.9, 1.0], [62, 65, 31.9, 1.0], [66, 69, 36.9, 1.0], [70, 73, 41.9, 1.0]], runs = 48, cores = 4, patience_s = 6000.0 }
+runtime = { timeout_s = 9000 }
+
+[steps.roll]
+use = "engines.superdex.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+runtime = { timeout_s = 6000 }
+
+[steps.light]
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place", appearance = "plate" }
+params = { still = [[0, 8]] }
+runtime = { timeout_s = 12000 }
+
+[steps.skin]
+use = "render.skin"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "light", poses = "place", appearance = "light" }
+params = { photos = [0, 30] }
+runtime = { timeout_s = 12000 }
+
+[steps.frames]
+use = "render.frames"
+inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
+params = { pick = [0, 20, 32, 45, 60, 80, 100, 131] }
+runtime = { timeout_s = 12000 }
