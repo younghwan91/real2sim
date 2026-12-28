@@ -20,6 +20,7 @@ from ...core import remote
 from ...core.recipe import Recipe, Step
 
 MEASURED: dict[str, dict[str, Any]] = tomllib.loads(Path(__file__).with_name("measured.toml").read_text())
+FIRST: dict[str, float] = MEASURED.pop("first")  # what the first run in an account takes besides
 UNKNOWN = {"start": 60}  # a step that nobody has measured
 WAKES_S = 15.0  # until a container is up
 PATIENCE, LEAST_S = 2.5, 300  # a step may take so many times as long as it did, and never less than this

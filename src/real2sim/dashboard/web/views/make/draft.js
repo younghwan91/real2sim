@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { send } from "../../api.js";
 import { go, keep, query, say, t, useAnswer } from "../../state.js";
 import { Button, Icon, Lost, Note, Spend, Waiting } from "../../ui/parts.js";
+import { dollars } from "../../ui/spend.js";
 import { NoAccount, useAccount } from "./account.js";
 import { FilmChecks } from "./film.js";
 import { useSteps } from "./head.js";
@@ -26,7 +27,7 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {{id: string, state: "good" | "doubt" | "bad" | "waiting", say: Say, more: Say | null, notes: Say[]}} Check */
 /** @typedef {{id: string, title: Say, state: "looking" | "refused" | "open" | "ready", example: boolean, job: string | null, film: FilmFacts, checks: Check[],
  *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean, final?: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
- *   obstacles: Obstacle[], better: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number | null}, several: boolean}} Draft
+ *   obstacles: Obstacle[], better: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number, first: {usd: number, minutes: number}}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number | null}, several: boolean}} Draft
  * `better` stands in the way of nothing */
 /** @typedef {(answer: Record<string, any>) => Promise<Draft | null>} Tell */
 
@@ -236,11 +237,11 @@ function MakeIt({ its, goTo, wrong }) {
         <//>
       `)}
       ${missing.length > 0 && html`<p>${t("make.missing", { what: missing.map((one) => kindOf(one).title(one)).join(", ") })}</p>`}
-      ${!obstacles.length && !missing.length && html`<p>${t(its.example ? "make.example_free" : "make.what_happens")}</p>`}
+      ${!obstacles.length && !missing.length && html`<p>${t(its.example ? "make.example_free" : "make.what_happens")} ${!its.example && account && t("make.on_account")}</p>`}
       ${poor && html`<${NoAccount} />`}
       ${!obstacles.length && html`
         <${Spend} say=${t("make.start")} usd=${price.usd} most=${price.at_most_usd} minutes=${price.minutes} busy=${busy} off=${its.state !== "ready" || poor} onStart=${start} />
-        ${price.usd > 0 && html`<p><small>${t(price.kept ? "make.goes_on" : "make.stops_early")}</small></p>`}
+        ${price.usd > 0 && html`<p><small>${price.kept ? t("make.goes_on") : `${t("make.stops_early")} ${t("make.first_time", { usd: dollars(price.first.usd), n: price.first.minutes })}`}</small></p>`}
       `}
       ${refused && html`<${Note} kind="bad">${say(refused.say)}<//>`}
     </section>

@@ -90,3 +90,7 @@ def test_every_step_of_a_chain_was_measured(chain: str) -> None:
 def test_what_waits_for_nothing_runs_side_by_side() -> None:
     needs = {"a": set(), "b": {"a"}, "c": {"a"}, "d": {"b", "c"}}
     assert price.ends(needs, {"a": 1, "b": 10, "c": 3, "d": 2}) == {"a": 1, "b": 11, "c": 4, "d": 13}
+
+
+def test_what_the_first_run_takes_besides_stands_in_one_place() -> None:
+    assert price.FIRST["usd"] > 0 and price.FIRST["minutes"] > 0 and "first" not in price.MEASURED

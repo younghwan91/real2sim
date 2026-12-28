@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import names
+from . import price as prices
 from . import questions, recipes, says, takes
 from .answers import Answers
 
@@ -89,6 +90,7 @@ def _price(folder: Path, answers: Answers, its: Found, ready: bool) -> Found:
         "at_most_usd": max(math.ceil(left.at_most_usd * 10), 1) / 10 if whole.runtimes else 0.0,
         "minutes": round(left.seconds / 60, 1),
         "kept": len(kept),
+        "first": prices.FIRST,
     }
 
 
