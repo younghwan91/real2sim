@@ -25,7 +25,7 @@ jobs:
           enable-cache: true
       - run: (command -v ffmpeg && ldconfig -p | grep libEGL.so.1) || (sudo apt-get update && sudo apt-get install -y ffmpeg libegl1)
       - run: uv sync --all-extras
-      - run: uv run python scripts/dev/fetch_clip.py mock-soft mock-pillow
+      - run: uv run r2s fetch mock-soft mock-pillow
       - name: Blender, the file and the place of src/real2sim/render/image.py
         if: startsWith(github.ref_name, 'slow/render') || startsWith(github.ref_name, 'slow/light')
         run: |

@@ -26,7 +26,7 @@ def played_back(soft, soft_inputs, tmp_path_factory):
     are answers for. Another ffmpeg makes another file of the same pictures, and some places are then chosen a few px
     beside the stored ones: the stand-in does not see them."""
     if not KEPT.exists():
-        pytest.skip("uv run python scripts/dev/fetch_clip.py mock-soft")
+        pytest.skip("uv run r2s fetch mock-soft")
     kept = np.load(KEPT) / (64, 64, 1000)
     x0, y0, x1, y1 = network.around(soft.masks["sheet"] | soft.masks["ball"], robotracker.SIZE)
     zoom = np.array(robotracker.SIZE) / (x1 - x0, y1 - y0)

@@ -1,11 +1,19 @@
-"""Only our own page, on this computer, may ask, and only with its token may it change something."""
+"""Only our own page, on this computer, may ask, and only with its token may it change something. Nothing beside the scenes gets out."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
+from made_up_run import SCENE
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import guard
+from real2sim.dashboard import Trouble, app, export, guard
 
 
 @pytest.mark.parametrize("host", ["evil.example", "127.0.0.1.evil.example:8800", "192.0.2.1:8800", ""])
@@ -25,5 +33,68 @@ def test_another_page_is_refused(page: TestClient, origin: str) -> None:
 
 
 def test_a_change_needs_the_token(page: TestClient) -> None:
-    assert page.post("/api/tries", json={}, headers={guard.TOKEN: "guessed"}).json()["code"] == "old_page"
-    assert page.post("/api/tries", json={}).json()["code"] == "not_there_yet"
+    assert page.post("/api/jobs", json={}, headers={guard.TOKEN: "guessed"}).json()["code"] == "old_page"
+    assert page.post("/api/jobs", json={}).json()["code"] != "old_page"
+
+
+def test_the_page_runs_no_script_but_its_own(page: TestClient) -> None:
+    answer = page.get("/")
+    policy = answer.headers["content-security-policy"]
+    assert "unsafe" not in policy and "frame-ancestors 'none'" in policy
+    [inline] = re.findall(r"<script type=\"importmap\">(.*?)</script>", answer.text, re.DOTALL)
+    assert guard.fingerprint(inline) in policy
+
+
+@pytest.mark.parametrize(
+    "name", ["../run.json", "..%2Frun.json", "%2e%2e/run.json", "/etc/hostname", "a/../../run.json"]
+)
+def test_no_way_leads_out_of_a_scene(page: TestClient, name: str) -> None:
+    assert page.get(f"/api/scenes/{SCENE}/{name}").status_code in (404, 501)
+
+
+@pytest.mark.parametrize("scene", ["..", "%2e%2e", "../runs/" + SCENE, "stage", ""])
+def test_a_scene_is_named_and_not_a_way(page: TestClient, scene: str) -> None:
+    assert page.get(f"/api/scenes/{scene}/real.mp4").status_code == 404
+
+
+def test_a_file_elsewhere_is_not_handed_out(page: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (secret := tmp_path / "secret.txt").write_text("secret")
+    (tmp_path / "runs" / SCENE / "link.txt").symlink_to(secret)
+    for path in (secret, tmp_path / "runs" / SCENE / "link.txt", tmp_path / "runs" / ".." / "secret.txt"):
+        monkeypatch.setattr(export, "file", lambda parts, name, path=path: path)
+        assert page.get(f"/api/scenes/{SCENE}/anything").json()["code"] == "no_such_file"
+
+
+def test_the_home_folder_is_in_no_answer(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(parts: dict[str, Path], name: str) -> Path:
+        raise Trouble(400, "bad", f"{Path.home()}/films/mine.mp4 is no video", "")
+
+    monkeypatch.setattr(export, "file", fail)
+    said = page.get(f"/api/scenes/{SCENE}/anything").text
+    assert str(Path.home()) not in said and "~/films/mine.mp4 is no video" in said
+
+
+@pytest.fixture
+def receiver(tmp_path: Path) -> TestClient:
+    """Takes at most 1000 bytes into `film`."""
+
+    async def take(request: Request) -> PlainTextResponse:
+        await guard.received(request, tmp_path / "film", 1000)
+        return PlainTextResponse("ok")
+
+    routes = [Route("/", take, methods=["POST"])]
+    return TestClient(Starlette(routes=routes, exception_handlers={Trouble: app.refused}))
+
+
+def test_a_film_is_written_as_it_comes(receiver: TestClient, tmp_path: Path) -> None:
+    assert receiver.post("/", content=iter([b"a" * 600, b"b" * 400])).text == "ok"
+    assert (tmp_path / "film").read_bytes() == b"a" * 600 + b"b" * 400
+
+
+@pytest.mark.parametrize("body", [b"a" * 1001, [b"a" * 600, b"b" * 600]], ids=["said before", "found out on the way"])
+def test_a_film_that_is_too_large_leaves_nothing(
+    receiver: TestClient, tmp_path: Path, body: bytes | list[bytes]
+) -> None:
+    answer = receiver.post("/", content=body if isinstance(body, bytes) else iter(body))
+    assert answer.status_code == 413 and answer.json()["code"] == "too_large"
+    assert not [path for path in tmp_path.iterdir() if path.is_file()]

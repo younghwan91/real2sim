@@ -67,6 +67,6 @@ def truth_pillow(synth: Callable[..., Truth]) -> Truth:
     from real2sim.synth.bending import RUN
 
     if not RUN.exists():
-        pytest.skip("uv run python scripts/dev/fetch_clip.py mock-pillow")
+        pytest.skip("uv run r2s fetch mock-pillow")
     camera = CameraProfile(vignette=[-0.10, -0.05, 0.0], shutter_s=0.011, noise=[1.5e-4, 2e-6])
     return synth("pillow", size=SMALL, frames=75, views=(), camera=camera)

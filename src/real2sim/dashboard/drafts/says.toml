@@ -1,0 +1,626 @@
+# What the page says about the steps of a run and about what they refuse, in both languages. `[steps]`: the name of a step, and what happens while it
+# runs. `[refused]`: what is wrong, what to do next, and `ask`, the question whose answer can change it (see `questions.py`).
+
+[steps."ingest.clip"]
+en = "Read the film"
+ko = "영상 읽기"
+now_en = "It is checked whether the camera stands still and the clock is even."
+now_ko = "카메라가 그대로 서 있는지, 시간이 고르게 흐르는지 확인하고 있습니다."
+
+[steps."segment.track"]
+en = "Find the things in every picture"
+ko = "화면마다 물건 찾기"
+now_en = "A model draws the outline of every thing in every picture."
+now_ko = "모델이 화면마다 물건의 테두리를 찾고 있습니다."
+
+[steps."register.solve"]
+en = "Measure camera and places"
+ko = "카메라와 자리 재기"
+now_en = "The size you gave tells where the camera stood and where every thing stands."
+now_ko = "알려 주신 크기로 카메라와 물건이 어디에 서 있는지 계산하고 있습니다."
+
+[steps."track.poses"]
+en = "Follow the things"
+ko = "물건 따라가기"
+now_en = "Every thing is followed through the film, picture by picture."
+now_ko = "화면을 한 장씩 넘기며 물건의 움직임을 따라가고 있습니다."
+
+[steps."scene.build"]
+en = "Set up the scene"
+ko = "장면 세우기"
+now_en = "The same scene is set up in the computer, as it stood before anything moved."
+now_ko = "아무것도 움직이기 전의 모습 그대로 장면을 세우고 있습니다."
+
+[steps."sysid.priors"]
+en = "First guess of weight and friction"
+ko = "무게와 미끄러움 어림"
+now_en = "The first guess is what tables say about such materials."
+now_ko = "재질별 자료에서 첫 값을 고르고 있습니다."
+
+[steps."sysid.fit"]
+en = "Find weight and friction"
+ko = "무게와 미끄러움 찾기"
+now_en = "Physics runs thousands of times, until the things move as in the film."
+now_ko = "영상처럼 움직일 때까지 물리 계산을 수천 번 돌려 보고 있습니다."
+
+[steps."engines.mujoco.rollout"]
+en = "Let physics run"
+ko = "물리 계산"
+now_en = "One run from start to end, without a look at the film."
+now_ko = "영상을 보지 않고 처음부터 끝까지 한 번 계산하고 있습니다."
+
+[steps."plate.build"]
+en = "Empty the scene"
+ko = "빈 장면 만들기"
+now_en = "The things are taken out of the picture, table and room stay."
+now_ko = "화면에서 물건을 빼고 탁자와 방만 남기고 있습니다."
+
+[steps."light.fit"]
+en = "Find the light"
+ko = "조명 찾기"
+now_en = "Shadows and colours tell where the lamps are and how strong they are."
+now_ko = "그림자와 색을 보고 조명이 어디에서 얼마나 밝게 비추는지 찾고 있습니다."
+
+[steps."render.frames"]
+en = "Draw the pictures"
+ko = "화면 그리기"
+now_en = "Every picture is drawn as your camera would have filmed it."
+now_ko = "카메라로 찍은 것처럼 화면을 한 장씩 그리고 있습니다."
+
+[steps."evaluate.compare"]
+en = "Put both films side by side"
+ko = "두 영상 나란히 놓기"
+now_en = "The recording and the simulation become one film."
+now_ko = "실제 영상과 시뮬레이션을 한 영상으로 붙이고 있습니다."
+
+[steps."shapes.dress"]
+en = "Dress the stick"
+ko = "막대에 테이프 입히기"
+now_en = "The tape that holds the stick is measured and laid on."
+now_ko = "막대를 붙든 테이프의 모양을 재서 입히고 있습니다."
+
+# ---- a weight on something soft ----
+
+[steps."strong.sam31.track"]
+en = "Find the things in every picture"
+ko = "화면마다 물건 찾기"
+now_en = "A model draws the outline of every thing in every picture."
+now_ko = "모델이 화면마다 물건의 테두리를 찾고 있습니다."
+
+[steps."geometry.start"]
+en = "First guess of the camera"
+ko = "카메라 어림"
+now_en = "A model guesses the lens and the depth of the first picture."
+now_ko = "모델이 첫 화면의 렌즈와 깊이를 어림하고 있습니다."
+
+[steps."softshape.build"]
+en = "Build the soft shapes"
+ko = "푹신한 모양 만들기"
+now_en = "Cloth and filling get the shape that the first picture shows."
+now_ko = "첫 화면에 보이는 모양대로 천과 솜을 만들고 있습니다."
+
+[steps."track.place"]
+en = "Find the weight before it touches"
+ko = "닿기 전 추의 자리 찾기"
+now_en = "Only pictures from before the touch are looked at."
+now_ko = "닿기 전의 화면만 보고 있습니다."
+
+[steps."track.hanging"]
+en = "Follow the weight"
+ko = "추 따라가기"
+now_en = "The weight is followed through the film, picture by picture."
+now_ko = "화면을 한 장씩 넘기며 추의 움직임을 따라가고 있습니다."
+
+[steps."track.band"]
+en = "Read the band"
+ko = "띠 읽기"
+now_en = "The width of the band tells how much of the weight it carries."
+now_ko = "띠의 너비를 보고 무게를 얼마나 받치는지 읽고 있습니다."
+
+[steps."points.track"]
+en = "Follow places on the cloth"
+ko = "천 위의 점 따라가기"
+now_en = "Hundreds of places on the cloth are followed through the film."
+now_ko = "천 위의 점 수백 개를 영상 내내 따라가고 있습니다."
+
+[steps."track.tie"]
+en = "Tie the places to the cloth"
+ko = "점을 천에 묶기"
+now_en = "Every followed place finds its spot on the cloth in the computer."
+now_ko = "따라간 점마다 컴퓨터 속 천에서 제자리를 찾고 있습니다."
+
+[steps."sysid.soft"]
+en = "Find out how stiff it is"
+ko = "단단함 찾기"
+now_en = "Physics runs some 180 times, until the weight sinks in as in the film."
+now_ko = "영상처럼 가라앉을 때까지 물리 계산을 180번쯤 돌려 보고 있습니다."
+
+[steps."engines.superdex.rollout"]
+en = "Let physics run"
+ko = "물리 계산"
+now_en = "One run from start to end, without a look at the film."
+now_ko = "영상을 보지 않고 처음부터 끝까지 한 번 계산하고 있습니다."
+
+[steps."engines.zozo.folds"]
+en = "Press the folds"
+ko = "주름 잡기"
+now_en = "A finer cloth is laid over the finished motion, for its folds."
+now_ko = "계산이 끝난 움직임 위에 더 고운 천을 씌워 주름을 잡고 있습니다."
+
+[steps."render.skin"]
+en = "Paint the things"
+ko = "물건에 색 입히기"
+now_en = "The things get their paint from pictures of the film before the event."
+now_ko = "일이 벌어지기 전의 화면에서 물건의 색을 가져와 입히고 있습니다."
+
+# ---- the drawn film ----
+
+[steps."synth.film"]
+en = "Draw the example"
+ko = "예제 영상 그리기"
+now_en = "The example is a drawn film, so everything about it is known."
+now_ko = "예제는 그려서 만든 영상이라 모든 값을 알고 있습니다."
+
+[steps."synth.segment"]
+en = "Find the things in every picture"
+ko = "화면마다 물건 찾기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.register"]
+en = "Measure camera and places"
+ko = "카메라와 자리 재기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.track"]
+en = "Follow the things"
+ko = "물건 따라가기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.fit"]
+en = "Find weight and friction"
+ko = "무게와 미끄러움 찾기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.light"]
+en = "Find the light"
+ko = "조명 찾기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.draw"]
+en = "Draw the pictures"
+ko = "화면 그리기"
+now_en = "A simple renderer draws every picture, without a graphics card."
+now_ko = "그래픽 카드 없이 간단한 방식으로 화면을 한 장씩 그리고 있습니다."
+
+[steps."synth.place"]
+en = "Find the places in the second take"
+ko = "둘째 영상의 자리 찾기"
+now_en = "Known for the example: nothing has to be measured."
+now_ko = "예제라서 재지 않고 아는 값을 씁니다."
+
+[steps."synth.against"]
+en = "Compare with the truth"
+ko = "참값과 비교"
+now_en = "Everything about the example is known, so every step can be checked."
+now_ko = "예제는 모든 값을 알고 있어서 단계마다 맞는지 확인할 수 있습니다."
+
+# ---- scores ----
+
+[steps."evaluate.physics"]
+en = "Compare the motion"
+ko = "움직임 비교"
+now_en = "It is measured how far the simulation is from the film."
+now_ko = "시뮬레이션이 영상과 얼마나 다른지 재고 있습니다."
+
+[steps."evaluate.look"]
+en = "Compare the look"
+ko = "모습 비교"
+now_en = "Light, shadow and smear are laid beside those of the film."
+now_ko = "빛과 그림자, 번짐을 영상과 견주고 있습니다."
+
+[steps."evaluate.speed"]
+en = "Measure the speed"
+ko = "속도 재기"
+now_en = "It is measured how fast physics can be computed."
+now_ko = "물리 계산이 얼마나 빠른지 재고 있습니다."
+
+[steps."evaluate.audit"]
+en = "Look for short cuts"
+ko = "지름길이 없는지 확인"
+now_en = "It is checked that the motion comes from physics and not from the film."
+now_ko = "움직임이 영상이 아니라 물리 계산에서 나왔는지 확인하고 있습니다."
+
+[steps."evaluate.preflight"]
+en = "Check the prediction"
+ko = "예측 확인"
+now_en = "It is checked whether anything happens in the prediction at all."
+now_ko = "예측에서 일이 제대로 벌어지는지 확인하고 있습니다."
+
+[steps."evaluate.summary"]
+en = "Write the report"
+ko = "결과 정리"
+now_en = "All numbers go into one report."
+now_ko = "모든 수치를 한데 모으고 있습니다."
+
+# ---- what the first look at a film refuses ----
+
+[refused.unreadable]
+en = "This file cannot be read as a video."
+ko = "이 파일은 영상으로 읽을 수 없습니다."
+next_en = "Take the file as the camera wrote it, such as .mp4 or .mov."
+next_ko = "카메라가 저장한 파일(.mp4, .mov 등)을 그대로 골라 주세요."
+ask = "video"
+
+[refused.hdr]
+en = "This film is in HDR, and its colours could not be converted."
+ko = "HDR로 찍은 영상인데 색을 바꾸지 못했습니다."
+next_en = "Switch HDR video off and film again. On an iPhone it is under Settings > Camera > Record Video."
+next_ko = "HDR 비디오를 끄고 다시 찍어 주세요. iPhone에서는 설정 > 카메라 > 비디오 녹화에 있습니다."
+ask = "video"
+
+[refused.too_short]
+en = "The film is too short."
+ko = "영상이 너무 짧습니다."
+next_en = "Film for about ten seconds: one second in which nothing moves, then the event, then one second in which all lies still again."
+next_ko = "10초쯤 찍어 주세요. 처음 1초는 아무것도 움직이지 않게, 마지막 1초는 모두 멈춘 채로 찍습니다."
+ask = "video"
+
+[refused.too_long]
+en = "The film is too long."
+ko = "영상이 너무 깁니다."
+next_en = "Choose the ten seconds around the event."
+next_ko = "일이 벌어지는 앞뒤 10초쯤을 골라 주세요."
+ask = "video"
+
+[refused.slow_motion]
+en = "This was filmed in slow motion."
+ko = "슬로 모션으로 찍은 영상입니다."
+next_en = "Film at normal speed, 30 or 60 pictures per second."
+next_ko = "보통 속도(초당 30장이나 60장)로 다시 찍어 주세요."
+ask = "video"
+
+[refused.too_dark]
+en = "It is too dark."
+ko = "너무 어둡습니다."
+next_en = "Film in daylight or with the lamps on."
+next_ko = "낮에 찍거나 조명을 켜고 찍어 주세요."
+ask = "video"
+
+[refused.cut]
+en = "The film is cut somewhere."
+ko = "중간에 잘라 붙인 곳이 있습니다."
+next_en = "Take one uncut take."
+next_ko = "한 번에 이어서 찍은 영상을 골라 주세요."
+ask = "video"
+
+[refused.repeated_frames]
+en = "Many pictures are in it twice, as in screen recordings and in films that came through a messenger."
+ko = "같은 화면이 두 번씩 들어 있는 곳이 많습니다. 화면을 녹화했거나 메신저로 받은 영상이 그렇습니다."
+next_en = "Take the file as the camera wrote it."
+next_ko = "카메라가 저장한 원본 파일을 골라 주세요."
+ask = "video"
+
+[refused.moving_camera]
+en = "The camera moves."
+ko = "카메라가 움직입니다."
+next_en = "Put the phone on a stand or lean it against something heavy, and do not touch it while it films."
+next_ko = "휴대폰을 삼각대에 세우거나 무거운 것에 기대어 놓고, 찍는 동안 건드리지 마세요."
+ask = "video"
+
+[refused.hand]
+en = "A hand seems to hold the things or to push them."
+ko = "손이 물건을 잡고 있거나 미는 것 같습니다."
+next_en = "Keep hands out of the picture from one second before the event on. Let a stick on something that turns do the pushing."
+next_ko = "시작하기 1초 전부터는 손을 화면 밖에 두세요. 돌아가는 판에 붙인 막대가 대신 밀게 하면 됩니다."
+ask = "video"
+
+[refused.already_moving]
+en = "Things move from the first picture on."
+ko = "첫 화면부터 물건이 움직입니다."
+next_en = "Film one second in which nothing moves, and then the event."
+next_ko = "아무것도 움직이지 않는 1초를 먼저 찍고, 그다음에 시작해 주세요."
+ask = "video"
+
+[refused.nothing_moves]
+en = "Nothing seems to move."
+ko = "움직이는 것을 찾지 못했습니다."
+next_en = "Film something that falls over or is pushed."
+next_ko = "무언가 쓰러지거나 밀리는 장면을 찍어 주세요."
+ask = "video"
+
+[refused.no_event]
+en = "One thing moves all the time, and nothing reacts to it."
+ko = "하나만 계속 움직이고, 다른 것은 그대로입니다."
+next_en = "The film has to show how something is hit or pushed."
+next_ko = "무언가 부딪히거나 밀리는 순간이 영상에 있어야 합니다."
+ask = "video"
+
+[refused.too_small]
+en = "What moves is too small in the picture."
+ko = "움직이는 것이 화면에서 너무 작습니다."
+next_en = "Go closer: what moves should fill at least a third of the width."
+next_ko = "더 가까이에서 찍어 주세요. 움직이는 것들이 화면 너비의 3분의 1은 넘어야 합니다."
+ask = "video"
+
+# ---- what the steps refuse and an answer can change ----
+
+[refused.clip_too_short]
+en = "The chosen part is longer than the film."
+ko = "고른 부분이 영상보다 깁니다."
+next_en = "Choose the part again."
+next_ko = "쓸 부분을 다시 골라 주세요."
+ask = "video"
+
+[refused.no_prompt]
+en = "What sets it all going could not be found by its motion."
+ko = "처음에 미는 물건을 움직임만으로 찾지 못했습니다."
+next_en = "Draw a box around it in the picture."
+next_ko = "화면에서 그 물건에 네모를 그려 주세요."
+ask = "things"
+
+[refused.same_colour]
+en = "Two things look so much alike that they were taken for one."
+ko = "두 물건이 비슷해서 하나로 보였습니다."
+next_en = "Draw a box around each of them."
+next_ko = "물건마다 네모를 하나씩 그려 주세요."
+ask = "things"
+
+[refused.object_not_found]
+en = "One of the things could not be found in the first picture."
+ko = "물건 하나를 첫 화면에서 찾지 못했습니다."
+next_en = "Draw a box around it in the picture."
+next_ko = "화면에서 그 물건에 네모를 그려 주세요."
+ask = "things"
+
+[refused.object_not_seen]
+en = "One of the things can hardly be seen in the first picture."
+ko = "물건 하나가 첫 화면에서 거의 보이지 않습니다."
+next_en = "Look whether every thing is marked, and only things."
+next_ko = "물건이 빠짐없이, 물건만 표시되어 있는지 확인해 주세요."
+ask = "things"
+
+[refused.two_drivers]
+en = "Two things move by themselves, and only one can."
+ko = "스스로 움직이는 물건이 둘인데, 지금은 하나만 됩니다."
+next_en = "If they are two parts of one thing, join them. If one is a shadow, take it away."
+next_ko = "한 물건의 두 부분이면 합치고, 그림자면 빼 주세요."
+ask = "things"
+
+[refused.not_a_box]
+en = "One of the things is no box."
+ko = "상자 모양이 아닌 물건이 있습니다."
+next_en = "Take away what is no box."
+next_ko = "상자 모양이 아닌 것은 빼 주세요."
+ask = "things"
+
+[refused.no_known_size]
+en = "No size is known, and nothing in a film tells how large things are."
+ko = "아는 크기가 없습니다. 영상만으로는 물건이 얼마나 큰지 알 수 없습니다."
+next_en = "Say how large one of them is."
+next_ko = "물건 하나의 크기를 알려 주세요."
+ask = "size"
+
+[refused.different_sizes]
+en = "The things have different sizes, and so far all have to be alike."
+ko = "물건의 크기가 서로 다릅니다. 지금은 모두 같아야 합니다."
+next_en = "Give them one size, or film things that are alike."
+next_ko = "크기를 하나로 맞추거나, 똑같은 물건으로 다시 찍어 주세요."
+ask = "size"
+
+[refused.no_lock]
+en = "With this size the drawn outlines do not lie on those in the picture."
+ko = "이 크기로 그린 테두리가 화면 속 테두리와 맞지 않습니다."
+next_en = "Measure one of them again: all three edges."
+next_ko = "물건 하나의 세 변을 다시 재 주세요."
+ask = "size"
+
+[refused.no_start]
+en = "No place for the camera fits things of this size."
+ko = "이 크기로는 카메라가 어디에 있었는지 맞지 않습니다."
+next_en = "Measure one of them again: all three edges."
+next_ko = "물건 하나의 세 변을 다시 재 주세요."
+ask = "size"
+
+[refused.ambiguous]
+en = "Two different scenes would look the same in this picture."
+ko = "서로 다른 두 장면이 이 화면에서 똑같이 보입니다."
+next_en = "Measure one of the things again. If the size is right, film from a little higher."
+next_ko = "물건의 크기를 다시 재 주세요. 크기가 맞다면 조금 더 위에서 다시 찍어 주세요."
+ask = "size"
+
+[refused.driver_not_found]
+en = "The stick that pushes could not be followed."
+ko = "미는 막대를 따라가지 못했습니다."
+next_en = "It has to be a light stick whose tip is in the picture, and it has to turn for half a second before it touches anything."
+next_ko = "끝이 화면에 보이는 밝은 막대여야 하고, 닿기 전에 0.5초는 돌아야 합니다."
+ask = "starter"
+
+[refused.disc_not_found]
+en = "What the stick turns on could not be found."
+ko = "막대가 올라가 있는 회전판을 찾지 못했습니다."
+next_en = "The turntable under the stick has to be in the picture as a whole."
+next_ko = "막대 밑의 회전판이 화면에 다 보이게 찍어 주세요."
+ask = "starter"
+
+[refused.driver_unsteady]
+en = "The stick does not turn evenly."
+ko = "막대가 고르게 돌지 않습니다."
+next_en = "It has to keep its speed when it pushes, as a turntable with a motor does."
+next_ko = "모터로 도는 회전판처럼, 밀 때도 빠르기가 그대로여야 합니다."
+ask = "video"
+
+[refused.driver_not_steady]
+en = "The stick does not turn evenly before it touches anything."
+ko = "막대가 닿기 전부터 고르게 돌지 않습니다."
+next_en = "Say from when to when nothing but the stick moves, or film with a turntable that keeps its speed."
+next_ko = "막대만 움직이는 때를 다시 정하거나, 빠르기가 일정한 회전판으로 다시 찍어 주세요."
+ask = "when"
+
+[refused.driver_not_seen]
+en = "The stick is seen for too short a time before it touches anything."
+ko = "막대가 닿기 전에 보이는 시간이 너무 짧습니다."
+next_en = "Film from half a second earlier on."
+next_ko = "0.5초 더 일찍부터 찍어 주세요."
+ask = "video"
+
+[refused.wall_not_found]
+en = "No wall was found behind the things."
+ko = "물건 뒤에서 벽을 찾지 못했습니다."
+next_en = "Say that there is none."
+next_ko = "벽이 없다고 답해 주세요."
+ask = "ground"
+
+[refused.nothing_stands_still]
+en = "There is no moment in which all stands still."
+ko = "모두 가만히 있는 때가 없습니다."
+next_en = "Say when nothing moves yet, and from when on all lies still."
+next_ko = "아직 아무것도 움직이지 않는 때와, 모두 멈춘 때를 정해 주세요."
+ask = "when"
+
+[refused.moves_before_seen]
+en = "Something moves before the moment you named."
+ko = "정해 주신 때보다 먼저 움직이는 것이 있습니다."
+next_en = "Say again when the first thing begins to move."
+next_ko = "첫 물건이 움직이기 시작하는 때를 다시 정해 주세요."
+ask = "when"
+
+[refused.not_seen_at_start]
+en = "One of the things is not seen at the start."
+ko = "처음에 보이지 않는 물건이 있습니다."
+next_en = "Look whether every thing is marked, and only things."
+next_ko = "물건이 빠짐없이, 물건만 표시되어 있는지 확인해 주세요."
+ask = "things"
+
+[refused.too_few_frames]
+en = "There are too few pictures of the start."
+ko = "시작하는 순간의 화면이 너무 적습니다."
+next_en = "Film one second in which nothing moves, and then the event."
+next_ko = "아무것도 움직이지 않는 1초를 먼저 찍고, 그다음에 시작해 주세요."
+ask = "video"
+
+[refused.unknown_material]
+en = "Nobody knows how heavy this material is."
+ko = "무게를 알 수 없는 재질입니다."
+next_en = "Choose what it is made of."
+next_ko = "무엇으로 만들어졌는지 골라 주세요."
+ask = "what"
+
+[refused.upstream_error]
+en = "In the simulation one thing begins to move at another time than in the film, whatever its friction."
+ko = "미끄러움을 어떻게 바꿔도 물건 하나가 영상과 다른 때에 움직이기 시작합니다."
+next_en = "Mostly the size is not quite right: measure one of the things again."
+next_ko = "크기가 조금 다를 때 자주 생기는 일입니다. 물건 하나를 다시 재 주세요."
+ask = "size"
+
+[refused.nothing_moved]
+en = "Before and after the event the light on the table is the same, so no shadow tells where the lamps are."
+ko = "일이 벌어지기 전과 뒤의 그림자가 같아서, 조명이 어디에 있는지 알 수 없습니다."
+next_en = "Film with a lamp from the side, so that the things throw clear shadows."
+next_ko = "물건의 그림자가 또렷하도록 옆에서 조명을 비추고 다시 찍어 주세요."
+ask = "video"
+
+[refused.support_not_seen]
+en = "Too little of the table is seen."
+ko = "탁자가 너무 조금 보입니다."
+next_en = "Film so that there is empty table around the things."
+next_ko = "물건 둘레에 빈 탁자가 보이게 찍어 주세요."
+ask = "video"
+
+[refused.no_scenery]
+en = "The things fill the whole picture."
+ko = "물건이 화면을 가득 채웁니다."
+next_en = "Go back a little, so that some of the room is seen."
+next_ko = "조금 물러나서 주위가 보이게 찍어 주세요."
+ask = "video"
+
+[refused.no_background]
+en = "Too little of the empty scene is ever seen."
+ko = "물건에 가리지 않은 곳이 너무 적습니다."
+next_en = "Go back a little, so that some of the room is seen."
+next_ko = "조금 물러나서 주위가 보이게 찍어 주세요."
+ask = "video"
+
+[refused.no_flat_side]
+en = "No thing shows a flat side."
+ko = "평평한 면이 보이는 물건이 없습니다."
+next_en = "Turn the things so that the camera sees one side of them well."
+next_ko = "한 면이 카메라에 잘 보이도록 물건을 돌려 놓고 찍어 주세요."
+ask = "video"
+
+[refused.thing_not_seen]
+en = "One of the things is hardly seen in any picture."
+ko = "어느 화면에서도 거의 보이지 않는 물건이 있습니다."
+next_en = "Look whether every thing is marked, and only things."
+next_ko = "물건이 빠짐없이, 물건만 표시되어 있는지 확인해 주세요."
+ask = "things"
+
+[refused.pose_off_the_picture]
+en = "The things do not stand where they were measured."
+ko = "잰 자리와 화면 속 자리가 맞지 않습니다."
+next_en = "Measure one of them again: all three edges."
+next_ko = "물건 하나의 세 변을 다시 재 주세요."
+ask = "size"
+
+[refused.camera_not_looking_down]
+en = "The camera does not look down on the table."
+ko = "카메라가 탁자를 내려다보지 않습니다."
+next_en = "Film from a little higher."
+next_ko = "조금 더 위에서 찍어 주세요."
+ask = "video"
+
+[refused.bad_event]
+en = "The moment of the event lies outside of the film."
+ko = "일이 벌어지는 때가 영상 밖에 있습니다."
+next_en = "Say when it begins and when all lies still."
+next_ko = "시작하는 때와 모두 멈춘 때를 다시 정해 주세요."
+ask = "when"
+
+# ---- how a run can end otherwise ----
+
+[ended.inside]
+en = "This step could not do its work, and it says so instead of guessing."
+ko = "이 단계는 일을 끝내지 못했습니다. 값을 지어내지 않고 멈췄습니다."
+next_en = "Another film of the same things may go through."
+next_ko = "같은 물건을 다시 찍은 영상은 될 수도 있습니다."
+ask = "video"
+
+[ended.broke]
+en = "The program broke in this step. That is no fault of your film."
+ko = "이 단계에서 프로그램 오류가 났습니다. 영상의 잘못이 아닙니다."
+next_en = "Go on from here: what is finished is kept and costs nothing again."
+next_ko = "여기서부터 이어서 할 수 있습니다. 끝난 단계는 저장되어 있어서 다시 돈이 들지 않습니다."
+
+[ended.cap]
+en = "The highest price you agreed to is reached, so nothing more was started."
+ko = "정해 둔 최고 금액에 이르러 더 시작하지 않았습니다."
+next_en = "What is finished is kept. You can go on with a higher limit."
+next_ko = "끝난 단계는 저장되어 있습니다. 금액을 올리면 이어서 할 수 있습니다."
+
+[ended.account]
+en = "Modal starts nothing more for your account."
+ko = "Modal이 이 계정으로는 더 시작하지 않습니다."
+next_en = "Look at the spending limit of your account on modal.com. What is finished is kept."
+next_ko = "modal.com에서 계정의 사용 한도를 확인해 주세요. 끝난 단계는 저장되어 있습니다."
+
+[ended.person]
+en = "You stopped it."
+ko = "멈췄습니다."
+next_en = "What is finished is kept: going on begins from there."
+next_ko = "끝난 단계는 저장되어 있어서, 이어서 하면 거기서부터 시작합니다."
+
+[ended.gone]
+en = "It ended without a word, as when the computer is switched off."
+ko = "컴퓨터가 꺼졌을 때처럼 갑자기 끝났습니다."
+next_en = "What is finished is kept: going on begins from there."
+next_ko = "끝난 단계는 저장되어 있어서, 이어서 하면 거기서부터 시작합니다."
+
+[ended.never_began]
+en = "It could not begin."
+ko = "시작하지 못했습니다."
+next_en = "What the program said stands below."
+next_ko = "프로그램이 남긴 말은 아래에 있습니다."

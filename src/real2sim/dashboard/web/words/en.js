@@ -1,4 +1,5 @@
-// Every word of the page in English. One part per view, and each lane writes in the part of its own view; ko.js has the same keys.
+// Every word of the page in English: one part per view, one line per word. ko.js has the same keys in the same order.
+// Each lane writes into the part of its own view; tests/dashboard/test_dashboard_words.py finds what is missing, unused or said twice.
 
 export default {
   common: {
@@ -8,11 +9,59 @@ export default {
     light: "Light",
     dark: "Dark",
     building: "This part is still being built.",
+    close: "Close",
+    cancel: "Cancel",
+    again: "Try again",
+  },
+  ui: {
+    play: "Play",
+    pause: "Pause",
+    step_back: "One picture back",
+    step_on: "One picture on",
+    speed: "Speed",
+    time: "Time",
+    typed: "{what} as a number",
+    between: "From {low} to {high}",
+    back_to: "Back to {value}",
+  },
+  unit: {
+    s: "{n} s",
+    min: "{n} min",
+    px: "{n} px",
+    frames: "{n} frames",
+    about_s: "about {n} s",
+    about_min: "about {n} min",
+    usd: "${n}",
+  },
+  spend: {
+    price: "{usd}, {time}",
+    free: "Free, {time}",
+    question: "This costs about {usd}. Start?",
+    most: "It stops before {usd}.",
+    yes: "Spend {usd} and start",
+  },
+  stage: {
+    real: "Real",
+    drawn: "Drawn",
+    simulated: "Simulation",
+    live: "Live preview",
+    exact: "Computed exactly",
+  },
+  drop: {
+    here: "Drop a video here",
+    choose: "Choose a video",
+    let_go: "Let go to begin",
+    what: "About 10 seconds, from a camera that stands still",
+    no_video: "“{name}” is not a video.",
   },
   home: {
-    title: "Scenes",
-    drop: "Drop a video here",
-    none: "No scenes yet.",
+    title: "Turn a video into a simulation",
+    reading: "Reading the scenes",
+    more: "Show {n} more",
+    starting: "Starting",
+    progress: "How far it is",
+    failed: "This one was not made",
+    why: "See why",
   },
   scene: {
     compare: "Compare",

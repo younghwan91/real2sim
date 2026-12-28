@@ -1,27 +1,163 @@
-// The scenes, as large moving previews. Lane dash-design goes on here.
+// The first page: a place for a video, what is being made, and the scenes. One film plays at a time, the one that somebody looks at.
 
+import { signal, useComputed, useSignal, useSignalEffect } from "@preact/signals";
 import { html } from "htm/preact";
-import { say, t, useAnswer } from "../state.js";
-import { Link, Lost, Nothing } from "../ui/parts.js";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { go, say, t, useAnswer } from "../state.js";
+import { handed } from "../ui/drop.js";
+import { Button, Drop, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js";
+
+/** @typedef {import("../api.js").Card} Card */
+
+const HAS_A_PICTURE = 2;
+const looked = signal(/** @type {string | null} */ (null));
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** @param {File} video */
+const begin = (video) => {
+  handed.value = video;
+  go("/new");
+};
 
 export function Home() {
-  const { value: scenes, trouble } = useAnswer("scenes");
+  const { value, trouble } = useAnswer("scenes");
+  const cards = /** @type {Card[] | null} */ (value);
+  const [all, showAll] = useState(false);
+  const known = (cards ?? []).filter((card) => all || card.known !== false).sort(byInterest);
+  const more = (cards?.length ?? 0) - known.length;
+  const list = useLooking(known);
   return html`
     <h1>${t("home.title")}</h1>
-    <ul class="home-scenes">
-      <li><${Link} to="/new" class="home-new">${t("home.drop")}<//></li>
-      ${scenes?.map(
-        (/** @type {import("../api.js").Card} */ scene) => html`
-          <li key=${scene.id}>
-            <${Link} to=${`/scene/${scene.id}/compare`}>
-              <video src=${scene.preview} autoplay muted loop playsinline></video>
-              <span>${say(scene.title)}</span>
-            <//>
-          </li>
-        `,
-      )}
+    <ul class="home-cards" ref=${list}>
+      <li><${Drop} onVideo=${begin} /></li>
+      ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
     </ul>
-    ${trouble && html`<${Lost} trouble=${trouble} />`}
-    ${scenes?.length === 0 && html`<${Nothing} title=${t("home.none")} />`}
+    ${more > 0 && html`<${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//>`}
+    ${trouble ? html`<${Lost} trouble=${trouble} />` : !cards && html`<${Waiting} what=${t("home.reading")} />`}
   `;
 }
+
+const ORDER = { running: 0, failed: 1, ready: 2 };
+
+/** What is being made comes first, then recordings, then what we drew ourselves; the newest first. @param {Card} a @param {Card} b */
+const byInterest = (a, b) => ORDER[a.state] - ORDER[b.state] || Number(a.drawn ?? false) - Number(b.drawn ?? false) || b.made.localeCompare(a.made);
+
+/** Finds out what somebody looks at: what the pointer or the focus is on, on a touch screen what is in the middle of the window.
+ * Until then it is the first scene. @param {Card[]} cards */
+function useLooking(cards) {
+  const list = useRef(/** @type {any} */ (null));
+  const ids = cards.filter((card) => card.state === "ready").map((card) => card.id);
+  useEffect(() => {
+    if (!calm.matches && !ids.includes(looked.peek() ?? "")) looked.value = ids[0] ?? null;
+    const items = /** @type {HTMLElement[]} */ ([...list.current.querySelectorAll("[data-id]")]);
+    /** @param {any} event */
+    const look = (event) => (looked.value = event.currentTarget.dataset.id);
+    for (const item of items) {
+      item.addEventListener("focusin", look);
+      if (matchMedia("(hover: hover)").matches) item.addEventListener("pointerenter", look);
+    }
+    const middle = new IntersectionObserver(
+      (seen) => seen.forEach(({ isIntersecting, target }) => isIntersecting && (looked.value = /** @type {HTMLElement} */ (target).dataset.id ?? null)),
+      { rootMargin: "-50% 0px -49% 0px" },
+    );
+    if (matchMedia("(hover: none)").matches && !calm.matches) items.forEach((item) => middle.observe(item));
+    return () => middle.disconnect();
+  }, [ids.join()]);
+  return list;
+}
+
+/** A finished scene. The pointer takes the line between real and simulated along. @param {{card: Card}} props */
+function Ready({ card }) {
+  const name = useId();
+  const line = useSignal(0.5);
+  const where = useComputed(() => `--line: ${line.value}`);
+  /** @param {any} event */
+  const pull = ({ pointerType, clientX, currentTarget }) => {
+    const { left, width } = currentTarget.getBoundingClientRect();
+    if (pointerType === "mouse") line.value = (clientX - left) / width;
+  };
+  return html`
+    <${Link} to=${`/scene/${card.id}/compare`} class="home-card" aria-labelledby=${name}>
+      <div class="stage home-film" style=${where} onPointerMove=${pull} onPointerLeave=${() => (line.value = 0.5)}>
+        <${Halves} card=${card} line=${line} />
+        <div class="home-half"><${Tag} is=${card.drawn ? "drawn" : "real"} /></div>
+        <div class="home-half simulated"><${Tag} is="simulated" right /></div>
+      </div>
+      <strong id=${name}>${say(card.title)}</strong>
+    <//>
+  `;
+}
+
+/** The film and its still have the real picture and the simulated one beside each other, so that both are always of the same moment. Left of
+ * the line the first is drawn, right of it the second. @param {{card: Card, line: import("@preact/signals").Signal<number>}} props */
+function Halves({ card, line }) {
+  const canvas = useRef(/** @type {any} */ (null));
+  const film = useRef(/** @type {any} */ (null));
+  const still = useRef(/** @type {any} */ (null));
+  const plays = looked.value === card.id;
+
+  const draw = () => {
+    const begun = film.current.readyState >= HAS_A_PICTURE;
+    const from = begun ? film.current : still.current;
+    const [both, height] = begun ? [from.videoWidth, from.videoHeight] : [from.naturalWidth, from.naturalHeight];
+    if (!both) return;
+    const width = both / 2;
+    const real = Math.round(width * line.peek());
+    const { current: to } = canvas;
+    if (to.width !== width || to.height !== height) Object.assign(to, { width, height });
+    const pen = to.getContext("2d");
+    if (real > 0) pen.drawImage(from, 0, 0, real, height, 0, 0, real, height);
+    if (real < width) pen.drawImage(from, width + real, 0, width - real, height, real, 0, width - real, height);
+  };
+
+  useSignalEffect(() => {
+    line.value;
+    draw();
+  });
+  useEffect(() => {
+    if (!plays) return film.current.pause();
+    let next = 0;
+    const show = () => {
+      draw();
+      next = film.current.requestVideoFrameCallback(show);
+    };
+    show();
+    film.current.play().catch(() => {}); // stopped again before it had begun
+    return () => film.current?.cancelVideoFrameCallback(next);
+  }, [plays]);
+  return html`
+    <canvas ref=${canvas}></canvas>
+    <img ref=${still} src=${card.still} alt="" hidden onLoad=${draw} />
+    <video ref=${film} src=${card.preview} preload=${card.still ? "none" : "auto"} muted loop playsinline hidden onLoadedData=${draw}></video>
+  `;
+}
+
+/** One that is being made: what is done now and how long it will take. @param {{card: Card}} props */
+function Running({ card }) {
+  const { progress } = card;
+  return html`
+    <${Link} to=${`/job/${card.job}`} class="home-card">
+      <div class="stage home-film home-making">
+        ${card.still && html`<img src=${card.still} alt="" />`}
+        <p>
+          <strong>${progress ? say(progress.say) : t("home.starting")}</strong>
+          ${progress?.seconds_left != null && html`<span>${timeLeft(progress.seconds_left)}</span>`}
+          <progress aria-label=${t("home.progress")} max="1" value=${progress?.share ?? 0}></progress>
+        </p>
+      </div>
+      <strong>${say(card.title)}</strong>
+    <//>
+  `;
+}
+
+/** One that came to nothing. @param {{card: Card}} props */
+function Failed({ card }) {
+  return html`
+    <${Link} to=${`/job/${card.job}`} class="home-card">
+      <div class="stage home-film home-failed"><p><strong>${t("home.failed")}</strong><span>${t("home.why")}</span></p></div>
+      <strong>${say(card.title)}</strong>
+    <//>
+  `;
+}
+
+const KINDS = { ready: Ready, running: Running, failed: Failed };

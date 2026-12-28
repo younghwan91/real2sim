@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections import deque
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
@@ -51,13 +51,14 @@ def described(runs: Path, scene_id: str) -> Record:
     card, its = _card(folder, record), _parts(folder, record)
     if card is None:
         raise _unknown()
-    clip, frames, rollout, scene = (kind.load(its[kind.TYPE]) for kind in (Clip, Frames, Rollout, Scene))
+    frames, rollout, scene = (kind.load(its[kind.TYPE]) for kind in (Frames, Rollout, Scene))
     things = _things(folder, record, scene)
     return card | {
         "film": {
+            "both": f"/api/scenes/{scene_id}/both.mp4",
             "real": f"/api/scenes/{scene_id}/real.mp4",
             "simulated": f"/api/scenes/{scene_id}/simulated.mp4",
-            "fps": round(clip.fps, 3),
+            "fps": float(media.rate(frames)),
             "frames": len(frames.t),
             "size": list(frames.size),
             "t0": float(frames.t[0]),
@@ -75,14 +76,18 @@ def parts(runs: Path, scene_id: str) -> dict[str, Path]:
     return _parts(*_open(runs, scene_id))
 
 
-def film(runs: Path, scene_id: str, which: str) -> Path:
-    """`real`, `simulated` or `preview` as an mp4."""
-    folder, record = _open(runs, scene_id)
-    its = _parts(folder, record)
-    if which == "preview":
-        return next(path for path in _reports(folder, record) if path.name == "compare.mp4")
-    clip, kind = Clip.load(its["clip"]), {"real": Clip, "simulated": Frames}[which]
-    return media.film(kind.load(its[kind.TYPE]), its[kind.TYPE].resolve().parent.name, clip.fps)
+def film(runs: Path, scene_id: str, name: str) -> Path:
+    """One of `media.FILES`."""
+    its = parts(runs, scene_id)
+    event = _event(its) if name.startswith("preview") else None
+    return media.file(Clip.load(its["clip"]), Frames.load(its["frames"]), name, event)
+
+
+def _event(its: dict[str, Path]) -> tuple[float, float] | None:
+    """From the first moment that is named to the last."""
+    nameless = defaultdict(lambda: {"en": "", "ko": ""})
+    times = [moment["t"] for moment in _moments(Rollout.load(its["rollout"]), Scene.load(its["scene"]), nameless)]
+    return (times[0], times[-1]) if times else None
 
 
 def _open(runs: Path, scene_id: str) -> tuple[Path, Record]:
