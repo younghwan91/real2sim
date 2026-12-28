@@ -88,7 +88,7 @@ def test_nothing_after_last_is_read(first, placed, tmp_path, monkeypatch):
     monkeypatch.setattr(
         Clip, "read", lambda self, start=0, stop=None, step=1, size=None: asked.append(stop) or _read(self, start, stop)
     )
-    call(place, _inputs(first), tmp_path, {"last": 8, "print": None})
+    call(place, _inputs(first), tmp_path, {"last": 8, "print": {}})
     assert asked and max(asked) == 9 < len(clip)
 
 
@@ -118,14 +118,14 @@ def test_refusals(first, tmp_path, code, params, change):
         replace(value, **how).save(tmp_path / name)
         inputs[name] = tmp_path / name
     with pytest.raises(Refused) as refused:
-        call(place, inputs, tmp_path / "out", {"last": 12, "print": None} | params)
+        call(place, inputs, tmp_path / "out", {"last": 12, "print": {}} | params)
     assert refused.value.code == code
 
 
 def test_a_turn_that_the_outline_cannot_tell_is_refused(second, tmp_path):
     """Seen from the front, a ball with a ring on top looks the same turned to the left and to the right."""
     with pytest.raises(Refused, match="turn_unknown"):
-        call(place, _inputs(second), tmp_path, {"last": 9, "print": None})
+        call(place, _inputs(second), tmp_path, {"last": 9, "print": {}})
 
 
 def test_half_of_what_is_known_is_refused(first, tmp_path):

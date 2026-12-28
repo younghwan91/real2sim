@@ -32,7 +32,7 @@ TURNS = tuple(range(-75, 90, 15))  # degrees about the vertical from which the f
 ENOUGH = np.radians(0.05)  # a common turn smaller than this changes nothing
 
 
-def found(clip: Clip, masks: Masks, camera: Camera, assets: Assets, other: list, print_at: dict | None, shutter: Shutter,
+def found(clip: Clip, masks: Masks, camera: Camera, assets: Assets, other: list, print_at: dict, shutter: Shutter,
           given: Poses, last: int, before: Poses | None) -> tuple[Poses, dict[str, Any]]:  # fmt: skip
     """Poses of all things in the frames up to `last`, and numbers worth keeping. `given`: where the lying things are;
     `before`: the hanging things in the first frames, when they have been found already."""
@@ -73,7 +73,7 @@ def _hangs(assets: Assets, i: str) -> bool:
     return a.role == "dynamic" and a.soft is None
 
 
-def _follow(film: Film, i: str, form: Form, camera: Camera, other: list, print_at: dict | None, shutter: Shutter,
+def _follow(film: Film, i: str, form: Form, camera: Camera, other: list, print_at: dict, shutter: Shutter,
             before: Poses | None, turns: Sequence[float]) -> tuple[dict[int, Seen], float, dict[str, Any]]:  # fmt: skip
     """A thing in every frame, the error of its turn that all frames share (rad), and what is worth noting."""
     paint, about = None, {}
@@ -91,7 +91,7 @@ def _follow(film: Film, i: str, form: Form, camera: Camera, other: list, print_a
         poses = {int(before.frames[k]): (before.pos[i][k], before.quat[i][k]) for k in rows}
         poses |= approach(film, i, form, (first, poses[first]), range(first, film.last + 1), paint)
         return refine(film, i, form, poses, paint), paint.turn if paint else 0.0, about
-    own = print_at is not None and paint is None
+    own = bool(print_at) and paint is None
     first = int(print_at["frame"]) if own else _best_frame(film, i)
     pose = first_pose(film, i, form, first, paint, turns).pose
     if own:
