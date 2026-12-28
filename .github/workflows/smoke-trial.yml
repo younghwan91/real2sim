@@ -1,0 +1,32 @@
+name: smoke trial
+# riders/smoke-RUN: the smoke of the bags for the car, the riders, the camera and the lamps in the artifact `given` of a film's run
+permissions:
+  contents: read
+  actions: read
+on:
+  push:
+    branches: ["riders/smoke-**"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --all-extras
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$(grep -oE '[0-9]{6,}' <<< "$GITHUB_REF_NAME" | head -1)" -n given -D given && ls given
+      - run: |
+          script=smoke; case "$GITHUB_REF_NAME" in *sheet*) script=sheet;; esac
+          OPENBLAS_NUM_THREADS=2 uv run python -u scripts/riders_first/$script.py given out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haze
+          path: out
+          retention-days: 5
