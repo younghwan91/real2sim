@@ -51,6 +51,7 @@ none yet.
 
 `uv run r2s dashboard` serves it from `src/real2sim/dashboard/web`; there is no build step, a reload shows a change. `/ui` shows every part that the
 views share. Colours, sizes and times stand in `css/tokens.css` alone, words in `words/{en,ko}.js`, one line each; two quick tests hold both.
+Behind the address that the command prints, `crash/` shows the newest page that a run of `crash-lab` or `crash-page` has made for itself.
 
     uv sync --all-extras --group browser && uv run playwright install chromium
     uv run pytest -q -p no:xdist tests/dashboard/browser -k compare    # one view; without -k all of them, about three minutes
