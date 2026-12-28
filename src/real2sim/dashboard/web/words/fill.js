@@ -1,9 +1,10 @@
 // Puts values into a sentence. In Korean `{thing:을}` brings the particle along that fits the last sound of the value: 블록을, 막대를.
+// The server's sentences follow the same rule: tries/words.py.
 
 const PAIRS = /** @type {Record<string, [string, string]>} */ ({ 을: ["을", "를"], 이: ["이", "가"], 은: ["은", "는"], 과: ["과", "와"], 으로: ["으로", "로"] });
 
 /** The last sound of what is not written in Hangul, as it is read aloud: "l" for ㄹ, "x" for another consonant; none is a vowel. */
-const READ = /** @type {Record<string, string>} */ ({ 0: "x", 1: "l", 3: "x", 6: "x", 7: "l", 8: "l", l: "l", m: "x", n: "x" });
+const READ = /** @type {Record<string, string>} */ ({ 0: "x", 1: "l", 3: "x", 6: "x", 7: "l", 8: "l", l: "l", m: "x", n: "x", r: "l" });
 const UNITS = /** @type {[RegExp, string][]} */ ([[/\bk?g$/, "x"], [/\d\s*[cm]?m$/, ""]]);
 
 /** @param {string} text @param {Record<string, string | number>} values */
