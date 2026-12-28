@@ -153,8 +153,8 @@ def test_it_stands_as_it_was_measured() -> None:
 
 
 def test_the_film_has_a_clock_of_its_own() -> None:
-    touch = Quantity(0.0233, "s", 0.0015, 0.0, 0.1, "measured", "a test")
-    np.testing.assert_allclose(told(touch_s=touch).since(np.array([0.0, 0.1233])), [-0.0233, 0.1])
+    touch = Quantity(0.5, "s", 0.001, 0.0, 1.0, "truth", "a test")
+    np.testing.assert_allclose(told(touch_s=touch).since(np.array([0.0, 0.6])), [-0.5, 0.1])
     with pytest.raises(ValueError, match="never filmed"):
         told().since(0.0)
 

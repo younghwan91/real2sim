@@ -234,7 +234,7 @@
   ],
   "notes": [
     "films/v05677C013.avi is the input: 1536 x 1024, 1000 pictures a second, stored as 10. It has 344 pictures; 343 of them are 1 ms apart, the last one comes 2 ms late.",
-    "The number burnt into the picture counts from 1. At 21 the laboratory's trigger fired; the car reaches the wall 2 to 5 ms later.",
+    "The number burnt into the picture counts from 1. At 21, `T0`, the laboratory's trigger fired. That is not a measurement of the first touch, which may come a little earlier or later.",
     "The films pack two pictures into one packet and have no time stamps. `r2s run` copies such a film into an MP4 without encoding it anew.",
     "The makers of the model compared it with this test, with 6221 at the same speed, and with 6059, 6060 and 6069 at 40 km/h. Those four are sealed for this project, not for them.",
     "The laboratory's record: 1270.6 kg, 1695 mm wide, 4265 mm long, largest crush 546 mm."
