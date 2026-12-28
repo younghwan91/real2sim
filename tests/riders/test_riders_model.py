@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 from real2sim.riders import belt, model
-from real2sim.riders.bag import driver_bag
+from real2sim.riders.bag import driver_bag, flat_radius
 from real2sim.riders.cabin import Piece
+from real2sim.riders.hybrid3 import BODIES
 from real2sim.riders.numbers import Numbers
 from real2sim.riders.seating import Seated, posture
 
@@ -63,10 +64,8 @@ def test_histories_ask_for_bodies_volumes_and_springs_that_exist(made):
     assert {made.handles.numbers[made.handles.bodies["driver"][name]] for name in ("head", "chest")} <= set(bodies)
     springs = re.findall(r"^/SPRING/\d+\n((?:[ \d]+\n)+)", made.text, re.MULTILINE)
     elements = {int(line.split()[0]) for block in springs for line in block.strip().split("\n")}
-    assert (
-        _asked(made.text, "SPRING") == list(made.handles.reels.values())
-        and set(made.handles.reels.values()) <= elements
-    )
+    asked = set(_asked(made.text, "SPRING"))
+    assert set(made.handles.reels.values()) <= asked <= elements
 
 
 def _contacts(text: str) -> list[tuple[str, str, list[str]]]:
@@ -76,10 +75,13 @@ def _contacts(text: str) -> list[tuple[str, str, list[str]]]:
 
 
 def test_only_what_is_soft_and_deep_has_a_law_that_rises_without_end(made):
-    """When the gap of such a law closes the engine makes the corner as heavy as it takes."""
+    """When the gap of such a law closes the engine makes the corner as heavy as it takes. A corner of a belt that carries 4.7 kN around a chest
+    presses with 60 N: three times that leaves a quarter of the jacket."""
+    n = Numbers()
+    assert n.jacket_n_m * 0.75 * n.jacket / 0.25 > 3 * 60
     for kind, title, cards in _contacts(made.text):
         gap = float(cards[3][40:60])
-        assert kind == "TYPE23" or gap >= 0.04, title
+        assert kind == "TYPE23" or gap >= 0.025, title
     assert len([1 for kind, title, _ in _contacts(made.text) if kind == "TYPE23" and "bag" in title]) == 4
 
 
@@ -98,7 +100,8 @@ def test_the_cabin_weighs_little_beside_the_riders(made):
     bodies = dict(re.findall(r"^/RBODY/(\d+)\n.*\n(.*)\n", made.text, re.MULTILINE))
     kg = {int(number): float(card[40:60]) for number, card in bodies.items()}
     cabin = sum(kg[made.handles.numbers[main]] for main in made.handles.pieces.values())
-    riders = sum(kg[made.handles.numbers[main]] for main in made.handles.bodies["driver"].values())
+    parts = [*made.handles.bodies["driver"].values(), made.handles.ribs["driver"].main]
+    riders = sum(kg[made.handles.numbers[main]] for main in parts)
     assert riders == pytest.approx(75.9, abs=0.5) and cabin < 0.1 * riders
 
 
@@ -114,3 +117,23 @@ def test_a_tape_hangs_between_roof_and_belt_and_can_tear(made):
     assert np.allclose(steps, steps[0], rtol=1e-3)
     prop = made.text.split("\ntape driver 1\n")[1].split("\n")
     assert float(prop[2][-20:]) == pytest.approx(steps[0] * Numbers().tape_tears, rel=1e-3)
+
+
+def test_the_ribs_hang_on_the_spine_and_weigh_what_the_chest_lacks(made):
+    ribs = made.handles.ribs["driver"]
+    assert ribs.spring in _asked(made.text, "SPRING")
+    kg = {
+        int(number): float(card[40:60])
+        for number, card in re.findall(r"^/RBODY/(\d+)\n.*\n(.*)\n", made.text, re.MULTILINE)
+    }
+    chest, plate = (kg[made.handles.numbers[main]] for main in (made.handles.bodies["driver"]["chest"], ribs.main))
+    assert chest + plate == pytest.approx(BODIES["chest"].kg) and plate == pytest.approx(Numbers().ribs_kg)
+
+
+def test_the_gas_cools_and_the_cloth_leaks(made):
+    cards = made.text.split("/MONVOL/AIRBAG1/")[1].split("\n")
+    n = Numbers()
+    assert float(cards[2][20:40]) == pytest.approx(n.bag_heat)
+    vents = [float(card[20:40]) for card in cards[7:9] if len(card) >= 40]
+    cloth = 2 * np.pi * flat_radius(n.driver_litres) ** 2
+    assert max(vents) == pytest.approx(1e-3 + n.bag_leak * cloth, rel=0.03)

@@ -105,6 +105,9 @@ def _held(model: Model, member: Member, rider: Rider, pieces: dict[str, Piece], 
     model.against(f"{rider.name} on the seat", sat, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m, loaded=True)
     model.against(f"{rider.name} knees", of("shin", "thigh"), ["dashboard"], n.padding, 0.3, n.padding_n_m)
     model.against(f"{rider.name} feet", of("foot"), ["floor"], n.padding, 0.5, 1e3)
+    arms = of("arm", "forearm", "hand")
+    model.against(f"{rider.name} arms on the seat", arms, [f"seat {side}"], n.cushion, 0.4, n.cushion_n_m)
+    model.on_itself(rider)
     model.beside(f"{rider.name} arms", rider, ("hand", "forearm"), ["wheel", "dashboard", f"door {side}"], 0.012, 2e4)
     model.beside(f"{rider.name} head", rider, ("head",), ["wheel", "dashboard", "windscreen"], 0.015, 3e4)
 

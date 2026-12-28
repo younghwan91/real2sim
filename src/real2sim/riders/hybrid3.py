@@ -188,6 +188,11 @@ def _joint(name: str, side: float) -> Joint:
 _LIMBS = ["hip_r", "knee_r", "ankle_r", "shoulder_r", "elbow_r", "wrist_r"]
 JOINTS: dict[str, Joint] = {n: _joint(name, side) for name in _JOINTS for n, side in _both(name)}
 
+# Of critical damping: the neck with a weight on it swung out like that when it was bent to any side (table 8, 0.20 to 0.22). The spine is of rubber
+# as well, and nobody measured it: it is taken like the neck
+RUBBER = 0.20
+_COLUMNS = (("lower_back", "upper_back"), ("neck", "head"))
+
 HIP = JOINTS["hip_r"].in_parent * [1.0, 0.0, 1.0]  # m, between the two hips, in the frame of the pelvis
 
 
@@ -201,3 +206,27 @@ def assemble(turns: dict[str, np.ndarray], hip: np.ndarray) -> dict[str, tuple[n
         own = np.asarray(turns.get(joint.child, np.eye(3)))
         placed[joint.child] = (own, p + R @ joint.in_parent - own @ joint.in_child)
     return placed
+
+
+def losses(name: str) -> dict[str, float]:
+    """N m s/rad about each axis of a joint in the spine or the neck. Two joints in a row carry what stands on them, and swing out as measured."""
+    column = next(both for both in _COLUMNS if name in both)
+    placed, first = assemble({}, np.zeros(3)), JOINTS[column[0]]
+    base, above = placed[first.parent][1] + first.in_parent, {first.child}
+    for joint in JOINTS.values():  # a parent comes before its children
+        if joint.parent in above:
+            above.add(joint.child)
+    made = {}
+    for k, axis in enumerate("xyz"):
+        weight = 0.0
+        for body in above:
+            r = placed[body][1] - base
+            weight += BODIES[body].inertia[k, k] + BODIES[body].kg * (r @ r - r[k] ** 2)
+        both = 1 / sum(1 / _stiff(JOINTS[joint], axis) for joint in column)
+        made[axis] = 2 * RUBBER * float(np.sqrt(weight / both)) * _stiff(JOINTS[name], axis)
+    return made
+
+
+def _stiff(joint: Joint, axis: str, reach: float = 0.05) -> float:
+    """N m/rad near its rest, the mean of both ways."""
+    return float(joint.torque(axis, -reach) - joint.torque(axis, reach)) / (2 * reach)

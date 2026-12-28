@@ -40,6 +40,12 @@ class Numbers:
     driver_vent: float = 865e-6  # m^2, with the loss at the edge
     passenger_vent: float = 2 * 0.7 * 3.85e-3  # two holes of 70 mm, as the photographs show them, with a loss of 0.7
     bag_rub: float = 0.3
+    # What car makers ask of cloth without a coat: no more than 10 l/(dm2 min) at 500 Pa (US 5693392, US 5508073). By the formula for the vents that is
+    # what holes of so much of its surface would let out
+    bag_leak: float = 5.8e-4
+    # W/(m2 K) from the gas to the cloth. Nobody publishes a measured one; turbulent flow along a wall, Nu = 0.037 Re^0.8 Pr^(1/3), gives it for gas of
+    # 700 K at 30 m/s over half a metre
+    bag_heat: float = 60.0
 
     slack: float = 0.03  # share by which a belt is longer than its way (NCAC)
 
@@ -49,10 +55,16 @@ class Numbers:
     tape_tears: float = 0.10
     tape_kg_per_m: float = 0.002
 
+    # The ribs of a Hybrid III: a plate on a spring and a damper before the spine. These pass the test that 49 CFR 572.34 asks of the chest
+    ribs_kg: float = 1.6
+    ribs_n_m: float = 6.0e4
+    ribs_loss: float = 400.0  # N s/m
+    ribs_deep: float = 0.075  # m, then they lie against the spine
+
     # What gives way under a load. Each is a layer so thick over something stiff; a corner of the surface pushes back with so many N/m at first
     # and harder as the layer closes
-    ribs: float = 0.045  # m. With 300 N/m a belt at 4 kN sinks 3 cm in: the chest of a Hybrid III gives 64 to 73 mm at 5.2 to 5.9 kN (49 CFR 572.34)
-    ribs_n_m: float = 300.0
+    jacket: float = 0.025  # m, of the chest's skin over its ribs, and of the flesh of belly and pelvis under a belt
+    jacket_n_m: float = 4000.0
     cushion: float = 0.060  # of the seat; it carries the dummy after about 1 cm
     cushion_n_m: float = 100.0
     padding: float = 0.040  # of the dashboard where the knees reach it

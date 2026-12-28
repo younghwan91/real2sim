@@ -120,7 +120,7 @@ def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
         assert len(made.handles.bodies[name]) == 17
     laws = re.findall(r"^/INTER/(TYPE\d+)/\d+\n(.*)\n.*\n.*\n.*\n(.*)\n", made.text, re.MULTILINE)
     assert all(
-        kind == "TYPE23" or float(card[40:60]) >= 0.04 for kind, _, card in laws
+        kind == "TYPE23" or float(card[40:60]) >= 0.025 for kind, _, card in laws
     )  # nothing thin that could be pressed through
 
 
@@ -166,8 +166,11 @@ def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_pat
             for n in block.split()
         ]
         t, things = np.arange(0, 0.0041, 1e-4), {}
-        titles = {number: title for title, kind in (("bags", "MONV"), ("reels", "SPRING")) for number in asked(kind)}
-        things |= {(title, number): np.ones((len(t), 15)) for number, title in titles.items()}
+        things |= {
+            (title, n): np.ones((len(t), 15))
+            for title, kind in (("bags", "MONV"), ("reels", "SPRING"), ("ribs", "SPRING"))
+            for n in asked(kind)
+        }
         things |= {(title, number): np.ones((len(t), 6)) for number in asked("RBODY") for title in ("cabin", "bodies")}
         names = (
             "kinetic",

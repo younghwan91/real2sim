@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from real2sim.riders import hybrid3 as h3
+from real2sim.riders.numbers import Numbers
 
 INCH = 0.0254
 
@@ -81,3 +82,37 @@ def test_a_joint_holds_its_limb_stretched_out_and_no_more():
     assert h3.JOINTS["shoulder_r"].rub == pytest.approx(11, abs=1.5)
     assert h3.JOINTS["shoulder_r"].rub < sum(b.kg for b in arm) * 9.81 * 0.6
     assert h3.JOINTS["neck"].rub == 0
+
+
+def test_the_head_swings_out_on_its_neck_as_measured():
+    """Table 8 of the report: a fifth of critical damping, to every side. Here two joints in a row turn alike and the head sits still on them."""
+    losses = [h3.losses(name) for name in ("neck", "head")]
+    placed = h3.assemble({}, np.zeros(3))
+    base = placed["chest"][1] + h3.JOINTS["neck"].in_parent
+    for k, axis in enumerate("xyz"):
+        stiff = [-(h3.JOINTS[n].torque(axis, 0.05) - h3.JOINTS[n].torque(axis, -0.05)) / 0.1 for n in ("neck", "head")]
+        both, damped = (1 / sum(1 / x for x in its) for its in (stiff, [loss[axis] for loss in losses]))
+        weight = 0.0
+        for name in ("neck", "head"):
+            r = placed[name][1] - base
+            weight += h3.BODIES[name].inertia[k, k] + h3.BODIES[name].kg * (r @ r - r[k] ** 2)
+        assert damped / (2 * np.sqrt(both * weight)) == pytest.approx(0.20, abs=0.01), axis
+
+
+def test_the_ribs_pass_the_federal_test_of_the_chest():
+    """49 CFR 572.34: a cylinder of 23.4 kg hits the chest at 6.71 m/s. The ribs give 63.5 to 72.6 mm under 5.16 to 5.9 kN and swallow 69 to 85 %
+    of the energy. Behind them stands what of the trunk goes with the spine at once."""
+    n = Numbers()
+    step, jacket = 2e-6, 4e5
+    for behind in (22.0, 32.0):
+        x, v, most, peak, work = np.zeros(3), np.array([6.71, 0.0, 0.0]), 0.0, 0.0, [0.0, 0.0]
+        for _ in range(40000):
+            push = max(x[0] - x[1], 0.0) * jacket
+            deep, rate = x[1] - x[2], v[1] - v[2]
+            back = n.ribs_n_m * deep + n.ribs_loss * rate
+            v = v + step * np.array([-push / 23.36, (push - back) / n.ribs_kg, back / behind])
+            x = x + step * v
+            work[int(rate <= 0)] += push * rate * step
+            most, peak = max(most, deep), max(peak, push)
+        assert 0.0635 <= most <= 0.0726 and 5160 <= peak <= 5900, behind
+        assert 0.69 <= 1 + work[1] / work[0] <= 0.85, behind

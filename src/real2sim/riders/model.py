@@ -10,10 +10,11 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from . import belt, figure
+from .bag import area
 from .belt import Strip
 from .cabin import Piece, spin
 from .cards import BLANK, Deck, reals, whole
-from .hybrid3 import BODIES, JOINTS, Joint
+from .hybrid3 import BODIES, JOINTS, losses
 from .numbers import FLOW, GAS_HEAT, GAS_KG_MOL, PASSENGER_GAS, PASSENGER_TIME, Numbers
 from .press import fabric
 from .seating import Placed
@@ -24,6 +25,12 @@ LIES = 0.003  # m from the shirt to the belt
 TAPE_CELLS = 12
 CELL_RADIUS, CELL_LONG = 0.0135, 0.050  # m, of the load cell of a belt
 TRUNK = ("chest", "abdomen", "pelvis")
+
+
+@dataclass
+class Ribs:
+    main: int  # node
+    spring: int  # element, whose length is how far they are pressed in
 
 
 @dataclass
@@ -40,6 +47,7 @@ class Handles:
     pieces: dict[str, int] = field(default_factory=dict)  # of the cabin -> main node
     volumes: dict[str, int] = field(default_factory=dict)  # rider -> bag
     reels: dict[str, int] = field(default_factory=dict)  # rider -> the spring that pulls at the shoulder belt
+    ribs: dict[str, Ribs] = field(default_factory=dict)
     numbers: dict[int, int] = field(default_factory=dict)  # main node -> rigid body
 
 
@@ -112,9 +120,10 @@ class Model:
         frame: dict[str, np.ndarray] = {}
         self.skins = getattr(self, "skins", {})
         extra: dict[str, list[np.ndarray]] = {name: [] for name in BODIES}
-        for joint in JOINTS.values():
-            self._joint(joint, at, frame, extra)
-        nodes_of = self._trunk(who, surfaces)
+        for name in JOINTS:
+            self._joint(name, at, frame, extra)
+        nodes_of, inside = self._trunk(who, surfaces)
+        self._ribs(who, inside, frame["chest"], extra["chest"])
         for name, body in BODIES.items():
             R, p = at[name]
             if name not in TRUNK:
@@ -122,14 +131,16 @@ class Model:
                 nodes_of[name] = d.nodes(x @ R.T + p)
                 surfaces[name] = d.part(f"{who.name} {name}", self.thin, self.stiff, nodes_of[name][faces])
             own = np.concatenate([nodes_of[name], *(np.atleast_1d(e) for e in extra[name])])
-            main = d.rigid(f"{who.name} {name}", own, p, body.kg, R @ body.inertia @ R.T)
+            kg = body.kg - self.n.ribs_kg if name == "chest" else body.kg
+            main = d.rigid(f"{who.name} {name}", own, p, kg, R @ body.inertia @ R.T)
             self.handles.bodies.setdefault(who.name, {})[name] = main
             self.moving.append(np.r_[own, main])
         self.handles.axes[who.name] = frame
         self.skins[who.name] = surfaces, nodes_of
 
-    def _trunk(self, who: Rider, surfaces: dict[str, int]) -> dict[str, np.ndarray]:
-        """One closed surface over chest, belly and pelvis, as the shirt lies on them. Each corner goes with the body that it is nearest to."""
+    def _trunk(self, who: Rider, surfaces: dict[str, int]) -> tuple[dict[str, np.ndarray], np.ndarray]:
+        """One closed surface over chest, belly and pelvis, as the shirt lies on them, and another one inside, on which the belts press. Each corner
+        goes with the body that it is nearest to, but those of the inner one at the chest, the second result, with the ribs."""
         solids = [placed(getattr(figure, name)(), *who.at[name]) for name in TRUNK]
         middles = [who.at[name][1] for name in TRUNK]
         whole_ = trunk_solid(who.at)
@@ -139,21 +150,44 @@ class Model:
         surfaces["trunk"] = self.deck.part(f"{who.name} trunk", self.thin, self.stiff, ids[faces])
         own = {name: [ids[nearest == k]] for k, name in enumerate(TRUNK)}
         deep, faces = skin(
-            lambda y: whole_(y) + self.n.ribs, np.min(middles, 0) - 0.36, np.max(middles, 0) + 0.36, 0.014
+            lambda y: whole_(y) + self.n.jacket, np.min(middles, 0) - 0.36, np.max(middles, 0) + 0.36, 0.014
         )
         nearest, inner = np.argmin([solid(deep) for solid in solids], 0), self.deck.nodes(deep)
         surfaces["ribs"] = self.deck.part(f"{who.name} ribs", self.thin, self.stiff, inner[faces])
-        return {name: np.concatenate([*own[name], inner[nearest == k]]) for k, name in enumerate(TRUNK)}
+        for k, name in enumerate(TRUNK):
+            if name != "chest":
+                own[name].append(inner[nearest == k])
+        return {name: np.concatenate(its) for name, its in own.items()}, inner[nearest == TRUNK.index("chest")]
 
-    def _joint(self, joint: Joint, at: Placed, frame: dict, extra: dict) -> None:
+    def _ribs(self, who: Rider, nodes: np.ndarray, frame: np.ndarray, chest: list[np.ndarray]) -> None:
+        """A plate before the spine. It goes in along the chest's own x."""
+        d, n, (R, p) = self.deck, self.n, who.at["chest"]
+        place = p + R @ [0.05, 0.0, 0.0]
+        a, b = d.nodes(place), d.nodes(place)
+        chest.append(a)
+        deep = np.array([-0.2, -n.ribs_deep, 0.0, n.ribs_deep, 0.2])
+        push = n.ribs_n_m * (deep + 9 * np.sign(deep) * np.maximum(np.abs(deep) - n.ribs_deep, 0))
+        rows = [
+            _spring(n.ribs_n_m, n.ribs_loss, d.curve(f"{who.name} ribs", deep, push)),
+            *[_spring(5e5, 300.0)] * 2,
+            *[_spring(2e3, 5.0)] * 3,
+        ]
+        skew = d.add("/SKEW/MOV", f"{who.name} chest", whole(*frame) + f"{'X':>10}")
+        [spring] = d.elements[self._turning(f"{who.name} ribs", skew, rows, a, b)]
+        main = d.rigid(f"{who.name} ribs", np.r_[nodes, b], place, n.ribs_kg, np.eye(3) * 0.01)
+        self.moving.append(np.r_[nodes, b, main])
+        self.handles.ribs[who.name] = Ribs(main, spring)
+
+    def _joint(self, name: str, at: Placed, frame: dict, extra: dict) -> None:
         """Two springs between two nodes at one place: one holds them together and turns as the joint was measured, the other rubs."""
+        joint = JOINTS[name]
         d, (R, p) = self.deck, at[joint.parent]
         place = p + R @ joint.in_parent
-        for name in (joint.parent, joint.child):
-            if name not in frame:
-                own, q = at[name]
-                frame[name] = d.nodes(q + 0.05 * np.stack([0 * own[:, 0], own[:, 0], own[:, 1]]))
-                extra[name].append(frame[name])
+        for body in (joint.parent, joint.child):
+            if body not in frame:
+                own, q = at[body]
+                frame[body] = d.nodes(q + 0.05 * np.stack([0 * own[:, 0], own[:, 0], own[:, 1]]))
+                extra[body].append(frame[body])
         skew = d.add("/SKEW/MOV", f"{joint.parent} at {joint.child}", whole(*frame[joint.parent]) + f"{'X':>10}")
         a, b = d.nodes(place), d.nodes(place)
         extra[joint.parent].append(a)
@@ -169,9 +203,12 @@ class Model:
             laws[axis] = d.curve(
                 f"{joint.child} {axis}", turned, moment - (moment[90] if axis != "y" or not joint.rub else 0.0)
             )
-        inertia = min(np.linalg.eigvalsh(BODIES[n].inertia).min() for n in (joint.parent, joint.child))
-        loss = 0.02 * 2 * np.sqrt(500.0 * inertia) if joint.rub else 0.10 * 2 * np.sqrt(500.0 * inertia)
-        rows = [_spring(3e6, 300.0)] * 3 + [_spring(1500.0, loss, laws[axis]) for axis in "xyz"]
+        if joint.rub:
+            inertia = min(np.linalg.eigvalsh(BODIES[n].inertia).min() for n in (joint.parent, joint.child))
+            loss = dict.fromkeys("xyz", 0.04 * np.sqrt(500.0 * inertia))
+        else:
+            loss = losses(name)
+        rows = [_spring(3e6, 300.0)] * 3 + [_spring(1500.0, loss[axis], laws[axis]) for axis in "xyz"]
         self._turning(f"{joint.child} joint", skew, rows, a, b)
         if joint.rub:
             grip = d.curve(f"{joint.child} rub", [-7, -0.02, 0.02, 7], [-joint.rub, -joint.rub, joint.rub, joint.rub])
@@ -180,14 +217,15 @@ class Model:
                 f"{joint.child} rub", skew, [_spring(1.0, 0.0)] * 3 + [_spring(stiff, 0.0, grip, 1)] * 3, a, b
             )
 
-    def _turning(self, title: str, skew: int, rows: list[tuple[str, str, str]], a: np.ndarray, b: np.ndarray) -> None:
+    def _turning(self, title: str, skew: int, rows: list[tuple[str, str, str]], a: np.ndarray, b: np.ndarray) -> int:
+        """The part."""
         lines = [
             reals(1e-3, 1e-6) + whole(skew, 0, 0, 0, 0, 0),
             *(line for row in rows for line in row),
             whole(0) + reals(0),
         ]
         prop = self.deck.add("/PROP/TYPE8", title, *lines)
-        self.deck.part(title, prop, 0, np.array([[a[0], b[0]]]))
+        return self.deck.part(title, prop, 0, np.array([[a[0], b[0]]]))
 
     # Belts
 
@@ -233,7 +271,7 @@ class Model:
         self._reel(who, far, shoulder.line, pillar)
         group, parts = d.node_group("belt", np.concatenate(nodes)), self.skins[who.name][0]
         ribs = d.surface("ribs", [parts["ribs"]])
-        self._deep(f"{who.name} belt on the ribs", group, ribs, n.ribs + LIES, n.belt_rub, n.ribs_n_m, 0.3)
+        self._deep(f"{who.name} belt on the ribs", group, ribs, n.jacket + LIES, n.belt_rub, n.jacket_n_m, 0.3)
         limbs = d.surface("under the belt", [parts[b] for b in ("neck", "thigh_r", "thigh_l")])
         self._thin(f"{who.name} belt on the limbs", d.surface("belts", cloth), limbs, 0.8 * LIES, n.belt_rub, 1e5)
 
@@ -296,9 +334,9 @@ class Model:
         fire = d.sensor(f"gas {who}", self.fire + n.gas_after)
         none = whole(0, 0, 0) + BLANK + reals(1, 1, 1)
         self.handles.volumes[who] = d.add(
-            "/MONVOL/AIRBAG1", f"bag {who}", whole(closed) + BLANK + reals(0), reals(1, 1, 1, 1, 1),
+            "/MONVOL/AIRBAG1", f"bag {who}", whole(closed) + BLANK + reals(n.bag_heat), reals(1, 1, 1, 1, 1),
             whole(air) + BLANK + reals(0.01, 101325.0, 296.0) + whole(1, 0), whole(1), whole(jet, fire, 0, 0, 0, 0),
-            whole(1, 0), whole(0, 1) + reals(vent, 0), reals(0, 1e30, 0, 0) + BLANK + whole(0), none, none,
+            whole(1, 0), whole(0, 1) + reals(vent + n.bag_leak * area(true, faces), 0), reals(0, 1e30, 0, 0) + BLANK + whole(0), none, none,
         )  # fmt: skip
         self.handles.cloth[f"bag {who}"] = ids
         self._thin(f"bag {who} on itself", closed, closed, 0.0008, 0.15, 4e4)
@@ -353,6 +391,17 @@ class Model:
         for surface in self._surfaces(pieces):
             self._thin(title, self.deck.surface(title, parts), surface, gap, 0.3, n_m)
 
+    def on_itself(self, who: Rider) -> None:
+        """Hands and forearms do not go through the body and the thighs."""
+        parts = self.skins[who.name][0]
+        one, other = (
+            self.deck.surface(
+                f"{who.name} {title}", [part for name, part in parts.items() if name.partition("_")[0] in its]
+            )
+            for title, its in (("lower arms", ("forearm", "hand")), ("body", ("trunk", "thigh")))
+        )
+        self._thin(f"{who.name} arms on the body", one, other, 0.004, 0.3, 2e4)
+
     def _surfaces(self, pieces: list[str]) -> list[int]:
         return [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
 
@@ -392,6 +441,7 @@ class Model:
         d.history("RBODY", "cabin", "F", [number[main] for main in self.handles.pieces.values()])
         d.history("RBODY", "bodies", "V", [number[m] for its in self.handles.bodies.values() for m in its.values()])
         d.history("SPRING", "reels", "DEF", self.handles.reels.values())
+        d.history("SPRING", "ribs", "DEF", [ribs.spring for ribs in self.handles.ribs.values()])
         return d.write()
 
 

@@ -19,7 +19,7 @@ from .seen import SENSED
 
 AIR = 101325.0  # Pa
 CAR_KG = 1100.0  # of such a car without its riders
-VOLUME, PRESSURE, PULL = 1, 2, 1  # columns of a bag's and of a spring's history
+VOLUME, PRESSURE, HEAT, PULL, LONGER = 1, 2, 4, 1, 7  # columns of a bag's and of a spring's history
 SMOOTH = 0.0005  # s over which a slope is taken
 ENERGIES = ("internal", "contact", "hourglass", "springs", "external", "total")
 
@@ -71,6 +71,8 @@ def summary(taken: Histories, handles: Handles) -> dict[str, float | dict[str, f
         "belt_kn": {who: round(float(np.abs(_of(taken, "reels", n)[:, PULL]).max()) / 1e3, 2) for who, n in handles.reels.items()},
         "bag_kpa": {who: round(float(bag[:, PRESSURE].max() - AIR) / 1e3, 1) for who, bag in bags.items()},
         "bag_litres": {who: round(1e3 * float(bag[:, VOLUME].max())) for who, bag in bags.items()},
+        "bag_kelvin_at_the_end": {who: round(float(bag[-1, HEAT])) for who, bag in bags.items()},
+        "chest_mm": {who: round(1e3 * float(np.abs(_of(taken, "ribs", r.spring)[:, LONGER]).max()), 1) for who, r in handles.ribs.items()},
         "energy_off": round(float(np.abs(total / total[0] - 1).max()), 4),
         "added_mass": round(float((taken.whole["added_mass"] / (taken.whole["mass"] - taken.whole["added_mass"])).max()), 4),
     }  # fmt: skip

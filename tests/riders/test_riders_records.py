@@ -7,7 +7,7 @@ from real2sim.contract.crash import SIGNAL
 from real2sim.engines.courant.files import Histories
 from real2sim.riders import records
 from real2sim.riders.hybrid3 import turn
-from real2sim.riders.model import Handles
+from real2sim.riders.model import Handles, Ribs
 from real2sim.riders.outcome import Went
 
 T = np.arange(0, 0.0501, 1e-4)
@@ -18,13 +18,15 @@ def made() -> tuple[Handles, Histories, Went]:
     """One rider whose head turns by 10 rad/s about y and slows down by 300 m/s2, whose belt pulls with 2 kN, and who pushes with 5 kN."""
     handles = Handles(
         bodies={"driver": {"head": 7, "chest": 8, "pelvis": 9}}, axes={"driver": {n: np.array([k, k + 1, k + 2]) for n, k in (("head", 1), ("chest", 4), ("pelvis", 7))}},
-        pieces={"wheel": 20, "floor": 21}, volumes={"driver": 30}, reels={"driver": 40}, numbers={7: 107, 8: 108, 9: 109, 20: 120, 21: 121},
+        pieces={"wheel": 20, "floor": 21}, volumes={"driver": 30}, reels={"driver": 40}, ribs={"driver": Ribs(50, 41)}, numbers={7: 107, 8: 108, 9: 109, 20: 120, 21: 121},
     )  # fmt: skip
     speed = np.stack([15 - 300 * T, 0 * T, 0 * T, 0 * T, 0 * T, 0 * T], 1)
     bag = np.zeros((len(T), 9))
     bag[:, 1], bag[:, 2] = 0.05, 101325.0 + 2e4 * (T > 0.02)
     spring = np.zeros((len(T), 15))
     spring[:, 1] = 2000.0
+    ribs = np.zeros((len(T), 15))
+    ribs[:, 7] = -0.03 * T / T[-1]
     push = lambda newton: np.stack([newton * T, 0 * T, 0 * T], 1)
     things = {
         ("bodies", 107): speed,
@@ -32,6 +34,7 @@ def made() -> tuple[Handles, Histories, Went]:
         ("bodies", 109): speed,
         ("bags", 30): bag,
         ("reels", 40): spring,
+        ("ribs", 41): ribs,
     }
     things |= {("cabin", 120): push(4000.0), ("cabin", 121): push(1000.0)}
     whole = {
@@ -72,6 +75,7 @@ def test_the_summary_says_what_belts_and_bags_did(made):
     told = records.summary(made[1], made[0])
     assert told["belt_kn"] == {"driver": 2.0}
     assert told["bag_kpa"] == {"driver": 20.0} and told["bag_litres"] == {"driver": 50}
+    assert told["chest_mm"] == {"driver": 30.0}
     assert told["added_mass"] == pytest.approx(0.01)
 
 
