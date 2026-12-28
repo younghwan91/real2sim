@@ -65,10 +65,12 @@ def fold(bag: Sewn, numbers: Numbers, folder: Path, ranks: int, late: Sequence[f
     solve.start(folder, ranks)
     end = SECONDS + REST
     solve.orders(folder, 1, end, 0.0, end / 2, 1e-3, STEP)
-    solve.go(folder, 1, ranks, PATIENCE)
+    said = solve.go(folder, 1, ranks, PATIENCE)
     last = read_picture(max(folder.glob(f"{RUN}A[0-9][0-9][0-9]")))
     if last.time < 0.99 * end:
-        raise Refused("not_folded", f"the press stopped after {1e3 * last.time:.0f} of {1e3 * end:.0f} ms")
+        raise Refused(
+            "not_folded", f"the press stopped after {1e3 * last.time:.0f} of {1e3 * end:.0f} ms. {said[-600:]}"
+        )
     return corners(last, len(bag.x)).astype(float)
 
 

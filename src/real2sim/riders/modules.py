@@ -3,7 +3,7 @@ them, by a second, small run in the cabin that the first one moved."""
 
 from __future__ import annotations
 
-from ..contract import Archive, Course, Impact, Job, Runtime, Structure, module
+from ..contract import Archive, Course, Impact, Job, Refused, Runtime, Structure, module
 
 STEP, EVERY, SAMPLE = 3e-6, 1e-3, 1e-4  # s: of the engine, between two pictures, between two samples of a history
 
@@ -79,7 +79,8 @@ def run(job: Job) -> None:
     (folder / f"{RUN}_0000.rad").write_text(made.text)
     solve.start(folder, ranks)
     solve.orders(folder, 1, impact.end_s, 0.0, EVERY, SAMPLE, STEP)
-    solve.go(folder, 1, ranks, 3600 * job.params["hours"])
+    if said := solve.go(folder, 1, ranks, 3600 * job.params["hours"]):
+        raise Refused("engine_stopped", said[-600:])
     went, taken = records.went(folder, made.handles, impact.end_s), records.histories(folder)
     ride = outcome.outcome(
         seen.parts(members, steering_wheel(car)), riders.nodes.astype(float), members, made, went, impact, course,
