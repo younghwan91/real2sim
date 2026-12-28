@@ -1,0 +1,72 @@
+"""A skin that goes with a course."""
+
+import numpy as np
+import pytest
+from test_car_surface import sheet
+
+from real2sim.car.look import Worn
+from real2sim.car.look.draft import Draft
+from real2sim.car.look.surface import refine
+from real2sim.contract import Course, geom, mesh
+
+TURN = geom.rotvec_to_quat(np.array([0.1, -0.4, 0.3]))
+
+
+@pytest.fixture(scope="module")
+def worn():
+    """A sheet with a box on it that is set down turned in the world; then its far half is folded up, and one element is lost."""
+    nodes, faces = sheet(lambda x, y: 0.2 * x * x, across=16)
+    gone = np.full(len(faces), np.inf)
+    gone[40] = 0.012
+    fine = refine(nodes, faces, lost=np.isfinite(gone))
+    draft = Draft.of(nodes, fine, ["paint"], np.zeros(len(fine.faces), int), fine.owner)
+    draft.until = gone[fine.owner]
+    box = mesh.box((0.02, 0.02, 0.05)).moved((0.05, 0.06, 0.03))
+    draft.add(
+        box.vertices, box.faces, "box", np.flatnonzero(np.linalg.norm(nodes[:, :2] - [0.05, 0.06], axis=1) < 0.04)
+    )
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = geom.quat_to_mat(TURN), [1.0, 5.0, 0.7]
+    t = np.arange(-2, 4) * 0.01
+    far = np.maximum(nodes[:, 0] - 0.1, 0)
+    places = []
+    for now in t:
+        x = nodes + np.array([15.0 * now, 0, 0])
+        x[:, 2] += 20 * far * max(now, 0)
+        places.append(geom.transform(T, x))
+    x0 = places[0].astype(np.float32)
+    strain = np.zeros((len(t), len(faces)), np.uint8)
+    strain[3:, 80] = 255
+    course = Course(t=t, x0=x0, move=np.stack([Course.way(x, x0) for x in places]), strain=strain, t_strain=t,
+                    gone=gone.astype(np.float32), engine="mock@0")  # fmt: skip
+    return Worn(draft.skin(), course), T, nodes
+
+
+def test_before_the_touch_it_is_the_rest_shape_on_its_way(worn):
+    worn, T, _ = worn
+    now = worn.surface(np.array([-0.02, -0.013]))
+    want = geom.transform(T, worn.skin.rest + np.array([15.0 * -0.013, 0, 0]))
+    assert now.shape == (2, len(worn.skin.rest), 3) and now.dtype == np.float32
+    assert np.abs(now[1] - want).max() < 2e-4
+
+
+def test_a_stiff_piece_keeps_its_shape(worn):
+    worn, T, _ = worn
+    its = worn.skin.stiff == 0
+    now, rest = worn.surface(0.03)[its].astype(float), worn.skin.rest[its].astype(float)
+    away = lambda x: np.linalg.norm(x[:, None] - x[None], axis=2)
+    assert np.abs(away(now) - away(rest)).max() < 1e-5
+    assert np.abs(now - geom.transform(T, rest + np.array([0.45, 0, 0]))).max() < 3e-4
+
+
+def test_what_broke_away_is_no_longer_there_and_what_was_strained_is_worn(worn):
+    worn, _, _ = worn
+    lost = worn.skin.element == 40
+    assert worn.there(0.0).all() and (worn.there(0.02) == ~lost).all()
+    assert worn.wear(0.0).max() == 0
+    torn = np.unique(worn.skin.faces[worn.skin.element == 80])
+    wear = worn.wear(0.03)
+    assert (
+        wear[torn].max() == 1
+        and wear[np.setdiff1d(np.arange(len(wear)), np.r_[torn, worn.skin.faces[lost].ravel()])].max() == 0
+    )
