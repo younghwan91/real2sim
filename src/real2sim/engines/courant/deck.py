@@ -434,7 +434,13 @@ def springs(car: Car, forces: dict[int, float]) -> None:
     It follows from how the car stands: what its axle carries, by the levers of wheel and pivot, less 18.5 N for every millimetre that the spring
     is shorter than in the deck. For the car of NHTSA test 5677 that is 3020 N in front and 2160 at the rear, for a body that sank by 25.6 and
     50.5 mm on tyres that are flat by 19.9 and 13.0. An earlier reading of its film, 14.0 and 42.6 mm on 15.4 and 10.9, gave 3160 and 2270; the
-    makers draw 3320 and 2610. The tyres of the model flatten by 7 to 8 mm only: let go, the car rises by 2 to 3 mm in a tenth of a second."""
+    makers draw 3320 and 2610.
+
+    With these the car does not quite stay where it was filmed. The tyres of the model flatten less than the real ones, by 7 to 8 mm, and the wheels,
+    which went too deep on the way, are still coming up when the body is let go: until then it had to be held down with 2450 N, 0.2 of its weight. By
+    an estimate that no course has confirmed yet it stands 6 to 10 mm too high after a tenth of a second. Two things would cure it, by a model of one
+    wheel on its tyre and its spring: brakes of 100 1/s and 20 ms more to settle, which leave 11 N of 680; and springs of 2790 and 2010 N, for with
+    these ones the wheels push up with 690 N too much even at rest."""
     for card in car.of("*DEFINE_CURVE"):
         force = forces.get(int(card.lines[0][:10]))
         if force is not None:
