@@ -8,6 +8,8 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
+from .modules import STILL
+
 CHANGED = 8  # grey levels; more than the noise of a decoded video that stands still
 WIDTH, TILES = 640, 20  # the camera is checked on a picture about this wide, in this many tiles from left to right
 BEND = 1e-3  # s; what a file format that counts milliseconds does to an even clock
@@ -49,7 +51,7 @@ def repeated(frames: np.ndarray) -> list[int]:
 
 def camera_motion(frames: np.ndarray, picks: Sequence[int]) -> np.ndarray:
     """How far the background has moved since the first frame, in pixels, for each frame of `picks`; NaN where too little
-    of the picture has texture and still shows the same.
+    of the picture has texture and still shows the same, or where only what has texture moves.
 
     Every tile of the picture says for itself how far it moved. A tile that no shift explains shows something else than
     before (a thing that moved, its shadow, its reflection) and does not count. The answer is the median of the others.
@@ -74,8 +76,20 @@ def camera_motion(frames: np.ndarray, picks: Sequence[int]) -> np.ndarray:
         unexplained = _tiles(change * change, side) + right * bx + down * by
         same = strong & (unexplained < 0.2 * contrast)
         if same.sum() >= 12:
-            motion[n] = scale * np.median(np.hypot(right + jump[0], down + jump[1])[same])
+            x, y = (right + jump[0])[same], (down + jump[1])[same]
+            far = scale * np.median(np.hypot(x, y))
+            if far < STILL or _goes_along(first, now, np.median(x), np.median(y), side):
+                motion[n] = far
     return motion
+
+
+def _goes_along(first: np.ndarray, now: np.ndarray, right: float, down: float, side: int) -> bool:
+    """Whether at least as much of the picture was shifted like this as stayed where it was. On a plain table most edges may be those of one
+    patterned thing, and when it alone moves the camera does not."""
+    back = np.array([[1, 0, -right], [0, 1, -down]], np.float32)
+    shifted = cv2.warpAffine(now, back, now.shape[::-1], flags=cv2.INTER_CUBIC)
+    goes, stays = (_tiles((picture - first) ** 2, side) for picture in (shifted, now))
+    return bool((stays > 1.5 * goes).sum() >= (goes > 1.5 * stays).sum())
 
 
 def motion_in(frames: np.ndarray, picks: Sequence[int], boxes: Sequence[Sequence[int]]) -> np.ndarray:

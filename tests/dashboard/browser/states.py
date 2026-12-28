@@ -187,7 +187,7 @@ STATES = [
         "move-chosen",
         "/scene/{scene}/move",
         ".move-stage.ready",
-        act=lambda page: page.locator(".move-things button").nth(2).click(),
+        act=lambda page: page.locator(".things button").nth(2).click(),
     ),
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),
