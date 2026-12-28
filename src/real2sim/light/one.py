@@ -204,13 +204,8 @@ def scenery(camera: Camera, assets: Assets, size: tuple[int, int]) -> Scenery:
     ids = [a.id for a in assets.items if a.role == "background"]
     solid = {i: x for i, x in rays.solids(assets).items() if i in ids}
     seen = rays.look(camera, size, solid, ids)
-    owner = seen.owner.copy()
-    if assets.support:  # beyond its end there is no table
-        ring = np.array(assets.support, np.float32).reshape(-1, 1, 2)
-        for row, column in np.argwhere(owner == rays.SUPPORT):
-            if cv2.pointPolygonTest(ring, tuple(map(float, seen.point[row, column, :2])), False) < 0:
-                owner[row, column] = rays.NOTHING
-    return Scenery(owner, seen.point, seen.normal)
+    beyond = (seen.owner == rays.SUPPORT) & ~geom.over(assets.support, seen.point)  # there is no table
+    return Scenery(np.where(beyond, rays.NOTHING, seen.owner), seen.point, seen.normal)
 
 
 def near_lamp(place: np.ndarray, half: float, facing: np.ndarray) -> Light:

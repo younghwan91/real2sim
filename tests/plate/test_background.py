@@ -10,6 +10,7 @@ import pytest
 from real2sim.contract import Refused, call, geom
 from real2sim.plate.background import LUMA, background, union
 from real2sim.plate.modules import build
+from real2sim.plate.table import table_of
 
 
 def levels(light: np.ndarray) -> np.ndarray:
@@ -80,3 +81,17 @@ def test_a_steady_shift_of_exposure_leaves_no_trace(truth_domino_simple):
     drifted = background(shifted, masks)
     assert drifted.gain[-1] / drifted.gain[0] == pytest.approx(1.1, abs=0.004)
     assert np.quantile(np.abs(levels(drifted.light) - levels(steady.light))[steady.count >= 5], 0.95) < 1.5
+
+
+@pytest.mark.parametrize("last", [False, True])
+def test_a_window_in_which_nothing_is_seen_shows_the_plate(truth_domino, last):
+    """Nothing has come in yet, or all is gone again: there is nothing to guess. Two tennis balls that had come to rest left shadows of 8 levels in the
+    plate, though their film begins with the empty table."""
+    clip, masks, look = (truth_domino.load(name) for name in ("clip", "masks", "appearance"))
+    empty = (255 * look.camera.to_display(look.plate)).round().astype(np.uint8)
+    order = -1 if last else 1
+    film = np.concatenate([np.tile(empty, (12, 1, 1, 1)), clip.read()][::order])
+    bits = {i: np.concatenate([np.zeros((12, *b.shape[1:]), np.uint8), b][::order]) for i, b in masks.bits.items()}
+    table = table_of(*(truth_domino.load(name) for name in ("camera", "assets", "poses")))
+    made = background(film, replace(masks, frames=np.arange(len(film)), bits=bits), table=table)
+    assert np.abs(levels(made.light) - empty).max() < 1.5 and made.count.min() >= 12
