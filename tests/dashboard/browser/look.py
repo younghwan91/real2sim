@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pytest
 from PIL import Image
 
 if TYPE_CHECKING:
@@ -22,7 +23,12 @@ HEIGHTS = {1440: 900, 1024: 768, 390: 844, 360: 740}
 PHONE = 600  # what is narrower is a phone, and touched
 LOCALES = {"en": "en-US", "ko": "ko-KR"}
 READS, READS_LARGE = 4.5, 3.0  # contrast
-NOT_OURS = "ERR_NETWORK_CHANGED"  # a network of this computer came or went, and Chromium dropped what it was loading; the page loads it again
+NOT_OURS = (
+    "ERR_NETWORK_CHANGED",  # a network of this computer came or went, and Chromium dropped what it was loading; the page loads it again
+    "Refused to apply a stylesheet",  # WebKit, about the one with which Playwright stands the page still for a picture
+    "ResizeObserver loop completed",  # WebKit says so when what an observer changes comes into the next picture
+    "error loading dynamically imported module",  # Firefox, when a page is left before it was there; Chromium would tell a real one
+)
 SWIPE_STEPS = 10
 WORST = 5  # the percentile of the ground's pixels that has to suffice: a hairline behind a word does not count
 NAMED = {  # what a screen reader has to be able to call by a name
@@ -46,33 +52,43 @@ WITHOUT_WORDS = """() => {
 }"""
 
 
+def _is_ours(error: str) -> bool:
+    return not any(one in error for one in NOT_OURS)
+
+
 @contextlib.contextmanager
 def opened(browser: Browser, address: str, language: str, width: int) -> Iterator[tuple[Page, list[str]]]:
     """A page of that width, touched when it is a phone, and the list of what it reports as errors."""
     phone = width < PHONE
+    how = {} if browser.browser_type.name == "firefox" else {"is_mobile": phone}  # which it cannot pretend to be
     context = browser.new_context(
         base_url=address,
         viewport={"width": width, "height": HEIGHTS[width]},
         locale=LOCALES[language],
-        is_mobile=phone,
         has_touch=phone,
+        **how,
     )
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
     page.on(
-        "console",
-        lambda said: said.type == "error" and NOT_OURS not in said.text and errors.append(f"console: {said.text}"),
+        "console", lambda said: said.type == "error" and _is_ours(said.text) and errors.append(f"console: {said.text}")
     )
-    page.on("pageerror", lambda error: errors.append(f"script: {error}"))
+    page.on("pageerror", lambda error: _is_ours(str(error)) and errors.append(f"script: {error}"))
     try:
         yield page, errors
     finally:
         context.close()
 
 
+def _is_chromium(page: Page) -> bool:
+    return page.context.browser.browser_type.name == "chromium"
+
+
 def swipe(page: Page, at: Locator, across: float = 0, down: float = 0) -> None:
     """A finger lands on the middle of something, slides that far and leaves. What the browser then does is its own business: scroll, or tell
     the page."""
+    if not _is_chromium(page):
+        pytest.skip("no other engine lets a test move a finger")
     at.tap(trial=True)  # it is there and stands still
     box = at.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -137,6 +153,8 @@ def _looks_other_without_focus(page: Page, box: dict[str, float]) -> bool:
 
 
 def _unnamed(page: Page) -> list[str]:
+    if not _is_chromium(page):
+        return []  # it is the same page, and only Chromium tells what a screen reader is told
     session = page.context.new_cdp_session(page)
     try:
         nodes = session.send("Accessibility.getFullAXTree")["nodes"]

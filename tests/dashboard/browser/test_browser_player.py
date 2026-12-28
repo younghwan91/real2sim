@@ -19,7 +19,7 @@ from real2sim.contract import Clip, Frames, media
 from real2sim.dashboard import media as films
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Browser, Page, Route
 
 COUNT = 60  # pictures, as many as the made-up scene has
 COLOURS = [
@@ -79,9 +79,9 @@ def _show(page: Page, scene: str, film: Path) -> None:
     page.locator(".stage:has(canvas):not(:has(.compare-wait))").wait_for(timeout=10_000)
 
 
-@pytest.fixture(params=["chromium", "firefox"])
-def stage(request: pytest.FixtureRequest, address: str, scene: str, film: Path) -> Iterator[Page]:
-    with look.opened(request.getfixturevalue(request.param), address, "en", 1440) as (page, errors):
+@pytest.fixture
+def stage(browser: Browser, address: str, scene: str, film: Path) -> Iterator[Page]:
+    with look.opened(browser, address, "en", 1440) as (page, errors):
         yield _readable(page, scene, film)
     assert not errors, "\n".join(errors)
 
@@ -160,13 +160,13 @@ def _seen(page: Page) -> np.ndarray:
 
 
 # Without a graphics card Firefox reckons strong blues up to 9 levels off, on both sides alike. A film with a wrong colour tag is 14 to 19 off.
-@pytest.mark.parametrize("browser, limit", [("chromium", 3), ("firefox", 10)])
-def test_colours_are_those_of_the_file(
-    browser: str, limit: int, request: pytest.FixtureRequest, address: str, scene: str, tmp_path: Path
-) -> None:
+OFF = {"chromium": 3, "firefox": 10, "webkit": 10}
+
+
+def test_colours_are_those_of_the_file(page: Page, scene: str, tmp_path: Path) -> None:
     """On the canvas, and on the picture of the screen."""
-    with look.opened(request.getfixturevalue(browser), address, "en", 1440) as (page, _):
-        drawn, seen = _colours(page, scene, tmp_path)
+    drawn, seen = _colours(page, scene, tmp_path)
+    limit = OFF[page.context.browser.browser_type.name]
     assert np.abs(drawn - COLOURS).max() <= limit, drawn
     assert np.abs(seen - COLOURS).max() <= limit, seen
 

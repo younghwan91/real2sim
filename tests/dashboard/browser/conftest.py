@@ -4,6 +4,7 @@ without them these tests are left out.
     uv run pytest -q tests/dashboard/browser                 # everything, parts of a minute
     uv run pytest -q tests/dashboard/browser -k compare      # one view
     DASHBOARD=http://127.0.0.1:8800 uv run pytest ...        # what is running there, with its real scenes
+    ENGINE=firefox uv run pytest ...                         # in the engine of Firefox, or with webkit in that of Safari
 
 The pictures of every view lie in .cache/browser afterwards.
 """
@@ -27,8 +28,18 @@ from real2sim.synth.truth import Truth
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserType, Page, Playwright
 
+ENGINE = os.environ.get("ENGINE", "chromium")
+ONLY_IN_CHROMIUM = [  # tests of the harness itself, of times, and what needs a finger or 3D, which the others do not offer to a test
+    "test_browser_hands.py",
+    "test_browser_look.py",
+    "test_browser_move.py",
+    "test_browser_speed.py",
+]
+
 if importlib.util.find_spec("playwright") is None:
     collect_ignore_glob = ["test_*.py"]
+elif ENGINE != "chromium":
+    collect_ignore = ONLY_IN_CHROMIUM
 
 
 @pytest.fixture(scope="session")
@@ -77,14 +88,10 @@ def playwright() -> Iterator[Playwright]:
 
 
 @pytest.fixture(scope="session")
-def chromium(playwright: Playwright) -> Iterator[Browser]:
-    yield from _launched(playwright.chromium, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-
-
-@pytest.fixture(scope="session")
-def firefox(playwright: Playwright) -> Iterator[Browser]:
-    """For what other browsers do in their own way: `uv run playwright install firefox`."""
-    yield from _launched(playwright.firefox)
+def browser(playwright: Playwright) -> Iterator[Browser]:
+    """The engine that `$ENGINE` names."""
+    how = {"args": ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]} if ENGINE == "chromium" else {}
+    yield from _launched(getattr(playwright, ENGINE), **how)
 
 
 def _launched(kind: BrowserType, **how: Any) -> Iterator[Browser]:
@@ -99,21 +106,21 @@ def _launched(kind: BrowserType, **how: Any) -> Iterator[Browser]:
 
 
 @pytest.fixture
-def page(chromium: Browser, address: str) -> Iterator[Page]:
+def page(browser: Browser, address: str) -> Iterator[Page]:
     """An English page of 1440 x 900 on the running dashboard: `page.goto("/")`. Whatever it reports as an error fails the test."""
     import look
 
-    with look.opened(chromium, address, "en", 1440) as (page, errors):
+    with look.opened(browser, address, "en", 1440) as (page, errors):
         yield page
     assert not errors, "\n".join(errors)
 
 
 @pytest.fixture
-def phone(chromium: Browser, address: str) -> Iterator[Page]:
+def phone(browser: Browser, address: str) -> Iterator[Page]:
     """The same on a phone of 390 x 844 that is touched."""
     import look
 
-    with look.opened(chromium, address, "en", 390) as (page, errors):
+    with look.opened(browser, address, "en", 390) as (page, errors):
         yield page
     assert not errors, "\n".join(errors)
 

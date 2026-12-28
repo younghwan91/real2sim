@@ -1,5 +1,5 @@
 import { html } from "htm/preact";
-import { useEffect, useId, useRef } from "preact/hooks";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { t, useLayer } from "../state.js";
 import { Button } from "./button.js";
 
@@ -10,10 +10,14 @@ export function Dialog({ title, full = false, onClose, actions, children }) {
   const name = useId();
   const box = useRef(/** @type {any} */ (null));
   useLayer(true, onClose);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const dialog = box.current;
     const before = /** @type {HTMLElement | null} */ (document.activeElement);
-    box.current.showModal();
-    return () => before?.focus();
+    dialog.showModal();
+    return () => {
+      dialog.close(); // as long as it is open, nothing beside it can have the focus
+      before?.focus();
+    };
   }, []);
   /** @param {Event} event */
   const cancel = (event) => {

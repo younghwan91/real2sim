@@ -28,11 +28,11 @@ LOADED = """() => performance.getEntriesByType("resource").map(({name, transferS
     [("first screen", "/", ".home-film", 1500), ("compare", "/scene/{scene}/compare", ".stage", 2000)],
 )
 def test_the_picture_is_there_soon(
-    what: str, path: str, stage: str, budget_ms: int, chromium: Browser, address: str, scene: str, pictures: Path
+    what: str, path: str, stage: str, budget_ms: int, browser: Browser, address: str, scene: str, pictures: Path
 ) -> None:
     times = []
     for _ in range(LOADS + 1):  # the first one makes the films
-        with look.opened(chromium, address, "en", 1440) as (page, _errors):
+        with look.opened(browser, address, "en", 1440) as (page, _errors):
             page.add_init_script(WATCH % (DRAWN % stage))
             page.goto(path.format(scene=scene))
             look.until(page, "() => counted.there_ms > 0", seconds=30)
@@ -43,8 +43,8 @@ def test_the_picture_is_there_soon(
     assert min(times[1:]) < SLOWER * budget_ms
 
 
-def test_the_first_page_brings_only_what_it_shows(chromium: Browser, address: str) -> None:
-    with look.opened(chromium, address, "en", 1440) as (page, _):
+def test_the_first_page_brings_only_what_it_shows(browser: Browser, address: str) -> None:
+    with look.opened(browser, address, "en", 1440) as (page, _):
         page.goto("/")
         page.locator(".home-film canvas").first.wait_for()
         loaded = dict(page.evaluate(LOADED))
