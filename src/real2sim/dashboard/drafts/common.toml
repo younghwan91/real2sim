@@ -1,7 +1,7 @@
 # What the page offers when it asks what a thing is, in the order in which it is offered.
 #
 #   known     its name in intake/known_sizes.toml, which has its size; without it somebody has to measure
-#   shape     box, sphere or cylinder
+#   shape     box, sphere, cylinder or cup
 #   material  a name of `sysid.priors.DENSITY`: friction and weight are guessed from it
 #   many      the English plural, when it is no plain one
 
@@ -170,6 +170,18 @@ shape = "sphere"
 material = "plastic"
 
 [[name]]
+en = "plastic cup"
+ko = "플라스틱 컵"
+shape = "cup"
+material = "plastic"
+
+[[name]]
+en = "paper cup"
+ko = "종이컵"
+shape = "cup"
+material = "paper"
+
+[[name]]
 known = "drink can, 330 ml, the thick kind"
 en = "330 ml drink can"
 ko = "음료 캔 330mL"
@@ -291,6 +303,33 @@ en = "compact disc"
 ko = "CD"
 shape = "cylinder"
 material = "plastic"
+
+# ---- what shape it has ----
+
+[[shape]]
+id = "box"
+en = "Box"
+ko = "상자"
+
+[[shape]]
+id = "sphere"
+en = "Ball"
+ko = "공"
+
+[[shape]]
+id = "cylinder"
+en = "Can"
+ko = "캔"
+
+[[shape]]
+id = "cup"
+en = "Cup"
+ko = "컵"
+
+[[shape]]
+id = "other"
+en = "None of these"
+ko = "모두 아님"
 
 # ---- what a thing is made of ----
 

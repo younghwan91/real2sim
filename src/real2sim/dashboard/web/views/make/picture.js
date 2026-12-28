@@ -1,24 +1,27 @@
 // The film on the stage while somebody answers: what the question is about stands out of it, the rest stands back. On it one marks things, draws a
 // box around one, or a line along something whose length is known.
 
+import { signal } from "@preact/signals";
 import { html } from "htm/preact";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { t } from "../../state.js";
 
 /** @typedef {[number, number]} Point px of the film */
 /** @typedef {{id: string, outline: Point[][], aside?: boolean}} Mark */
 /** @typedef {{kind: "box" | "line", from: Point, to: Point}} Drawing two corners, or two ends */
 
+export const clock = signal(0); // seconds of the used part, while somebody looks for a moment or for a picture
+
 const STEP_PX = 4;
 const FAST = 5;
 const BEGINS_PX = 8; // of the film: who pulls less far has pressed
 
 /** `lit` things stand out, `chosen` ones carry the accent, those `aside` are only outlined. While there is a `drawing` the pointer draws it anew, and the
- * arrow keys move it: alone the whole, with Shift its second corner or end.
+ * arrow keys move it: alone the whole, with Shift its second corner or end. With a `film` it shows that at `clock`.
  * `mayBegin`: a mouse that is pulled across the picture begins a box; a finger that does so scrolls.
- * @param {{src: string, size: Point, says: string, marks?: Mark[], chosen?: string[], onPress?: (id: string) => void, wall?: Point[] | null,
+ * @param {{src: string, film?: string | null, size: Point, says: string, marks?: Mark[], chosen?: string[], onPress?: (id: string) => void, wall?: Point[] | null,
  *   drawing?: Drawing | null, mayBegin?: boolean, onDraw?: (drawing: Drawing) => void, onDone?: () => void}} props */
-export function Picture({ src, size, says, marks = [], chosen = [], onPress, wall, drawing, mayBegin = false, onDraw, onDone }) {
+export function Picture({ src, film, size, says, marks = [], chosen = [], onPress, wall, drawing, mayBegin = false, onDraw, onDone }) {
   const board = useRef(/** @type {any} */ (null));
   const from = useRef(/** @type {Point | null} */ (null));
   const [width, height] = size;
@@ -63,7 +66,7 @@ export function Picture({ src, size, says, marks = [], chosen = [], onPress, wal
   };
   return html`
     <div class=${drawing ? "make-picture drawing" : "make-picture"}>
-      <img src=${src} alt=${says} />
+      ${film ? html`<${Standing} film=${film} says=${says} />` : html`<img src=${src} alt=${says} />`}
       <svg ref=${board} viewBox=${`0 0 ${width} ${height}`} tabindex=${drawing ? 0 : undefined} role=${drawing ? "application" : undefined}
         aria-label=${drawing ? t(drawing.kind === "box" ? "make.box_keys" : "make.line_keys") : undefined} aria-hidden=${drawing ? undefined : "true"} ...${pen ?? {}}>
         ${lit.length > 0 && html`<path class="make-veil" fill-rule="evenodd" d=${`M0 0H${width}V${height}H0Z${lit.map(lines).join("")}`} />`}
@@ -76,6 +79,13 @@ export function Picture({ src, size, says, marks = [], chosen = [], onPress, wal
       </svg>
     </div>
   `;
+}
+
+/** The film, standing at `clock`. @param {{film: string, says: string}} props */
+function Standing({ film, says }) {
+  const video = useRef(/** @type {any} */ (null));
+  useEffect(() => clock.subscribe((at) => void (video.current.currentTime = at)), []);
+  return html`<video ref=${video} src=${film} muted playsinline preload="auto" aria-label=${says}></video>`;
 }
 
 /** The outline of a thing as a path. @param {Mark} mark */

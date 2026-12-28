@@ -5,7 +5,6 @@ Moments and facts come from the detectors with which `tries` reads the film and 
 from __future__ import annotations
 
 import functools
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,7 @@ import numpy as np
 
 from ..contract import Asset, Assets, Camera, Clip, Frames, Masks, Params, Poses, Rollout, Scene, mesh
 from ..core import clips
-from . import media, names
+from . import media, names, notes
 from .tries.changes import Case
 from .tries.happens import BY_THE_ENGINE, IN_FILM_AND_RUN
 from .tries.knobs import knobs
@@ -182,7 +181,7 @@ def _size(assets: Assets, asset: Asset) -> list[float]:
 
 def _credit(beside: Path, its: Parts) -> str | None:
     """Whose film it is: what the recipe says, else what the project's own clips say about this very file."""
-    if said := json.loads((beside.resolve().parent / "step.json").read_text())["params"].get("credit"):
+    if said := notes.read(beside.resolve().parent / "step.json")["params"].get("credit"):
         return said
     return _known_films().get(Clip.load(its["clip"]).source.get("sha256", ""))
 
