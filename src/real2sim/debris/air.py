@@ -19,7 +19,7 @@ AIR = 1.2  # kg/m3
 STEP = 5e-4  # s
 THINNEST = 0.75  # by which share a cell may be thinner than air: gas of 1200 K
 ENOUGH, TRIES = 1e-3, 60  # of what a step asks of the pressure, how much may be left; and how often it is tried
-FASTEST = 1500.0  # m/s along the three axes together: no bag blows faster
+SOUND = 343.0  # m/s, in air; in thinner gas it is faster
 RIM, CALMS = (
     4,
     0.4,
@@ -108,6 +108,7 @@ class Air:
         for k in range(3):
             self.faces[k][self.closed[k]] = car[k]
         self._press(dt, makes)
+        self._choke(car)
         self._flow(dt, [face - np.float32(v) for face, v in zip(self.faces, car)])
 
     def _carry(self, dt: float, car: np.ndarray) -> None:
@@ -174,11 +175,19 @@ class Air:
         for k in range(3):
             self.faces[k] -= eased[k] * _slope(self.pressure, k) * np.float32(dt / AIR / self.grid.cell)
 
+    def _choke(self, car: np.ndarray) -> None:
+        """This air cannot be squeezed, so the pressure would drive it through a gap at any speed. Real gas goes through at the speed of sound at most, and
+        what does not get through stays behind."""
+        most = SOUND / np.sqrt(1 - np.minimum(self.thin, THINNEST))
+        for k, v in enumerate(car):
+            at = _on_faces(most, k)
+            self.faces[k] = np.float32(v) + np.clip(self.faces[k] - np.float32(v), -at, at)
+
     def _flow(self, dt: float, faces: list[np.ndarray]) -> None:
         """Thin gas and smoke go through the faces, and nothing of them gets lost."""
         fastest = sum(np.maximum(np.abs(f[LOWER[k]]), np.abs(f[UPPER[k]])) for k, f in enumerate(faces)).max()
-        if not fastest < FASTEST:
-            raise Refused("blew_up", f"somewhere the air goes at {fastest:.0f} m/s")
+        if not np.isfinite(fastest):
+            raise Refused("blew_up", "the air left the finite numbers")
         parts = max(1, int(np.ceil(fastest * dt / self.grid.cell / FILLED)))
         for name in ("thin", "smoke"):
             its = getattr(self, name)

@@ -105,3 +105,16 @@ def test_a_jet_into_a_narrow_gap_makes_no_air_faster_than_itself():
     for _ in range(30):
         air.step(STEP, np.zeros(3), [blow])
         assert np.abs(air.speed).max() < 1000
+
+
+def test_a_narrow_gap_chokes_at_the_speed_of_sound():
+    """A box with a hole of 16 cm2, into which gas comes so fast that it would have to leave at 2900 m/s."""
+    air = _closed((24, 22, 20), 0.0)
+    solid = air.solid.copy()
+    solid[11, 10, 15] = False
+    air.shut(solid)
+    blow = Blow(np.zeros(3), np.array([1.0, 0, 0]), 2.0, 500.0, 700.0, **HOLE)
+    for _ in range(10):
+        air.step(STEP, np.zeros(3), [blow])
+    assert 340 < np.abs(air.faces[2][11, 10, 15:17]).max() < 690
+    assert 0.9 < air.smoke.sum() * 0.04**3 / (10 * STEP * 2.0 * 5.0) < 1.001  # some has left the grid

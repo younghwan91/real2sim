@@ -146,6 +146,17 @@ def test_glass_lets_the_light_through_and_not_the_air(scene):
     assert _mean(haze, scene[5], cover, (-1.9, 1.75), (-1.1, 1.5)) == 0
 
 
+def test_what_has_broken_away_stops_no_air(scene):
+    """Smoke that stands before the door has come out of the car."""
+    car, course, *rest = scene
+    broken = replace(course, gone=np.where(np.arange(len(course.gone)) == 6, np.float32(0), course.gone))
+    before = []
+    for its in (course, broken):
+        haze, _ = _smoky((car, its, *rest), [0.02], [])
+        before.append(_mean(haze, scene[5], haze.light[-1, ..., 3].astype(float), (-1.9, 0.88), (-1.1, 0.6)))
+    assert 0 == before[0] < before[1]
+
+
 def test_what_is_drawn_hides_the_smoke(scene):
     """The same car with its pane painted over: nothing is seen any more of the smoke behind it."""
     course, worn = scene[1], scene[2]
