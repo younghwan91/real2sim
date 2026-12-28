@@ -73,7 +73,7 @@ function Pair({ number, change }) {
   /** @param {number} to */
   const set = (to) => (/** @type {Changes} */ before) => ({ ...before, numbers: { ...before.numbers, [number.name]: to } });
   return html`
-    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} unit=${number.unit} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
+    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} unit=${number.unit} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word} ends=${number.ends.map(say)}
       source=${from(number)}
       onInput=${(/** @type {number} */ to) => change(set(to), false)} onChange=${(/** @type {number} */ to) => change(set(to), true)} />
   `;

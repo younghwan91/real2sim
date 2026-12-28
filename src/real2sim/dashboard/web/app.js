@@ -21,7 +21,9 @@ function App() {
   const [shown, setShown] = useState(/** @type {{view: string, View: any} | null} */ (null));
   const main = useRef(/** @type {HTMLElement | null} */ (null));
   useEffect(() => {
-    VIEWS[view]().then((View) => setShown({ view, View }));
+    let left = false; // before it was there
+    VIEWS[view]().then((View) => left || setShown({ view, View }));
+    return () => void (left = true);
   }, [view]);
   useEffect(() => {
     document.title = "real2sim"; // until the view has a name of its own
