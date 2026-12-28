@@ -467,9 +467,9 @@ def draw(
     pinhole: bool = False,
     quick: bool = False,
 ) -> dict:
-    """`samples` {view layer: rays per pixel}. `poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter opening and closing.
-    `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. `moves` {part: file}, see `_move`, for what
-    goes straight while the shutter is open. What is in none of them is not drawn.
+    """`samples` {view layer: rays per pixel}. `poses` {body: [positions, quaternions]}, one pose or as many as fit evenly between shutter
+    opening and closing. `bends` {part of a soft body: [its places as a PC2 file, number of moments]}, likewise. `moves` {part: file}, see
+    `_move`, for what goes straight while the shutter is open. What is in none of them is not drawn.
     `pinhole`: without the blur of the lens. `quick`: the denoiser takes a third of its time and is about one level off, and no single ray
     may be so bright that it leaves a speck. Writes `out`.npz with the arrays of `crop` = [x0, y0, x1, y1]."""
     began = time.perf_counter()

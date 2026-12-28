@@ -1,6 +1,7 @@
-"""A computed crash as films beside the real ones, drawn by many free runners at once. `.github/workflows/film.yml` calls the three parts:
+"""A computed crash as films beside the real ones, drawn by many free runners at once. `.github/workflows/film.yml` calls the parts:
 
 crash_film.py given OUT [FROM]       what the others need. FROM holds `structure`, `impact` and `course`; without it the made-up crash
+crash_film.py dress GIVEN LOOK       the car's skin with the breaks of this course, and the `appearance` in LOOK. Without it: plain colours
 crash_film.py draw GIVEN OUT K N     every N-th picture of every view, from the K-th on
 crash_film.py film GIVEN DRAWN OUT   puts the pictures of all folders in DRAWN together and lays them beside the recordings
 """
@@ -8,7 +9,9 @@ crash_film.py film GIVEN DRAWN OUT   puts the pictures of all folders in DRAWN t
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,12 +24,15 @@ CLIP = "nhtsa-yaris-5677"
 MODEL = "2010-toyota-yaris-coarse-v1l.zip"
 FILMS = {"right": "films/v05677C013.avi", "below": "films/v05677C008.avi"}
 VIEWS = {"right_drawn": ("right", "car"), "below_drawn": ("below", "car"), "steel": ("right", "strain")}
+LOOK = "recipes/looks/yaris-5677.toml"
 # From the tail at the touch to the wall's edge and from the boxes on the roof to the floor; below without what is written into the film
 CROPS = {"right": [4, 292, 1500, 568], "below": [2, 14, 1500, 810]}
+RATE = 1000.0  # pictures a second
 PICTURES = 151  # of the films: 20 ms before the laboratory's trigger and 130 after it
+EVERY = int(os.environ.get("EVERY", "1"))  # only every so many of them, to rehearse
 EXPOSURE = 0.00097  # s, as long as the smear of what stands on the car's door
-SAMPLES = 8
-SHEET = [10, 25, 35, 45, 60, 80, 100, 140]
+SAMPLES, SKIN_SAMPLES = 8, 32  # rays per pixel, in plain colours and in the car's own skin
+SHEET = [10, 30, 40, 50, 60, 80, 100, 140]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 ABOUT = [
     "The computed crash is one run of OpenCourant from the first touch on. Nothing in its motion comes from the film.",
@@ -43,39 +49,55 @@ def fetched(*names: str) -> list[Path]:
 
 
 def given(out: Path, made: Path | None) -> None:
-    """What was measured in the films lies in `work` until a step finds it: the cameras, and `measured`, where the wall stands and when the car
-    touches it. `invented` is the same for the made-up crash."""
+    """What was measured in the films lies in `work` until a step finds it: the cameras, and `impact`, with the wall and the moment of the touch."""
+    clock = np.arange(PICTURES) / RATE
     for name in FILMS:
-        shutil.copytree(Path("work") / name, out / name)
+        replace(Camera.load(Path("work") / name), t=clock).save(out / name)
+    shutil.copytree(Path("work") / "impact", out / "impact")
     if made:
-        measured = Impact.load(Path("work") / "measured")
-        in_the_film(Course.load(made / "course"), Impact.load(made / "impact"), measured).save(out / "course")
-        measured.save(out / "impact")
         shutil.copytree(made / "structure", out / "structure")
+        in_the_film(Course.load(made / "course"), Impact.load(made / "impact"), Impact.load(out / "impact")).save(
+            out / "course"
+        )
         return
     from real2sim.car.modules import read
     from real2sim.crash.modules import mock
 
     Archive(fetched(MODEL)[0]).save(out / "deck")
     call(read, {"deck": out / "deck"}, out)
-    shutil.copytree("work/invented", out / "impact")
     call(mock, {"structure": out / "structure", "impact": out / "impact"}, out, {"rows_hz": 500.0})
 
 
 def in_the_film(course: Course, told: Impact, measured: Impact) -> Course:
-    """The course in the world of the film: what the car runs into stands in the same place in both."""
-    T = np.asarray(measured.obstacle.T_world) @ geom.invert(np.asarray(told.obstacle.T_world))
-    move = course.move if np.allclose(T[:3, :3], np.eye(3)) else np.rint(course.move @ T[:3, :3].T).astype(np.int16)
-    return replace(course, x0=geom.transform(T, course.x0).astype(np.float32), move=move)
+    """The course in the world of the film: it meets the wall where the wall stands. Along its face a wall is alike everywhere, so there the car
+    goes where the filmed one went, and not to the wall's middle."""
+    moved, wall = course.into(told, measured), np.asarray(measured.obstacle.T_world)
+    car = wall @ geom.invert(np.asarray(told.obstacle.T_world)) @ told.T_world_car
+    beside = (measured.T_world_car - car)[:3, 3] @ wall[:3, 1]
+    return replace(moved, x0=(moved.x0 + beside * wall[:3, 1]).astype(np.float32))
+
+
+def dress(inputs: Path, look: Path) -> None:
+    from real2sim.car.look.modules import skin
+
+    facts = tomllib.loads(Path(LOOK).read_text())["facts"]
+    what = {name: inputs / name for name in ("structure", "course")}
+    print(call(skin, what, inputs, {name: facts[name] for name in skin.params if name in facts}).notes)
+    shutil.copytree(look, inputs / "appearance")
 
 
 def draw(inputs: Path, out: Path, k: int, n: int) -> None:
-    from real2sim.render.modules import plain_frames
+    from real2sim.render.modules import crash_frames, plain_frames
 
+    pick = {"pick": list(range(0, PICTURES, EVERY))[k::n]}
     for view, (camera, dress) in VIEWS.items():
-        what = {name: inputs / name for name in ("structure", "course", "impact")} | {"camera": inputs / camera}
-        want = {"pick": list(range(PICTURES))[k::n], "dress": dress, "samples": SAMPLES, "exposure_s": EXPOSURE}
-        notes = call(plain_frames, what, out / view, want).notes
+        what = {name: inputs / name for name in ("course", "impact")} | {"camera": inputs / camera}
+        if view == "right_drawn" and (inputs / "appearance").exists():
+            what |= {name: inputs / name for name in ("skin", "appearance")}
+            notes = call(crash_frames, what, out / view, pick | {"samples": SKIN_SAMPLES, "quick": True}).notes
+        else:
+            want = pick | {"dress": dress, "samples": SAMPLES, "exposure_s": EXPOSURE}
+            notes = call(plain_frames, what | {"structure": inputs / "structure"}, out / view, want).notes
         print(view, notes["frames"], "pictures,", notes["seconds_per_frame"], "s each", flush=True)
         shutil.rmtree(out / view / "_scratch")
 
@@ -110,7 +132,13 @@ def joined(parts: list[Frames], out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parts = parser.add_subparsers(dest="part", required=True)
-    for name, places in (("given", ["out"]), ("draw", ["inputs", "out"]), ("film", ["inputs", "drawn", "out"])):
+    every = {
+        "given": ["out"],
+        "dress": ["inputs", "look"],
+        "draw": ["inputs", "out"],
+        "film": ["inputs", "drawn", "out"],
+    }
+    for name, places in every.items():
         one = parts.add_parser(name)
         for place in places:
             one.add_argument(place, type=Path)
@@ -120,7 +148,7 @@ def main() -> None:
             one.add_argument("k", type=int)
             one.add_argument("n", type=int)
     asked = vars(parser.parse_args())
-    {"given": given, "draw": draw, "film": film}[asked.pop("part")](**asked)
+    {"given": given, "dress": dress, "draw": draw, "film": film}[asked.pop("part")](**asked)
 
 
 if __name__ == "__main__":
