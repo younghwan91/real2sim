@@ -94,7 +94,7 @@ runtime = { where = "modal", cpu = 4 }
 [steps.light] # lamps, paints and gloss: the shadows before and after the event tell them
 use = "light.fit"
 inputs = { clip = "film", masks = "masks", camera = "shapes", assets = "shapes", poses = "track", appearance = "plate" }
-params = { still = ["$still", "$rest"] }
+params = { still = ["$still", "$rest"], since = "$start" }
 
 [steps.frames] # on Modal about 0.0012 USD per frame. Single ones: --set 'frames.pick=$sheet'
 use = "render.frames"

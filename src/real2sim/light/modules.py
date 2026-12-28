@@ -14,6 +14,7 @@ from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refu
         # still then, and the calmest frame takes its place. A single window: nothing lies still again after it, and the lamps are told from the
         # shading of what is soft and the shadows on the scenery
         "still": None,
+        "since": 0.0,  # s, clip time from which on nobody has a hand in the picture any more: a calm frame is not looked for before that
         "rounds": 2,  # of drawing and solving; 0: only what the shadows and the mean colours tell
         "clean": 10,  # frames of each window from which the plate is worked out again
     },
@@ -40,7 +41,7 @@ def light_fit(job: Job) -> None:
         job.save("assets", assets)
         job.note(**about, **plain, frame=stage.still.frame, not_there=stage.hidden)
         return
-    bench = fit.bench(clip, masks, camera, assets, poses, look, job.params["still"])
+    bench = fit.bench(clip, masks, camera, assets, poses, look, job.params["still"], job.params["since"])
     look, lens = fit.focused(bench, look)
     look, found = fit.first(bench, look)
     look, above = fit.bounded(bench, look)

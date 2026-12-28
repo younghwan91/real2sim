@@ -46,6 +46,7 @@ def test_where_nothing_lies_still_before_the_event_a_calm_frame_is_the_other_pic
     """One in which things are elsewhere and nearly stand: of those just before the end, with everything in its last place, there are many."""
     ((first, stop), last) = fit.bench(*seen, [[], [37, 42]]).windows
     assert 9 <= first <= 11 and stop == first + 1 and last == (37, 42)
+    assert fit.bench(*seen, [[], [37, 42]], since=0.5).windows[0][0] >= 15, "before that a hand may be in the picture"
 
 
 def test_behind_the_end_of_the_table_there_is_none(seen):
