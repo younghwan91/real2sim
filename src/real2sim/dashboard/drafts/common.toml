@@ -1,0 +1,428 @@
+# What the page offers when it asks what a thing is, in the order in which it is offered.
+#
+#   known     its name in intake/known_sizes.toml, which has its size; without it somebody has to measure
+#   shape     box, sphere or cylinder
+#   material  a name of `sysid.priors.DENSITY`: friction and weight are guessed from it
+#   many      the English plural, when it is no plain one
+
+[[name]]
+en = "wooden block"
+ko = "나무 블록"
+shape = "box"
+material = "painted wood"
+
+[[name]]
+known = "wooden tower block (Jenga)"
+en = "Jenga block"
+ko = "젠가 블록"
+shape = "box"
+material = "wood"
+
+[[name]]
+en = "domino"
+many = "dominoes"
+ko = "도미노 패"
+shape = "box"
+material = "plastic"
+
+[[name]]
+known = "Kapla plank"
+en = "Kapla plank"
+ko = "카프라 판재"
+shape = "box"
+material = "wood"
+
+[[name]]
+en = "cardboard box"
+ko = "종이 상자"
+shape = "box"
+material = "paper"
+
+[[name]]
+en = "book"
+ko = "책"
+shape = "box"
+material = "paper"
+
+[[name]]
+en = "matchbox"
+ko = "성냥갑"
+shape = "box"
+material = "paper"
+
+[[name]]
+known = "Lego brick 2 x 4, without its studs (1.7 mm more)"
+en = "2 x 4 Lego brick"
+ko = "레고 브릭 2×4"
+shape = "box"
+material = "plastic"
+
+[[name]]
+known = "Rubik's cube"
+en = "Rubik's cube"
+ko = "큐브 퍼즐"
+shape = "box"
+material = "plastic"
+
+[[name]]
+known = "die, common"
+en = "die"
+many = "dice"
+ko = "주사위"
+shape = "box"
+material = "plastic"
+
+[[name]]
+known = "die, casino"
+en = "casino die"
+many = "casino dice"
+ko = "카지노 주사위"
+shape = "box"
+material = "plastic"
+
+[[name]]
+en = "eraser"
+ko = "지우개"
+shape = "box"
+material = "rubber"
+
+[[name]]
+known = "SD card"
+en = "SD card"
+ko = "SD 카드"
+shape = "box"
+material = "plastic"
+
+[[name]]
+en = "ball"
+ko = "공"
+shape = "sphere"
+material = "rubber"
+
+[[name]]
+known = "table tennis ball"
+en = "table tennis ball"
+ko = "탁구공"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "tennis ball"
+en = "tennis ball"
+ko = "테니스공"
+shape = "sphere"
+material = "tennis ball"
+
+[[name]]
+known = "golf ball"
+en = "golf ball"
+ko = "골프공"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "squash ball"
+en = "squash ball"
+ko = "스쿼시공"
+shape = "sphere"
+material = "rubber"
+
+[[name]]
+known = "baseball"
+en = "baseball"
+ko = "야구공"
+shape = "sphere"
+material = "rubber"
+
+[[name]]
+known = "pool ball"
+en = "pool ball"
+ko = "포켓볼 공"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "carom billiard ball"
+en = "carom ball"
+ko = "당구공"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "snooker ball"
+en = "snooker ball"
+ko = "스누커 공"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "basketball, size 7"
+en = "basketball"
+ko = "농구공(7호)"
+shape = "sphere"
+material = "rubber"
+
+[[name]]
+known = "football, size 5"
+en = "football"
+ko = "축구공(5호)"
+shape = "sphere"
+material = "plastic"
+
+[[name]]
+known = "drink can, 330 ml, the thick kind"
+en = "330 ml drink can"
+ko = "음료 캔 330mL"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "drink can, 355 ml, the thick kind"
+en = "355 ml drink can"
+ko = "음료 캔 355mL"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "drink can, 355 ml, the slim kind"
+en = "355 ml slim can"
+ko = "날씬한 캔 355mL"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "drink can, 250 ml, the slim kind"
+en = "250 ml slim can"
+ko = "날씬한 캔 250mL"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "drink can, 500 ml"
+en = "500 ml drink can"
+ko = "음료 캔 500mL"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "AA cell"
+en = "AA battery"
+many = "AA batteries"
+ko = "AA 건전지"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "AAA cell"
+en = "AAA battery"
+many = "AAA batteries"
+ko = "AAA 건전지"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "18650 cell"
+en = "18650 battery"
+many = "18650 batteries"
+ko = "18650 배터리"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "CR2032 coin cell"
+en = "CR2032 coin battery"
+many = "CR2032 coin batteries"
+ko = "CR2032 동전 전지"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "ice hockey puck"
+en = "ice hockey puck"
+ko = "아이스하키 퍽"
+shape = "cylinder"
+material = "rubber"
+
+[[name]]
+known = "coin, 500 won"
+en = "500 won coin"
+ko = "500원 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "coin, 100 won"
+en = "100 won coin"
+ko = "100원 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "coin, 1 euro"
+en = "1 euro coin"
+ko = "1유로 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "coin, 2 euro"
+en = "2 euro coin"
+ko = "2유로 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "coin, US quarter"
+en = "US quarter"
+ko = "25센트 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "coin, US cent"
+en = "US cent"
+ko = "1센트 동전"
+shape = "cylinder"
+material = "metal"
+
+[[name]]
+known = "compact disc"
+en = "compact disc"
+ko = "CD"
+shape = "cylinder"
+material = "plastic"
+
+# ---- what a thing is made of ----
+
+[[material]]
+id = "painted wood"
+en = "Painted wood"
+ko = "칠한 나무"
+
+[[material]]
+id = "wood"
+en = "Bare wood"
+ko = "칠하지 않은 나무"
+
+[[material]]
+id = "plastic"
+en = "Plastic"
+ko = "플라스틱"
+
+[[material]]
+id = "metal"
+en = "Metal"
+ko = "금속"
+
+[[material]]
+id = "paper"
+en = "Paper, cardboard"
+ko = "종이, 골판지"
+
+[[material]]
+id = "rubber"
+en = "Rubber"
+ko = "고무"
+
+[[material]]
+id = "glass"
+en = "Glass"
+ko = "유리"
+
+[[material]]
+id = "ceramic"
+en = "Ceramic, stone"
+ko = "도자기, 돌"
+
+[[material]]
+id = "foam"
+en = "Foam"
+ko = "스펀지"
+
+# ---- what the things stand on ----
+
+[[ground]]
+id = "wood"
+en = "Wood"
+ko = "나무"
+
+[[ground]]
+id = "laminate"
+en = "Smooth coated board"
+ko = "매끈하게 코팅된 판"
+
+[[ground]]
+id = "plastic"
+en = "Plastic"
+ko = "플라스틱"
+
+[[ground]]
+id = "glass"
+en = "Glass"
+ko = "유리"
+
+[[ground]]
+id = "metal"
+en = "Metal"
+ko = "금속"
+
+[[ground]]
+id = "ceramic"
+en = "Tile, stone"
+ko = "타일, 돌"
+
+[[ground]]
+id = "paper"
+en = "Paper"
+ko = "종이"
+
+[[ground]]
+id = "cotton"
+en = "Cloth"
+ko = "천"
+
+[[ground]]
+id = "rubber"
+en = "Rubber mat"
+ko = "고무 매트"
+
+# ---- what sets it all going ----
+
+[[starter]]
+id = "stick"
+en = "A stick that turns on a turntable"
+ko = "회전판 위에서 도는 막대"
+label = { en = "stick on a turntable", ko = "회전판 위의 막대" }
+
+[[starter]]
+id = "other"
+en = "Something else"
+ko = "다른 것"
+label = { en = "pusher", ko = "미는 물건" }
+
+# ---- things that lie beside others and whose length everybody can look up, for the ruler ----
+
+[[length]]
+known = "bank card, identity card (ISO 7810 ID-1)"
+en = "Bank card, long side"
+ko = "신용카드 긴 변"
+
+[[length]]
+known = "A4 paper"
+en = "A4 paper, long side"
+ko = "A4 종이 긴 변"
+
+[[length]]
+known = "US Letter paper"
+en = "US Letter paper, long side"
+ko = "레터 용지 긴 변"
+
+[[length]]
+known = "poker card"
+en = "Playing card, long side"
+ko = "트럼프 카드 긴 변"
+
+[[length]]
+known = "square sticky note"
+en = "Square sticky note"
+ko = "정사각 메모지 한 변"
