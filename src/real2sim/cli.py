@@ -70,6 +70,7 @@ def _parser() -> argparse.ArgumentParser:
         one.add_argument("--until", metavar="STEP", help="only this step and what it needs")
     run.add_argument("--from-scratch", action="store_true", help="use and keep no earlier result")
     run.add_argument("--local", action="store_true", help="run the Modal steps on this computer as well")
+    run.add_argument("--into", metavar="NAME", help="the run's folder in runs/, instead of <recipe>-<UTC time>")
     fresh = command("new", _new, "draft the recipe of a video that nobody has prepared")
     fresh.add_argument("video", type=Path)
     fresh.add_argument("--name", help="of the recipe; without it the name of the file")
@@ -80,6 +81,10 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="take 2 and what is sealed as well, which are there for the scores alone",
     )
+    board = command(
+        "dashboard", _dashboard, "compare scenes, move things in them and make new ones, in a browser on this computer"
+    )
+    board.add_argument("--port", type=int, help="without it the first free one from 8800 on")
     command("modules", _modules, "list the modules")
     show = command("show", _show, "show what a run did")
     show.add_argument("run", help="its directory, or the directory's name below runs/")
@@ -151,7 +156,7 @@ def _run(args: argparse.Namespace) -> int:
             return 1
         recipe = _load(args)  # only now can the videos be compared: a copy of a held-out one is refused
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
-    folder = runs() / f"{recipe.name}-{now}Z"
+    folder = runs() / (args.into or f"{recipe.name}-{now}Z")
     store = Store(folder / "store" if args.from_scratch else None)
     with _stoppable() as stopped:
         record = runner.run(recipe, store, folder, args.local, _say, stopped)
@@ -253,6 +258,14 @@ def _check(args: argparse.Namespace) -> int:
     for name, ref in recipe.results.items():
         print(f"result {name} = {'.'.join(ref)}")
     return 0
+
+
+def _dashboard(args: argparse.Namespace) -> int:
+    try:
+        from .dashboard.serve import serve
+    except ModuleNotFoundError as error:
+        raise LookupError(f"the dashboard needs {error.name}: uv sync --all-extras") from error
+    return serve(args.port)
 
 
 def _modules(args: argparse.Namespace) -> int:
