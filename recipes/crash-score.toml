@@ -18,7 +18,7 @@ inputs = { clip = "film", impact = "camera" }
 [steps.score]
 use = "crash.exam.score"
 inputs = { clip = "film", camera = "camera", structure = "car", impact = "camera", course = "engine", tracks = "targets", channels = "channels", second = "second", appearance = "hall" }
-params = { sha256 = "9955728b69b5d6a1e82fb9ea63b74d81a38a1152fc3d474687a1accc736706c2" }
+params = { sha256 = "07a5de03037200e7d1e33b0d816350f76e8a7fe1a18d57845fd504bdf926a592" }
 
 [results]
 score = "score"
