@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from ..contract import Clip, Frames, Masks, Params, Report, Rollout, Scene, geom
+from ..contract import Appearance, Clip, Frames, Masks, Params, Report, Rollout, Scene, geom
 from ..core.store import is_holdout
 from . import Trouble, media
 
@@ -112,7 +112,9 @@ def _card(folder: Path, record: Record) -> Record | None:
 
 
 def _parts(folder: Path, record: Record) -> dict[str, Path]:
-    """Go back from the step that lays the drawn film beside the real one; of each type the first artifact on the way counts."""
+    """Go back from the step that lays the drawn film beside the real one; of each type the first artifact on the way counts. `shapes` are
+    the assets that the scene was built from: later ones have the look, and may leave out what only stands around. A simple drawer does not
+    ask for the look; the run's first one is its look all the same."""
     steps = record["steps"]
     start = next(
         (name for name, step in steps.items() if step["module"] == "evaluate.compare" and step.get("outputs")), None
@@ -129,6 +131,13 @@ def _parts(folder: Path, record: Record) -> dict[str, Path]:
             if kind not in found:
                 found[kind] = path
                 waiting.extend([producer] if producer in steps else [])
+                built_from = steps[producer]["inputs"].get("assets") if kind == "scene" and producer in steps else None
+                if built_from:
+                    found["shapes"] = folder / "artifacts" / built_from
+    for name, step in steps.items():
+        for output, its in (step.get("outputs") or {}).items():
+            if found and its["type"] == Appearance.TYPE and not is_holdout(path := folder / "artifacts" / f"{name}.{output}"):
+                found.setdefault(its["type"], path)
     return found
 
 
