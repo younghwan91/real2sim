@@ -8,10 +8,10 @@ import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
 import { onLine } from "../../stage/moments.js";
 import { beginOf, laid, paint, WHOLE } from "../../stage/pair.js";
-import { filmPlayer } from "../../stage/player.js";
+import { filmPlayer, noPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
 import { Menu, Segmented, Transport } from "../../ui/parts.js";
-import { Motion, Painter } from "./painter.js";
+import { motionOf, Painter } from "./painter.js";
 import { about, alone, isBefore, lay, other, range, runs, shown } from "./runs.js";
 import { Unfolds, written } from "./values.js";
 
@@ -25,10 +25,13 @@ const [REAL, SIMULATED] = [0, 1]; // the sides of the film in Compare, the first
 
 const look = signal(/** @type {"over" | "beside"} */ ("over"));
 const line = signal(0.5);
+let lined = ""; // the scene that the line was set for
 const room = signal(/** @type {[number, number]} */ ([0, 0])); // of the stage, in CSS pixels
 export const player = signal(/** @type {import("../../stage/player.js").FilmPlayer | null} */ (null));
 /** Why the run is not in the picture: null, it is; else a sentence, empty while it is on its way. */
 const missing = signal(/** @type {string | null} */ (""));
+/** Whether the film can be played: the server makes it when somebody first asks for it. */
+const filmThere = signal(false);
 
 /** The world that a try is drawn in: that of its scene, unless things were added, taken away or enlarged. @param {string} scene @param {string} id */
 export const worldOf = (scene, id) => (alone.peek()?.id === id && alone.peek()?.own_world ? `api/tries/${id}` : `api/scenes/${scene}`);
@@ -44,6 +47,8 @@ export function Picture({ scene }) {
   const canvas = useRef(/** @type {any} */ (null));
   const video = useRef(/** @type {any} */ (null));
   const { film } = scene;
+  if (lined !== scene.id) line.value = film.middle; // where things move, so that both sides have something to show
+  lined = scene.id;
 
   useEffect(() => {
     const over = new AbortController();
@@ -51,7 +56,7 @@ export function Picture({ scene }) {
     const both = document.createElement("canvas"); // the left side above the right one, as `paint` wants it, and no larger than it is shown
     const g = /** @type {CanvasRenderingContext2D} */ (both.getContext("2d", { alpha: false }));
     let size = /** @type {[number, number]} */ ([width, height]);
-    /** What each side shows: a half of the film, or a run and who draws it. @typedef {{half: number | null, motion?: Motion, painter?: Painter}} Side */
+    /** What each side shows: a half of the film, or a run and who draws it. @typedef {{half: number | null, motion?: import("./motion.js").Motion, painter?: Painter}} Side */
     const sides = /** @type {[Side, Side]} */ ([{ half: REAL }, { half: SIMULATED }]);
     const painters = /** @type {Map<string, Promise<Painter>>} */ (new Map());
     let picture = /** @type {CanvasImageSource | null} */ (null);
@@ -63,8 +68,9 @@ export function Picture({ scene }) {
       const computing = range.peek()?.state === "running";
       if (sides.some(({ painter }) => painter && !painter.rested(computing))) return void soon();
       const at = film.t0 + (player.peek()?.at.peek() ?? 0);
+      const plays = player.peek()?.playing.peek();
       sides.forEach(({ half, motion, painter }, k) => {
-        if (motion && painter) g.drawImage(painter.draw(motion, at), 0, k * size[1], ...size);
+        if (motion && painter) g.drawImage(painter.draw(motion, at, plays), 0, k * size[1], ...size);
         else if (half !== null && picture) g.drawImage(picture, 0, beginOf(picture, half, film.size), width, height, 0, k * size[1], ...size);
         else g.clearRect(0, k * size[1], ...size);
       });
@@ -86,8 +92,10 @@ export function Picture({ scene }) {
       soon();
     };
 
+    filmThere.value = false;
     const its = filmPlayer(video.current, { ...film, address: film.both }, (next) => {
       picture = next;
+      filmThere.value = true;
       soon();
     });
     player.value = its;
@@ -115,7 +123,7 @@ export function Picture({ scene }) {
         soon();
         if (!id || !ready.value) return;
         const gone = AbortSignal.any([over.signal, late.signal]);
-        Promise.all([Motion.of(`api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
+        Promise.all([motionOf(`api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
           if (gone.aborted) return;
           sides[k] = { half, motion, painter };
           if (k) missing.value = null;
@@ -128,6 +136,7 @@ export function Picture({ scene }) {
     });
     const slid = effect(() => {
       line.value;
+      its.playing.value; // what stands still is drawn once more, as sharp as it can be
       soon();
     });
     const turned = effect(() => {
@@ -161,6 +170,7 @@ export function Picture({ scene }) {
       ${wipes && html`<${Line} at=${line.value} put=${put} />`}
     </div>
     ${wide > 0 && html`<${Sides} scene=${scene} />`}
+    ${!filmThere.value && html`<p class="compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
   `;
 }
 
@@ -178,7 +188,7 @@ export const calledVideo = (drawn) => t(drawn ? "stage.drawn" : "stage.real");
 function Sides({ scene: { drawn, film } }) {
   const original = about.value?.original;
   const done = runs.value.filter(({ state }) => state === "done").map(({ id }) => id);
-  if (original?.state === "done" && !done.includes(original.id)) done.unshift(original.id);
+  if (original?.state === "done" && !done.some(isBefore)) done.unshift(original.id);
   const items = [
     { say: calledVideo(drawn), checked: other.value === null, onPress: () => lay(null) },
     ...done.map((id) => ({ say: called(id), checked: other.value === id, onPress: () => lay(id) })),
@@ -200,9 +210,9 @@ function Sides({ scene: { drawn, film } }) {
 /** Below the stage: time, and how both sides lie. @param {{scene: Scene}} props */
 export function Time({ scene }) {
   const moments = useMemo(() => onLine(scene), [scene]);
-  if (!player.value) return null;
+  const none = useMemo(() => noPlayer(scene.film), [scene]); // stands there from the start, or all below it would move
   return html`
-    <${Transport} player=${player.value} moments=${moments}>
+    <${Transport} player=${player.value ?? none} moments=${moments}>
       <${Segmented} label=${t("compare.look")} value=${look.value} onChange=${(/** @type {any} */ to) => (look.value = to)}
         options=${LOOKS.map(({ value, word, icon }) => ({ value, icon, say: t(word) }))} />
     <//>
