@@ -1,6 +1,7 @@
 """`things.track` against drawn clips, with the true camera and shapes: every thing in every frame, from the frames in which it lies still."""
 
 import dataclasses
+import os
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 
 from real2sim.contract import Assets, Poses, Refused, call, geom
 from real2sim.register.start import WAYS
+from real2sim.things import poses
 from real2sim.things.follow import visible
 from real2sim.things.kinds import Body
 from real2sim.things.modules import track
@@ -109,6 +111,15 @@ def test_what_rolls_is_held_on_the_table(synth, tmp_path):
     made = _tracked(told, tmp_path, (22, 24), only="ball")
     assert made.pos["ball"][4:22, 2] == pytest.approx(size / 2, abs=0.0015)
     assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
+
+
+def test_no_more_processes_than_the_step_has_cores(monkeypatch):
+    """A rented container shows all cores of the machine around it, and each process holds the whole clip."""
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: range(64))
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    assert poses._cores() == 4
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: range(2))
+    assert poses._cores() == 2
 
 
 def test_what_covers_a_corner_may_hide_more_than_it_shows():

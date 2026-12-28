@@ -68,6 +68,7 @@ def shapes(job: Job) -> None:
     "things.track",
     inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
     outputs={"poses": Poses},
+    # A process for each thing, and no more of them than cores. Each holds the whole clip: 1 GB in all for 240 pictures of 1280 x 720
     runtime=Runtime(cpu=4, memory_gb=6, timeout_s=1800),
     uses=("register", "scene", "track"),
 )

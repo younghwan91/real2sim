@@ -28,6 +28,7 @@ from .kinds import body_of
 from .ways import Family
 
 TRACKED, HIDDEN, OUT, LOST = range(len(POSE_STATES))
+THREADS = "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"
 SEEN = 0.3  # share of the outline that has to be found for a frame to count as measured
 
 
@@ -43,7 +44,8 @@ def tracked(
         if body_of(assets, i).kind != "sphere" and (i not in still.pos or not len(Track.of(still, i))):
             raise refused("never_at_rest", f"{i} is seen lying still in no frame, so nobody knows how it is turned")
     given = clip, masks, camera, assets, still, shutter
-    workers = min(len(things), len(os.sched_getaffinity(0)))
+    workers = min(len(things), _cores())
+    os.environ |= dict.fromkeys(THREADS, "1")  # for the processes to come: their matrices are small
     with ProcessPoolExecutor(max(workers, 1), mp_context=get_context("spawn")) as pool:
         for i, (rows, about) in zip(things, pool.map(_one, [given] * len(things), things)):
             write(out, i, rows)
@@ -53,6 +55,11 @@ def tracked(
             track = Track.of(still, a.id)
             write(out, a.id, dict.fromkeys(range(count), (*track.at(0), track.info[0], TRACKED)))
     return out, notes
+
+
+def _cores() -> int:
+    """How many the step was given, which its number of threads tells. A rented container shows all cores of the machine around it."""
+    return min(int(os.environ.get(THREADS[0]) or os.cpu_count()), len(os.sched_getaffinity(0)))
 
 
 def _one(given: tuple, i: str) -> tuple[dict[int, tuple], dict[str, Any]]:
