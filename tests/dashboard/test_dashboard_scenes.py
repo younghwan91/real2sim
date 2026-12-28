@@ -310,6 +310,13 @@ def test_licences_that_bind_the_film_stand_on_it(page: TestClient, another) -> N
     assert scene["terms"] == ["for research only"] and scene["credit"] == "Drawn, its truth is known"
 
 
+def test_a_drawn_film_borrows_nobody_elses_name(page: TestClient, runs: Path) -> None:
+    """Some of the project's clips name their source and have no hash yet, because nobody has fetched them. A drawn film has none either."""
+    report = (runs / SCENE / "artifacts" / "compare.report").resolve()
+    (report.parent / "step.json").write_text(json.dumps({"params": {}, "holdout": False}))
+    assert page.get(f"/api/scenes/{SCENE}").json()["credit"] is None
+
+
 # --- its files -------------------------------------------------------------------------------------
 
 
