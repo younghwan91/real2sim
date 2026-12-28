@@ -137,11 +137,11 @@ export function Both({ film, view, sides, onPlayer }) {
     ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
     ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
     <div class="compare-closer">
-      ${zoom > 1 && html`
-        <${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />
-        <${Button} kind="film" icon="minus" label=${t("both.further")} onPress=${() => move({ factor: 1 / ZOOM_STEP })} />
-      `}
-      <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
+      ${zoom > 1 && html`<${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />`}
+      <span class="compare-steps-closer">
+        ${zoom > 1 && html`<${Button} kind="film" icon="minus" label=${t("both.further")} onPress=${() => move({ factor: 1 / ZOOM_STEP })} />`}
+        <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
+      </span>
     </div>
     ${!there && !trouble && html`<p class="compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
     ${trouble && html`

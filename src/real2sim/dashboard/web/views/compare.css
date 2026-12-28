@@ -81,8 +81,19 @@
   position: absolute;
   right: var(--s-3);
   bottom: var(--s-3);
+}
+
+.compare-closer,
+.compare-steps-closer {
   display: flex;
   gap: var(--s-1);
+}
+
+/* fingers bring it closer by themselves; only the way back stays */
+@media (pointer: coarse) {
+  .compare-steps-closer {
+    display: none;
+  }
 }
 
 /* sentences on the stage */

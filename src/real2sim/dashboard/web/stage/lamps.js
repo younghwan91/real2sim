@@ -40,7 +40,7 @@ function strength(lamp, middle) {
 /** Solid angle of a disc in the sky. @param {number} across rad */
 const disc = (across) => Math.PI * Math.sin(across / 2) ** 2;
 
-const MAKERS = {
+const MAKERS = /** @type {Record<Lamp["kind"], (lamp: Lamp, middle: number[], count: number) => Small[]>} */ ({
   /** Even places on the rectangle, by the R2 sequence. @param {Lamp} lamp @param {number[]} _ @param {number} count */
   area({ pos, quat, radiance, size: [wide, high] }, _, count) {
     const normal = turned(quat, [0, 0, -1]);
@@ -70,4 +70,4 @@ const MAKERS = {
       return { pos: middle.map((x, axis) => x + FAR * way[axis]), normal: null, power: radiance.map((x) => (x * Math.PI * FAR ** 2) / count / up) };
     });
   },
-};
+});

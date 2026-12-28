@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { go, say, t, useAnswer } from "../state.js";
 import { handed } from "../ui/drop.js";
-import { Button, Drop, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js";
+import { Button, Drop, Icon, Link, Lost, Tag, timeLeft, Waiting } from "../ui/parts.js";
 
 /** @typedef {import("../api.js").Card} Card */
 
@@ -30,11 +30,35 @@ export function Home() {
   return html`
     <h1>${t("home.title")}</h1>
     <div class="home-drop"><${Drop} onVideo=${begin} /></div>
+    <${Begun} />
     <ul class="home-cards" ref=${list}>
       ${known.map((card) => html`<li key=${card.id} data-id=${card.id}><${KINDS[card.state]} card=${card} /></li>`)}
       ${trouble ? html`<li class="home-word"><${Lost} trouble=${trouble} again=${ask} /></li>` : !cards && html`<li class="home-word"><${Waiting} what=${t("home.reading")} /></li>`}
     </ul>
     ${more > 0 && html`<p class="home-more"><${Button} kind="quiet" icon="down" onPress=${() => showAll(true)}>${t("home.more", { n: more })}<//></p>`}
+  `;
+}
+
+const MOST_BEGUN = 3;
+const LOOKING_S = 3;
+const BEGUN = { looking: "home.looking", open: "home.open", ready: "home.ready" };
+/** @typedef {{id: string, title: import("../api.js").Say, state: keyof typeof BEGUN, made: string, picture: string | null}} Draft */
+
+/** Videos that somebody has begun with and left: each leads back to where they were. */
+function Begun() {
+  const { value } = useAnswer("drafts", (/** @type {{drafts: Draft[]}} */ its) => (its.drafts.some((one) => one.state === "looking") ? LOOKING_S : null));
+  const drafts = [...(value?.drafts ?? [])].sort((a, b) => b.made.localeCompare(a.made)).slice(0, MOST_BEGUN);
+  if (!drafts.length) return null;
+  return html`
+    <section class="home-begun">
+      <h2>${t("home.go_on")}</h2>
+      ${drafts.map((one) => html`
+        <${Link} key=${one.id} to=${`/new/${one.id}`} class="home-draft">
+          ${one.picture ? html`<img src=${one.picture} alt="" />` : html`<${Icon} name="film" />`}
+          <span><strong>${say(one.title)}</strong><small>${t(BEGUN[one.state])}</small></span>
+        <//>
+      `)}
+    </section>
   `;
 }
 

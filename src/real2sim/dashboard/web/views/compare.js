@@ -110,7 +110,7 @@ function Facts({ facts }) {
             ${its.map((fact) => html`
               <div key=${fact.id}>
                 <dt>${say(fact.say)}</dt>
-                <dd><b>${amount(fact.value, fact.unit)}</b>${fact.real !== null && html`<span>${t("compare.in_film", { value: amount(fact.real, fact.unit) })}</span>`}</dd>
+                <dd><b>${amount(fact.value, fact.unit)}</b>${fact.real !== null && html`<span>${t("compare.in_video", { value: amount(fact.real, fact.unit) })}</span>`}</dd>
               </div>
             `)}
           </dl>

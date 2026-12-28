@@ -4,6 +4,50 @@
   margin-block: var(--s-4) var(--s-5);
 }
 
+.home-begun {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-5);
+}
+
+.home-begun > h2 {
+  font-size: var(--fs-text);
+}
+
+.home-draft {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: 100%;
+  padding: var(--s-1) var(--s-4) var(--s-1) var(--s-1);
+  border-radius: var(--r-2);
+  background: var(--card);
+  text-decoration: none;
+}
+
+.home-draft > img {
+  height: var(--s-6);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-1);
+  object-fit: cover;
+}
+
+.home-draft > .icon {
+  margin: var(--s-2) var(--s-1) var(--s-2) var(--s-3);
+}
+
+.home-draft > span > * {
+  display: block;
+  font-weight: var(--fw-text);
+  line-height: 1.3;
+}
+
+.home-draft > span > strong {
+  font-weight: var(--fw-strong);
+}
+
 .home-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-least)), 1fr));
@@ -73,7 +117,14 @@
   color: var(--stage-ink-quiet);
 }
 
+@media (width < 900px) {
+  .home-begun {
+    display: grid;
+  }
+}
+
 @media (hover: hover) {
+  .home-draft:hover strong,
   .home-card:hover > strong {
     color: var(--accent);
   }

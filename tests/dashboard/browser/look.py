@@ -35,6 +35,7 @@ new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.ha
 new PerformanceObserver((list) => { for (const e of list.getEntries()) counted.largest_ms = e.startTime; }).observe({type: "largest-contentful-paint", buffered: true});
 """
 MOST_SCREENS = 4  # of a long page are read
+MOST_STOPS = 80
 SOMETHING_LIES_OVER = """[...document.querySelectorAll("body *")].some((one) => one.matches("dialog:modal, :popover-open") ||
   (getComputedStyle(one).position === "fixed" && one.checkVisibility()))"""
 WITHOUT_WORDS = """() => {
@@ -101,6 +102,17 @@ def problems(page: Page, language: str, picture: Path) -> list[str]:
     covered = page.evaluate(SOMETHING_LIES_OVER)
     page.screenshot(path=picture, full_page=not covered, animations="disabled")
     return found + _unnamed(page) + _unreadable(page, screens=1 if covered else MOST_SCREENS)
+
+
+def stops(page: Page) -> list[dict[str, Any]]:
+    """Where the Tab key leads, one after the other, until the focus leaves the page or comes round."""
+    found: list[dict[str, Any]] = []
+    while len(found) < MOST_STOPS:
+        page.keyboard.press("Tab")
+        if not (stop := page.evaluate(f"({PROBE}).focus()")) or (found and stop == found[0]):
+            break
+        found.append(stop)
+    return found
 
 
 def _unnamed(page: Page) -> list[str]:
