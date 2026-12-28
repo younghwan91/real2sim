@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 22
       - run: (command -v ffmpeg) || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - run: npm ci --no-audit --no-fund --prefix tests/crash_lab/types && npm run --prefix tests/crash_lab/types check
+      - run: npm ci --no-audit --no-fund --prefix tests/dashboard/types && tests/dashboard/types/node_modules/.bin/tsc -p tests/crash_lab
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
