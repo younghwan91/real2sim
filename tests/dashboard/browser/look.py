@@ -5,12 +5,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import time
+from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import numpy as np
 import pytest
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Browser, Locator, Page
 
 PROBE = Path(__file__).with_name("probe.js").read_text()
+PICTURES = Path(__file__).parents[3] / ".cache" / "browser"
 HEIGHTS = {1440: 900, 1024: 768, 390: 844, 360: 740}
 PHONE = 600  # what is narrower is a phone, and touched
 LOCALES = {"en": "en-US", "ko": "ko-KR"}
@@ -55,8 +58,31 @@ WITHOUT_WORDS = """() => {
 }"""
 
 
+MOST_ASKED = 20  # requests that are remembered of a page
+STANDS = r"""() => {
+  const one = document.activeElement, called = one?.getAttribute("aria-label") ?? one?.textContent.trim().slice(0, 40);
+  const top = document.querySelector("dialog:modal") ?? document.body;
+  return `${location.pathname}${location.search}, the focus on ${!one || one === document.body ? "nothing" : `<${one.localName}> ${called}`}
+${top.innerText.replace(/\s*\n\s*/g, " | ").slice(0, 900)}`;
+}"""
+_asked: dict[Page, deque[str]] = {}  # of the pages that are open now
+
+
 def _is_ours(error: str) -> bool:
     return not any(one in error for one in NOT_OURS)
+
+
+def left_behind() -> str:
+    """What a red test leaves: a picture of every page that is open, and in words what stands there and what it last asked for."""
+    name = re.sub(r"\W+", "-", os.environ.get("PYTEST_CURRENT_TEST", "test").split("::")[-1].removesuffix(" (call)"))
+    said = []
+    for number, (page, asked) in enumerate(_asked.items()):
+        stands = "it does not answer"
+        with contextlib.suppress(Exception):  # it may be what is broken
+            stands = page.evaluate(STANDS)
+            page.screenshot(path=PICTURES / f"red-{name}{number or ''}.png", timeout=5000)
+        said.append("\n".join([stands, *asked]))
+    return "\n\n".join(said)
 
 
 @contextlib.contextmanager
@@ -74,6 +100,19 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
     )
     context.add_init_script(COUNTS)
     page, errors = context.new_page(), []
+    asked = _asked[page] = deque(maxlen=MOST_ASKED)
+    page.on(
+        "request", lambda one: "/api/" in one.url and asked.append(f"asked    {one.method} {urlsplit(one.url).path}")
+    )
+    page.on(
+        "response",
+        lambda one: (
+            "/api/" in one.url and asked.append(f"{one.status} for  {one.request.method} {urlsplit(one.url).path}")
+        ),
+    )
+    page.on(
+        "requestfailed", lambda one: asked.append(f"nothing for {one.method} {urlsplit(one.url).path}: {one.failure}")
+    )
     goto = page.goto
     page.goto = lambda to, **how: goto(urljoin(address, to.removeprefix("/")), **how)
     page.on(
@@ -82,7 +121,11 @@ def opened(browser: Browser, address: str, language: str, width: int) -> Iterato
     page.on("pageerror", lambda error: _is_ours(str(error)) and errors.append(f"script: {error}"))
     try:
         yield page, errors
+    except Exception:  # of a test that opened it itself; for the others see conftest.py
+        print(left_behind())
+        raise
     finally:
+        del _asked[page]
         context.close()
 
 
