@@ -28,6 +28,7 @@ from PIL import Image
 
 from ..contract import Clip, Frames, media
 from ..evaluate import video
+from . import kept
 
 CRF, PREVIEW_CRF, PREVIEW_WIDTH = 14, 21, 640  # px of one side
 KEYS_PER_S = 2
@@ -107,7 +108,7 @@ def _still(
 
 def _kept(clip: Clip, frames: Frames, name: str, make: Callable[[Path], None]) -> Path:
     """The file of that name in the cache. Nobody ever finds half of one."""
-    path = media.cache_dir() / "dashboard" / "films" / _stamp(clip, frames) / name
+    path = kept("films", _stamp(clip, frames), name)
     with _asked[path]:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
