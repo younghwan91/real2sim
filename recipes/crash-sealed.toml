@@ -80,6 +80,9 @@ params = { springs = "$springs", parameters = "$parameters", ranks = 4 }
 [steps.frames] # the camera knows no picture after the touch
 use = false
 
+[steps.steel]
+use = false
+
 [steps.compare]
 use = false
 
