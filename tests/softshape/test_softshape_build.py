@@ -21,8 +21,8 @@ TABLE = np.array([[-0.33, 0.58], [0.40, 0.58], [0.40, WALL], [-0.33, WALL]])
 CUT = {"panel": [0.508, 0.66], "gathered": 0.08, "cover_m": 0.0003, "cord_m": 0.0045}
 
 
-def film(folder):
-    """Six frames; in the last one the foot touches the left pillow."""
+def film(folder, wall_seen=1.0):
+    """Six frames; in the last one the foot touches the left pillow. The point map has the wall `wall_seen` times as far away as it is."""
     eye = camera()
     pillows = {
         "pillow": pillow((0.508, 0.66), 36, (-0.13, 0.9), 0.02, 0.08),
@@ -87,7 +87,10 @@ def film(folder):
     )  # a network's lengths: inverse depth off by a factor and an offset
     h, w = raster_depth.shape
     x, y = np.meshgrid((np.arange(w) + 0.5) * SIZE[0] / w - 640, (np.arange(h) + 0.5) * SIZE[1] / h - 360)
-    xyz = np.stack([x / 1070, y / 1070, np.ones_like(x)], -1) * raster_depth[..., None]
+    way = np.stack([x / 1070, y / 1070, np.ones_like(x)], -1)
+    ahead = geom.transform(eye.T(), way * depth[2::5, 2::5, None])[..., 1]
+    raster_depth[ahead > WALL - 0.01] *= wall_seen
+    xyz = way * raster_depth[..., None]
     np.savez(folder / "points.npz", xyz=xyz.astype(np.float32), confidence=np.ones((h, w), np.float32))
     Camera(
         SIZE, eye.K, eye.T(), t, metric=True, scale_anchor="known_size", scale_sigma=0.02, points=folder / "points.npz"
@@ -126,8 +129,9 @@ def recipe(pillows) -> dict:
 
 
 @pytest.mark.slow
-def test_a_known_scene_comes_back(tmp_path):
-    pillows, poses = film(tmp_path)
+@pytest.mark.parametrize("wall_seen", [1.0, 0.85])
+def test_a_known_scene_comes_back(tmp_path, wall_seen):
+    pillows, poses = film(tmp_path, wall_seen)
     job = call(modules.build, {i: tmp_path / i for i in ("clip", "masks", "camera")}, tmp_path / "out", recipe(pillows))
     assets, placed = Assets.load(job.outputs["assets"]), Poses.load(job.outputs["poses"])
     assert {a.id: a.role for a in assets.items} == {
@@ -159,7 +163,9 @@ def test_a_known_scene_comes_back(tmp_path):
     # the room
     assert np.abs(np.array(assets.support)[:2] - TABLE[:2]).max() < 0.02
     wall = mesh.read_obj(assets.visual_path("wall")).vertices[:, 1]
-    assert np.abs(wall - WALL).max() < 0.03
+    behind = drawn[:, 1].max()
+    assert behind < wall.min() and (wall_seen < 1 or np.abs(wall - WALL).max() < 0.03)
+    assert abs(behind - pillows["pillow"].vertices[:, 1].max()) < 0.03  # no wall presses it that is not there
     assert json.loads((assets.meshes / "pillow_sheet.json").read_text())["fine"] == 3.0
 
 
@@ -188,7 +194,7 @@ def test_a_pillow_becomes_assets_that_pass(kind, tmp_path):
 
     eye, true = camera(), pillow((0.254, 0.33), 4.5, (-0.13, 0.9), 0.02, 0.08)
     seen = look(eye, {"pillow": true})
-    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points, np.inf)
+    see = method.evidence(eye, "pillow", seen.masks, seen.lines["pillow"], seen.points)
     thing = {"role": "dynamic", "material": "pillow", "sewn": {**CUT, "cover": kind}}
     folder = tmp_path / "meshes"
     folder.mkdir()

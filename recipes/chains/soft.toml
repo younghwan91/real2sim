@@ -1,0 +1,152 @@
+# A weight that a hand lets down on something soft, on a band: from the video to the film for people.
+#
+# A chain: the steps, and under [asks] what the recipe of a clip has to tell them; recipes/toy.toml explains both. pillow.toml is such a clip,
+# mock-pillow.toml a drawn one whose truth is known.
+#
+# What the scene may know of the clip: shapes and places before the first touch, and the way of the hand up to `lowers_to`. The fit looks at the
+# frames after it, up to `fit_until`, and gives one constant set of numbers.
+#
+# Two of the models give their results out for noncommercial research only: Memor in `eye` and CoWTracker2 in `points`. `points.robotracker` is free.
+
+# Frames are counted from the start of the clip, and [first, last] means both. Pixels are those of the working grid, 720 on the shorter side.
+[asks]
+exposure_s = "how long the shutter was open, in seconds: the blur of moving edges against still ones shows it"
+readout_s = "how much later the last row was read than the first, in seconds: the outline of what sinks is stretched by it"
+focal_px = "[pixels, sigma] of the lens, when somebody names the camera: worth more than any model; [] when nobody does"
+still_in = "boxes [x0, y0, x1, y1] around things that cannot move, on which the camera is checked; []: the whole background"
+still_frames = "how many frames from the first one on are one still picture"
+lowers_from = "the first frame in which the hand lets the weight down evenly"
+lowers_to = "the last one, before the weight touches anything"
+touch = "the frame of the first touch; 88.5 is between two"
+weight_frames = "frames before the touch from which the outline of the weight is read, spread over its way"
+print = "paint on the weight that tells how far it is turned: { frame, box = [x0, y0, x1, y1] }; {} when it has none"
+table = "two pixels on each edge of the table's top that is seen: { front = [[x, y], [x, y]], left = ..., right = ... }"
+support = "what the table is made of, such as wood: its friction is guessed from the word"
+followed = "the soft things on which places are followed"
+squares = "how many squares the picture of each is divided into, for a place or more in every one; the scores need squares of some 10 px"
+fluffed = "the soft things that were shaken up before the take, so that their top is loose"
+t0 = "seconds into the clip at which the simulation begins, while everything is as in the first picture"
+fit_until = "the last frame that the fit may see"
+leave_out = "boxes in which something without a mask is, or its shadow; they count as never seen"
+drawn = "[first, last] that are drawn, none before `t0`; []: all"
+crop = "[x, y, width, height] of what the films show; []: all of the picture"
+event = "[first, last] of what the film for people shows slowly"
+sheet = "frames that sheet.png shows, real above simulated"
+credit = "whose video it is, for the footer of the film"
+rope_width = 'metres, of a flat band that resists turning; "bar": a loop around the bar that it holds; 0: it lets things turn'
+# What a clip in which the band is never slack cannot tell of it
+band_width = "[metres, sigma]: how wide the band is without a load"
+band_length = "[metres, sigma]: how long it is without a load, from the weight up to the hand"
+band_stiffer = "[factor, sigma]: the pull it loses when it is let go within seconds over what it would lose at rest"
+band_layers = "how many layers of it hang above the weight: 2 when it is laid around the handle, 1 when it ends there"
+
+[facts]
+band_stiffer = [1.1, 0.07] # latex, an estimate
+band_layers = 2
+focal_px = []
+still_in = []
+print = {}
+leave_out = []
+drawn = []
+crop = []
+sheet = []
+credit = ""
+
+# ---- what is there and how it moves ----
+
+[steps.film]
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { exposure_s = "$exposure_s", readout_s = "$readout_s", still_in = "$still_in" }
+
+[steps.masks] # SAM 3.1 draws white cloth before a grey wall half as ragged. Its weights are given out by hand; `segment.track` does without
+use = "strong.sam31.track"
+inputs = { clip = "film" }
+
+[steps.eye] # camera and point map from frame 0. Metres come with `shape`, from the width of the weight
+use = "geometry.start"
+inputs = { clip = "film", masks = "masks" }
+params = { focal_px = "$focal_px" }
+
+[steps.shape] # the soft things, the weight, the band, the wall, the table's outline, and where they lie
+use = "softshape.build"
+inputs = { clip = "film", masks = "masks", camera = "eye" }
+params = { weight_frames = "$weight_frames", touch_frame = "$touch", readout_s = "$readout_s", table = "$table" }
+
+[steps.place] # the start: no frame after `last` is read. It hands the places of the soft things on
+use = "track.place"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "shape" }
+params = { last = "$lowers_to", print = "$print" }
+
+[steps.follow] # the weight in every frame: for the fit and the scores, never for the scene
+use = "track.hanging"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place" }
+params = { print = "$print" }
+
+[steps.points] # places on the cloth
+use = "points.track"
+inputs = { clip = "film", masks = "masks" }
+params = { things = "$followed", start = 0, count = "$squares" }
+
+[steps.tied]
+use = "track.tie"
+inputs = { tracks = "points", camera = "shape", assets = "shape", poses = "place" }
+
+[steps.band] # what the band carries, read off its width. The scene takes its stretch and length, which rest on the frames before the touch alone
+use = "track.band"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "follow" }
+params = { touch = "$touch", width_m = "$band_width", length_m = "$band_length", stiffer = "$band_stiffer", layers = "$band_layers" }
+
+# ---- how it moves by itself ----
+
+[steps.scene]
+use = "scene.build"
+inputs = { camera = "shape", assets = "shape", poses = "place", pull = "band" }
+params = { t0 = "$t0", rope_frames = ["$lowers_from", "$lowers_to"], rope_width = "$rope_width" }
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "shape", pull = "band" }
+params = { materials = { support = "$support" }, fluffed = "$fluffed" }
+
+[steps.fit] # some 180 runs side by side with the weight led along its measured way: about 25 minutes of 16 cores, by estimate
+use = "sysid.soft"
+inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape", pull = "band" }
+# `push`: what the engine takes by itself for a thing on a rope, and here the weight hangs on none
+params = { settings = { push = 2.5 }, touch = "$touch", last = "$fit_until", held = ["exponent", "loss", "bending"] }
+
+[steps.roll] # a filling under a loose woven cover, which MuJoCo refuses. With edges of 13 mm one run takes nine minutes of one core
+use = "engines.superdex.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+
+# ---- how it looks ----
+
+[steps.plate]
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape" }
+params = { first = "$still_frames", leave_out = "$leave_out" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.light] # one window: after the event nothing lies where it was
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place", appearance = "plate" }
+params = { still = [[0, "$still_frames"]] }
+
+[steps.skin] # frame 0 on the soft things; the weight from the last frame before it touches as well
+use = "render.skin"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "light", poses = "place", appearance = "light" }
+params = { photos = [0, "$lowers_to"] }
+
+[steps.frames]
+use = "render.frames"
+inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
+params = { frames = "$drawn" }
+
+[steps.compare] # show.mp4: the film for people, with titles, the event slowly and a line between both. compare.mp4: the plain pair. sheet.png: single frames
+use = "evaluate.compare"
+inputs = { clip = "film", frames = "frames" }
+params = { crop = "$crop", event = "$event", sheet = "$sheet", credit = "$credit" }
+runtime = { where = "modal", cpu = 4 } # both films are a minute of one core
+
+[results]
+compare = "compare"

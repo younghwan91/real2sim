@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from synth_raster import draw
 
-from real2sim.contract import Refused, Scene, call, geom, mesh
+from real2sim.contract import Pull, Refused, Scene, call, geom, mesh
 from real2sim.scene.modules import build
 from real2sim.synth import bending
 from real2sim.synth.generate import make
@@ -62,6 +62,24 @@ def test_the_pictures_show_the_artifacts(truth_pillow) -> None:
             assert either == 0 or both / either > (0.95 if i == "strap" else 0.99), (i, f, both, either)
 
 
+def test_the_band_gets_wider_as_it_is_let_go(truth_pillow) -> None:
+    """It covers as much of the wall as rubber of its length that keeps its volume and lies flat on the handle."""
+    camera, rollout, masks = (truth_pillow.load(k) for k in ("camera", "rollout", "masks"))
+    film, seen, at = truth_pillow.load("frames"), masks.mask("strap"), {}
+    for f in (40, 74):
+        t, long = camera.t[f], np.linalg.norm(rollout.rope_top["strap"] - rollout.rope_low["strap"], axis=1)
+        low, quat = rollout.at("strap", t)[0], rollout.at("kettlebell", t)[1]
+        half = 0.5 * bending.BAND * (np.interp(t, rollout.t, long) / bending.run()["about"]["strap_m"]) ** -0.5
+        x = geom.quat_to_mat(quat)[:, 0] * [1, 1, 0]
+        ends = camera.project(low + [0, 0, 0.05] + half * np.array([[-1], [1]]) * x / np.linalg.norm(x))[0]
+        row, (first, last) = int(ends[:, 1].mean()), np.round(ends[:, 0]).astype(int)
+        light = geom.srgb_to_linear(film.read(f, f + 1)[0, row, first - 8 : last + 8] / 255).mean(-1)
+        inside = seen[f, row, first - 8 : last + 8]
+        wall, band = np.interp(np.arange(len(light)), [2, len(light) - 3], light[[2, -3]]), np.median(light[inside])
+        at[f] = ((wall - light) / (wall - band)).sum() / (ends[1, 0] - ends[0, 0])
+    assert at[40] == pytest.approx(1, abs=0.02) and at[74] == pytest.approx(at[40], abs=0.01)
+
+
 def test_tracks_sit_on_the_nodes(truth_pillow) -> None:
     camera, scene, rollout, tracks, masks = (
         truth_pillow.load(k) for k in ("camera", "scene", "rollout", "tracks", "masks")
@@ -92,8 +110,9 @@ def test_the_cloth_in_the_pictures_moves_with_the_tracks(truth_pillow) -> None:
 
 
 def test_scene_build_finds_the_scene_from_the_poses(truth_pillow, tmp_path) -> None:
+    pull = Pull("strap", "kettlebell", (18, 32), (1.3, 0.1), (0.7, 0.1), np.array([[33, 38]]), *np.full((3, 1), 0.1))
     inputs = {name: truth_pillow.dir(name) for name in ("camera", "assets", "poses")}
-    call(build, inputs, tmp_path, {"rope_frames": [18, 30], "rope_m": 0.7, "rope_stretch": 1.3})
+    call(build, inputs | {"pull": pull.save(tmp_path / "pull")}, tmp_path, {"rope_frames": [18, 30]})
     made, true = Scene.load(tmp_path / "scene"), truth_pillow.load("scene")
     np.testing.assert_allclose(made.soft0["pillow"], true.soft0["pillow"], atol=1e-4)
     assert np.linalg.norm(made.pos0["kettlebell"] - true.pos0["kettlebell"]) < 2e-3
@@ -111,7 +130,7 @@ def test_the_file_that_can_be_fetched_is_the_one_the_code_wants() -> None:
 
 def test_without_its_run_or_with_another_one_it_does_not_go_on(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(bending, "RUN", tmp_path / "mock-pillow" / "run-1.npz")
-    with pytest.raises(FileNotFoundError, match="fetch_clip.py mock-pillow"):  # it can be fetched, so nothing is kept
+    with pytest.raises(FileNotFoundError, match="r2s fetch mock-pillow"):  # it can be fetched, so nothing is kept
         bending.run()
     bending.RUN.parent.mkdir()
     bending.RUN.write_bytes(b"another run")

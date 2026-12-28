@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -94,11 +94,12 @@ class Made:
                 planes=b.planes,
             )
             middle = mesh.middle(nodes, cells)
+            self.follow[i], self.shares[i], hanging = drawn[i].ties(cord.vertices)
+            cord = replace(cord, vertices=hanging)
             skin.write(self.folder / f"{i}.obj", {"cloth": seen.moved(-middle), "piping": cord.moved(-middle)})
             (self.folder / f"{i}_sheet.json").write_text(json.dumps(sheet.picture()) + "\n")
             self.places[i], self.nodes[i], self.cells[i] = middle, nodes - middle, cells
             self.covers[i] = cloth.vertices - middle, cloth.faces, cloth.cut
-            self.follow[i], self.shares[i] = drawn[i].ties(cord.vertices)
             thick, stuff = told.get("cover_m", 0.0003), things[i].get("material", "")
             soft = Soft("solid", thick, stuff, cover="loose", gathered=told.get("gathered", 0.0))
             asset = Asset(i, "dynamic", [], f"{i}.obj", float(mesh.sizes(nodes, cells).sum()), [1.0] * 3, soft=soft)

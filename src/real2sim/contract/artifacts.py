@@ -888,6 +888,68 @@ class Tracks(Artifact):
         return p + [f"bound_to[{k!r}] is no sha256" for k, v in self.bound_to.items() if not SHA256.fullmatch(v)]
 
 
+@dataclass
+class Pull(Artifact):
+    """What one rope carries, read off the film: a band that is let go gets wider, so its width is a scale. All of it in shares
+    of the body's weight, because no picture shows a mass.
+
+    A reading comes from its own `frames` and from the `free` ones before the first contact, and from no others: whoever may
+    not look beyond a frame leaves out the readings that end later. `stretch` and `length` come from the `free` frames alone,
+    so a scene may start from them.
+
+    `sigma` belongs to each reading alone. Two errors are the same in all of them: one factor on every 1 - share, and one
+    number added to every share. `whole_sigma` has all three.
+    """
+
+    TYPE: ClassVar[str] = "pull"
+    rope: str = ""  # its id, as in `Scene.ropes`
+    body: str = ""  # what it holds
+    free: tuple[int, int] = (0, 0)  # first and last clip frame in which nothing else holds the body
+    stretch: tuple[float, float] = (1.0, 0.0)  # its length then over its length without a load, and the 1-sigma
+    length: tuple[float, float] = (0.0, 0.0)  # m, from the body to the hand then, and the 1-sigma
+    frames: np.ndarray = _array(default=None)  # (R, 2) int, first and last clip frame of each reading
+    share: np.ndarray = _array(default=None)  # (R,) pull of the rope over the body's weight
+    lift: np.ndarray = _array(default=None)  # (R,) upward acceleration of the body over g
+    sigma: np.ndarray = _array(default=None)  # (R,) 1-sigma of `share`, independent from reading to reading
+    factor: float = 0.0  # 1-sigma of the logarithm of the common factor
+    shift: float = 0.0  # 1-sigma of the common shift
+    lag: float = 0.0  # share: the most by which the rope pulls less than it seems, as rubber does while it gets shorter
+
+    @property
+    def rest(self) -> np.ndarray:
+        """(R,) what else holds the body, over its weight."""
+        return 1 + self.lift - self.share
+
+    @property
+    def whole_sigma(self) -> np.ndarray:
+        """(R,) 1-sigma of `share` with all that the readings have in common."""
+        return np.sqrt(self.sigma**2 + self.shift**2 + (self.factor * (1 - self.share)) ** 2)
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        _ids(p, [self.rope, self.body])
+        if not 0 <= self.free[0] <= self.free[1]:
+            p.append(f"free must be a first and a last frame, not {self.free}")
+        if not (self.stretch[0] > 1 and self.length[0] > 0):
+            p.append(
+                f"no band under a load is {self.length[0]} m long and {self.stretch[0]} times its length without one"
+            )
+        if min(self.stretch[1], self.length[1], self.factor, self.shift, self.lag) < 0:
+            p.append("no sigma and no lag is below 0")
+        if not _shape(p, "frames", self.frames, None, 2):
+            return p
+        first, last = self.frames.T
+        if self.frames.dtype.kind not in "iu" or not len(self.frames):
+            p.append("frames must be the clip frame numbers of at least one reading")
+        elif np.any(first > last) or np.any(first <= np.r_[self.free[1], last[:-1]]):
+            p.append("the readings must come one after the other, after the free frames")
+        for name in ("share", "lift", "sigma"):
+            _finite(p, name, getattr(self, name), len(self.frames))
+        if not p and self.sigma.min() <= 0:
+            p.append("sigma must be positive")
+        return p
+
+
 def rescale(
     camera: Camera, assets: Assets, poses: Poses, factor: float, sigma: float, anchor: str, meshes: Path
 ) -> tuple[Camera, Assets, Poses]:
@@ -1685,5 +1747,5 @@ class Report(Artifact):
         return p
 
 
-_ALL = (Clip, Camera, Masks, Assets, Poses, Tracks, Robot, Params, Scene, Rollout, Appearance, Frames, Report)
+_ALL = (Clip, Camera, Masks, Assets, Poses, Tracks, Pull, Robot, Params, Scene, Rollout, Appearance, Frames, Report)
 TYPES: dict[str, type[Artifact]] = {c.TYPE: c for c in _ALL}
