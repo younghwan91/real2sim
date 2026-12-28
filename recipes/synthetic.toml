@@ -4,7 +4,7 @@
 #
 # Things, steps and scores are those of domino-score.toml, and `against` says how far each step is from the truth. Whatever a processor can do is
 # done by the real module; only the network that finds the things needs a graphics card, and a stand-in hands the true masks on. With `--local`
-# everything runs on this computer, which then needs Blender, and `--set 'frames.pick=$sheet'` draws eight pictures instead of all.
+# everything runs on this computer, which then needs Blender, and `--set 'frames.pick=$sheet'` draws twelve pictures instead of all.
 #
 # offline.toml is the same in 20 seconds and without an account: stand-ins in the place of everything slow. tests/e2e runs that one.
 
@@ -21,7 +21,7 @@ driver = [0, 8]
 rest = [54, 60]
 wall = false
 event = [8, 48]
-sheet = [8, 10, 12, 14, 17, 20, 30, 59]
+sheet = [0, 4, 8, 10, 12, 14, 17, 20, 30, 55, 57, 59] # with three before the fall and three after it `evaluate.look` can measure its lines
 credit = "Not a real video: a drawn film whose truth is known"
 sun = [298, 18] # from low at the side, so that the camera sees the shadows: they tell `light.fit` its lamps
 
