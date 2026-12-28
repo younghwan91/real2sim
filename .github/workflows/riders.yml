@@ -30,7 +30,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           runs=($(grep -oE '[0-9]{6,}' <<< "${GITHUB_REF_NAME##*course-}"))
-          for its in course first now; do gh run download "${runs[0]}" -n $its -D given && break; done
+          # A course that was computed in parts: the newest artifact of its run is the last part, and has all of it
+          parts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${runs[0]}/artifacts?per_page=100" --jq '.artifacts | sort_by(.created_at) | reverse | .[].name')
+          for its in course first now $parts; do gh run download "${runs[0]}" -n "$its" -D given && break; done
           [ ! -e given/how ] || grep -qx finished given/how
           if [ -n "${runs[1]}" ]; then
             gh run download "${runs[1]}" -n course -D rest
