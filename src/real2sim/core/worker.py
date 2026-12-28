@@ -33,8 +33,8 @@ _running: set[subprocess.Popen] = set()
 def execute(job: dict[str, Any], folder: Path, log: Path) -> dict[str, Any]:
     """Run a job; its outputs land in `folder/out/<output>`, what it prints in `log`.
 
-    job:     python (module to import), module, runtime, items (runtime of the items of `Job.map`), inputs {name:
-             directory}, input_keys, params, seed
+    job:     python (module to import), module, runtime (`timeout_s` None: no limit), items (runtime of the items of `Job.map`),
+             inputs {name: directory}, input_keys, params, seed
     result:  status done | refused (code, detail) | failed (error); key, notes, peak_gb
 
     When `folder` has an ITEM, a pickled (function, item) of `Job.map`, only that call is made and gives a VALUE.

@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from .contract import REGISTRY, Refused, Report
-from .core import PROJECT, discover, remote, runner, runs, stage
-from .core.recipe import Recipe, RecipeError, load
+from .core import PROJECT, clips, discover, remote, runner, runs, stage
+from .core.recipe import Recipe, RecipeError, is_draft, load
 from .core.store import Store
 
 
@@ -33,6 +33,11 @@ def main(argv: list[str] | None = None) -> int:
     except remote.AccountClosed as error:
         print(error, file=sys.stderr)
         return 1
+    except Refused as error:  # by `intake`, a new video. What a step refuses is its result
+        from .intake import refusal
+
+        print(refusal(error), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
@@ -47,10 +52,12 @@ def _parser() -> argparse.ArgumentParser:
         made.set_defaults(do=do)
         return made
 
-    run = command("run", _run, "run a recipe")
+    run = command("run", _run, "run a recipe; its last line is the path of the film")
     check = command("check", _check, "check a recipe and show how its steps connect; runs nothing")
     for one in (run, check):
-        one.add_argument("recipe", type=Path, help="a file in recipes/")
+        one.add_argument(
+            "what", metavar="WHAT", help="a recipe by its name, such as pillow, or by its file, or a video"
+        )
         one.add_argument("--clip", metavar="PATH", help="take this video as the recipe's clip")
         one.add_argument(
             "--set",
@@ -58,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
             default=[],
             metavar="STEP.PARAM=VALUE",
             dest="sets",
-            help="change a setting, e.g. frames.samples=16",
+            help="change a setting, such as frames.samples=16, or a fact of the clip: facts.touch=90",
         )
         one.add_argument("--until", metavar="STEP", help="only this step and what it needs")
     run.add_argument("--from-scratch", action="store_true", help="use and keep no earlier result")
@@ -66,6 +73,9 @@ def _parser() -> argparse.ArgumentParser:
     fresh = command("new", _new, "draft the recipe of a video that nobody has prepared")
     fresh.add_argument("video", type=Path)
     fresh.add_argument("--name", help="of the recipe; without it the name of the file")
+    fetch = command("fetch", _fetch, "bring a clip here; `run` does that by itself for what its recipe names")
+    fetch.add_argument("clips", nargs="*", metavar="CLIP", help="a folder in data/clips; without one, list them")
+    fetch.add_argument("--held-out", action="store_true", help="take 2 as well, which is there for the scores alone")
     command("modules", _modules, "list the modules")
     show = command("show", _show, "show what a run did")
     show.add_argument("run", help="its directory, or the directory's name below runs/")
@@ -89,17 +99,61 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _load(args: argparse.Namespace) -> Recipe:
-    return load(args.recipe, args.clip, args.sets, args.until)
+    recipe = _recipe(args.what)
+    if is_draft(recipe) and (gaps := _gaps(recipe)):
+        raise RecipeError(gaps)
+    return load(recipe, args.clip, args.sets, args.until)
+
+
+def _recipe(what: str) -> Path:
+    """The recipe that a word of the command stands for: its file, its name, or a video, which gets a draft when it has none."""
+    given, recipes = Path(what).expanduser(), PROJECT / "recipes"
+    if given.is_file() and given.suffix != ".toml":
+        from .intake import drafted
+
+        return drafted(given, recipes) or _draft(given)
+    if given.is_file():
+        return given
+    if (named := recipes / f"{what}.toml").is_file():
+        return named
+    names = ", ".join(sorted(file.stem for file in recipes.glob("*.toml")))
+    raise LookupError(f"{what} is no file, and no recipe has that name; there are {names}")
+
+
+def _draft(video: Path, name: str | None = None) -> Path:
+    """Writes the recipe of a video that nobody has prepared, and says what was found in it."""
+    from . import intake
+
+    with _on_few_cores():
+        draft = intake.new(video, name, PROJECT / "recipes", runs())
+    _say(str(draft))
+    return draft.recipe
+
+
+def _gaps(recipe: Path) -> str:
+    """What somebody still has to write into a draft; "" when nothing is missing."""
+    from .intake import missing
+
+    gaps = missing(recipe)
+    return "\n  ".join([f"{recipe} is not complete:", *gaps]) if gaps else ""
 
 
 def _run(args: argparse.Namespace) -> int:
     recipe = _load(args)
+    if away := clips.away(source.path for source in recipe.sources.values()):
+        _say(f"fetches {', '.join(file.name for file in away)}, {_megabytes(away)}")
+        if problems := clips.fetch(away):
+            print("\n".join(problems), file=sys.stderr)
+            return 1
+        recipe = _load(args)  # only now can the videos be compared: a copy of a held-out one is refused
     now = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%f")[:-3]
     folder = runs() / f"{recipe.name}-{now}Z"
     store = Store(folder / "store" if args.from_scratch else None)
     with _stoppable() as stopped:
         record = runner.run(recipe, store, folder, args.local, _say, stopped)
     _say(f"{folder}: {_sum(record)}")
+    for film in sorted(folder.glob("show*.mp4")):
+        _say(str(film))
     return 0 if record["status"] == "done" else 1
 
 
@@ -128,15 +182,39 @@ def _sum(record: dict[str, Any]) -> str:
     return f"{counts} in {record['seconds']:.1f} s, {record['cost_usd']:.4f} USD"
 
 
-def _new(args: argparse.Namespace) -> int:
-    from . import intake
+def _fetch(args: argparse.Namespace) -> int:
+    if not args.clips:
+        return _list_clips()
+    failed = []
+    for clip in args.clips:
+        files = clips.files(clip)
+        wanted = [file for file in files if args.held_out or not file.held_out]
+        problems = clips.fetch(wanted)
+        left = f", {len(files) - len(wanted)} of take 2 left out (--held-out)" if len(wanted) < len(files) else ""
+        print(f"{clip}: {len(wanted) - len(problems)} of {len(wanted)} files here{left}")
+        failed += problems
+    print("\n".join(failed), end="\n" if failed else "", file=sys.stderr)
+    return bool(failed)
 
-    try:
-        with _on_few_cores():
-            print(intake.new(args.video, args.name, PROJECT / "recipes", runs()))
-    except Refused as error:
-        print(intake.refusal(error), file=sys.stderr)
-        return 1
+
+def _list_clips() -> int:
+    rows = []
+    for clip in clips.known():
+        files = clips.files(clip)
+        here = f"{sum(file.path.is_file() for file in files)} of {len(files)}"
+        licences = {source["licence"]["name"].split(" (")[0] for source in clips.about(clip)["sources"]}
+        rows.append((clip, _megabytes(files), here, ", ".join(sorted(licences))))
+    _table(("CLIP", "SIZE", "HERE", "LICENCE"), rows)
+    return 0
+
+
+def _megabytes(files: list[clips.File]) -> str:
+    return f"{sum(file.size for file in files) / 1e6:.1f} MB"
+
+
+def _new(args: argparse.Namespace) -> int:
+    if gaps := _gaps(_draft(args.video, args.name)):
+        print(gaps)
     return 0
 
 
@@ -155,13 +233,11 @@ def _on_few_cores(most: int = 4) -> Iterator[None]:
 
 
 def _check(args: argparse.Namespace) -> int:
-    from .intake import missing
-
-    if gaps := missing(args.recipe):
-        raise RecipeError("\n".join([f"{args.recipe} is not complete:", *(f"  {gap}" for gap in gaps)]))
     recipe = _load(args)
     for name, source in recipe.sources.items():
-        print(f"{name} = {source.path}{' (held out)' if source.holdout else ''}")
+        notes = " (held out)" if source.holdout else ""
+        notes += " (not here yet: `r2s run` fetches it)" if clips.away([source.path]) else ""
+        print(f"{name} = {source.path}{notes}")
     rows = []
     for step in recipe.steps.values():
         inputs = ", ".join(f"{name} = {'.'.join(ref)}" for name, ref in step.inputs.items())
