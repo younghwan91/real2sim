@@ -74,7 +74,7 @@ def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts, said = scenes.parts(runs, scene), scenes.described(runs, scene)
     record = json.loads((runs / scene / "run.json").read_text())
     camera = Camera.load(parts["camera"])
-    room = {its["id"]: np.array(its["solid"]) for its in export._room(parts, camera) if its["solid"]}
+    room = {its["id"]: np.array(its["solid"]) for its in export.room(parts, camera) if its["solid"]}
     made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
     called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
     case = standing_apart(Case(*made, called, room))
