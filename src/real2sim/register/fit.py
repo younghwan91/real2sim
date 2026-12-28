@@ -335,7 +335,8 @@ def search(
     if not n:
         return Found(np.zeros(0), np.zeros(0), np.zeros((0, 3)))
     smear = np.broadcast_to(np.maximum(smear, 2 * step), n)
-    beside = np.maximum(1.0, smear / 2)  # px from the line, where the colours of both sides are pure
+    pure = max(1.0, 2 * picture.spread)  # px from the line, where the colours of both sides are not mixed any more
+    beside = np.maximum(pure, smear / 2)
     far = reach + beside.max() + 2 * step
     o = np.arange(-np.ceil(far / step), np.ceil(far / step) + 1) * step
     profile = picture.at(lines.pixel[:, None] + o[None, :, None] * lines.normal[:, None]).astype(np.float64)
