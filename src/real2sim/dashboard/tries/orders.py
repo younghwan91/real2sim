@@ -56,7 +56,8 @@ def compute(its: Lab, first: Sequence[str], later: Sequence[str] = (), at_most_u
     ranks = dict.fromkeys(later, line.LATER) | dict.fromkeys(first, line.FIRST)
     if its.here:
         original = prepare(its, unchanged(its))
-        for name, rank in (ranks | {original: line.FIRST}).items():
+        _ask(its, "compute", original, original)  # first, for the others wait only for what stands in line
+        for name, rank in ranks.items():
             _ask(its, "compute", name, original, rank)
     elif left := [name for name in ranks if not _is_done(its, name) and state(its, name) in ("stopped", "failed")]:
         away.rent(its, left, at_most_usd)
@@ -66,13 +67,15 @@ def as_it_was(its: Lab) -> str:
     """The unchanged scene without its room, as its film had it: computed at once when that is quick. When the engine is elsewhere the run
     that is shown is that very one, and only has to be measured."""
     name = prepare(its, {})
+    if name in _broken:  # not again before somebody asks for a try
+        return name
     if not its.here:
         _ask(its, "measure", name, name, rollout=str(its.parts["rollout"]))
     elif (paced(its) or its.seconds) <= WITHOUT_ASKING_S:
         _ask(its, "compute", name, name)
     else:
         return name
-    if its.ruler.real is not None and not (file := luck_file(its)).exists():
+    if its.ruler.real is not None and not (file := luck_file(its)).exists() and file.name not in _broken:
         task = {"do": "luck", "runs": str(its.runs), "scene": its.id, "original": name, "file": file.name}
         _open().ask(file.name, task, line.LAST, after=name)
     return name
@@ -80,6 +83,15 @@ def as_it_was(its: Lab) -> str:
 
 def luck_file(its: Lab) -> Path:
     return its.folder / f"luck-{name_of(its, {})}.json"
+
+
+def luck_to_come(its: Lab) -> bool:
+    return _open().state(luck_file(its).name) is not None
+
+
+def pace(its: Lab) -> float | None:
+    """s that one try takes here; None: the first one is on its way, and then one knows."""
+    return paced(its) or (its.seconds if its.seconds > WITHOUT_ASKING_S else None)
 
 
 def state(its: Lab, name: str) -> str:

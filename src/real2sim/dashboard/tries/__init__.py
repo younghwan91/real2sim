@@ -20,7 +20,7 @@ from . import away, orders, take
 from . import desk as line
 from .asked import plain
 from .knobs import knobs, spread, told, value_of, varied
-from .lab import Lab, lab, name_of, paced, parts_of, read, write
+from .lab import Lab, lab, name_of, parts_of, read, write
 from .measures import MEASURES, nearest
 from .words import impossible, out_of_range
 
@@ -43,9 +43,9 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
     as_it_was = orders.as_it_was(its)
     return {
         "scene": scene, "engine": {"name": ENGINES.get(its.engine_name, its.engine_name), "version": its.engine.partition("@")[2]},
-        "here": its.here, "price": None if its.here else _price(its), "at_once": line.HANDS, "pace": paced(its),
+        "price": None if its.here else _price(its), "at_once": line.HANDS, "pace": orders.pace(its),
         "original": _short(its, as_it_was), "drift": _drift(its, as_it_was), "engine_changed": not its.here and not away.is_as_then(its),
-        "luck": _luck(its), "measured_from": "original" if its.ruler.real is None else "video",
+        "luck": _luck(its), "luck_to_come": orders.luck_to_come(its), "measured_from": "original" if its.ruler.real is None else "video",
         "knobs": knobs(its.case), "kept": _kept(its),
     }  # fmt: skip
 
@@ -108,7 +108,8 @@ def find_sweep(runs: Path, name: str) -> dict[str, Any]:
     going = states & {"waiting", "running"}
     return {
         "id": name, "scene": its.id, "name": _names(its).get(name), "vary": knob, "changes": asked["changes"],
-        "say": told(asked["changes"], its.case), "tries": tries, "own": own, "luck": luck, "nearest": near,
+        "say": told(asked["changes"], its.case), "tries": tries, "own": own, "nearest": near,
+        "luck": luck, "luck_to_come": orders.luck_to_come(its),
         "state": "running" if going else "stopped" if "stopped" in states else "done",
         "left_s": orders.left_s(its, [one["id"] for one in tries]),
     }  # fmt: skip
@@ -211,11 +212,11 @@ def _values(knob: Mapping[str, Any], vary: Mapping[str, Any]) -> list[float]:
 
 def _short(its: Lab, name: str, value: float | None = None) -> dict[str, Any]:
     """What a point on the chart needs. `far` is measured from the film, or from the scene as it was when nobody followed the film."""
-    done = read(its.folder / name / "done.json", {})
-    against = done.get("against") or {}
+    state = orders.state(its, name)  # before the results, as in `find`
+    against = read(its.folder / name / "done.json", {}).get("against") or {}
     far = against.get("real") or against.get("original")
     far = far and {measure: far[measure] for measure in MEASURES}
-    return {"id": name, "value": value, "state": orders.state(its, name), "far": far, "why": orders.why(its, name)}
+    return {"id": name, "value": value, "state": state, "far": far, "why": orders.why(its, name)}
 
 
 def _names(its: Lab) -> dict[str, str]:

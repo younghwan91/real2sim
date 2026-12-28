@@ -30,7 +30,9 @@ export function Home() {
   const list = useLooking(films);
   return html`
     <h1>${t("home.title")}</h1>
-    <div class="home-drop"><${Drop} onVideo=${begin} /></div>
+    <div class="home-drop">
+      <${Drop} onVideo=${begin}><${Button} kind="quiet" icon="right" to="/new">${t("home.which")}<//><//>
+    </div>
     ${there && html`<${Begun} drafts=${begun.value?.drafts ?? []} failed=${known.filter((card) => card.state === "failed")} />`}
     <ul class="home-cards" ref=${list}>
       ${films.map((card) => html`<li key=${card.id} data-id=${card.id}><${card.state === "ready" ? Ready : Running} card=${card} /></li>`)}

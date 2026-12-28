@@ -11,7 +11,6 @@ import functools
 import json
 import logging
 import re
-from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -165,9 +164,9 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
             "made": record["started"],
             "preview": f"/api/scenes/{folder.name}/preview.mp4",
             "still": f"/api/scenes/{folder.name}/preview.jpg",
-            "can": ["compare"]
+            "can": ["compare", "lab"]
             if soft
-            else ["compare", "move", "lab"],  # the browser draws and moves nothing that bends yet
+            else ["compare", "move", "lab"],  # the browser moves nothing that bends yet
             "known": _known(folder, record["recipe"]),
             "drawn": _origin(record, refs["clip"]) in record["steps"],
             "job": None,
@@ -247,15 +246,12 @@ def _refs(record: Record) -> dict[str, str]:
 
     `shapes` are the assets that the scene was built from: later ones have the look, and may leave out what only stands around. A simple
     drawer does not ask for the look; the first one of the run is its look all the same."""
-    steps, found = record["steps"], {}
-    waiting = deque([_beside(record)[0]])
-    while waiting:
-        for ref in steps[waiting.popleft()]["inputs"].values():
+    steps, found, line = record["steps"], {}, [_beside(record)[0]]
+    for step in line:  # it grows while one goes along it: what was drawn can be made from another of its own type
+        for ref in steps[step]["inputs"].values():
             producer, _, output = ref.partition(".")
-            kind = steps[producer]["outputs"][output]["type"] if producer in steps else output
-            if kind not in found:
-                found[kind] = ref
-                waiting.extend([producer] if producer in steps else [])
+            found.setdefault(steps[producer]["outputs"][output]["type"] if producer in steps else output, ref)
+            line += [producer] if producer in steps and producer not in line else []
     built = steps.get(found.get("scene", "").partition(".")[0], {"inputs": {}})
     made = [
         (its["type"], f"{name}.{output}")

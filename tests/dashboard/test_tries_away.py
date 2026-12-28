@@ -4,6 +4,7 @@ as it would be but the renting."""
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from importlib import import_module
@@ -62,7 +63,7 @@ def about(page: TestClient) -> dict:
 def test_its_price_and_its_time_are_said_before_anything_starts(far: TestClient) -> None:
     said = about(far)
     price = said["price"]
-    assert not said["here"] and 0 < price["usd"] < price["at_most_usd"] and 10 <= price["minutes"] < 11
+    assert 0 < price["usd"] < price["at_most_usd"] and 10 <= price["minutes"] < 11
     refused = far.post("/api/tries/sweep", json=ASK)
     assert refused.status_code == 400 and refused.json()["code"] == "needs_price"
     too_little = far.post("/api/tries/sweep", json=ASK | {"at_most_usd": 1.9 * price["at_most_usd"]})
@@ -76,6 +77,33 @@ def test_the_scene_as_it_was_costs_nothing(far: TestClient) -> None:
     said = about(far)
     assert said["original"]["state"] == "done" and said["original"]["far"]["way"] < 1e-3
     assert 0 < said["luck"]["way"] < 0.01 and not said["engine_changed"] and not rented().exists()
+
+
+def test_the_step_that_computed_the_motion_is_the_one_that_is_repeated(far: TestClient, runs: Path) -> None:
+    """The film of a pillow is drawn from a later step, which lays folds over the finished run."""
+    record = runs / SCENE / "run.json"
+    said = json.loads(record.read_text())
+    said["steps"]["folds"] = said["steps"]["roll"] | {
+        "module": "engines.zozo.folds",
+        "inputs": {"rollout": "roll.rollout"},
+    }
+    said["steps"]["frames"]["inputs"]["rollout"] = "folds.rollout"
+    record.write_text(json.dumps(said))
+    folds = runs / SCENE / "later" / "folds"
+    shutil.copytree(runs / SCENE / "artifacts" / "roll.rollout", folds)
+    (folds.parent / "step.json").write_text(json.dumps({"module": "engines.zozo.folds", "seconds": 9.0}))
+    (runs / SCENE / "artifacts" / "folds.rollout").symlink_to(folds)
+    assert about(far)["price"]["minutes"] > 10
+    made = far.post("/api/tries", json={"scene": SCENE, "changes": {"gravity": 5}, "at_most_usd": 1})
+    assert made.status_code == 201, made.text
+    [recipe] = rented().parent.glob("tries-*.toml")
+    assert {step.module.name for step in load(recipe).steps.values()} == {MODULE}
+
+
+def test_what_nobody_knows_how_to_compute_again_is_refused(far: TestClient, runs: Path) -> None:
+    (runs / SCENE / "artifacts" / "step.json").unlink()
+    refused = far.get(f"/api/tries?scene={SCENE}")
+    assert refused.status_code == 409 and refused.json()["code"] == "not_repeatable"
 
 
 def test_an_engine_that_is_another_one_since_is_told(far: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -94,7 +94,12 @@ def _step(name: str) -> str:
 
 def _record(its: Lab) -> dict[str, Any]:
     """How the run that is shown was made, as the store has it."""
-    return json.loads((its.parts["rollout"].resolve().parent / "step.json").read_text())
+    if made := read(its.parts["rollout"].resolve().parent / "step.json"):
+        return made
+    raise Trouble(
+        409, "not_repeatable", "How this scene was computed is not known here, so nothing can be tried out in it.",
+        "이 장면을 어떻게 계산했는지 이 컴퓨터에 남아 있지 않아 실험할 수 없습니다.",
+    )  # fmt: skip
 
 
 @functools.cache

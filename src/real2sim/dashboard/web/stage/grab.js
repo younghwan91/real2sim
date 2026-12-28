@@ -42,6 +42,7 @@ export class Grab {
     this.carried = /** @type {Carried | null} */ (null);
     this.fingers = /** @type {Map<number, Finger>} */ (new Map());
     this.waiting = 0;
+    this.resting = false;
     const on = (/** @type {string} */ name, /** @type {(event: any) => void} */ act, /** @type {AddEventListenerOptions} */ how = {}) => stage.addEventListener(name, act.bind(this), how);
     on("pointerdown", this.down);
     on("pointermove", this.moved);
@@ -51,6 +52,14 @@ export class Grab {
     on("wheel", this.wheel, { passive: false });
     on("touchmove", (event) => (this.carried || this.fingers.size > 1) && event.cancelable && event.preventDefault(), { passive: false });
     on("contextmenu", (event) => event.preventDefault());
+  }
+
+  /** While something else is shown nothing can be taken, only looked around. @param {boolean} resting */
+  rest(resting) {
+    this.letGo();
+    this.choose(null);
+    this.pointed.value = null;
+    this.resting = resting;
   }
 
   /** The thing as it is now, with its size. @param {string} id */
@@ -74,6 +83,7 @@ export class Grab {
   /** What lies there; a finger also gets what is near. @param {PointerEvent} event */
   under(event) {
     const { width, height } = this.stage.getBoundingClientRect();
+    if (this.resting) return null;
     const [x, y] = this.share(event);
     const right = this.picture.hit(x, y);
     if (right || event.pointerType !== "touch") return right;
@@ -149,7 +159,7 @@ export class Grab {
 
   /** @param {PointerEvent} event */
   point(event) {
-    if (event.pointerType !== "touch") this.pointed.value = this.picture.hit(...this.share(event))?.id ?? null;
+    if (event.pointerType !== "touch" && !this.resting) this.pointed.value = this.picture.hit(...this.share(event))?.id ?? null;
   }
 
   /** @param {WheelEvent} event */

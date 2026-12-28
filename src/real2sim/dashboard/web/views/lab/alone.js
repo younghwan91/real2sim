@@ -5,7 +5,8 @@ import { html } from "htm/preact";
 import { say, t } from "../../state.js";
 import { Button, Lost, Note, Panel, Waiting } from "../../ui/parts.js";
 import { apart } from "./chart.js";
-import { Keep, Table, Take } from "./found.js";
+import { Facts } from "./facts.js";
+import { Keep, Take } from "./found.js";
 import { about, alone, leave, trouble } from "./runs.js";
 
 export function Alone() {
@@ -20,7 +21,7 @@ export function Alone() {
       ${its.why && html`<${Note} kind="warn">${say(its.why)}<//>`}
       ${(its.state === "waiting" || its.state === "running") && html`<p class="lab-quiet" role="status"><span class="spin"></span>${t("lab.running")}</p>`}
       ${far && far.way !== null && html`<p class="lab-quiet">${t(word, { far: apart(far.way) })}</p>`}
-      ${its.state === "done" && html`<${Table} facts=${its.facts} title=${t("lab.this_try")} own=${!changed.length} film=${film} />`}
+      ${its.state === "done" && html`<${Facts} id=${its.id} />`}
       <div class="acts">
         ${its.state === "done" && html`<${Keep} name=${its.name} proposal=${changed.join(", ").slice(0, 80)} /><${Take} />`}
         <${Button} kind="quiet" onPress=${leave}>${t("lab.other_thing")}<//>

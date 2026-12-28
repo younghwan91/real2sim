@@ -30,7 +30,7 @@ OVERLAP = {
     "ko": "물건끼리 파고든 깊이, 가장 클 때 (0이면 완벽)",
 }
 PLATE = {
-    "en": "Part of the picture that is the film itself, the empty room",
+    "en": "Part of the picture that is the video itself, the empty room",
     "ko": "화면에서 영상의 빈 방을 그대로 쓴 부분",
 }
 
