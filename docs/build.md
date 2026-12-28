@@ -136,9 +136,9 @@ track, and a look put together by a script. It was not drawn again.
   With a trace of noise in the pictures (1 in 10,000) the answer moves inside of its own sigma: the roll comes out at 0.07 or at 0.21°, the focal length at 1599 or
   1582 px, and the stick stays the same.
 - **The wall of this clip stands 50 ± 5 mm behind the line that `register.solve` takes for its foot.** That line is the end of the table. The shadow of the stick on
-  the wall says so, in frames 227 to 239, with the lamps that the shadows on the table told. In the drawing it falls beside its place: 0.029 of
-  the 0.046 that `driver_off_share` has in frame 239 (0.025 allowed). The repair has to let the table end there, in the look only, or the shadow falls on a table
-  that is not there.
+  the wall says so, in frames 227 to 239 of take 1, with the lamps that the shadows on the table told. `light.fit` sets the wall back by `wall_behind_m` and ends the
+  table there, in the look alone. Pixels around the stick that are off in frame 239 (`driver_off_share`, 0.025 allowed): 0.019, and 0.046 without it. **A person
+  still reads `wall_behind_m` off the film**, from a shadow on the wall: no module does.
 - **Whether the stick has a point, the recipe says** (`square_end` of `register.solve`). To let the better fit decide hung on rounding: one computer solved a clip that
   another refused.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
@@ -154,7 +154,9 @@ track, and a look put together by a script. It was not drawn again.
   pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).
 - `track.place` has found a hanging weight in one real take and two drawn ones, never in a second real take.
 - `track.poses` follows all six blocks of the first real clip, yellow until it has left the picture in frame 110. The only judge of that is an eye on the pictures:
-  the clip has no truth. Measuring exposure and readout ran to a bound on it, so both are params.
+  the clip has no truth. On the drawn domino, 384 pixels wide, the same source gives other results on other computers: 1.27° off in the median while the blocks move in one
+  run, 1.69° in another, 1.5° allowed (`test_every_block_is_found_in_every_frame`, marked as a failure that may come). It misreads the resting place of a block that the edge of the picture cuts when `register` says nothing about it. And a recipe has to say when everything rests: a clip
+  with fewer than ten quiet frames at its end is else followed forwards only. Measuring exposure and readout ran to a bound on it, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
   stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
 - `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
@@ -171,8 +173,8 @@ track, and a look put together by a script. It was not drawn again.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
   `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps of `pillow-score.toml` that ask SuperDex
-  again, in its container. A whole run takes by estimate 25 minutes of 16 cores for the fit, 10 minutes of one core for the engine, 10 of a graphics card for the folds
-  and 4 of five for the pictures; the scores take more than an hour.
+  again, in its container. A whole run takes by estimate 6 to 9 minutes of 16 cores for the fit, by the speed of a free runner, 10 minutes of one core for the
+  engine, 10 of a graphics card for the folds and 4 of five for the pictures; the scores take more than an hour.
 - `engines.zozo.folds` has not run on a graphics card as a step; its kernels for one are compiled in its image. Without one it has pressed a drawn pillow as large and as
   fine as the film's from end to end, 24,701 nodes of cloth and 29,055 of filling, 109 mm deep, in one start. It cuts the bodies of the last film as the scripts before it
   did, and makes that film's cloth out of the solver's stored answer to 0.3 mm.
@@ -286,8 +288,9 @@ rented computer, without loading.
   Depth and front are two faults. With 0.734 of the weight in the hand instead of 0.64 the kettlebell ends as deep as the film's to 0.1 %, and the front stays
   as wrong as it was: its movement off by 0.98 of itself, the seam 6.3 px of 640 too far in the median. What the film's band allows for that share, 0.47 to 0.75,
   covers the first fault and not the second.
-- **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step; 30 iterations in place of 8, or a
-  quarter of the step, move the seam by 2 px and the force by 0.6 N at most. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
+- **What to know before trusting a number of it.** With this cover the solver does not come down to its own tolerance in any step. Beside a run with 40 iterations the
+  force is 0.7 % off at most, the rim 1.1 px and the seam 0.4 px of 1280. Before a film the engine looks for the shape at rest: on a pillow as large as the clip's that
+  takes some 340 steps, 3 minutes on one core. The engine's own rest lies beside the seen shape, by up to 13 mm at one node
   of the filling and 38 mm at an empty corner of the cloth. That much is taken off what is written down, and given back around the weight within 0.4 s of the
   touch (`start_beside_mm` in the settings of the rollout). `softshape.build` lets crushed corners of a
   cover out again (`softshape/ears.py`): on the body of the clip the smallest share that a triangle has of its cut goes from 1 % to 59 %, and 109 more pixels of the wall
