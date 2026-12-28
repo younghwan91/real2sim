@@ -10,7 +10,7 @@ from ...contract import Camera, geom
 from ...softshape import raster
 from .room import Pane
 
-CELL = 0.5  # m, so much of a bank counts as one lamp
+CELL, CELLS = 0.5, 13  # m, so much of a bank counts as one lamp; and into so many a side is cut at most
 PICTURE = 192  # px, the car as a lamp sees it
 CLEAR = 0.03  # m, by which something has to be nearer to the lamp to shade a place
 COARSE = 0.08  # m, what a shade needs of the car's shape
@@ -24,13 +24,23 @@ def arriving(
     middle = (vertices.min(0) + vertices.max(0)) / 2
     radius = float(np.linalg.norm(vertices - middle, axis=1).max())
     shaded, open_ = np.zeros(len(places)), np.zeros(len(places))
-    for lamp, front, power in _lamps(panes):
-        way = places - lamp
-        far = np.linalg.norm(way, axis=1)
-        light = power * np.clip(way @ front, 0, None) * np.clip(-(way * normals).sum(1), 0, None) / far**4
+    for lamp, light in _falling(panes, places, normals):
         open_ += light
         shaded += light * ~_hidden(lamp, places, middle, radius, vertices, faces)
     return shaded, open_
+
+
+def falling(panes: Iterable[Pane], places: np.ndarray, normals: np.ndarray) -> np.ndarray:
+    """(N,) light that falls on places when nothing stands in its way."""
+    return sum((light for _, light in _falling(panes, places, normals)), np.zeros(len(places)))
+
+
+def _falling(panes: Iterable[Pane], places: np.ndarray, normals: np.ndarray) -> Iterable[tuple[np.ndarray, np.ndarray]]:
+    """The place of every lamp and (N,) its light."""
+    for lamp, front, power in _lamps(panes):
+        way = places - lamp
+        far = np.maximum(np.linalg.norm(way, axis=1), CELL / 2)
+        yield lamp, power * np.clip(way @ front, 0, None) * np.clip(-(way * normals).sum(1), 0, None) / far**4
 
 
 def coarse(vertices: np.ndarray, faces: np.ndarray, size: float = COARSE) -> tuple[np.ndarray, np.ndarray]:
@@ -45,8 +55,8 @@ def _lamps(panes: Iterable[Pane]) -> Iterable[tuple[np.ndarray, np.ndarray, floa
     """Place, direction and strength (radiance times area) of every piece of a pane that shines."""
     for pane in panes:
         size = np.linalg.norm(pane.right), np.linalg.norm(pane.down)
-        many = [max(1, round(s / CELL)) for s in size]
         height, width = pane.light.shape[:2]
+        many = [min(max(1, round(s / CELL)), CELLS, most) for s, most in zip(size, (width, height))]
         rows = np.linspace(0, height, many[1] + 1).round().astype(int)
         columns = np.linspace(0, width, many[0] + 1).round().astype(int)
         area = size[0] * size[1] / (height * width)

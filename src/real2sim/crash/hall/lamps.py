@@ -16,7 +16,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter
 from scipy.optimize import least_squares
 
-from ...contract import Camera, Refused, geom
+from ...contract import Camera, CameraProfile, Refused, geom
 from .facing import ways
 from .paint import Mirror
 from .room import Pane, seen
@@ -28,6 +28,7 @@ MISS = np.radians(0.3), np.radians(1.0)  # by which a dash may miss its lamp: in
 DIRECT = np.radians(0.15)  # the same for a lamp that the camera sees itself
 LARGE = 4000  # px of a part: smaller ones are bent too much, or are not what they look like
 LEAST = 40  # dashes
+ENDS = 94, 96, 98  # percentiles of the light on a part: the middles of the dashes
 # How well the table knows a bank: its place along x (the comb of lamps fits the dashes one lamp further as well), the spacings, then place across, height and angle of both of its parts
 KNOWN = np.array([0.1, 0.03, 0.04, 0.4, 0.4, 12.0, 0.4, 0.4, 12.0])
 
@@ -168,20 +169,24 @@ def _miss(banks: Sequence[dict[str, Any]], rays: Rays) -> np.ndarray:
     return best
 
 
-def strength(light: np.ndarray, mirror: Mirror, panes: Sequence[Pane], parts: Sequence[int]) -> float:
-    """By what factor the lamps are brighter than these panes say: the light in all their mirror images on these parts of the car against
-    what they would give. The sum does not mind a dash that lies a little beside its lamp. `light` (H, W): a channel in which the paint
-    itself is dark."""
-    steep = mirror.way[:, 2] > STEEP
-    ratios = []
+def strength(
+    light: np.ndarray, mirror: Mirror, panes: Sequence[Pane], parts: Sequence[int], camera: CameraProfile, smear: float
+) -> float:
+    """By what factor the lamps are brighter than these panes say: the bright ends of the dashes on these parts of the car against those of
+    the drawn ones, seen through the same blur and `smear` (px along x). The ends do not mind a dash that lies beside its lamp, nor a lamp
+    that a beam hides from the car, as a sum of all light would. `light` (H, W): a channel in which the paint itself is dark."""
+    drawn = np.zeros(light.shape, np.float32)
+    drawn[mirror.at] = seen(panes, mirror.place, mirror.way)[:, 1] * mirror.share
+    drawn = cv2.GaussianBlur(cv2.blur(drawn, (max(1, round(smear)), 1)), (0, 0), max(camera.psf_px, 0.3))
+    steep, ratios = mirror.way[:, 2] > STEEP, []
     for part in parts:
-        one = mirror.picked(steep & (mirror.part == part))
-        if len(one.place) < LARGE:
+        some = steep & (mirror.part == part)
+        if some.sum() < LARGE:
             continue
-        given = light[one.at]
-        expected = seen(panes, one.place, one.way)[:, 1] * one.share
-        if expected.mean() > 1e-4:
-            ratios.append(float((given - np.percentile(given, 12)).mean() / expected.mean()))
+        at = tuple(a[some] for a in mirror.at)
+        given, expected = (np.percentile(x[at], [12, *ENDS]) for x in (light, drawn))
+        if expected[-1] > expected[0] + 1e-4:
+            ratios += ((given[1:] - given[0]) / np.maximum(expected[1:] - expected[0], 1e-4)).tolist()
     if not ratios:
         raise Refused("no_mirror", "no part of the car shows enough of the lamps to say how bright they are")
     return float(np.median(ratios))

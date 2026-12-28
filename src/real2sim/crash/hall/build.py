@@ -188,37 +188,65 @@ class Hall:
         for side in ("right", "left"):
             self.table, self.note["lamps"][side] = lamps.fitted(self.table, side, rays)
         plain = room.banks(self.table, self.frame, 1.0)
-        found = [lamps.strength(green, mirror, plain, painted) for green, mirror in seen]
+        smear = camera.shutter_s * self.impact.speed.value * self.last.metre
+        found = [lamps.strength(green, mirror, plain, painted, camera, smear) for green, mirror in seen]
         self.note["lamps"] |= {"strength": round(float(np.median(found)), 2), "strengths": np.round(found, 2).tolist()}
         self.note["banks"] = [{k: v for k, v in b.items() if k in ("name", "start", "across", "row", "up")} for b in self.table["banks"]]  # fmt: skip
         return room.banks(self.table, self.frame, float(np.median(found)))
 
     # ---- the plate ----
 
-    def empty(self, camera: CameraProfile, panes: list[room.Pane], other: tuple[Camera, np.ndarray] | None) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
-        """The hall without the car in scene light, and in how many pictures each pixel was seen."""
-        states = [plate.state(self.film, frames, free, self.gain, camera, self._arrives(panes, metres)) for frames, free, metres in self.windows()]  # fmt: skip
-        x, y, _ = np.moveaxis(self.place, -1, 0)
-        glass = (self.surface == FLOOR) & (y > self.table["floor"]["glass"][0]) & (y < self.table["floor"]["glass"][1]) & (x > 0)  # fmt: skip
-        light, count = plate.together(states, glass)
+    def empty(
+        self, camera: CameraProfile, panes: list[room.Pane], other: tuple[Camera, np.ndarray] | None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The hall without the car in scene light, and in how many pictures each pixel was seen. It is made twice: the second time floor and
+        wall, whose brightness is known by then, count among the lamps."""
+        y = self.place[..., 1]
+        floor = self.table["floor"]
+        self.glass = (
+            (self.surface == FLOOR) & (y > floor["glass"][0]) & (y < floor["glass"][1]) & (self.place[..., 0] > 0)
+        )
+        source = None
         if other:
             eye, picture = other
             source = facing.turned(self.camera, eye, picture, self.table, self.frame)
-            light = plate.hidden(light, count > 0, source, self.surface == FLOOR, camera.limit)
-        rest = (count == 0) & ~(np.isfinite(source).all(-1) if other else np.zeros_like(glass))
-        light = plate.continued_coarsely(light, rest)
-        light = plate.without_print(light, self.facts.letters)
-        light = plate.uncut(light, self.surface > 0, camera.limit)
-        self.glass = glass
-        concrete = (
-            (self.surface == FLOOR) & (np.abs(y) > max(map(abs, self.table["floor"]["steel"])) + 0.1) & (count > 0)
-        )
-        white = lambda some: float(
-            np.clip(np.median(light[some][:, 1] * np.pi / np.maximum(self.open[some], 1e-6)), 0.02, 0.95)
-        )
-        self.albedo = {"support": white(concrete), "obstacle": white((self.surface == WALL) & (count > 0))}
-        self.note["plate"] = {"never_seen": round(float((count == 0).mean()), 4), "albedo": {k: round(v, 2) for k, v in self.albedo.items()}}  # fmt: skip
+        windows, shining = self.windows(), panes
+        for _ in range(2):
+            states = [
+                plate.state(self.film, frames, free, self.gain, camera, self._arrives(shining, metres))
+                for frames, free, metres in windows
+            ]
+            light, count = plate.together(states, self.glass)
+            rest = count == 0
+            if source is not None:
+                light = plate.hidden(light, ~rest, source, self.surface == FLOOR, camera.limit)
+                rest &= ~np.isfinite(source).all(-1)
+            light = plate.continued_coarsely(light, rest)
+            light = plate.uncut(plate.without_print(light, self.facts.letters), self.surface > 0, camera.limit)
+            shining = [*panes, *self._surfaces(light)]
+        self.albedo = self._whiteness(light, count, shining)
+        self.note["plate"] = {
+            "never_seen": round(float((count == 0).mean()), 4),
+            "albedo": {name: round(value, 2) for name, value in self.albedo.items()},
+        }
         return light, count
+
+    def _whiteness(self, light: np.ndarray, count: np.ndarray, shining: list[room.Pane]) -> dict[str, float]:
+        """What share of the light that falls on the concrete and on the plywood they throw back."""
+        edge = max(map(abs, self.table["floor"]["steel"])) + 0.1
+        some = {
+            "support": (self.surface == FLOOR) & (np.abs(self.place[..., 1]) > edge) & (count > 0),
+            "obstacle": (self.surface == WALL) & (count > 0),
+        }
+        found = {}
+        for name, where in some.items():
+            at = np.argwhere(where)
+            at = tuple(at[np.linspace(0, len(at) - 1, min(len(at), 300)).astype(int)].T)
+            up = [0.0, 0.0, 1.0] if name == "support" else self.frame[:3, 0]
+            places = geom.transform(self.frame, self.place[at])
+            falls = shade.falling(shining, places, np.tile(up, (len(places), 1)))
+            found[name] = float(np.clip(np.median(light[at][:, 1] * np.pi / np.maximum(falls, 1e-6)), 0.02, 0.95))
+        return found
 
     def _arrives(self, panes: list[room.Pane], metres: float) -> np.ndarray:
         """(H, W) the share of the lamps' light that the car leaves floor and wall when it has gone this far beyond the first touch. The front of
@@ -233,9 +261,8 @@ class Hall:
         beyond = geom.transform(geom.invert(self.frame), nodes)
         beyond[:, 0] = np.maximum(beyond[:, 0], 0.0)
         shaded, open_ = shade.arriving(panes, places, up, geom.transform(self.frame, beyond), self.hull.faces)
-        wide = lambda values, rest: cv2.resize(_spread(values, asked, rest), self.size, interpolation=cv2.INTER_LINEAR)
-        self.open = wide(open_, 0.0)
-        return wide(shaded / np.maximum(open_, 1e-9), 1.0)
+        share = _spread(shaded / np.maximum(open_, 1e-9), asked, 1.0)
+        return cv2.resize(share, self.size, interpolation=cv2.INTER_LINEAR)
 
     # ---- together ----
 

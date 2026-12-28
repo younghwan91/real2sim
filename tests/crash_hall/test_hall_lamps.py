@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Refused, geom
+from real2sim.contract import Camera, CameraProfile, Refused, geom
 from real2sim.crash.hall import lamps, room
 from real2sim.crash.hall.paint import Mirror
 
@@ -85,18 +85,22 @@ def test_the_middle_of_a_dash_that_is_cut_at_white():
     assert (found.miss == lamps.MISS[0]).all()
 
 
-def test_the_lamps_strength_is_that_of_all_their_mirror_images():
+def test_the_lamps_strength_is_read_off_the_middles_of_the_dashes():
+    """Some lamps are hidden from the car, the dashes lie a little beside the drawn ones, and the picture is smeared and soft."""
     T = np.eye(4)
     T[:3, 3] = 1.6, 6, 0
-    H, chance = room.frame(T), np.random.default_rng(2)
+    H, camera = room.frame(T), CameraProfile(psf_px=0.9)
     panes = room.banks(HALL, H, 1.0)
-    rows, columns = np.indices((100, 200)).reshape(2, -1)
-    place = geom.transform(H, np.column_stack([1 + columns / 100, np.full(len(rows), 0.8), 0.9 + rows / 400]))
-    way = np.column_stack([chance.uniform(-0.2, 0.2, len(rows)), np.full(len(rows), -0.7), 0.2 + rows / 120])
+    rows, columns = np.indices((180, 420)).reshape(2, -1)
+    place = geom.transform(H, np.column_stack([1 + columns / 200, np.full(len(rows), 0.8), 0.9 + rows / 800]))
+    way = np.column_stack([(columns - 210) / 1500, np.full(len(rows), -0.7), 0.35 + rows / 250])
     way /= np.linalg.norm(way, axis=1, keepdims=True)
     mirror = Mirror((rows, columns), place, way, np.full(len(rows), 0.05), np.zeros(len(rows), int))
-    light = (0.02 + 13 * 0.05 * room.seen(panes, place, way)[:, 1]).reshape(100, 200)
-    assert lamps.strength(light, mirror, panes, [0]) == pytest.approx(13, rel=0.02)
+    aside = way + np.array([np.radians(0.5), 0, np.radians(0.5)])
+    light = (18 * 0.05 * room.seen(panes, place, aside)[:, 1]).reshape(180, 420)
+    light[:, 260:300] = 0  # behind a beam
+    light = cv2.GaussianBlur(cv2.blur(light.astype(np.float32), (5, 1)), (0, 0), 0.9) + 0.02
+    assert lamps.strength(light, mirror, panes, [0], camera, 5.0) == pytest.approx(18, rel=0.08)
 
 
 def test_lamps_that_the_camera_sees_itself_are_rays_from_it():

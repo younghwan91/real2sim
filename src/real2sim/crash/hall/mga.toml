@@ -19,7 +19,7 @@ y = [2.24, 2.5]
 height = 0.27
 
 [lamp]  # a floodlight: a bright core in a reflector, measured in the car's rear side window
-core = [0.24, 0.22]
+core = [0.23, 0.18]
 wing = [0.35, 0.25]
 wing_share = 0.065
 
