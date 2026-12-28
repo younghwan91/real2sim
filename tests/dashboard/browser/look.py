@@ -94,14 +94,14 @@ def until(page: Page, true: str, arg: object = None, seconds: float = 5) -> None
         page.wait_for_timeout(40)
 
 
-def problems(page: Page, language: str, picture: Path) -> list[str]:
+def problems(page: Page, language: str, picture: Path, contrast: bool = True) -> list[str]:
     """Everything that is wrong with the page as it stands now, and its picture in the file `picture`: all of it, or the window when
-    something lies over the page."""
+    something lies over the page. Without `contrast` it takes half the time."""
     phone = page.viewport_size["width"] < PHONE
     found = page.evaluate(f"({PROBE}).problems({json.dumps({'language': language, 'phone': phone})})")
     covered = page.evaluate(SOMETHING_LIES_OVER)
     page.screenshot(path=picture, full_page=not covered, animations="disabled")
-    return found + _unnamed(page) + _unreadable(page, screens=1 if covered else MOST_SCREENS)
+    return found + _unnamed(page) + (_unreadable(page, screens=1 if covered else MOST_SCREENS) if contrast else [])
 
 
 def stops(page: Page) -> list[dict[str, Any]]:
