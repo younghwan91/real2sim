@@ -60,16 +60,23 @@ def cut_in_eight(x: np.ndarray, cells: np.ndarray) -> tuple[np.ndarray, np.ndarr
 
 def inside(x: np.ndarray, cells: np.ndarray, cloth: Closed) -> tuple[np.ndarray, np.ndarray]:
     """The body with its skin `GAP` inside of the cloth. Where the cloth has a sharp crease, cells that stick out of it are left out."""
-    x = _cleared(_widened(_sunk(x, cells, cloth), cells, cloth), cells, cloth)
+    return trimmed(_cleared(_widened(_sunk(x, cells, cloth), cells, cloth), cells, cloth), cells, cloth)
+
+
+def trimmed(x: np.ndarray, cells: np.ndarray, cloth: Closed) -> tuple[np.ndarray, np.ndarray]:
+    """The body without the cells that stick out of the cloth or go through others: the solver starts with neither."""
     for _ in range(40):
         skin = mesh.surface(cells)
         out = cloth.beside(_probes(x, skin))[0].reshape(7, -1).max(0) > -0.0003
         if not out.any():
             out[crossings(x, skin, cloth.x, cloth.faces)[:, 0]] = True
+            out[crossings(x, skin)] = True
         if not out.any():
             return x, cells
         x, cells = without(x, cells, skin[out])
-    raise Refused("filling_sticks_out", "the filling still goes through the cloth where cells were left out 40 times")
+    raise Refused(
+        "filling_sticks_out", "the filling goes through the cloth or itself where cells were left out 40 times"
+    )
 
 
 def _sunk(x: np.ndarray, cells: np.ndarray, cloth: Closed) -> np.ndarray:

@@ -60,11 +60,13 @@ def test_what_it_cannot_press_it_refuses(scene: tuple[Assets, Rollout]) -> None:
 @pytest.fixture
 def solver(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """In the place of the solver one that moves everything by a millimetre per sample and gives up where `stops` says. `starts`: from which
-    height, with how many samples left and in which try it was asked."""
-    told = SimpleNamespace(stops=[], starts=[], bad=False)
+    height, with how many samples left and in which try it was asked. The tries in `refuses` it does not begin."""
+    told = SimpleNamespace(stops=[], starts=[], refuses=[], bad=False)
 
     def session(bodies, now, tried, pos, quat, hz, numbers):
         told.starts.append((round(1e3 * float(now[0][0, 2])), len(pos), tried))
+        if tried in told.refuses:
+            raise ValueError("268 self-intersections")
         last = told.stops.pop(0) if told.stops else len(pos) - 1
 
         def start(blocking: bool) -> None:
@@ -97,11 +99,24 @@ def test_when_the_solver_stops_it_goes_on_from_the_last_good_sample(solver: Simp
     assert cloth.shape == (41, 3, 3) and cloth[:, 0, 2] == pytest.approx(1e-3 * np.arange(41))
 
 
+def test_a_sample_that_the_solver_does_not_take_is_dropped_too(solver: SimpleNamespace) -> None:
+    solver.stops, solver.refuses = [10], [1]
+    cloth, starts = press.press(BODIES, *WAY, 60.0, Numbers())
+    assert solver.starts == [(0, 41, 0), (9, 32, 1), (8, 33, 2)] and starts == 3
+    assert cloth[:, 0, 2] == pytest.approx(1e-3 * np.arange(41))
+
+
 def test_a_run_cut_short_is_refused(solver: SimpleNamespace) -> None:
     solver.stops = [10, 0, 3, 1, 1]
-    with pytest.raises(Refused, match="solver_stopped: .* 11 of 41"):
+    with pytest.raises(Refused, match="solver_stopped: .* 11 of 41 .*: an intersection"):
         press.press(BODIES, *WAY, 60.0, Numbers())
     assert len(solver.starts) == press.TRIES
+
+
+def test_so_is_one_that_never_began(solver: SimpleNamespace) -> None:
+    solver.refuses = range(press.TRIES)
+    with pytest.raises(Refused, match="solver_stopped: .* 1 of 41 .*: 268 self-intersections"):
+        press.press(BODIES, *WAY, 60.0, Numbers())
 
 
 def test_the_module_hands_the_way_of_the_weight_to_the_solver(

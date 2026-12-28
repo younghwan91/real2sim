@@ -42,22 +42,37 @@ def press(bodies: Bodies, pos: np.ndarray, quat: np.ndarray, hz: float, numbers:
     kept: list[State] = [(bodies.cloth.start, bodies.filling.start)]
     for tried in range(TRIES):
         first = len(kept) - 1
-        session, index = _session(bodies, kept[-1], tried, pos[first:], quat[first:], hz, numbers)
-        try:
-            session.start(blocking=True)
-        except (RuntimeError, ValueError) as error:  # what it raises when the solver has given up
-            print(error)
-        for k in range(1, session.get.latest_frame() + 1):
-            places = session.get.vertex(k)[0]
-            if not np.isfinite(places).all():
-                break
-            kept.append((places[index["cover"]], places[index["filling"]]))
+        more, why = _go_on(bodies, kept[-1], tried, pos[first:], quat[first:], hz, numbers)
+        kept += more
         if len(kept) == len(pos):
             return np.stack([cover for cover, _ in kept]).astype(float), tried + 1
+        print(f"start {tried + 1} came to sample {len(kept)} of {len(pos)}: {why}")
         del kept[max(1, len(kept) - 1) :]  # the last sample may already be bent by what went wrong
     raise Refused(
-        "solver_stopped", f"the cloth was pressed for {len(kept)} of {len(pos)} samples in {TRIES} starts, see the log"
+        "solver_stopped", f"the cloth was pressed for {len(kept)} of {len(pos)} samples in {TRIES} starts: {why}"
     )
+
+
+def _go_on(
+    bodies: Bodies, now: State, tried: int, pos: np.ndarray, quat: np.ndarray, hz: float, numbers: Numbers
+) -> tuple[list[State], str]:
+    """The samples after `now` that the solver gets to, and why it stopped when these are not all."""
+    try:
+        session, index = _session(bodies, now, tried, pos, quat, hz, numbers)
+    except ValueError as error:  # before its first step it looks for things that go through each other
+        return [], str(error)
+    why = ""
+    try:
+        session.start(blocking=True)
+    except (RuntimeError, ValueError) as error:  # what it raises when the solver has given up
+        why = str(error)
+    more = []
+    for k in range(1, session.get.latest_frame() + 1):
+        places = session.get.vertex(k)[0]
+        if not np.isfinite(places).all():
+            return more, why or "places that are no numbers"
+        more.append((places[index["cover"]], places[index["filling"]]))
+    return more, why
 
 
 def _session(

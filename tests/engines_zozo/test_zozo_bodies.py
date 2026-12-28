@@ -120,6 +120,19 @@ def test_the_filling_lies_inside_its_cover() -> None:
     assert filling.quality(x, cells).min() > 0.05
 
 
+def test_a_filling_that_goes_through_itself_loses_the_cells_that_do() -> None:
+    """A bar bent to a ring whose ends meet and overlap: every cell is sound, and yet the solver would not start with it."""
+    x, cells = tet_grid(np.linspace(0, 1, 40), np.linspace(-0.01, 0.01, 4), np.linspace(-0.01, 0.01, 4))
+    angle, radius = 2.05 * np.pi * x[:, 0], 0.05 + x[:, 1]
+    ring = np.column_stack([radius * np.cos(angle), radius * np.sin(angle), x[:, 2] + 0.004 * x[:, 0]])
+    cells = np.where((mesh.sizes(ring, cells) < 0)[:, None], cells[:, [0, 2, 1, 3]], cells)
+    assert mesh.sizes(ring, cells).min() > 0 and len(surface.crossings(ring, mesh.surface(cells)))
+    around, skin = lump(13, (0.1, 0.1, 0.1))
+    left, fewer = filling.trimmed(ring, cells, surface.Closed(around, mesh.surface(skin)))
+    assert not len(surface.crossings(left, mesh.surface(fewer)))
+    assert 0.8 * len(cells) < len(fewer) < len(cells)
+
+
 def test_cells_cut_in_eight_keep_the_volume() -> None:
     x, cells = lump(4)
     finer, many = filling.cut_in_eight(x, cells)
