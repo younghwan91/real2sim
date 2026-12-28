@@ -6,8 +6,10 @@ import numpy as np
 import pytest
 import riders_toys as toys
 
-from real2sim.contract import Appearance, Course, Refused, Skin, call, geom
-from real2sim.riders import modules, outcome, seen
+from real2sim.contract import Appearance, Course, Impact, Refused, Skin, Structure, call, geom
+from real2sim.engines.courant import solve
+from real2sim.engines.courant.files import Histories
+from real2sim.riders import cabin, modules, outcome, press, records, seen
 from real2sim.riders.compose import compose
 from real2sim.riders.crew import crew, steering_wheel
 from real2sim.riders.numbers import Numbers
@@ -128,3 +130,76 @@ def test_nobody_guesses_how_they_sat(all_of_it):
     left_out = {name: {k: v for k, v in its.items() if k != "roof"} for name, its in toys.SEATED.items()}
     with pytest.raises(Refused, match="roof"):
         crew(all_of_it[0], left_out, Numbers())
+
+
+@pytest.fixture(scope="module")
+def given(tmp_path_factory) -> dict:
+    """What `riders.run` gets, from a press that gives a small bag."""
+    folder, car, told = tmp_path_factory.mktemp("given"), toys.cabin(), toys.impact()
+    told.end_s = 0.004
+    for name, its in (("structure", car), ("impact", told), ("course", toys.course(car, told))):
+        its.save(folder / name)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(press, "fold", lambda bag, *_: bag.x * [0.4, 0.4, 0.3])
+        seated = call(modules.build, {"structure": folder / "structure"}, folder / "build", {"seated": toys.SEATED})
+    return {name: folder / name for name in ("structure", "impact", "course")} | seated.outputs
+
+
+def test_both_modules_with_a_stand_in_for_the_engine(given, monkeypatch, tmp_path):
+    """In the run every node goes with the car."""
+    car, told, course = toys.cabin(), Impact.load(given["impact"]), Course.load(given["course"])
+    riders = Structure.load(given["riders"])
+    assert riders.source["title"] and set(riders.sensors) == {f"{who}_{b}" for who in toys.SEATED for b in seen.SENSED}
+
+    decks = []
+    monkeypatch.setattr(solve, "start", lambda folder, ranks: decks.append((folder / "run_0000.rad").read_text()))
+    monkeypatch.setattr(solve, "go", lambda *_: "")
+
+    def went(_, handles, end):
+        start, clock = _start(decks[0]), np.arange(0, end + 5e-4, 1e-3)
+        own = geom.transform(geom.invert(cabin.stands(car, course)), start + cabin.stands(car, course)[:3, 3])
+        return outcome.Went(clock, np.stack([toys.moved(own, told, t) for t in clock]) - told.T_world_car[:3, 3])
+
+    def histories(_):
+        asked = lambda kind: [
+            int(n)
+            for block in re.findall(rf"^/TH/{kind}/\d+\n.*\n.*\n((?:[ \d]+\n)+)", decks[0], re.MULTILINE)
+            for n in block.split()
+        ]
+        t, things = np.arange(0, 0.0041, 1e-4), {}
+        titles = {number: title for title, kind in (("bags", "MONV"), ("reels", "SPRING")) for number in asked(kind)}
+        things |= {(title, number): np.ones((len(t), 15)) for number, title in titles.items()}
+        things |= {(title, number): np.ones((len(t), 6)) for number in asked("RBODY") for title in ("cabin", "bodies")}
+        names = (
+            "kinetic",
+            "rotation",
+            "internal",
+            "contact",
+            "hourglass",
+            "springs",
+            "external",
+            "total",
+            "mass",
+            "added_mass",
+        )
+        return Histories(t, {name: 0 * t + 2 - (name == "added_mass") for name in names}, things)
+
+    monkeypatch.setattr(records, "went", went)
+    monkeypatch.setattr(records, "histories", histories)
+    ran = call(modules.run, given, tmp_path / "run")
+    ride = Course.load(ran.outputs["course"])
+    assert (
+        ride.car == riders.digest()
+        and ride.told == told.plain()
+        and ride.settings["fires_s"] == pytest.approx(0.0077, abs=1e-3)
+    )
+    assert ran.notes["fires_ms"] > 0 and ran.notes["stands_off_mm"] < 1
+    off = np.linalg.norm(ride.nodes(0.004) - toys.moved(riders.nodes.astype(float), told, 0.004), axis=1)
+    assert off.max() < 1.5e-3
+
+
+def test_a_run_that_breaks_off_is_refused_with_the_engines_words(given, monkeypatch, tmp_path):
+    monkeypatch.setattr(solve, "start", lambda *_: None)
+    monkeypatch.setattr(solve, "go", lambda *_: "status 0: ** RUN KILLED: TOTAL MASS ERROR LIMIT REACHED")
+    with pytest.raises(Refused, match="MASS ERROR"):
+        call(modules.run, given, tmp_path / "run")

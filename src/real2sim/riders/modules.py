@@ -29,7 +29,7 @@ def build(job: Job) -> None:
 
     import numpy as np
 
-    from . import CREDIT, outcome, seen
+    from . import SOURCE, outcome, seen
     from .crew import crew, steering_wheel
     from .numbers import Numbers
     from .press import fold
@@ -40,7 +40,7 @@ def build(job: Job) -> None:
     folded = {m.name: fold(m.bag, numbers, job.scratch / m.name, ranks, late) for m in members}
     parts = seen.parts(members, steering_wheel(car))
     places = outcome.at_rest(parts, members, folded)
-    job.save("riders", seen.structure(parts, places, members, {"title": "Two test dummies", "credit": CREDIT}))
+    job.save("riders", seen.structure(parts, places, members, SOURCE))
     kept = job.scratch / "folded.npz"
     np.savez(kept, seated=json.dumps(seated), **folded)
     job.save("folded", Archive(file=kept))
