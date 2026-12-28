@@ -58,10 +58,10 @@ PIT: tuple[tuple[str, Where, list[float]], ...] = (
 )
 SCALE = (  # plastic strain and its colour, linear. One scale for all films, or nobody could compare them
     (0.00, [0.33, 0.35, 0.38]),
-    (0.02, [0.33, 0.35, 0.38]),
-    (0.05, [0.85, 0.62, 0.10]),
-    (0.15, [0.80, 0.16, 0.02]),
-    (0.35, [0.40, 0.004, 0.05]),
+    (0.01, [0.33, 0.35, 0.38]),
+    (0.03, [0.85, 0.62, 0.10]),
+    (0.10, [0.80, 0.16, 0.02]),
+    (0.30, [0.40, 0.004, 0.05]),
     (0.70, [0.07, 0.00, 0.09]),
 )
 GHOSTS = ("paint", "glass", "lamp", "plastic", "seat", "trim", "vinyl", "cloth", "bag", "belt")  # what hides the steel
