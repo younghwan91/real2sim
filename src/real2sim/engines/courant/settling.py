@@ -28,7 +28,8 @@ from .files import Histories
 
 HOLD, CURVES = OWN + 60_000, OWN + 61_000
 WHEEL_SIDE = ("front suspension", "rear axle", "wheels")  # groups of `Structure`: what moves against the body
-# 1/s, of what does not turn there. With them a wheel of 45 kg on a tyre of 218 N/mm comes to rest without swinging over
+# 1/s, of what does not turn there. 20 to 24 kg bounce with each wheel on a tyre of 190 to 290 N/mm; so braked they are 1.5 mm from rest when the body
+# is let go. Without brakes a tyre bore up to 9.8 kN on the way, more than three times its load
 BRAKES = {"front suspension": 200.0, "rear axle": 700.0}
 G = 9806.0  # mm/s^2, the deck's
 
