@@ -62,11 +62,10 @@ def state(
     return State(np.maximum(light, 0).astype(np.float32), count, arrives)
 
 
-def together(states: Sequence[State], glass: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def together(states: Sequence[State], glass: np.ndarray, lost: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """One picture of all states, with the car's shade taken out of floor and wall, and how often each pixel was seen. `glass` (H, W) says
-    where light from below comes through the floor: there the shade takes away a sum, not a share."""
+    where light from below comes through the floor: there the shade takes away the sum `lost`, not a share."""
     total, weight = np.zeros_like(states[0].light), np.zeros(glass.shape, np.float32)
-    lost = _lost(states, glass)
     for one in states:
         seen = one.count > 0
         share = np.where(glass, 1, np.clip(one.arrives, 0.2, 1))
@@ -79,7 +78,7 @@ def together(states: Sequence[State], glass: np.ndarray) -> tuple[np.ndarray, np
     return total / np.maximum(weight, 1e-12)[..., None], np.max([s.count for s in states], 0)
 
 
-def _lost(states: Sequence[State], glass: np.ndarray) -> np.ndarray:
+def lost(states: Sequence[State], glass: np.ndarray) -> np.ndarray:
     """(3,) light that a pane of the floor misses when the car keeps all lamps from it: from places that two states show."""
     first, last = states[0], states[-1]
     differs = np.abs(first.arrives - last.arrives) > 0.15
@@ -88,6 +87,12 @@ def _lost(states: Sequence[State], glass: np.ndarray) -> np.ndarray:
         return np.zeros(3, np.float32)
     slope = (last.light - first.light)[both] / (last.arrives - first.arrives)[both][:, None]
     return np.maximum(np.median(slope, 0), 0).astype(np.float32)
+
+
+def own(light: np.ndarray, glass: np.ndarray, lost: np.ndarray) -> np.ndarray:
+    """(H, W) the share of its light that the glass has from below, and that no car takes away."""
+    share = np.where(glass, 1 - np.mean(lost) / np.maximum(light.mean(-1), 1e-6), 0).clip(0, 1)
+    return np.clip(cv2.GaussianBlur(share.astype(np.float32), (0, 0), 1.0), 0, 1)
 
 
 def hidden(

@@ -216,7 +216,8 @@ class Hall:
                 plate.state(self.film, frames, free, self.gain, camera, self._arrives(shining, metres))
                 for frames, free, metres in windows
             ]
-            light, count = plate.together(states, self.glass)
+            self.lost = plate.lost(states, self.glass)
+            light, count = plate.together(states, self.glass, self.lost)
             rest = count == 0
             if source is not None:
                 light = plate.hidden(light, ~rest, source, self.surface == FLOOR, camera.limit)
@@ -278,7 +279,8 @@ class Hall:
         room.store([*panes, *self._surfaces(light)], folder / room.FILE)
         grey = lambda name, rough: Material([self.albedo[name]] * 3, roughness=rough)
         materials = {"support": grey("support", 0.1), "obstacle": grey("obstacle", 0.9)}
-        return Appearance(materials, lights, camera, light, count, folder, shine=self.glass.astype(np.float32))
+        glass = {"shine": self.glass.astype(np.float32), "own": plate.own(light, self.glass, self.lost)}
+        return Appearance(materials, lights, camera, light, count, folder, **glass)
 
     def _surfaces(self, light: np.ndarray) -> list[room.Pane]:
         """Floor and wall as pictures on rectangles, for whoever asks what the car mirrors. Where the camera does not see the floor, it is like

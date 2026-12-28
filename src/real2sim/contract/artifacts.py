@@ -1685,6 +1685,9 @@ class Appearance(Artifact):
     textures: Path | None = _file(default=None)  # directory named `textures`
     # (H, W) factor on the light that `support` and whatever else the plate shows mirrors, where they are not alike all over; None: 1
     shine: np.ndarray | None = _array(default=None)
+    # (H, W) share of the plate's light that a place gives off by itself, such as lamps below a floor of glass: no shadow takes it away,
+    # and nothing of it is a mirror image. None: 0
+    own: np.ndarray | None = _array(default=None)
     # (H, W, 4) linear, as the camera saw it: light times cover, and cover, of what stands still before everything that moves
     front: np.ndarray | None = _array(default=None)
     # object id -> `Assets.mesh_sha256` of the mesh its textures were painted on: on another mesh every piece of them would lie
@@ -1704,9 +1707,11 @@ class Appearance(Artifact):
         if self.plate is not None:
             _shape(p, "plate", self.plate, None, None, 3)
             _shape(p, "plate_count", self.plate_count, *self.plate.shape[:2])
-            for name, table, more in (("shine", self.shine, ()), ("front", self.front, (4,))):
+            for name, table, more in (("shine", self.shine, ()), ("own", self.own, ()), ("front", self.front, (4,))):
                 if table is not None:
                     _finite(p, name, table, *self.plate.shape[:2], *more)
+            if self.own is not None and not (self.own.min() >= 0 and self.own.max() <= 1):
+                p.append("own is a share, 0 to 1")
         p += [f"bad material name {k!r}" for k in self.materials if not MATERIAL_NAME.fullmatch(k)]
         curve = self.camera.curve
         if curve and (len(curve) != 256 or np.any(np.diff(curve) <= 0)):

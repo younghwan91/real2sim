@@ -51,9 +51,16 @@ def test_two_states_give_the_hall_without_the_shade():
     for share, hidden in ((early, x < 0.15), (late, x > 0.85)):
         light = np.where(glass[..., None], true - lost * (1 - share[..., None]), true * share[..., None])
         states.append(plate.State(light.astype(np.float32), np.where(hidden, 0, 8), share.astype(np.float32)))
-    made, count = plate.together(states, glass)
+    missing = plate.lost(states, glass)
+    np.testing.assert_allclose(missing, lost, atol=0.005)
+    made, count = plate.together(states, glass, missing)
     assert (count > 0).all()
     np.testing.assert_allclose(made, true, atol=0.012)
+
+    own, shadow = plate.own(made, glass, missing)[..., None], 0.3
+    drawn, filmed = made * (own + (1 - own) * shadow), np.where(glass[..., None], true - 0.7 * lost, 0.3 * true)
+    inside = np.r_[:116, 124 : SIZE[0]]  # the edge of the glass is soft
+    np.testing.assert_allclose(drawn[inside].mean(-1), filmed[inside].mean(-1), atol=0.008)
 
 
 def test_the_hidden_part_joins_the_seen_one():
