@@ -146,18 +146,20 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
     <div class="compare-hands" onMouseMove=${point} onMouseLeave=${() => setPointed(null)} ...${held}>
       <canvas ref=${canvas} class=${["compare-picture", look.value, zoom > 1 && "close", pointed !== null && "pointed"].filter(Boolean).join(" ")} tabindex="0"
         role="img" aria-label=${t("both.picture")} onKeyDown=${press}></canvas>
-      ${over && html`<${Line} at=${line.value} put=${put} />`}
+      ${over && !trouble && html`<${Line} at=${line.value} put=${put} />`}
     </div>
     ${pointed !== null && html`<div class="compare-pointed" style=${placed(laid(look.value, room.value, film.size, eye.value)[pointed].pane)}></div>`}
     ${sides && width > 0 && look.value !== "difference" && named(sides)}
     ${look.value === "difference" && html`<p class="compare-note">${t("both.stronger", { n: STRONGER })}</p>`}
-    <div class="compare-closer">
-      ${zoom > 1 && html`<${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />`}
-      <span class="compare-steps-closer">
-        ${zoom > 1 && html`<${Button} kind="film" icon="minus" label=${t("both.further")} onPress=${() => move({ factor: 1 / ZOOM_STEP })} />`}
-        <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
-      </span>
-    </div>
+    ${!trouble && html`
+      <div class="compare-closer">
+        ${zoom > 1 && html`<${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />`}
+        <span class="compare-steps-closer">
+          ${zoom > 1 && html`<${Button} kind="film" icon="minus" label=${t("both.further")} onPress=${() => move({ factor: 1 / ZOOM_STEP })} />`}
+          <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
+        </span>
+      </div>
+    `}
     ${!there && !trouble && html`<p class="compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
     ${trouble && html`
       <div class="compare-lost">
