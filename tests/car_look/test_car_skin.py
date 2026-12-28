@@ -156,3 +156,16 @@ def test_a_side_window_is_one_even_bend(tmp_path):
     turn = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
     now = np.einsum("vk,vkj->vj", out.shares, (car.nodes @ turn.T + 1)[out.on])
     assert np.abs(now - (out.rest @ turn.T + 1)).max() < 1e-5
+
+
+def test_a_picture_on_one_material_and_its_mirror_image_on_the_other_side(car, tmp_path):
+    """The lens of a lamp takes the picture that the film shows of it; the lamp on the other side takes the same one turned round."""
+    lens = {"material": "lamp_cover", "points": [[-0.1, 0.65], [0.1, 0.65], [0.1, 0.8], [-0.1, 0.8]]}
+    picture = {"picture": "lamp", "outline": "strip", "places": [[0.0, 0.7]], "size": [0.4, 0.3], "on": ["lamp_cover"]}
+    out = made(car, tmp_path, areas=[{"side": s, **lens} for s in ("right", "left")],
+               stickers=[{"side": "right", **picture}, {"side": "left", "mirrored": True, **picture}])  # fmt: skip
+    its = out.faces[out.group == out.groups.index("sticker_lamp")]
+    assert "lamp_cover" not in out.groups and "paint" in out.groups
+    x, uv = out.rest[its].reshape(-1, 3), out.uv[its].reshape(-1, 2)
+    assert np.ptp(x[:, 0]) < 0.21 and np.allclose(uv[:, 0], x[:, 0] / 0.4 + 0.5, atol=1e-5)
+    assert np.allclose(uv[:, 1], (x[:, 2] - 0.7) / 0.3 + 0.5, atol=1e-5)
