@@ -4,7 +4,7 @@ import { t, useLayer } from "../state.js";
 import { Button } from "./button.js";
 
 const CLOSE_PX = 80;
-const isPhone = () => matchMedia("(width < 720px)").matches;
+const isPhone = () => matchMedia("(width < 900px)").matches;
 
 /** What belongs to the stage and stands beside it. With `onClose` it is something one has opened: on a phone it then rises as a sheet from below,
  * leaves the stage in sight and goes away when it is pulled down.

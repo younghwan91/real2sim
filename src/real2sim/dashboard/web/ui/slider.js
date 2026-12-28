@@ -1,8 +1,9 @@
 import { html } from "htm/preact";
-import { useId, useRef, useState } from "preact/hooks";
+import { useId } from "preact/hooks";
 import { t } from "../state.js";
-import { plain, readable, unitAlone, withUnit } from "./amount.js";
+import { plain, readable, withUnit } from "./amount.js";
 import { Button } from "./button.js";
+import { NumberField } from "./field.js";
 import { Rail } from "./rail.js";
 
 const NOTCHES = 200;
@@ -47,42 +48,5 @@ export function Slider({ label, exact, value, low, high, step, log = false, unit
         </p>
       `}
     </div>
-  `;
-}
-
-/** A number to type, with its unit. What cannot be read brings the old number back; what lies outside becomes the nearest that is allowed.
- * @param {{label: string, value: number, low: number, high: number, unit?: string, by?: number, onChange: (value: number) => void}} props */
-export function NumberField({ label, value, low, high, unit = "", by = 1, onChange }) {
-  const [typed, setTyped] = useState(/** @type {string | null} */ (null));
-  const field = useRef(/** @type {any} */ (null));
-  const shown = typed ?? plain(value);
-  const number = Number(shown.replace(",", ".").replace("\u2212", "-") || NaN);
-  const wrong = !(number >= low && number <= high);
-
-  /** @param {number} next */
-  const give = (next) => {
-    const allowed = Math.min(high, Math.max(low, next));
-    if (Number.isFinite(allowed) && allowed !== value) onChange(allowed);
-    setTyped(null);
-  };
-  /** @param {KeyboardEvent} event */
-  const key = (event) => {
-    const way = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-    if (way) give(Number((number + way * by * (event.shiftKey ? 10 : 1)).toPrecision(3)));
-    else if (event.key === "Enter") give(number);
-    else if (event.key === "Escape" && typed !== null) setTyped(null);
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  const limits = t("ui.between", { low: withUnit(plain(low), unit), high: withUnit(plain(high), unit) });
-  return html`
-    <span class="number">
-      <input ref=${field} type="text" inputmode="decimal" autocomplete="off" size=${Math.max(3, shown.length)} value=${shown}
-        aria-label=${`${label}${unit && `, ${unitAlone(unit)}`}`} aria-invalid=${wrong} aria-description=${limits} title=${limits}
-        onFocus=${() => field.current.select()} onInput=${() => setTyped(field.current.value)} onKeyDown=${key} onBlur=${() => typed !== null && give(number)} />
-      ${unit && html`<span aria-hidden="true">${unitAlone(unit)}</span>`}
-      ${wrong && html`<span class="number-limits" role="status">${limits}</span>`}
-    </span>
   `;
 }
