@@ -102,7 +102,7 @@ export function Picture({ scene }) {
       line.value;
       soon();
     });
-    const laid = effect(() => {
+    const turned = effect(() => {
       look.value;
       fit();
     });
@@ -112,7 +112,7 @@ export function Picture({ scene }) {
 
     return () => {
       over.abort();
-      [slid, laid, ...chosen].forEach((end) => end());
+      [slid, turned, ...chosen].forEach((end) => end());
       seen.disconnect();
       cancelAnimationFrame(asked);
       its.end();
