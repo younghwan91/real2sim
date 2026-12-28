@@ -163,9 +163,7 @@ def export(job: Job) -> None:
         for run in real
     ]
     library = job.load("library")
-    terms = sorted({run["terms"] for run in library.runs if run["terms"]})
-    credit = want["credit"] + [one for one in terms if not any(line.rstrip(".") in one for line in want["credit"])]
-    about = {"tests": tests, "credit": credit, "other": want["other"]}
+    about = {"tests": tests, "credit": _credit(want["credit"], library.runs), "other": want["other"]}
     if clip := job.load("clip"):
         about["film"] = film.write(folder / "data", clip, job.load("camera"), job.load("impact")) | {
             "test": want["film"]
@@ -173,6 +171,14 @@ def export(job: Job) -> None:
     said = page.write(folder, job.load("structure"), library, about)
     job.save("page", Page(folder))
     job.note(megabytes=round(sum(said["bytes"].values()) / 1e6, 2), made_up=said["made_up"])
+
+
+def _credit(lines: list[str], runs: list[dict]) -> list[str]:
+    """What stands at the foot of the page: these lines, what the runs ask for beside them, and what they were computed with."""
+    terms = sorted({run["terms"] for run in runs} - {""})
+    engines = sorted({run["engine"] for run in runs if not run["engine"].startswith("mock@")})
+    more = [one for one in terms if not any(part in line for part in one.split(". ") for line in lines)]
+    return [*lines, *more, *([f"Computed with {', '.join(engines)}."] if engines else [])]
 
 
 @module(

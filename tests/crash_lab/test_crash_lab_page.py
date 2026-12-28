@@ -13,9 +13,9 @@ import pytest
 from real2sim.contract import Camera, Clip, Impact, Refused, call, media
 from real2sim.crash.lab import film, libraries, page
 from real2sim.crash.lab.library import build
-from real2sim.crash.lab.modules import digest, plan
+from real2sim.crash.lab.modules import digest, export, plan, reduce
 from real2sim.crash.lab.small import Small
-from real2sim.crash.lab.types import Digest, Library, Plan, Setting
+from real2sim.crash.lab.types import Library, Page, Plan, Setting
 
 WEB = page.WEB
 KG = 1200.0
@@ -143,17 +143,26 @@ def test_colours_and_sizes_stand_in_the_tokens_alone():
     assert used - known == {"--at"}
 
 
-def test_the_modules_hand_their_results_on(car, crash, tmp_path):
+def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_path, monkeypatch):
+    monkeypatch.setattr(libraries, "into", lambda _: {})
     impact, course = crash(15.0)
-    given = {
-        "structure": car.save(tmp_path / "structure"),
-        "impact": impact.save(tmp_path / "impact"),
-        "course": course.save(tmp_path / "course"),
-    }
-    call(digest, given, tmp_path / "out")
-    assert Digest.load(tmp_path / "out" / "digest").made_up
-    job = call(plan, {"structure": given["structure"]}, tmp_path / "out", {"usd": 5.0})
-    assert job.notes["runs"] == len(Plan.load(tmp_path / "out" / "plan").runs)
+    computed = replace(course, engine="opencourant@1", terms="to be named wherever it is shown. A car of plates")
+    car.save(tmp_path / "structure"), impact.save(tmp_path / "impact"), computed.save(tmp_path / "course")
+    params = {"reduce": {"names": {"run01": "film"}}, "export": {"credit": ["A car of plates."]}}
+
+    def run(module, **inputs):
+        its = {name: tmp_path / (of if of else name) for name, of in inputs.items()}
+        return call(module, its, tmp_path, params.get(module.name.split(".")[-1]))
+
+    run(digest, structure="", course="", impact="")
+    run(reduce, structure="", run01="digest")
+    job = run(plan, structure="")
+    assert job.notes["runs"] == len(Plan.load(tmp_path / "plan").runs)
+    run(export, structure="", library="", plan="")
+    said = json.loads((Page.load(tmp_path / "page").folder / "data" / "lab.json").read_text())
+    assert not said["made_up"] and [run["name"] for run in said["runs"]] == ["film"]
+    assert said["credit"] == ["A car of plates.", "Computed with opencourant@1."]
+    assert [test["sealed"] for test in said["tests"]] == [False, True, True]
 
 
 def test_computed_and_made_up_crashes_never_share_a_page(car, runs):

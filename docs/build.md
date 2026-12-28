@@ -29,6 +29,7 @@ with a clip and what the clip is are two files; `recipes/toy.toml` explains the 
 | `mock-crash` | the steps of a crash on one that a formula makes up, with the finite element model of a real car: flat pictures, six minutes of a processor | nothing |
 | `crash` | that car in a real test: its film and the model. Its camera, engine and pictures are still to come | |
 | `crash-lab` | the page on which anybody changes the crash, so far with crashes that the formula makes up: four minutes of a processor, then `python -m real2sim.crash.lab` and the folder that it names | nothing |
+| `crash-page` | the same page with the computed crash of `crash`, its camera and its film | what `crash` needs |
 | `crash-lab-rival` | what a neural solver makes of the same crashes beside the small model of that page, asked for crashes from which neither has learned | the account; or `--local` with PhysicsNeMo installed, hours of a processor |
 | `pillow-drop-score` | a sealed prediction beside its film | the account |
 | `bench` | our engine beside measured motion | the account, and the recordings that its first lines name |
