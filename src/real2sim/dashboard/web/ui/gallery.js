@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import { html, render } from "htm/preact";
 import { useState } from "preact/hooks";
 import { language, say, theme } from "../state.js";
-import { amount, Button, Chips, Dialog, Lost, Menu, Nothing, Panel, Segmented, Slider, Spend, Tabs, toast, Transport, Waiting } from "./parts.js";
+import { amount, Button, Chips, Dialog, Lost, Menu, Note, Nothing, Panel, Segmented, Slider, Spend, Tabs, toast, Transport, Waiting } from "./parts.js";
 
 /** @param {string} en @param {string} ko */
 const both = (en, ko) => say({ en, ko });
@@ -52,9 +52,9 @@ function Gallery() {
   const [opened, open] = useState(false);
   return html`
     <header class="top">
-      <strong>${both("Parts", "부품")}</strong>
+      <h1>${both("Parts", "부품")}</h1>
       <div class="acts">
-        <${Button} kind="quiet" onPress=${() => (language.value = language.value === "ko" ? "en" : "ko")}>${both("한국어", "English")}<//>
+        <${Button} kind="quiet" lang=${both("ko", "en")} onPress=${() => (language.value = /** @type {any} */ (both("ko", "en")))}>${both("한국어", "English")}<//>
         <${Button} kind="quiet" icon="moon" label=${both("Dark", "어둡게")} onPress=${() => (theme.value = theme.value === "dark" ? "light" : "dark")} />
       </div>
     </header>
@@ -81,7 +81,7 @@ function Gallery() {
           { to: "?a", say: both("Compare", "비교"), here: true }, { to: "?b", say: both("Move", "움직이기"), here: false }, { to: "?c", say: both("Try out", "실험"), here: false },
         ]} />
         <${Segmented} label=${both("Pictures", "화면")} value=${look} onChange=${setLook} options=${[
-          { value: "wipe", say: both("One over the other", "겹쳐서"), icon: "wipe" }, { value: "beside", say: both("Beside", "나란히"), icon: "beside" }, { value: "difference", say: both("Difference", "차이"), icon: "difference" },
+          { value: "wipe", say: both("Overlaid", "겹쳐서"), icon: "wipe" }, { value: "beside", say: both("Side by side", "나란히"), icon: "beside" }, { value: "difference", say: both("Difference", "차이"), icon: "difference" },
         ]} />
         <${Chips} label=${both("What to change", "무엇을 바꿀까요?")} value=${what} onChange=${setWhat} options=${[
           { value: "friction", say: both("How slippery", "미끄러움") }, { value: "mass", say: both("Weight", "무게") }, { value: "gap", say: both("Gap", "간격") }, { value: "speed", say: both("Speed of the stick", "막대 빠르기") },
@@ -110,8 +110,8 @@ function Gallery() {
       <section>
         <h2>${both("What opens", "열리는 것")}</h2>
         <div class="acts">
-          <${Button} onPress=${() => ask(true)}>${both("Dialog", "대화 상자")}<//>
-          <${Button} onPress=${() => open(!opened)}>${both("Panel, a sheet on a phone", "패널, 휴대폰에서는 시트")}<//>
+          <${Button} data-open="dialog" onPress=${() => ask(true)}>${both("Dialog", "대화 상자")}<//>
+          <${Button} data-open="panel" onPress=${() => open(!opened)}>${both("Panel, a sheet on a phone", "패널, 휴대폰에서는 시트")}<//>
         </div>
         ${opened && html`
           <${Panel} title=${both("Purple block", "보라색 블록")} onClose=${() => open(false)}>
@@ -125,6 +125,12 @@ function Gallery() {
             <p>${both("It stays in the list below the chart.", "그래프 아래 목록에 남습니다.")}</p>
           <//>
         `}
+      </section>
+      <section>
+        <h2>${both("Sentences that stand out", "눈에 띄어야 하는 말")}</h2>
+        <${Note}>${both("The pictures are from Physics-IQ, CC BY 4.0.", "영상 출처는 Physics-IQ, CC BY 4.0입니다.")}<//>
+        <${Note} kind="warn">${both("The camera moves a little. The first second is still.", "카메라가 조금 흔들립니다. 처음 1초는 괜찮습니다.")}<//>
+        <${Note} kind="bad">${both("The film is longer than 30 s.", "영상이 30초보다 깁니다.")}<//>
       </section>
       <section>
         <h2>${both("Nothing, waiting, lost", "없음, 기다림, 끊김")}</h2>

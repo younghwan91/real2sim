@@ -79,6 +79,16 @@ def file(clip: Clip, frames: Frames, name: str, event: Event | None = None) -> P
     return _kept(clip, frames, f"{shown[0]}-{shown[-1]}-{name}", make)
 
 
+def piece(clip: Clip, frames: Frames, first: int, last: int, real_above: bool) -> Path:
+    """These drawn pictures and the film's own at the same moments, above each other: as a film, or a single one as a still."""
+    order = _above if real_above else lambda real, drawn: _above(drawn, real)
+    name = f"{first}-{last}-{'real' if real_above else 'simulated'}-above"
+    if first == last:
+        return _kept(clip, frames, f"{name}.jpg", lambda path: _still(clip, frames, first, order, path))
+    make = functools.partial(_film, clip, frames, np.arange(first, last + 1), order, crf=CRF)
+    return _kept(clip, frames, f"{name}.mp4", make)
+
+
 def _small(size: tuple[int, int]) -> tuple[int, int]:
     """Of the two sides beside each other."""
     width = min(PREVIEW_WIDTH, size[0])
@@ -103,7 +113,7 @@ def _still(
 ) -> None:
     [(_, real, drawn)] = video.pairs(clip, frames, np.array([number]))
     picture = Image.fromarray(pair(real, drawn))
-    (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=92, subsampling=0)
+    (picture.resize(size, Image.Resampling.BOX) if size else picture).save(path, quality=96, subsampling=0)
 
 
 def _kept(clip: Clip, frames: Frames, name: str, make: Callable[[Path], None]) -> Path:
@@ -139,11 +149,12 @@ def _encode(
     to = f"{size[0]}:{size[1]}:flags=area+accurate_rnd+full_chroma_int:" if size else ""
     right, down = media.CHROMA["left"]
     scale = f"scale={to}out_color_matrix=bt709:out_range=tv:out_h_chr_pos={right}:out_v_chr_pos={down}"
+    # ffmpeg 8 takes the names of the colours from the pictures and passes over the options that stand for them.
+    named = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
     command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}"]
-    command += ["-r", str(fps), "-i", "-", "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
-    command += ["-threads", "2", "-bf", "0", "-g", str(max(1, int(fps / KEYS_PER_S)))]
-    command += ["-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-colorspace", "bt709"]
-    command += ["-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
+    command += ["-r", str(fps), "-i", "-", "-vf", f"{scale},{named}", "-c:v", "libx264", "-preset", "veryfast"]
+    command += ["-crf", str(crf), "-bf", "0", "-g", str(max(1, int(fps / KEYS_PER_S))), "-threads", "2"]
+    command += ["-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-movflags", "+faststart"]
     # When ffmpeg gives up, its pipe breaks; its message is on stderr and its exit code is asked for below.
     with (
         _encoder,

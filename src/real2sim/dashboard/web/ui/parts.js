@@ -11,7 +11,7 @@ export { Menu } from "./menu.js";
 export { Panel } from "./panel.js";
 export { NumberField, Slider } from "./slider.js";
 export { Spend, timeLeft } from "./spend.js";
-export { Lost, Nothing, Waiting } from "./states.js";
+export { Lost, Note, Nothing, Waiting } from "./states.js";
 export { Tag } from "./tag.js";
 export { Timeline } from "./timeline.js";
 export { said, toast } from "./toast.js";

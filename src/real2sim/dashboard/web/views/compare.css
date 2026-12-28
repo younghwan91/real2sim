@@ -1,1 +1,104 @@
 /* Lane dash-compare. Only names that begin with `compare-`; colours and sizes from css/tokens.css. */
+
+.compare-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+
+.compare-picture.over {
+  cursor: ew-resize;
+}
+
+.compare-picture.close {
+  cursor: grab;
+  touch-action: none;
+}
+
+.compare-picture:focus-visible {
+  outline-offset: calc(-1 * var(--bold));
+}
+
+.compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--line) * 100% - var(--control) / 2);
+  display: grid;
+  width: var(--control);
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.compare-line::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - var(--bold) / 2);
+  width: var(--bold);
+  background: var(--knob);
+  content: "";
+}
+
+.compare-line > span {
+  position: relative;
+  display: grid;
+  width: var(--control);
+  height: var(--control);
+  place-items: center;
+  border-radius: var(--round);
+  background: var(--knob);
+  color: var(--stage);
+}
+
+.compare-line:focus-visible {
+  outline: none;
+}
+
+.compare-line:focus-visible > span {
+  outline: var(--ring);
+  outline-offset: var(--bold);
+}
+
+.compare-closer {
+  position: absolute;
+  right: var(--s-3);
+  bottom: var(--s-3);
+  display: flex;
+  gap: var(--s-1);
+}
+
+.stage-tag.compare-wait {
+  top: auto;
+  right: var(--s-3);
+  bottom: var(--s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: fit-content;
+}
+
+.compare-facts {
+  display: grid;
+  gap: var(--s-4);
+  margin: var(--s-4) 0;
+}
+
+.compare-facts dt {
+  color: var(--ink-quiet);
+}
+
+.compare-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-2);
+  margin: 0;
+}
+
+.compare-facts b {
+  font-size: var(--fs-large);
+}

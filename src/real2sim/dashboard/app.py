@@ -19,7 +19,7 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, libraries, media, scenes, tries
+from . import Trouble, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -37,13 +37,14 @@ def build() -> ASGIApp:
         yield
         for task in beside:
             task.cancel()
+        await asyncio.to_thread(tries.close)
 
     routes = [
-        *(Route(path, page) for path in ("/", "/scene/{rest:path}", "/new", "/new/{rest:path}", "/job/{rest:path}")),
         Route("/ui", _page(token, "ui.html")),
         Mount("/api", routes=API),
         Mount("/web", StaticFiles(directory=WEB)),
         Mount("/lib", StaticFiles(directory=libraries.folder(), check_dir=False)),
+        Route("/{address:path}", page),  # which view it is the page itself knows, and also when there is none
     ]
     app = Starlette(
         routes=routes,
@@ -122,16 +123,72 @@ def scene_file(request: Request) -> Response:
     return guard.file(export.file(scenes.parts(runs(), scene_id), name))
 
 
+async def begin_quiz(request: Request) -> Response:
+    return answer(await asyncio.to_thread(quiz.begin, runs(), await _body(request)), 201)
+
+
+def quiz_picture(request: Request) -> Response:
+    path = quiz.picture(request.path_params["id"], request.path_params["number"])
+    kind = "image/jpeg" if path.suffix == ".jpg" else "video/mp4"
+    return Response(
+        path.read_bytes(), media_type=kind, headers={"cache-control": "no-store"}
+    )  # not a word more about it
+
+
+async def answer_quiz(request: Request) -> Response:
+    return answer(quiz.answered(request.path_params["id"], request.path_params["number"], await _body(request)))
+
+
 async def start_try(request: Request) -> Response:
-    return answer(tries.start(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.start, runs(), await _body(request)), 201)
 
 
 async def start_sweep(request: Request) -> Response:
-    return answer(tries.sweep(await _body(request)), 201)
+    return answer(await asyncio.to_thread(tries.sweep, runs(), await _body(request)), 201)
+
+
+def tries_of_scene(request: Request) -> Response:
+    return answer(tries.about(runs(), request.query_params.get("scene", "")))
 
 
 def read_try(request: Request) -> Response:
-    return answer(tries.read(request.path_params["id"]))
+    return answer(tries.find(runs(), request.path_params["id"]))
+
+
+def read_sweep(request: Request) -> Response:
+    return answer(tries.find_sweep(runs(), request.path_params["id"]))
+
+
+def stop_try(request: Request) -> Response:
+    return answer(tries.stop(runs(), request.path_params["id"]))
+
+
+def stop_sweep(request: Request) -> Response:
+    return answer(tries.stop_sweep(runs(), request.path_params["id"]))
+
+
+async def keep_try(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request)))
+
+
+async def keep_sweep(request: Request) -> Response:
+    return answer(tries.keep(runs(), request.path_params["id"], await _body(request), sweeps=True))
+
+
+def try_file(request: Request) -> Response:
+    name = request.path_params["id"]
+    if request.path_params["name"] == "scene.zip":
+        return download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+def sweep_numbers(request: Request) -> Response:
+    name = request.path_params["id"]
+    return download(tries.as_table(runs(), name), "text/csv; charset=utf-8", f"range-{name[:6]}.csv")
+
+
+def download(body: str | bytes, media_type: str, name: str) -> Response:
+    return Response(body, media_type=media_type, headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
 async def begin_draft(request: Request) -> Response:
@@ -192,9 +249,20 @@ API = [
     Route("/scenes", scene_list),
     Route("/scenes/{id}", scene),
     Route("/scenes/{id}/{name:path}", scene_file),
+    Route("/quiz", begin_quiz, methods=["POST"]),
+    Route("/quiz/{id}/{number:int}", quiz_picture),
+    Route("/quiz/{id}/{number:int}", answer_quiz, methods=["POST"]),
+    Route("/tries", tries_of_scene),
     Route("/tries", start_try, methods=["POST"]),
     Route("/tries/sweep", start_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}", read_sweep),
+    Route("/tries/sweep/{id}", keep_sweep, methods=["PUT"]),
+    Route("/tries/sweep/{id}/stop", stop_sweep, methods=["POST"]),
+    Route("/tries/sweep/{id}/numbers.csv", sweep_numbers),
     Route("/tries/{id}", read_try),
+    Route("/tries/{id}", keep_try, methods=["PUT"]),
+    Route("/tries/{id}/stop", stop_try, methods=["POST"]),
+    Route("/tries/{id}/{name:path}", try_file),
     Route("/drafts", begin_draft, methods=["POST"]),
     Route("/drafts/{id}", answer_draft, methods=["PUT"]),
     Route("/drafts/{id}", read_draft),

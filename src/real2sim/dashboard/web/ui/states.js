@@ -2,8 +2,15 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { say, t } from "../state.js";
 import { Button } from "./button.js";
+import { Icon } from "./icon.js";
 
 const PATIENCE_MS = 400;
+
+/** A sentence that stands out where it belongs: "warn" wants care, "bad" is wrong, "plain" only has to be read. `children` is what to do about it.
+ * @param {{kind?: "plain" | "warn" | "bad", children: any}} props */
+export function Note({ kind = "plain", children }) {
+  return html`<div class=${`note ${kind}`}>${kind !== "plain" && html`<${Icon} name="alert" />`}<div>${children}</div></div>`;
+}
 
 /** Where there is nothing to show: one sentence, and below it what to do next. @param {{title: string, children?: any}} props */
 export function Nothing({ title, children }) {
