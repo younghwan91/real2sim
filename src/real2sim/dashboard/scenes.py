@@ -33,6 +33,8 @@ TITLES = {
     "domino": {"en": "Domino", "ko": "도미노"},
     "pillow": {"en": "Weight on two pillows", "ko": "베개 위에 놓은 추"},
     "mock-pillow": {"en": "Drawn pillow", "ko": "그려서 만든 베개"},
+    "balls": {"en": "Two tennis balls", "ko": "테니스공 두 개"},
+    "ball-train": {"en": "Three tennis balls in a row", "ko": "나란히 놓인 테니스공 세 개"},
     "synthetic-roll": {"en": "A ball rolls into a cup", "ko": "굴러가 컵에 부딪히는 공"},
     "synthetic-bounce": {"en": "A box slides, a ball bounces", "ko": "미끄러지는 상자와 튀는 공"},
     "synthetic-push": {"en": "A pusher shoves a can on its stand", "ko": "받침대째 밀리는 캔"},

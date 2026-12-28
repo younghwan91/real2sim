@@ -15,7 +15,7 @@ import pytest
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, Locator, Page, Route
 
 GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
 UNDO = "[aria-label=Undo]"
@@ -285,6 +285,19 @@ def test_the_page_passes_on_what_the_server_says(browser: Browser, address: str,
         page.goto(f"/scene/{scene}/move")
         page.get_by_text("A part of this scene is missing.").wait_for()
     assert all("410" in error for error in errors), errors
+
+
+def test_a_mark_is_where_it_happens_on_the_clock_of_the_live_scene(page: Page, live: Callable[[Page], Locator]) -> None:
+    """That clock begins with the simulation, and the video may have begun long before: two balls come out of their pipes after 2.8 s."""
+
+    def later(route: Route) -> None:
+        world = route.fetch().json()
+        route.fulfill(json=world | {"t0": world["t0"] + 0.2})
+
+    page.route("**/world.json", later)
+    live(page)
+    page.get_by_role("button", name="The wooden stick touches").click()  # at 0.30 s in the video
+    page.locator(".transport .clock b", has_text=re.compile(r"^0\.1\d$")).wait_for()
 
 
 def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:
