@@ -24,7 +24,7 @@ from ..track.rim import look_of
 from ..track.shot import Shutter
 from .bundle import HALO
 from .conditions import refused
-from .follow import LEAST, SWEEPS, Follower, Place, Track, alike, lying
+from .follow import LEAST, SUNK, SWEEPS, Follower, Place, Track, alike, lying
 from .kinds import body_of
 from .ways import Family
 
@@ -79,7 +79,8 @@ def _one(given: tuple, i: str) -> tuple[dict[int, tuple], dict[str, Any]]:
     rows = {int(f): (*before.at(k), before.info[k], TRACKED) for k, f in enumerate(before.rows)}
     for f in set(range(len(clip))) - set(rows):
         place = places.get(f)
-        if place is None or place.coverage < SEEN:
+        # What is inside the table is not seen: something covers a part of the thing that nobody has told us of, such as a pipe that it comes out of
+        if place is None or place.coverage < SEEN or follower.lowest(place.pose) < -SUNK * follower.far:
             rows[f] = None, None, np.zeros((6, 6)), _unseen(follower, f)
             continue
         wide = 2 * float(follower.outline(f).reach.mean())

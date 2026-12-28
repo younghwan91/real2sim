@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from real2sim.contract import Assets, Clip, Poses, Refused, call, geom
+from real2sim.contract import Assets, Clip, Poses, Refused, call, geom, media
 from real2sim.register.start import WAYS
 from real2sim.things import poses
 from real2sim.things.follow import visible, without_scraps
@@ -124,6 +124,23 @@ def test_what_rolls_is_held_on_the_table(synth, tmp_path):
     made = _tracked(told, tmp_path, (22, 24), only="ball")
     assert made.pos["ball"][4:22, 2] == pytest.approx(size / 2, abs=0.0015)
     assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
+
+
+def test_what_comes_out_of_a_pipe_is_never_inside_the_table(synth, tmp_path):
+    """The pipe has no mask of its own and cuts the outline until frame 8. Two real tennis balls seemed to be up to 65 mm deep in the table then."""
+    truth = synth("roll_into", size=(640, 360), views=(), sun=(298, 18))
+    clip, masks = truth.load("clip"), truth.load("masks")
+    film, ball = clip.read().copy(), masks.mask("ball").copy()
+    film[:, 150:240, :110], ball[:, :, :110] = 20, False
+    media.write_video(tmp_path / "film.mp4", film, 30)
+    dataclasses.replace(clip, video=tmp_path / "film.mp4").save(tmp_path / "clip")
+    dataclasses.replace(masks, bits=masks.bits | {"ball": np.packbits(ball, axis=-1)}).save(tmp_path / "masks")
+    told = SimpleNamespace(
+        dir=lambda name: tmp_path / name if name in ("clip", "masks") else truth.dir(name), load=truth.load
+    )
+    made, true = _tracked(told, tmp_path, (70, 72), only="ball"), truth.load("poses")
+    assert np.nanmin(made.pos["ball"][:, 2] - true.pos["ball"][:, 2]) > -0.008
+    assert np.isfinite(made.pos["ball"][10:, 0]).all() and (made.state["ball"][6:9] == 3).all()  # lost
 
 
 def test_pictures_that_somebody_has_read_are_not_read_again(truth_slide_bounce, monkeypatch):
