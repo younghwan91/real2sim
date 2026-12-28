@@ -55,7 +55,7 @@ function Gallery() {
   return html`
     <header class="top">
       <h1>${both("Parts", "부품")}</h1>
-      <div class="acts">
+      <div class="top-choices">
         <${Button} kind="quiet" lang=${both("ko", "en")} onPress=${() => (language.value = /** @type {any} */ (both("ko", "en")))}>${both("한국어", "English")}<//>
         <${Button} kind="quiet" icon="moon" label=${both("Dark", "어둡게")} onPress=${() => (theme.value = theme.value === "dark" ? "light" : "dark")} />
       </div>
