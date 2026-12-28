@@ -63,6 +63,7 @@ export default {
   },
   home: {
     title: "영상을 시뮬레이션으로 바꿔 보세요",
+    which: "어떤 영상이 되나요?",
     go_on: "만들다 만 영상",
     open: "답할 것이 남았습니다",
     ready: "바로 만들 수 있습니다",
