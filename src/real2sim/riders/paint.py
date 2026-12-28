@@ -3,7 +3,8 @@
 What covers enough of the film before the first touch was measured there: the riders were drawn under the lamps of the hall, and what the film shows
 otherwise, over the light that fell on it, is the paint's. Three pictures from different places of the hall agree to a tenth. The rest was read off the
 photographs that the laboratory took, with a flash, of these two dummies before the test and of their airbags after it. The film has everything much
-paler; the marks FILM and KIN say which colours are its own, and which were changed like a paint of the same kind.
+paler; the marks FILM and KIN say which colours are its own, and which were changed like a paint of the same kind. How dark a hole in a bag looks can
+only be seen after the touch, and was read there.
 """
 
 from __future__ import annotations
@@ -54,7 +55,9 @@ PAINTS = {
     "bag_pink": Paint("bag", (0.87, 0.76, 0.74), 0.80, through=0.3),
     "bag_stitch": Paint("bag", (0.25, 0.45, 0.30), 0.80),
     "bag_seam": Paint("bag", (0.72, 0.12, 0.12), 0.80),
-    "bag_vent": Paint("bag", (0.03, 0.03, 0.03), 1.0),
+    "bag_vent": Paint(
+        "bag", (0.53, 0.46, 0.45), 1.0
+    ),  # FILM: a third of the light of the cloth around it. One looks into a bag that is lit
     "wheel_red": Paint("cloth", (0.72, 0.12, 0.12), 0.35),
     "wheel_yellow": Paint("cloth", (0.93, 0.80, 0.08), 0.35),
     "wheel_white": Paint("cloth", (0.88, 0.88, 0.85), 0.80),
