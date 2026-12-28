@@ -82,8 +82,11 @@ class View:
 def looking(
     size: tuple[int, int], f: float, place: np.ndarray, target: np.ndarray, pivot: np.ndarray, speed: float
 ) -> View:
-    """A camera without distortion that stands at `place` and looks at `target`; the car drives along its own +x."""
+    """A camera without distortion that stands at `place` and looks at `target`; the car drives along its own +x. Upright in the picture is what is
+    upright in the hall, and for a camera that looks up or down the car's left."""
     values = np.zeros(len(NAMES))
     values[:3] = f, size[0] / 2, size[1] / 2
     values[8:11], values[NAMES.index("speed")] = place, speed
-    return View(size, geom.look_at(place, target)[:3, :3], np.asarray(pivot, float), values)
+    way = (np.asarray(target, float) - place) / np.linalg.norm(np.asarray(target, float) - place)
+    up = (0.0, 1.0, 0.0) if abs(way[2]) > 0.9 else (0.0, 0.0, 1.0)
+    return View(size, geom.look_at(place, target, up)[:3, :3], np.asarray(pivot, float), values)

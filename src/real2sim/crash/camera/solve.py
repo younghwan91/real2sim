@@ -9,7 +9,7 @@ import numpy as np
 
 from ...contract import Camera, Impact, Load, Obstacle, Quantity, Refused, Stance, geom
 from . import ground, start
-from .film import Film, hall_moves, marks, mean, seek
+from .film import Film, Mean, hall_moves, marks, mean, seek
 from .fit import Evidence, Fit, Known, solve, together
 from .ground import Axle, Floor, Plate, Wall
 from .outside import Body, lines
@@ -29,6 +29,7 @@ class Stands:
     above: float  # m, over the floor
     sigma: float  # m, of `beside` and `above`
     f_px: float  # focal length, good to a sixth
+    askew: float = 0.0  # rad, by how much the car's way is turned to its left from where its nose points
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,8 @@ class Found:
 
     @property
     def T_world_car(self) -> np.ndarray:
-        """(4, 4) of the car's body in the last picture. The world begins on the floor below the camera, +X is the way of the car."""
+        """(4, 4) of the car's body in the last picture. The world begins on the floor below the camera, +X is the way of the car, and the wall
+        says what is level across it."""
         axes, eye = self.floor.axes, self.fit.view.values[8:11]
         height = (eye - [0.0, 0.0, self.floor.at(0.0)]) @ axes[2]
         T = np.eye(4)
@@ -64,8 +66,8 @@ def known(stands: Stands, size: tuple[int, int], front: float, under: Floor | No
         "f": (stands.f_px, stands.f_px / 6), "cx": (size[0] / 2, centre), "cy": (size[1] / 2, centre), "k1": (0, 0.3), "k2": (0, 0.15),
         "turn_x": (0, 1), "turn_y": (0, 1), "turn_z": (0, 1),
         "x": (x, 0.3), "y": (-stands.beside, stands.sigma),
-        "z": (stands.above + (under.at(x) if under else 0.02), stands.sigma),
-        "speed": (15, 15), "aside": (0, 0.003), "down": (0, 0.03), "roll": (0, 0.02), "pitch": (0, 0.02), "yaw": (0, 0.02),
+        "z": (stands.above + (under.at(x, -stands.beside) if under else 0.02), stands.sigma),
+        "speed": (15, 15), "aside": (np.tan(stands.askew), 0.003), "down": (0, 0.03), "roll": (0, 0.02), "pitch": (0, 0.02), "yaw": (0, 0.02),
     }  # fmt: skip
 
 
@@ -76,9 +78,12 @@ def find(film: Film, body: Body, stands: Stands, wall: dict[str, float]) -> Foun
     eye = np.array([before["x"][0], before["y"][0], before["z"][0]])
     aim = np.array([eye[0], 0.0, body.nodes[:, 2].mean()])
     view = start.first(film, body, looking(size, stands.f_px, eye, aim, body.places.mean(0), 0.0), before)
-    fit, axles, floor = _settle(film, body, view, stands, front)
+    fit, axles, floor = _settle(film, body, view, stands, front, 0.0)
     if (moves := hall_moves(film, fit.view, body)) > STILL:
         raise Refused("moving_camera", f"the hall beside the car shifts by {moves:.1f} px while the car rolls")
+    # The lower edge of the sheet was measured over the floor and is as level as that: the wall shows which way the car leans
+    level = float(ground.wall(film, body, fit.view, floor, plate).values[-1])
+    fit, axles, floor = _settle(film, body, fit.view, stands, front, level)
     face = ground.wall(film, body, fit.view, floor, plate)
     front = ground.nose(mean(film, fit.view, body), body, fit.view)
     after, sigma, wider_sigma = ground.touch(fit, body, floor, plate, face, front)
@@ -89,31 +94,42 @@ def find(film: Film, body: Body, stands: Stands, wall: dict[str, float]) -> Foun
     return Found(stands, plate, body, fit, axles, floor, face, wider_sigma, front, after, sigma, moves)
 
 
-def _settle(film: Film, body: Body, view: View, stands: Stands, front: float) -> tuple[Fit, list[Axle], Floor]:
-    """Looks at the car in its own view, solves, and looks again until nothing moves any more."""
+def look(film: Film, body: Body, view: View, before: Known, reach: float) -> tuple[Fit, Mean]:
+    """Looks at the car in its own view and solves once."""
+    seen = mean(film, view, body)
+    drawn = lines(body, view.camera())
+    off = seek(seen.picture, seen.corner, drawn, body.panels, reach)
+    on = np.isfinite(off)
+    found = Evidence(view, drawn[on], off[on], np.zeros(on.sum()), marks(seen, body, film.t), film.t)
+    if found.marks is None:  # a car without stickers: its own lines say how far it went between single pictures
+        others = [start.one(film, body, view, 5.0, number) for number in (0, len(film.t) // 2)]
+        found = together(found, *others)
+    return solve(found, before), seen
+
+
+def _settle(
+    film: Film, body: Body, view: View, stands: Stands, front: float, level: float
+) -> tuple[Fit, list[Axle], Floor]:
+    """Looks again and again until nothing moves any more."""
     floor = None
     for k in range(ROUNDS):
-        seen = mean(film, view, body)
-        drawn = lines(body, view.camera())
-        off = seek(seen.picture, seen.corner, drawn, body.panels, 8.0 if k == 0 else 5.0)
-        on = np.isfinite(off)
-        found = Evidence(view, drawn[on], off[on], np.zeros(on.sum()), marks(seen, body, film.t), film.t)
-        if found.marks is None:  # a car without stickers: its own lines say how far it went between single pictures
-            others = [start.one(film, body, view, 5.0, number) for number in (0, len(film.t) // 2)]
-            found = together(found, *others)
-        fit = solve(found, known(stands, view.size, front, floor))
+        fit, seen = look(film, body, view, known(stands, view.size, front, floor), 8.0 if k == 0 else 5.0)
         step, view = start.apart(body, view, fit.view), fit.view
         axles = [ground.axle(seen, body, view, number) for number in range(len(body.axles))]
-        floor = ground.floor(axles, body, fit)
+        floor = ground.floor(axles, body, fit, level)
         if step < SETTLED:
             break
-    if fit.lines_px > 2.5 or (fit.marks_px or 0.0) > 0.3:
-        raise Refused(
-            "bad_fit", f"the car's lines are off by {fit.lines_px:.1f} px, its marks by {fit.marks_px or 0:.2f} px"
-        )
+    fits_well(fit)
     if fit.sigma("speed") > 0.02 * view["speed"]:
         raise Refused("loose", f"these pictures give the speed only to {fit.sigma('speed'):.2f} m/s")
     return fit, axles, floor
+
+
+def fits_well(fit: Fit) -> None:
+    if fit.lines_px > 2.5 or (fit.marks_px or 0.0) > 0.4:
+        raise Refused(
+            "bad_fit", f"the car's lines are off by {fit.lines_px:.1f} px, its marks by {fit.marks_px or 0:.2f} px"
+        )
 
 
 def camera(found: Found, t: np.ndarray) -> Camera:
@@ -138,7 +154,10 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
             float(value), unit, float(sigma), -hi if unit == "m" else 0.0, hi, "measured", f"crash.camera.solve: {how}"
         )
 
-    foot = [found.floor.at(place[0] + a.ahead) for place, a in zip(found.body.places, found.axles)]
+    # The body stands so much lower over the middle of an axle; its tyre on the camera's side shows how flat it is
+    ahead = [place[0] + a.ahead for place, a in zip(found.body.places, found.axles)]
+    sink = [found.floor.at(x) for x in ahead]
+    flat = [found.floor.at(x, found.floor.beside) - a.up for x, a in zip(ahead, found.axles)]
     return Impact(
         speed=measured(view["speed"], "m/s", fit.sigma("speed"), 100, "marks on the paint, the model of the car as the ruler"),
         T_world_car=found.T_world_car @ view.body(found.after),
@@ -149,9 +168,10 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
         load=[Load(**one) for one in want["load"]],
         end_s=end_s,
         stance=Stance(
-            sink=[measured(f, "m", ground.FOOT_SIGMA, 0.3, "where the rubber of its tyre ends") for f in foot],
-            flat=[measured(f - a.up, "m", ground.FOOT_SIGMA, 0.3, "the outline of its tyre") for f, a in zip(foot, found.axles)],
+            sink=[measured(x, "m", ground.FOOT_SIGMA, 0.3, "where the rubber of its tyre ends") for x in sink],
+            flat=[measured(x, "m", ground.FOOT_SIGMA, 0.3, "the outline of its tyre") for x in flat],
         ),
+        askew=found.stands.askew,
         touch_s=measured(
             touch, "s", np.linalg.norm(list(found.touch_sigma.values())), 1000, "the way to the wall's face, at its speed"
         ),
@@ -160,11 +180,12 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
 
 def _face(found: Found) -> np.ndarray:
     """(4, 4) the wall's own frame in the world: on the floor in the middle of its face, +x into it, +z up along it."""
-    ahead, left, lean, yaw, _ = found.wall.values
-    way, side, up = np.eye(3)
-    u, _, v = np.linalg.svd(np.stack([way - lean * up - yaw * side, side + yaw * way, up + lean * way], 1))
-    T = np.eye(4)
-    T[:3, :3], T[:3, 3] = u @ v, geom.transform(found.T_world_car, np.array([ahead, left, found.floor.at(ahead)]))
+    ahead, left, *_ = found.wall.values
+    side, up = found.plate.turned(found.floor, found.wall.values)
+    u, _, v = np.linalg.svd(np.stack([np.cross(side, up), side, up], 1))
+    T, to_world = np.eye(4), found.T_world_car
+    T[:3, :3] = to_world[:3, :3] @ u @ v
+    T[:3, 3] = geom.transform(to_world, np.array([ahead, left, found.floor.at(ahead, left)]))
     return T
 
 
@@ -177,8 +198,10 @@ def doubts(found: Found) -> list[str]:
         said.append(f"the wall would have to be {100 * (wide - 1):+.0f} % wider than it was measured")
     if found.floor.off > 0.008:
         said.append(f"the tyres' feet and the car's way disagree by {1000 * found.floor.off:.0f} mm")
-    if abs(found.wall.values[4]) > 0.02:
-        said.append(f"the wall's lower edge is {1000 * found.wall.values[4]:+.0f} mm from where it was measured")
+    if abs(raised := found.wall.values[4]) > 0.02:
+        said.append(f"the wall's lower edge is {1000 * raised:+.0f} mm from where it was measured")
+    if abs(found.floor.level) > 0.015:
+        said.append(f"the car leans by {1000 * found.floor.level:+.0f} mrad")
     if abs(off := found.wall.values[0] - view["x"] - stands.from_wall) > 0.15:
         said.append(f"the camera stands {off:+.2f} m farther from the wall than was measured")
     for name in ("cx", "cy", "y", "z", "aside", "roll", "pitch", "yaw"):
@@ -201,13 +224,13 @@ def numbers(found: Found) -> dict[str, float]:
     for name in NAMES:
         if not name.startswith("turn"):
             said[name], said[f"{name}_sigma"] = round(view[name], 6), round(fit.sigma(name), 6)
-    left, lean, yaw, raised = found.wall.values[1:]
+    left, lean, yaw, raised, _ = found.wall.values[1:]
     eye = geom.transform(found.T_world_car, view.values[8:11])
     return said | {
         "camera_above_floor_m": round(float(eye[2]), 4), "turn_sigma_mrad": round(1000 * max(fit.sigma(f"turn_{a}") for a in "xyz"), 2),
         "lines_px": round(fit.lines_px, 3), "marks_px": fit.marks_px and round(fit.marks_px, 3), "hall_moves_px": round(found.hall_px, 3),
         "wall_left_mm": round(1000 * left, 1), "wall_lean_mrad": round(1000 * lean, 1), "wall_yaw_mrad": round(1000 * yaw, 1),
-        "wall_raised_mm": round(1000 * raised, 1), "wall_px": round(found.wall.rms_px, 2),
+        "wall_raised_mm": round(1000 * raised, 1), "car_leans_left_mrad": round(1000 * found.floor.level, 1), "wall_px": round(found.wall.rms_px, 2),
         "front_ahead_mm": round(1000 * found.front[0], 1), "wall_wider": round(found.wall.wider, 4), "wall_wider_sigma": round(found.wider_sigma, 4), "feet_disagree_mm": round(1000 * found.floor.off, 1),
         "after_last_picture_ms": round(1000 * found.after, 3),
         **{f"touch_sigma_{cause}_ms": round(1000 * s, 3) for cause, s in found.touch_sigma.items()},

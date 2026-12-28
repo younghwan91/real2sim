@@ -22,7 +22,9 @@ LOW, HIGH = (
 )  # from straight down, both ways: there the tyre's outer line is free of floor and car
 FIRST = 2  # number of the wall's far edge among lines, after a panel and the hall
 FOOT = 0.04  # m on both sides of the axle, where a tyre under load lies flat
-FOOT_SIGMA = 0.003  # m; how well the picture shows where rubber ends and floor begins
+FOOT_SIGMA = (
+    0.004  # m; how well a film shows where the rubber ends and the floor begins, as drawn films with a known truth say
+)
 RADIUS_SIGMA = 0.003  # m, of a tyre against the model's
 EDGE = 0.5  # px; how far an edge of the wall may be off as a whole
 NOSE = np.array(
@@ -30,8 +32,9 @@ NOSE = np.array(
 )  # m, ahead and up: so far from its foremost point the outline of a car counts as its front
 NOSE_SIGMA = 0.002  # m, between that outline, seen from the side, and the point itself
 FAINT = 25.0  # levels; a white sheet may stand before a white wall
-# Beforehand: how far the wall stands from the middle of the car's way, how it leans and turns, how far its lower edge is from where it was measured
-WALL_SIGMA = {"ahead": 1.0, "left": 0.05, "lean": 0.02, "yaw": 0.01, "raised": 0.01}
+# The wall's unknowns, m and rad, with what is known beforehand: how far ahead its face is, how far its middle is to the left of the car's, how its
+# top leans away, how its left side turns away, how far its lower edge is from where it was measured, how its left side rises
+WALL_SIGMA = {"ahead": 1.0, "left": 0.05, "lean": 0.02, "yaw": 0.01, "raised": 0.01, "rise": 0.01}
 
 
 @dataclass(frozen=True)
@@ -39,23 +42,29 @@ class Axle:
     ahead: float  # m, how much farther ahead in the body than in the model
     up: float  # m, how much higher
     foot: float  # m, height of the floor under it, own frame
+    beside: float  # m, y of that place
     rms_px: float
 
 
 @dataclass(frozen=True)
 class Floor:
-    height: float  # m, own frame, at x = 0
+    """The plane on which it rolls, in the car's own frame."""
+
+    height: float  # m, at x = 0 under the tyres on the camera's side
+    beside: float  # m, their y
     slope: float  # m up for every metre ahead
+    level: float  # m up for every metre to the left: the car leans to that side
     way: np.ndarray  # (3,) unit, of the car
     off: float  # m, by how much the tyres' feet disagree with the car's way
 
-    def at(self, x: float) -> float:
-        return self.height + self.slope * x
+    def at(self, x: float, y: float = 0.0) -> float:
+        return self.height + self.slope * x + self.level * (y - self.beside)
 
     @property
     def axes(self) -> np.ndarray:
-        """(3, 3) rows: along the way, to the left, up. The car is taken for level across its way: one side does not show more."""
-        left = np.array([0.0, 1.0, 0.0]) - self.way[1] * self.way
+        """(3, 3) rows: along the way, to the left, up."""
+        left = np.array([0.0, 1.0, self.level])
+        left -= (left @ self.way) * self.way
         left /= np.linalg.norm(left)
         return np.stack([self.way, left, np.cross(self.way, left)])
 
@@ -71,10 +80,10 @@ class Plate:
 
     def lines(self, floor: Floor, v: np.ndarray, every: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
         """(N, 3) m places on the far, near, lower and upper edge of its face, and (N,) which of the four. `v` as in WALL_SIGMA."""
-        ahead, left, lean, yaw, raised = v
-        way, side, up = floor.axes
-        up, side = up + lean * way, side + yaw * way
-        base = np.array([ahead, left, floor.at(ahead)]) + (self.above + raised) * up
+        ahead, left, *_, raised, _ = v
+        way = floor.axes[0]
+        side, up = self.turned(floor, v)
+        base = np.array([ahead, left, floor.at(ahead, left)]) + (self.above + raised) * up
         half, places, which = self.width / 2, [], []
         a, b = (np.arange(every / 2, size, every) for size in (self.height, self.width))
         for k, (s, h) in enumerate([(half, a), (-half, a), (b - half, 0.0), (b - half, self.height)]):
@@ -84,13 +93,19 @@ class Plate:
             which.append(np.full(len(s), k))
         return np.concatenate(places), np.concatenate(which)
 
+    @staticmethod
+    def turned(floor: Floor, v: np.ndarray) -> np.ndarray:
+        """(2, 3) rows: to the left along the face, and up along it."""
+        way, side, up = floor.axes
+        *_, lean, yaw, _, rise = v
+        return np.stack([side + yaw * way + rise * up, up + lean * way - rise * side])
+
     def gap(self, floor: Floor, v: np.ndarray, points: np.ndarray) -> float:
         """m that the foremost of the points still has to go."""
-        ahead, left, lean, yaw, _ = v
-        way, side, up = floor.axes
-        normal = np.cross(side + yaw * way, up + lean * way)
-        base = np.array([ahead, left, floor.at(ahead)])
-        return float(((base - points) @ normal).min() / (way @ normal))
+        ahead, left, *_ = v
+        normal = np.cross(*self.turned(floor, v))
+        base = np.array([ahead, left, floor.at(ahead, left)])
+        return float(((base - points) @ normal).min() / (floor.way @ normal))
 
 
 @dataclass(frozen=True)
@@ -130,12 +145,12 @@ def axle(seen: Mean, body: Body, view: View, number: int) -> Axle:
         w = 1 / (1 + (r / (1.5 * sigma)) ** 2) ** 2 / sigma**2
         prior = np.diag([0, 0, RADIUS_SIGMA**-2])
         move += np.linalg.solve((J.T * w) @ J + prior, (J.T * w) @ r - prior @ move)
-    foot = _foot(seen, body, view, number, middle + [move[0], 0, move[1]])
-    return Axle(float(move[0]), float(move[1]), foot, float(np.sqrt((w * r * r).sum() / w.sum())))
+    foot, beside = _foot(seen, body, view, number, middle + [move[0], 0, move[1]])
+    return Axle(float(move[0]), float(move[1]), foot, beside, float(np.sqrt((w * r * r).sum() / w.sum())))
 
 
-def _foot(seen: Mean, body: Body, view: View, number: int, middle: np.ndarray) -> float:
-    """m, own frame: where the rubber ends below the axle. A tyre pressed flat touches the floor as far out as it was wide at that height."""
+def _foot(seen: Mean, body: Body, view: View, number: int, middle: np.ndarray) -> tuple[float, float]:
+    """z and y, m, own frame: where the rubber ends below the axle. A tyre pressed flat touches the floor as far out as it was wide at that height."""
     nodes = body.nodes[np.unique(body.faces[body.region == body.tyre(number)])] - body.places[number]
     nodes = nodes[nodes[:, 1] * view["y"] > 0]
     radius = np.hypot(nodes[:, 0], nodes[:, 2])
@@ -154,11 +169,11 @@ def _foot(seen: Mean, body: Body, view: View, number: int, middle: np.ndarray) -
         light = cv2.GaussianBlur(light.mean(0)[None], (0, 0), 2.0)[0]
         brighter = light[:-6] - light[6:]  # from 3 mm above a place to 3 mm below it
         foot = heights[len(heights) - len(light) + brighter.argmax() + 3]
-    return float(foot)
+    return float(foot), float(side)
 
 
-def floor(axles: list[Axle], body: Body, fit: Fit) -> Floor:
-    """The plane on which it rolls: under the feet of its tyres and along its way."""
+def floor(axles: list[Axle], body: Body, fit: Fit, level: float) -> Floor:
+    """Under the feet of its tyres and along its way. Which way the car leans, `level`, its one side does not show."""
     x = body.places[:, 0] + [a.ahead for a in axles]
     foot = np.array([a.foot for a in axles])
     slope = fit.view.way[2] / fit.view.way[0]
@@ -166,7 +181,8 @@ def floor(axles: list[Axle], body: Body, fit: Fit) -> Floor:
     (height, tilt), *_ = np.linalg.lstsq(J, np.append(foot / FOOT_SIGMA, slope / fit.sigma("down")), rcond=None)
     off = float(np.abs(foot - np.polyval([slope, np.mean(foot - slope * x)], x)).max())
     way = np.array([1.0, fit.view["aside"], tilt])
-    return Floor(float(height), float(tilt), way / np.linalg.norm(way), off)
+    beside = float(np.mean([a.beside for a in axles]))
+    return Floor(float(height), beside, float(tilt), level, way / np.linalg.norm(way), off)
 
 
 def wall(film: Film, body: Body, view: View, floor: Floor, plate: Plate) -> Wall:
@@ -177,7 +193,7 @@ def wall(film: Film, body: Body, view: View, floor: Floor, plate: Plate) -> Wall
     for t in film.t[:few]:
         free &= (see(body, view.camera(t))[0] == 0).astype(np.uint8)
     free = cv2.erode(free, np.ones((13, 13))) > 0
-    v = _roughly(Edges(film, 0, FAINT), free, view, floor, plate, body.nodes[:, 0].max())
+    v = _roughly(Edges(film, 0, FAINT, moving=False), free, view, floor, plate, body.nodes[:, 0].max())
     for reach in (12.0, 6.0, 4.0):
         drawn = _edges(film, free, view, *plate.lines(floor, v))
         sheet = plate.sheet * drawn.per_m[drawn.other == 1].mean()
@@ -193,7 +209,7 @@ def wall(film: Film, body: Body, view: View, floor: Floor, plate: Plate) -> Wall
 def _roughly(edges: Edges, free: np.ndarray, view: View, floor: Floor, plate: Plate, front: float) -> np.ndarray:
     best = (np.inf, None)
     for ahead, left in itertools.product(np.arange(front - 0.05, front + 1.0, 0.01), np.arange(-0.08, 0.081, 0.02)):
-        v = np.array([ahead, left, 0.0, 0.0, 0.0])
+        v = np.array([ahead, left, 0.0, 0.0, 0.0, 0.0])
         point, which = plate.lines(floor, v, 0.03)
         drawn = _edges(edges.film, free, view, point, which)
         if len(drawn) > 0.5 * len(point):
@@ -221,13 +237,13 @@ def stand(
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Where the wall stands when places on its four edges are at `pixel`, (N,) px by how much each is off, and `Wall.wider`."""
     many = np.bincount(which, minlength=4)[which] / 10  # an edge counts like ten places, however long it is
-    # The sixth is the factor of its width: held at 1 while the others are sought, and then let go to see where it wants to be
-    sigma, before = np.array([*WALL_SIGMA.values(), 1e-6]), np.array([v[0], 0, 0, 0, 0, 1.0])
+    # The last is the factor of its width: held at 1 while the others are sought, and then let go to see where it wants to be
+    sigma, before = np.array([*WALL_SIGMA.values(), 1e-6]), np.array([v[0], 0, 0, 0, 0, 0, 1.0])
     camera, way = view.camera(), rays(view.camera(), pixel)
     eye, axes = view.values[8:11], camera.T()[:3, :3]
 
     def off(x: np.ndarray) -> np.ndarray:
-        point, its = replace(plate, width=plate.width * x[5]).lines(floor, x[:5], 0.1)
+        point, its = replace(plate, width=plate.width * x[-1]).lines(floor, x[:-1], 0.1)
         out = np.empty(len(pixel))
         for k in range(4):
             a, b = point[its == k][[0, -1]] - eye
@@ -237,7 +253,7 @@ def stand(
 
     def step(x: np.ndarray, sigma: np.ndarray) -> np.ndarray:
         r = off(x)
-        J = np.stack([(off(x + 1e-5 * one) - r) / 1e-5 for one in np.eye(6)], 1)
+        J = np.stack([(off(x + 1e-5 * one) - r) / 1e-5 for one in np.eye(len(x))], 1)
         w = 1 / (1 + (r / (3 * EDGE)) ** 2) ** 2 / EDGE**2 / many
         return np.linalg.solve((J.T * w) @ J + np.diag(sigma**-2.0), -(J.T * w) @ r - (x - before) / sigma**2)
 
@@ -247,7 +263,7 @@ def stand(
         x = x + by
         if np.abs(by).max() < 1e-7:
             break
-    return x[:5], off(x), 1 + float(step(x, np.append(sigma[:5], 1.0))[5])
+    return x[:-1], off(x), 1 + float(step(x, np.append(sigma[:-1], 1.0))[-1])
 
 
 def nose(seen: Mean, body: Body, view: View) -> tuple[float, float]:

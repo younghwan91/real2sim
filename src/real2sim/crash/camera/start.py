@@ -21,36 +21,48 @@ SIZES, TURNS = np.arange(0.84, 1.17, 0.02), np.radians(np.arange(-3, 3.1, 1.0))
 FEW = 500  # samples that are enough to find the car
 CLOSE = 0.08  # places that cost only this share more than the best one are tried out as well
 RIVALS = 4  # at most so many
-HIT = 0.12  # share of the drawn lines that a right place has within 2 px, at the least; from below half of them are hidden or not there
+TRIED = 24  # places of the grid from which it goes downhill
+HIT = 0.08  # share of the drawn lines that a right place has within 2 px, at the least; from below most are hidden or not there
 CLEAR = 1.2  # how much more of the lines the right place has to hit than any other
 
 
 class Edges:
     """How far it is from every place of a picture to the next edge of each direction."""
 
-    def __init__(self, film: Film, number: int, strong: float = 70.0) -> None:
-        """`strong`: levels of change that begin an edge; it goes on down to a third of that."""
+    def __init__(self, film: Film, number: int, strong: float = 70.0, moving: bool = True) -> None:
+        """`strong`: levels of change that begin an edge; it goes on down to a third of that. `moving`: only edges that are not there in the
+        median of all pictures as well, for these belong to the hall."""
         picture = cv2.GaussianBlur(film.frames[number].astype(np.float32), (0, 0), 1.3)
-        slope = [cv2.Sobel(picture, cv2.CV_32F, *axis, ksize=3) for axis in ((1, 0), (0, 1))]
-        strongest = np.hypot(*slope).argmax(2)[..., None]
-        dx, dy = (np.take_along_axis(s, strongest, 2)[..., 0] for s in slope)
-        way = np.mod(np.arctan2(dy, dx), np.pi)
+        steep, way = _slope(picture)
         edge = cv2.Canny(np.clip(picture, 0, 255).astype(np.uint8), strong / 3, strong) > 0
+        if moving:
+            still = np.median(film.frames[:: max(1, len(film.frames) // 9)], 0).astype(np.float32)
+            edge &= _slope(cv2.GaussianBlur(still, (0, 0), 1.3))[0] < 0.6 * steep
         self.film, self.away = film, []
         for k in range(WAYS):
             turned = np.abs(np.mod(way - (k + 0.5) * np.pi / WAYS + np.pi / 2, np.pi) - np.pi / 2)
             its = edge & (turned < 1.2 * np.pi / WAYS)
             self.away.append(np.minimum(cv2.distanceTransform((~its).astype(np.uint8), cv2.DIST_L2, 5), CUT))
         self.away = np.stack(self.away)
+        self.nowhere = float(self.away.mean())  # what a line costs that lies just anywhere
 
     def cost(self, pixel: np.ndarray, way: np.ndarray) -> np.ndarray:
         """(...,) px, the mean distance of lines at `pixel` (..., N, 2) whose normals point in the directions `way` (N,). What lies outside
-        counts as half lost, and a car that is mostly outside as not found."""
+        costs as much as if it lay anywhere, and a car that is mostly outside is not found."""
         inside = self.film.inside(pixel, 2)
         x, y = np.moveaxis(np.where(inside[..., None], pixel, 0).astype(int), -1, 0)
         k = (np.mod(way, np.pi) / np.pi * WAYS).astype(int) % WAYS
-        away = np.where(inside, self.away[k, y, x], 0.6 * CUT)
+        away = np.where(inside, self.away[k, y, x], self.nowhere)
         return np.where(inside.mean(-1) < 0.4, CUT, away.mean(-1))
+
+
+def _slope(picture: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(H, W) how steep the steepest colour is, and in which direction, 0 to pi."""
+    slope = [cv2.Sobel(picture, cv2.CV_32F, *axis, ksize=3) for axis in ((1, 0), (0, 1))]
+    size = np.hypot(*slope)
+    strongest = size.argmax(2)[..., None]
+    dx, dy = (np.take_along_axis(s, strongest, 2)[..., 0] for s in slope)
+    return size.max(2), np.mod(np.arctan2(dy, dx), np.pi)
 
 
 def first(film: Film, body: Body, view: View, known: Known) -> View:
@@ -97,26 +109,50 @@ def _few(drawn: Lines) -> Lines:
     return drawn[np.linspace(0, len(drawn) - 1, min(len(drawn), FEW)).astype(int)]
 
 
-def _places(edges: Edges, drawn: Lines, middle: np.ndarray) -> list[tuple[float, float, np.ndarray]]:
-    """(size, turn, shift) of the cheapest place, and of others that are nearly as cheap."""
+def _places(edges: Edges, drawn: Lines, middle: np.ndarray) -> list[np.ndarray]:
+    """(size, turn, to the right, down) of the cheapest place, and of others that are nearly as cheap."""
     way = np.arctan2(drawn.normal[:, 1], drawn.normal[:, 0])
-    shifts, tried = np.array(list(itertools.product(SIDE, UP)), float), []
-    for size, turn in itertools.product(SIZES, TURNS):
+
+    def cost(size: float, turn: float, shifts: np.ndarray) -> np.ndarray:
         R = size * np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
-        cost = edges.cost((drawn.pixel - middle) @ R.T + middle + shifts[:, None], way + turn)
-        tried.append(np.column_stack([cost, np.tile([size, turn], (len(shifts), 1)), shifts]))
-    tried = np.concatenate(tried)
-    tried = tried[tried[:, 0].argsort()]
+        return edges.cost((drawn.pixel - middle) @ R.T + middle + shifts[:, None], way + turn)
+
+    shifts = np.array(list(itertools.product(SIDE, UP)), float)
+    grid = [
+        np.column_stack([cost(s, t, shifts), np.tile([s, t], (len(shifts), 1)), shifts]) for s in SIZES for t in TURNS
+    ]
+    grid = np.concatenate(grid)
+    found: list[np.ndarray] = []
+    for one in _apart(grid[grid[:, 0].argsort()[:20000]], TRIED):
+        for step in (np.array([0.01, np.radians(0.5), 4.0, 4.0]), np.array([0.005, np.radians(0.25), 2.0, 2.0])):
+            around = np.array(list(itertools.product((-2, -1, 0, 1, 2), repeat=2)), float) * step[2:]
+            for _ in range(6):  # downhill from there: the right place is narrower than the grid
+                beside = [
+                    np.column_stack([cost(s, t, one[3:] + around), np.tile([s, t], (len(around), 1)), one[3:] + around])
+                    for s in one[1] + step[0] * np.array([-1, 0, 1]) for t in one[2] + step[1] * np.array([-1, 0, 1])
+                ]  # fmt: skip
+                beside = np.concatenate(beside)
+                best = beside[beside[:, 0].argmin()]
+                if best[0] >= one[0]:
+                    break
+                one = best
+        found.append(one)
+    found = _apart(np.array(sorted(found, key=lambda one: one[0])), RIVALS)
+    return [one[1:] for one in found if one[0] < (1 + CLOSE) * found[0][0]]
+
+
+def _apart(places: np.ndarray, count: int) -> list[np.ndarray]:
+    """The first ones, none within 24 px of another."""
     kept: list[np.ndarray] = []
-    for one in tried[tried[:, 0] < (1 + CLOSE) * tried[0, 0]]:
-        if len(kept) < RIVALS and all(np.abs(one[3:] - other[3:]).max() > 3 * 8 for other in kept):
+    for one in places:
+        if len(kept) < count and all(np.abs(one[3:] - other[3:]).max() > 24 for other in kept):
             kept.append(one)
-    return [(one[1], one[2], one[3:]) for one in kept]
+    return kept
 
 
-def _aimed(view: View, size: float, turn: float, shift: np.ndarray) -> View:
+def _aimed(view: View, size: float, turn: float, right: float, down: float) -> View:
     f = view["f"] * size
-    side, up = -np.arctan(shift[0] / f), np.arctan(shift[1] / f)
+    side, up = -np.arctan(right / f), np.arctan(down / f)
     return view.but(f=f, turn_x=up, turn_y=side, turn_z=-turn)
 
 

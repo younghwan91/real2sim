@@ -19,7 +19,7 @@ from real2sim.crash.camera.view import NAMES, View, looking
 SIZE = (1536, 1024)
 STANDS = solve.Stands(from_wall=1.6, beside=6.1, above=1.5, sigma=0.04, f_px=1900.0)
 PLATE = ground.Plate(width=2.143, height=1.225, above=0.153, sheet=0.019)
-FLOOR = ground.Floor(0.02, -0.011, np.array([1.0, 0.0, -0.011]) / np.hypot(1, 0.011), 0.0)
+FLOOR = ground.Floor(0.02, -0.8, -0.011, 0.005, np.array([1.0, 0.0, -0.011]) / np.hypot(1, 0.011), 0.0)
 
 
 def view() -> View:
@@ -116,12 +116,12 @@ def test_writing_and_the_edge_of_the_picture_are_no_hall() -> None:
 
 
 def test_the_plate_tells_how_far_the_car_still_has_to_go() -> None:
-    upright = np.array([0.5, 0.0, 0.0, 0.0, 0.0])
+    upright = np.array([0.5, 0.0, 0.0, 0.0, 0.0, 0.0])
     ahead, _, up = FLOOR.axes
     nose = np.array([0.5, 0.0, FLOOR.at(0.5)]) - 0.047 * ahead + 0.45 * up
     others = nose - 0.02 * ahead + np.array([[0, 0.5, 0.1], [0, -0.7, -0.2]])
     assert PLATE.gap(FLOOR, upright, np.vstack([others, nose])) == pytest.approx(0.047, abs=1e-6)
-    leaning = upright + [0, 0, 0.01, 0, 0]  # its top stands farther away
+    leaning = upright + [0, 0, 0.01, 0, 0, 0]  # its top stands farther away
     assert PLATE.gap(FLOOR, leaning, nose[None]) == pytest.approx(0.047 + 0.45 * 0.01, abs=1e-4)
 
 
@@ -131,10 +131,10 @@ def on_the_edges(true: View, plate: ground.Plate, v: np.ndarray) -> tuple[np.nda
 
 
 def test_the_wall_and_the_touch_are_found_from_its_edges() -> None:
-    true, v = view(), np.array([0.09, 0.02, 0.008, -0.003, 0.004])
+    true, v = view(), np.array([0.09, 0.02, 0.008, -0.003, 0.004, 0.006])
     pixel, which = on_the_edges(true, PLATE, v)
-    found, left, wider = ground.stand(true, FLOOR, PLATE, pixel, which, np.array([0.05, 0, 0, 0, 0.0]))
-    assert (np.abs(found - v) < [0.002, 0.006, 0.002, 0.004, 0.003]).all(), found
+    found, left, wider = ground.stand(true, FLOOR, PLATE, pixel, which, np.array([0.05, 0, 0, 0, 0, 0.0]))
+    assert (np.abs(found - v) < [0.002, 0.006, 0.002, 0.004, 0.003, 0.002]).all(), found
     assert np.abs(left).max() < 1.0
     assert wider == pytest.approx(1, abs=0.01)
     body, wall = body_of(crash_toys.car()), ground.Wall(found, pixel, which, 0.2, wider)
@@ -147,7 +147,7 @@ def test_the_wall_and_the_touch_are_found_from_its_edges() -> None:
 
 
 def test_a_wall_of_another_width_gives_itself_away() -> None:
-    true, v = view(), np.array([0.09, 0.0, 0.0, 0.0, 0.0])
+    true, v = view(), np.array([0.09, 0.0, 0.0, 0.0, 0.0, 0.0])
     pixel, which = on_the_edges(true, replace(PLATE, width=1.05 * PLATE.width), v)
     assert ground.stand(true, FLOOR, PLATE, pixel, which, v)[2] == pytest.approx(1.05, abs=0.01)
 
@@ -158,8 +158,8 @@ def certain(its: View) -> Fit:
 
 def test_a_result_that_hangs_together_is_trusted_and_a_strange_one_is_not() -> None:
     true = view()
-    v = np.array([true["x"] + STANDS.from_wall, 0, 0, 0, 0.0])
-    beside = replace(STANDS, beside=-true["y"], above=true["z"] - FLOOR.at(true["x"]))
+    v = np.array([true["x"] + STANDS.from_wall, 0, 0, 0, 0, 0.0])
+    beside = replace(STANDS, beside=-true["y"], above=true["z"] - FLOOR.at(true["x"], true["y"]))
     wall = ground.Wall(v, np.empty((0, 2)), np.empty(0, int), 0.3, 1.004)
     its, body = certain(true.but(aside=0.0)), body_of(crash_toys.car())
     found = solve.Found(beside, PLATE, body, its, [], FLOOR, wall, 0.006, (0.0, 0.002), 0.002, {"wall": 2e-4}, 0.04)
@@ -197,3 +197,14 @@ def test_a_piece_is_the_same_one_in_every_picture() -> None:
     place = np.array([[0.0, 0, 0], [0.01, 0, 0], [0.5, 0, 0]])
     one = Lines(place, place[:, :2], place[:, :2], np.array([1, 1, 1]), np.array([0, 0, 2]), np.ones(3))
     assert pieces(one).tolist() == [0, 0, 1]
+
+
+def test_a_test_without_its_own_measurements_is_refused(tmp_path) -> None:
+    from real2sim.contract import Clip, call, media
+    from real2sim.crash.camera.modules import solve as step
+
+    media.write_video(tmp_path / "film.mp4", np.zeros((3, 64, 64, 3), np.uint8), 10.0)
+    Clip(tmp_path / "film.mp4", (64, 64), np.arange(3) / 1000).save(tmp_path / "clip")
+    crash_toys.car().save(tmp_path / "structure")
+    with pytest.raises(Refused, match="not_told.*stands and wall"):
+        call(step, {"clip": tmp_path / "clip", "structure": tmp_path / "structure"}, tmp_path / "out", {"free": [0, 2]})

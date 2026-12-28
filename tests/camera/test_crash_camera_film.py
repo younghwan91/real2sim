@@ -19,13 +19,14 @@ from real2sim.crash.camera.modules import solve
 
 pytestmark = pytest.mark.slow
 FREE = [0, 18]
+WALL = {"width": 2.143, "height": 1.225, "above": 0.153, "sheet": 0.019, "depth": 0.5}
 PAINTS = {"red": None, "white": (0.86, 0.87, 0.88), "silver": (0.55, 0.57, 0.60), "black": (0.035, 0.035, 0.04)}
 
 
 @pytest.fixture(scope="session")
 def truth(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """`structure`, and the true `camera`, `impact` and `course`, one folder each."""
-    model = next(file for file in clips.files("nhtsa-yaris-5677") if file.name.endswith(".zip"))
+    model = next(file for file in clips.files("nhtsa-yaris-5677") if "toyota-yaris" in file.name)
     if problems := clips.fetch([model]):
         pytest.skip(problems[0])
     folder = tmp_path_factory.mktemp("truth")
