@@ -161,8 +161,13 @@ class World:
         solver.non_linear_solver.max_iter, sleep.can_sleep = settings.iterations, False
         # It calls a step lost whose residual grows 10,000 times, and from a start at rest the first touch does that.
         solver.non_linear_solver.explosion_control = False
+        # Its own line search asks more often and brings no run nearer to a converged one.
+        solver.non_linear_solver.line_search_type = sdp.LineSearchType.ARMIJO
         if settings.threads:  # what it takes by itself runs on a single core
             solver.linear_solver.solver_type = sdp.LinearSolverType.PARALLEL_CG
+        if settings.linear:
+            solver.non_linear_solver.linear_tolerance_strategy = sdp.LinearToleranceStrategy.CONSTANT
+            solver.linear_solver.rel_tol = settings.linear
         self.world.set_solver_params(solver)
         self.world.set_sleep_params(sleep)
         self.rigid = Rigid.read(scene)
@@ -343,8 +348,10 @@ class World:
             self._ask(cover)
             for layer in around:
                 self.world.enable_layer_contact_symmetric(i, layer, False)
-            rub = sdp.ContactPairParamsOverride(coulomb_friction_coefficient=float(get("rub", 0.0)))
-            self.world.set_contact_pair_params_override(cover.get_handle(), filling.get_handle(), rub)
+            inner = sdp.ContactPairParamsOverride(
+                penalty_coefficient=s.inner, coulomb_friction_coefficient=float(get("rub", 0.0))
+            )
+            self.world.set_contact_pair_params_override(cover.get_handle(), filling.get_handle(), inner)
             return
         self._ask(filling)
         for layer in [*around, i]:
@@ -387,21 +394,22 @@ class World:
     def start(scene: Scene, values: Mapping[str, float], settings: Settings, rest: int = REST) -> tuple[Places, float]:
         """The shape that each soft thing would have without weight and neighbours, so that with them it lies still where it is seen, with the
         places of its nodes and its loose cover then, and by how much the table is lowered. `rest`: steps at most in which it calms down."""
-        settings = dataclasses.replace(settings, finer=0)  # the cloth is cut finer afterwards, as it lies then
         # A cover creeps over its filling until no friction is left to hold it. With a tenth of it that takes a tenth of the time
         rubs = {f"/materials/{what.material}:rub" for what in scene.soft.values()} & set(values)
         slippery = {**values, **{name: 0.1 * values[name] for name in rubs}}
+        settings = dataclasses.replace(settings, finer=0)  # the cloth is cut finer afterwards, as it lies then
+        roughly = dataclasses.replace(settings, linear=0.1)
 
         def lie(
-            shapes: Places, low: float, most: int, calm: float, numbers: Mapping[str, float]
+            numbers: Mapping[str, float], solver: Settings, shapes: Places, low: float, most: int, calm: float
         ) -> tuple[Places, float]:
-            world = World(scene, numbers, settings, shapes, low, alone=True)
+            world = World(scene, numbers, solver, shapes, low, alone=True)
             lies = world.settle(most, calm)
             world.close()
             return lies
 
-        shapes, low = search(scene.soft0, scene.cells, lambda *how: lie(*how, slippery)[0], settings.gap)
-        places, moved = lie(shapes, low, rest, CALM, values)
+        shapes, low = search(scene.soft0, scene.cells, lambda *asked: lie(slippery, roughly, *asked)[0], settings.gap)
+        places, moved = lie(values, settings, shapes, low, rest, CALM)
         if moved > RESTLESS:
             raise Lost(f"no rest: 95 % of all nodes still move by up to {1e3 * moved / STILL:.0f} mm/s")
         for i, (nodes, *_) in places.items():
