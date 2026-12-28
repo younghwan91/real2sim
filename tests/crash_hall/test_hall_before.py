@@ -45,6 +45,8 @@ def test_dirt_seams_ropes_and_haze_come_back(passed):
         assert np.median(off) < 0.01 and np.quantile(off, 0.95) < 0.02
         for place in (toys.SEAM, toys.SPECK, toys.IMAGE):
             assert off[place].mean() < 0.02
+    faint = 1 - front[130:170, 101:104, 3]
+    np.testing.assert_allclose(np.median(faint, 0), 0.9 * 0.98, atol=0.03)  # a seam goes on, and there is some haze
     clean = front[150:190, 120:190]
     np.testing.assert_allclose(np.median(clean[..., :3]), toys.HAZE, atol=0.01)
     assert np.median(clean[..., 3]) < 0.06

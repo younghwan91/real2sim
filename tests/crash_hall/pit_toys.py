@@ -47,6 +47,7 @@ def glass() -> Glass:
     height, width = SIZE[::-1]
     through, own = np.ones((height, width), np.float32), np.zeros((height, width, 3), np.float32)
     through[SEAM], own[SEAM] = 0.35, [0.12, 0.10, 0.08]
+    through[120:180, 100:105], own[120:180, 100:105] = 0.9, 0.0  # there it hardly shows
     through[SPECK], through[IMAGE], own[IMAGE] = 0.1, 0.9, 0.2
     x, y = np.arange(width), np.arange(height)[:, None]
     off = np.abs(y - np.interp(x, *np.transpose(ROPE)))

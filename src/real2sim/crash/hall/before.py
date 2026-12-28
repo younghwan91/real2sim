@@ -19,6 +19,8 @@ from .passing import Passing, lamplight
 # In logarithms: a place `sure` so far from what lies behind it is dirty, and so are those around it that are `likely` so far. First only the
 # worst, because what hides a place of the car for half of the time is in the first picture of it, and makes clean glass beside it look bright
 DIRTY = (0.6, 0.4), (0.4, 0.25), (0.2, 0.12), (0.2, 0.12)
+FAINT = 0.05  # and so far where a seam goes on between two dirty pieces of it
+SEAM = 201  # px, the longest such way
 RUST = 1.7  # times its weakest colour: own light has no more of another one, because behind a full sensor there is no telling
 LEAST = 0.02  # scene light that is added before a logarithm is taken
 OFTEN = 2 / 3  # of the pictures up to the touch: in so many the car has to be behind a place
@@ -91,8 +93,10 @@ def _dirt(
         fit.add(lit, seen, np.where((lit > limit).any(-1), FULL[1], 1.0))
     through, own = fit.solved(least)
     own = np.minimum(own, RUST * own.min(-1, keepdims=True))
-    much = np.where(around, np.clip(2 * off / likely - 1, 0, 1), 0).astype(np.float32)
-    return 1 - much * (1 - through), much[..., None] * own, around
+    seam = cv2.morphologyEx(around.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((SEAM, 3), np.uint8)) > 0
+    much = np.where(around, off / likely, np.where(seam & ~other, off / FAINT, 0))
+    much = np.clip(2 * much - 1, 0, 1).astype(np.float32)
+    return 1 - much * (1 - through), much[..., None] * own, around | (much > 0)
 
 
 def _middle(values: np.ndarray) -> np.ndarray:
