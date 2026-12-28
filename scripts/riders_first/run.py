@@ -3,6 +3,7 @@
 python run.py CAR_ZIP WORK OUT END_S     (CAR_ZIP may be a folder with structure, impact and a course)
 """
 
+import os
 import pickle
 import subprocess
 import sys
@@ -29,31 +30,15 @@ def engine(folder: Path, deck: str, orders: str, threads: int) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "run_0000.rad").write_text(deck)
     (folder / "run_0001.rad").write_text(orders)
-    line = f"ulimit -s unlimited; export OMP_STACKSIZE=400m OMP_NUM_THREADS={threads}; starter_sp -i run_0000.rad -nt {threads} > starter.log 2>&1 && engine_sp -i run_0001.rad -nt {threads} > engine.log 2>&1"
+    line = f"ulimit -s unlimited; export OMP_STACKSIZE=400m OMP_NUM_THREADS={threads}; starter_sp -i run_0000.rad -nt {threads}"
+    line += f" > starter.log 2>&1 && engine_sp -i run_0001.rad -nt {threads} > engine.log 2>&1"
+    who, where = f"{os.getuid()}:{os.getgid()}", f"{folder.resolve()}:/w"
     subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--shm-size=2g",
-            "-v",
-            f"{folder.resolve()}:/w",
-            "-w",
-            "/w",
-            IMAGE,
-            "bash",
-            "-c",
-            line,
-        ],
+        ["docker", "run", "--rm", "-u", who, "--shm-size=2g", "-v", where, "-w", "/w", IMAGE, "bash", "-c", line],
         check=False,
     )
-    print(
-        folder.name,
-        "|".join((folder / "engine.log").read_text().split("\n")[-6:])
-        if (folder / "engine.log").exists()
-        else (folder / "starter.log").read_text()[-1500:],
-        flush=True,
-    )
+    log = folder / "engine.log" if (folder / "engine.log").exists() else folder / "starter.log"
+    print(folder.name, "|".join(log.read_text()[-1500:].split("\n")[-6:]), flush=True)
 
 
 def corners(picture, count: int) -> np.ndarray:
