@@ -55,7 +55,7 @@ AFTER = {"right_drawn": 2, "below_drawn": 4, "steel": 0}  # only every so many o
 EVERY = int(os.environ.get("EVERY", "1"))  # only every so many of them, to rehearse
 EXPOSURE = 0.00097  # s, as long as the smear of what stands on the car's door
 SAMPLES, SKIN_SAMPLES = 16, 32  # rays per pixel, in plain colours and in the car's own skin
-SHEET = [10, 30, 40, 50, 60, 80, 100, 130, 160, 200, 260, 340]
+SHEET = [10, 30, 50, 70, 90, 110, 130, 150, 198, 250, 302, 342]
 CREDIT = "Real film: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
 ABOUT = [
     "One run of OpenCourant from the first touch on; nothing in its motion comes from the film.",
