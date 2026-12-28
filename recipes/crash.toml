@@ -1,0 +1,23 @@
+# A 2007 Toyota Yaris runs into a rigid wall at 56 km/h: test 5677 of the US road safety agency NHTSA (public domain), and the finite element
+# model of that car by the Center for Collision Safety and Analysis at George Mason University, for FHWA.
+#
+#     r2s run crash
+#
+# Everything is made from the film of one camera, the laboratory's report and the model as its makers published it. The recipe has not run from end
+# to end yet: tests/core/test_all_recipes.py names the modules that are still to come.
+
+extends = "chains/crash.toml"
+
+[inputs]
+clip = "../data/clips/nhtsa-yaris-5677/films/v05677C013.avi"
+model = "../data/clips/nhtsa-yaris-5677/2010-toyota-yaris-coarse-v1l.zip"
+
+[facts]
+rate_hz = 1000.0
+seconds = 0.343 # a 344th picture is out of step
+still_in = [[600, 60, 1100, 330], [100, 850, 1100, 960], [930, 255, 1070, 320]] # the far end of the hall, the floor before the car, three targets. The crash shakes them by 0.5 px
+free = [0, 18] # the laboratory's trigger fired at 20, and the first touch may lie a little before it
+source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
+event = [15, 165]
+sheet = [0, 20, 40, 60, 80, 120, 200, 340]
+credit = "Real video: NHTSA test 5677, public domain. Car model: CCSA, George Mason University, for FHWA"
