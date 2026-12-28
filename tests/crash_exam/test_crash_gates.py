@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 
 import pytest
@@ -56,7 +57,9 @@ def test_every_line_has_one_word_for_what_a_fitted_course_proves() -> None:
     assert set(fit["reads"]) <= set(fit["fitted"]) and all(name.startswith("film/") for name in fit["fitted"])
 
 
-def test_a_fitted_number_has_bounds_that_were_written_before() -> None:
-    assert len(SETS["fit"]["number"]) == 1
-    for number in SETS["fit"]["number"]:
-        assert number["low"] < number["published"] < number["high"] and number["how"] and number["source"]
+def test_the_fit_begins_with_the_car_as_published_and_leaves_nothing_to_choose() -> None:
+    number = SETS["fit"]["number"]
+    assert number["courses"][0] == 1.0 and number["how"] and number["source"]
+    steps = [b - a for a, b in zip(number["courses"], number["courses"][1:])]
+    assert len(steps) == 2 and steps[0] == pytest.approx(steps[1])
+    assert re.fullmatch(r"(thickness|yield):.+", number["change"])  # as `Impact.change` wants it

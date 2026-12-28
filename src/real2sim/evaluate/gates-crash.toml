@@ -337,7 +337,16 @@ source = "signs of a run that holds together by luck"
 #   - Softer steel can hide an engine that makes energy or elements that are too stiff. So A has to keep every line of [[run]], and its cabin has
 #     to go as in the makers' own LS-DYNA run within `makers_most`, the line on the cabin. An engine that does not is repaired first, on that run
 #   - One curve tells one number. Two of them can always be traded for each other, so there is one, and not the two that would be allowed
-#   - A number at a bound is no result
+#   - A number at the end of what was tried is no result
+#
+# HOW IT IS FOUND, so that nothing is left to choose later:
+#   1. three courses, at the factors in `courses`; the first of them is A
+#   2. they have to be smooth: from one to the next the largest way grows by at least `grows_least` of itself, and the cabin's way at the middle factor is
+#      the mean of those at the two ends within `smooth_most` (rms over `pulse_s`, over the real largest way). A front that folds in another pattern jumps
+#   3. between the three factors the cabin's way is that of the parabola through the three courses, picture by picture. The factor with the smallest
+#      `film/cabin_rms_share` is taken, to 0.01
+#   4. one course at that factor. That is B, whatever it scores, and there is no second round. What step 3 foretold for it is shown beside it
+# If step 2 fails, or if step 3 ends at the first or the last factor, there is no B.
 #
 # The sealed test is computed with A and with B before its film is opened. B counts if there is a B; both are shown.
 
@@ -348,18 +357,21 @@ follows = ["lab/speed_left", "lab/speed_right"]
 half = ["film/back_off_share", "crash/six_rms_mm", "crash/most_off_mm", "lab/force", "lab/force_end_off_ms"]
 checked = ["film/rise_off_share", "film/fender_rms_mm", "film/bonnet_rms_mm", "lab/engine_top", "lab/force_peak_off_share", "run/energy_off_share", "run/hourglass_share", "run/added_mass_share"]
 makers_most = 0.05
-courses_most = 6
+grows_least = 0.02
+smooth_most = 0.015
 
-[[fit.number]]
+[fit.number]
 name = "strength of the steel at the speed of the crash"
-how = "one factor on the flow stress of every steel part, on top of the deck's; not on foam, plastic, rubber or glass"
-published = 1.0
-low = 0.75
-high = 1.05
+change = "yield:steel"
+courses = [1.0, 0.9, 0.8]
+how = """One factor on the yield stress and the hardening curve of every steel part, not on foam, plastic, rubber or glass. It multiplies the curve of the slow test
+and not the term for the speed: that is one number which every engine understands, and here both come to the same. The deck's rule is so flat that from 1 to
+500 per second, where a front folds, the usual constants for crushed tubes are 0.83 to 0.89 of it, and one factor of 0.85 is within 4 % of them everywhere."""
 source = """The deck lets all its steels, from 180 to 1000 MPa, grow stronger with the speed at which they are bent by one rule, 1 + (rate / 8000)^(1/8):
-1.58 times as strong at 100 per second. The tensile tests behind the deck were slow ones, so this is its least known number. The constants that are usual for
-crushed tubes of mild steel, 6844 and 3.91, give 1.34, which is 0.85 of the deck's. Dual phase and TRIP steels grow by less than 1.2 (Huh et al., 2008), 0.76
-of it. 1.66 would be the most that is told of a flow stress."""
+1.58 times as strong at 100 per second. The makers' slides tell of 160 tensile tests and not of their speeds, so this is the least known number of the
+steel. The constants that are usual for crushed tubes of mild steel, 6844 and 3.91 (Abramowicz and Jones, 1984), give 1.34, which is 0.85 of the
+deck's. The yield stress of dual phase and TRIP steels grows by less than 1.2 up to 200 per second (Huh et al., 2008), 0.76 of it; that of a mild steel
+more than doubles. So what is credible for a whole front reaches from about 0.76 to somewhat above 1, and the three courses stay within it."""
 
 # --- the sealed test, 6059, the same car at 40 km/h ------------------------------------------------------------------------------------------
 # Scored once, by the lead, with the car model, the engine's settings and the camera's method of 5677 unchanged. It counts as predicted when at least five of
