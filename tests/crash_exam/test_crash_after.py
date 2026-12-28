@@ -69,12 +69,30 @@ def test_energy_from_nowhere_is_seen_and_work_from_outside_is_not_blamed(crash) 
     assert balance(crash, **whole)["energy_off_share"] < 1e-6
     assert balance(crash, **(whole | {"contact": 0.15}))["energy_off_share"] == pytest.approx(0.07, abs=1e-4)
     assert balance(crash, **(whole | {"internal": 0.83, "external": 0.03}))["energy_off_share"] < 1e-6
+    booked = balance(
+        crash, **(whole | {"contact": 0.15})
+    )  # work that was booked and never done: the car itself has lost no more
+    assert booked["made_share"] < 1e-6 and balance(crash, **(whole | {"internal": 1.0}))["made_share"] > 0.1
     its = balance(crash, **whole)
     assert (its["hourglass_share"], its["contact_share"], its["added_mass_share"]) == pytest.approx((0.02, 0.08, 0.004))
 
 
 def test_a_run_that_does_not_say_where_its_energy_went_has_no_balance(crash) -> None:
     assert balance(crash, kinetic=0.9, internal=0.9)["energy_off_share"] is None
+
+
+def test_a_wall_that_takes_more_than_the_car_loses_is_seen(crash) -> None:
+    """The made-up wall pushes as hard as the made-up car of 1253 kg is slowed down. An engine that books a push that never acts says more."""
+    made = lambda its: run.compare(crash.car, its, lab.computed(its, crash.car, crash.impact, RULES))[
+        "impulse_off_share"
+    ]
+    force = crash.course.signals["wall_force_x"]
+    seat = crash.course.signals["accel:left_rear_seat:x"]
+    kg = float(-np.trapezoid(force[1], force[0]) / np.trapezoid(seat[1], seat[0]))
+    right = replace(crash.course, settings={"mass_kg": kg})
+    double = right.signals | {"wall_force_x": force * np.array([[1.0], [1.3]], np.float32)}
+    assert made(right) < 0.02 and made(replace(right, signals=double)) == pytest.approx(0.3, abs=0.03)
+    assert made(crash.course) is None  # nobody says what the car weighs
 
 
 def test_a_sensor_that_was_sampled_too_thinly_gives_itself_away(crash) -> None:

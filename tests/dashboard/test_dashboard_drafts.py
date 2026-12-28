@@ -173,6 +173,10 @@ def test_a_film_that_cannot_work_says_what_to_film_instead(
     its = filmed.upload(page, tmp_path / "bad.mp4")
     assert its["state"] == "refused" and its["refused"]["code"] == code and not its["refused"]["may_go_on"]
     assert "세요" in its["refused"]["next"]["ko"]
+    seen = page.get(its["film"]["film"])  # to see for oneself
+    assert seen.headers["content-type"] == "video/mp4"
+    (tmp_path / "seen.mp4").write_bytes(seen.content)
+    assert media.probe(tmp_path / "seen.mp4")["n_frames"] == media.probe(tmp_path / "bad.mp4")["n_frames"]
     listed = page.get("/api/drafts").json()
     assert listed["drafts"] == []  # there is nothing to go on with, and yet the copy is there and can be forgotten
     assert [(card["id"], card["why"]) for card in listed["refused"]] == [(its["id"], its["refused"]["say"])]
@@ -309,6 +313,16 @@ def test_a_film_is_used_from_when_the_stick_turns(
     assert part["start_s"] == pytest.approx(begin / 30, abs=1e-3) and part["duration_s"] == pytest.approx(
         (105 - begin) / 30, abs=1e-3
     )
+
+
+@pytest.mark.usefixtures("at_once")
+def test_what_a_test_has_changed_about_a_look_is_for_itself_alone(page: TestClient, video: Path, monkeypatch) -> None:
+    """A look is kept for the other tests of this process, whichever of them comes first."""
+    with monkeypatch.context() as patch:
+        patch.setattr(look, "LONGEST_S", 1.0)
+        assert filmed.upload(page, video)["refused"]["code"] == "too_long"
+    its = filmed.upload(page, video)
+    assert (its["refused"] or {}).get("code") != "too_long" and page.get(its["film"]["film"]).status_code == 200
 
 
 @pytest.mark.usefixtures("at_once")

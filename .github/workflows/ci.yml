@@ -14,7 +14,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35 # the tests alone take 17 on a busy runner
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

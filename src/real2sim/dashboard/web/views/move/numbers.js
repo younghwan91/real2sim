@@ -19,7 +19,7 @@ export function Numbers({ scene, id, name, children }) {
   const close = () => grab.choose(null);
   const body = grab.body(id);
   if (!body) return null;
-  if (body.role !== "dynamic") return html`<${Panel} title=${name} onClose=${close}><p>${t("move.driven")}</p>${children}<//>`;
+  if (body.role !== "dynamic") return html`<${Panel} title=${name} onClose=${close}><p>${t(body.role === "driver" ? "move.driven" : "move.still")}</p>${children}<//>`;
   /** All that happens while one slides is one step for undo. @param {(before: Changes) => Changes} how @param {boolean} ends */
   const change = (how, ends) => {
     live.change(how, !sliding.current);
@@ -37,7 +37,7 @@ export function Numbers({ scene, id, name, children }) {
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { mass_kg: to }), true)} />
       ${table.map((number) => html`<${Pair} key=${number.name} number=${number} change=${change} />`)}
-      <${Slider} label=${t("move.size")} unit="×" log value=${scale} was=${1} low=${SIZES.low} high=${SIZES.high}
+      <${Slider} label=${t("move.size")} unit="times" log value=${scale} was=${1} low=${SIZES.low} high=${SIZES.high}
         onInput=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), false)}
         onChange=${(/** @type {number} */ to) => change((before) => withThing(before, id, { scale: to, mass_kg: undefined }), true)} />
       <div class="acts">
@@ -67,13 +67,13 @@ const names = (name) => name.replace(/^\/pairs\//, "").replace(/:.*$/, "").split
 function Pair({ number, change }) {
   const { live } = /** @type {Open} */ (open.value);
   const value = live.changes.value.numbers[number.name] ?? number.value;
-  const log = number.kind === "friction";
+  const log = number.factors;
   const share = log ? Math.log(value / number.low) / Math.log(number.high / number.low) : (value - number.low) / (number.high - number.low);
   const word = share < 1 / 3 ? say(number.ends[0]) : share > 2 / 3 ? say(number.ends[1]) : t("move.between");
   /** @param {number} to */
   const set = (to) => (/** @type {Changes} */ before) => ({ ...before, numbers: { ...before.numbers, [number.name]: to } });
   return html`
-    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word}
+    <${Slider} label=${say(number.say)} exact=${number.of && say(number.of)} unit=${number.unit} log=${log} value=${value} was=${number.value} low=${number.low} high=${number.high} word=${word} ends=${number.ends.map(say)}
       source=${from(number)}
       onInput=${(/** @type {number} */ to) => change(set(to), false)} onChange=${(/** @type {number} */ to) => change(set(to), true)} />
   `;

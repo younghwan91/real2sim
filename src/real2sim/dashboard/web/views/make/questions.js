@@ -3,7 +3,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { say, t, useAnswer } from "../../state.js";
+import { capital, say, t, useAnswer } from "../../state.js";
 import { Button, Chips, Icon, Note, NumberField, Segmented, TextField, Timeline, toast } from "../../ui/parts.js";
 import { signal } from "@preact/signals";
 import { Picture } from "./picture.js";
@@ -54,9 +54,6 @@ function Head({ its, question, ask, children }) {
 /** Many things are easier to go through by their kinds. @param {Thing[]} things */
 const alikeTogether = (things) => (things.length > MANY ? [...Map.groupBy(things, (thing) => thing.like).values()].flat() : things);
 
-/** Of a name that also stands in the middle of a sentence. @param {string} name */
-const capital = (name) => name.charAt(0).toUpperCase() + name.slice(1);
-
 /** @param {Draft} its @param {string[]} ids */
 const thingsOf = (its, ids) => its.things.filter((thing) => ids.includes(thing.id));
 
@@ -99,6 +96,10 @@ function Things({ its, question, tell, onward, mode, setMode }) {
   };
   /** @param {string} id */
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((/** @type {string} */ other) => other !== id) : [...chosen, id]);
+
+  useEffect(() => {
+    if (!its.things.length) begin(); // there is nothing else to do
+  }, []);
 
   if (drawing)
     return html`
@@ -183,7 +184,7 @@ function What({ its, question, tell, onward }) {
         onChange=${(/** @type {string} */ name) => setAnswer({ ...answer, name })} />
       <h3>${t("make.shape")}</h3>
       <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })} options=${[
-        { value: "box", say: t("common.box") }, { value: "sphere", say: t("common.ball") }, { value: "cylinder", say: t("make.can") },
+        { value: "box", say: t("common.box") }, { value: "sphere", say: t("common.ball") }, { value: "cylinder", say: t("common.can") },
       ]} />
     `}
     ${!itself && html`
@@ -389,6 +390,6 @@ export function stageFor(its, question, mode, setMode) {
   return html`
     <${Picture} src=${its.film.first?.replace("frame-0", `frame-${frame}`)} size=${its.film.size} says=${t("make.first_picture")}
       marks=${mode?.drawing ? [] : [...marks, ...aside]} chosen=${chosen} onPress=${kind === "things" ? press : undefined} wall=${kind === "ground" ? its.ground.wall : null}
-      drawing=${mode?.drawing} onDraw=${(/** @type {Drawing} */ drawing) => setMode({ ...mode, drawing })} />
+      drawing=${mode?.drawing} mayBegin=${kind === "things"} onDraw=${(/** @type {Drawing} */ drawing) => setMode({ ...mode, drawing })} />
   `;
 }

@@ -19,6 +19,9 @@ import functools
 import hashlib
 import json
 import os
+import re
+import shutil
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -32,12 +35,15 @@ from ...contract import Assets, Camera, Params, Poses, Rollout, Scene
 from ...core.store import content_key
 from .. import export, kept, names, scenes
 from .changes import Case, standing_apart
+from .knobs import met_in
 from .measures import Ruler
 
 HERE = Path(__file__).resolve().parents[2]
 CODE = ("contract", "engines/mujoco", "evaluate", "scene", "dashboard/tries")  # what decides a result besides the scene
 ENGINES_HERE = ("mujoco",)  # those that compute on any computer
 PACES = 8  # so many runs back the pace is remembered
+NAME = re.compile(r"[0-9a-f]{16}")  # of a try or a range
+LASTS_S = 30 * 86400
 
 
 @dataclass(frozen=True)
@@ -81,12 +87,13 @@ def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts["rollout"] = parts["rollout"].with_name(computed)
     camera = Camera.load(parts["camera"])
     room = {its["id"]: np.array(its["solid"]) for its in export.room(parts, camera) if its["solid"]}
-    made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
+    made = [kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets)]
     called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
     engine = json.loads((parts["rollout"] / "rollout.json").read_text())["engine"]
     if engine.partition("@")[0] not in ENGINES_HERE:
         room = {}  # what is computed elsewhere gets the scene as it is
-    case = standing_apart(Case(*made, called, room))
+    met = met_in(Rollout.load(parts["rollout"]), made[0])
+    case = standing_apart(Case(*made, called, room, met))
     ruler = Ruler(case, camera, Poses.load(track) if (track := parts.get("track")) else None)
     made_of = [content_key(parts[name].resolve()) for name in ("scene", "params", "assets")]
     key = hashlib.sha256(json.dumps([made_of, track and content_key(track.resolve()), _code()]).encode()).hexdigest()
@@ -140,6 +147,17 @@ def case_of(lab: Lab, name: str) -> Case:
 
 def rollout_of(lab: Lab, name: str) -> Rollout | None:
     return Rollout.load(path) if (path := lab.folder / name / "rollout").exists() else None
+
+
+def forget() -> None:
+    """Throws away what nobody has kept and nobody has asked for in a while: each run is about a megabyte."""
+    for shelf in kept("tries").glob("*/"):
+        stays = set(read(shelf / "names.json", {}))
+        for sweep in filter(None, (read(shelf / f"{name}.json") for name in tuple(stays))):
+            stays |= {one["id"] for one in [sweep["own"], *sweep["tries"]]}
+        for path in shelf.iterdir():
+            if NAME.fullmatch(path.stem) and path.stem not in stays and path.stat().st_mtime < time.time() - LASTS_S:
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
 
 
 # --- small files -----------------------------------------------------------------------------------

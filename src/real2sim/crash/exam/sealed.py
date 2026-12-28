@@ -1,4 +1,4 @@
-"""The sealed test: what may be opened of it before the one score, and nothing else. The rule stands in `gates-crash.toml`."""
+"""The sealed tests: what may be opened of them before the one score, and nothing else. The rules stand in `gates-crash.toml` and `gates-crash-pole.toml`."""
 
 from __future__ import annotations
 
@@ -11,7 +11,11 @@ import numpy as np
 
 from ...contract import Impact, Refused
 
-DAY = "5 June 2007"  # of the crash, by its record: the caption of the film has to say so too
+# Of the crash, by its record: the caption of the film has to say so too
+DAYS = {
+    "6059": "5 June 2007",
+    "7145": "19 October 2010",
+}  # the wall of `gates-crash.toml`, the pole of `gates-crash-pole.toml`
 TOLD = {  # the only fields of the agency's record that are read out before the score, by the table they stand in
     "TEST": ("TSTNO", "TSTDAT", "TSTPRFD", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),
@@ -32,6 +36,9 @@ PLACE = (
     "YUNITSD",
 )  # of a channel: its number, what, where, along what, in what
 LARGEST = "CRHDST"  # of `VEHICLE`: the largest static crush, mm. For the score alone
+# Lengths of the car, mm, after B before and after A after the test, for the score alone: whole, at its middle; from its rear to the front edge of the
+# left door, above and below
+WHOLE, DOOR = "X1", ("X5", "X7")
 
 
 def told(record: str | Path) -> dict[str, dict]:
@@ -53,6 +60,17 @@ def channels(record: str | Path) -> list[str]:
 def largest_crush(record: str | Path) -> float:
     """m. Whoever calls this has opened the exam."""
     return float(_tables(record)["VEHICLE"][0][LARGEST]) / 1e3
+
+
+def door(record: str | Path) -> list[float | None]:
+    """m, by how much the front edge of the left door has come nearer to the rear, at its upper and at its lower end. Whoever calls this has opened the exam."""
+    return [_shorter(record, length) for length in DOOR]
+
+
+def _shorter(record: str | Path, length: str) -> float | None:
+    """m, by how much a length of the car was less after the test."""
+    before, after = (_tables(record)["VEHICLE"][0].get(when + length) for when in "BA")
+    return None if None in (before, after) else (float(before) - float(after)) / 1e3
 
 
 def _tables(record: str | Path) -> dict[str, list[dict]]:
@@ -80,7 +98,15 @@ def first_picture(video: str | Path, size: tuple[int, int]) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(high, wide, 3)
 
 
-def main(what: str, record: str) -> None:
+def _size(video: str | Path) -> tuple[int, int]:
+    """Width and height by the film's head alone; the beginning of a file is enough."""
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0"]
+    said = subprocess.run([*cmd, str(video)], check=True, capture_output=True, text=True).stdout
+    wide, high = said.strip().split(",")[:2]
+    return int(wide), int(high)
+
+
+def main(what: str, record: str, *more: str) -> None:
     if what == "told":
         for table, its in told(record).items():
             print("\n".join(f"{table} {field}: {value}" for field, value in its.items()))
@@ -88,11 +114,20 @@ def main(what: str, record: str) -> None:
         print("\n".join(channels(record)))
     elif what == "crush":
         print(f"most_m = {largest_crush(record)}")
+        print(
+            f"# the whole car is shorter by {_shorter(record, WHOLE)} m at its middle; laboratories mean different things by the largest crush"
+        )
+    elif what == "door":
+        print(f"door_m = {door(record)}")
+    elif what == "first":
+        from ...contract import media
+
+        media.write_image(more[0], first_picture(record, _size(record)))
+        print(f"{more[0]}: picture 1 of {Path(record).name}, and nothing else of it")
     else:
-        raise SystemExit(f"{what}? There are told, channels and crush")
+        raise SystemExit(f"{what}? There are told, channels, crush, door and first")
 
 
-if (
-    __name__ == "__main__"
-):  # python -m real2sim.crash.exam.sealed told RECORD, the answer of .../metadata/<number> as a file
+# python -m real2sim.crash.exam.sealed told RECORD, which is the answer of .../metadata/<number> as a file, or: first FILM PICTURE
+if __name__ == "__main__":
     main(*sys.argv[1:])

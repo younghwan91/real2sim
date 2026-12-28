@@ -6,7 +6,7 @@ import { Engine } from "./engine.js";
 /** @type {Engine} */
 let engine;
 
-const CALLS = /** @type {const} */ (["advance", "begin", "change", "hold", "release", "play", "pause", "seek", "remember", "undo", "start", "course"]);
+const CALLS = /** @type {const} */ (["advance", "begin", "change", "hold", "release", "play", "pause", "seek", "remember", "undo", "keep", "resume", "start", "course"]);
 
 /** @param {string} library address of mujoco.js: import maps do not reach into workers @param {any} world @param {any} ways */
 async function open(library, world, ways) {
@@ -30,6 +30,7 @@ onmessage = async ({ data: { call, args } }) => {
     const value = call === "open" ? undefined : /** @type {any} */ (engine)[call](...args);
     const state = now();
     postMessage({ value, now: state }, { transfer: [state.poses.buffer] });
+    if (call === "open") engine.warm();
   } catch (error) {
     postMessage({ error: String(error) });
   }

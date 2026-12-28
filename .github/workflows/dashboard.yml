@@ -24,6 +24,8 @@ concurrency:
 
 env:
   LIBRARIES: ~/.cache/real2sim/dashboard/lib
+  # A browser that stands still says in which test, and ends; a request that never comes has no time limit of its own
+  PYTEST_ADDOPTS: -v -o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true
 
 jobs:
   libraries: # once for all, so that a bad minute of their hosts stops nobody
@@ -57,11 +59,15 @@ jobs:
       - run: npm ci --no-audit --no-fund --prefix tests/dashboard/types
       - run: npm run check --prefix tests/dashboard/types
 
-  page:
+  page: # in two halves: without a graphics card what is drawn in 3D takes as long as all the rest
     needs: libraries
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        views: ["move or lab", "not (move or lab)"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -78,11 +84,11 @@ jobs:
           key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
       - run: node --test "tests/dashboard/stage/*.test.js"
       - run: uv run --group browser playwright install --with-deps chromium-headless-shell
-      - run: uv run --group browser pytest -q -p no:xdist --durations=10 tests/dashboard/browser
+      - run: uv run --group browser pytest -p no:xdist --durations=10 tests/dashboard/browser -k "${{ matrix.views }}"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: pictures
+          name: pictures-${{ strategy.job-index }}
           path: .cache/browser
           include-hidden-files: true
 
@@ -109,7 +115,7 @@ jobs:
           path: ${{ env.LIBRARIES }}
           key: libraries-${{ hashFiles('src/real2sim/dashboard/libraries.toml') }}
       - run: uv run --group browser playwright install --with-deps ${{ matrix.engine }}
-      - run: uv run --group browser pytest -q -p no:xdist --durations=10 tests/dashboard/browser
+      - run: uv run --group browser pytest -p no:xdist --durations=10 tests/dashboard/browser
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

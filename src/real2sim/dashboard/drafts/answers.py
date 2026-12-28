@@ -40,6 +40,7 @@ class Answers:
 
     def __init__(self, found: Found, said: Said) -> None:
         self.found, self.said = found, said
+        self.example = "known" in found  # every guess is right there, so nobody is asked
         self.refused = found["refused"] if not (said.get("go_on") and _is_doubt(found)) else None
         pieces = {piece["id"]: piece for piece in found["pieces"]}
         listed = said.get("things", {}).get("list")
@@ -116,7 +117,7 @@ class Answers:
 
     def title(self) -> dict[str, str] | None:
         """`6 wooden blocks, 2 balls and 3 more`, as soon as somebody has said what they are."""
-        if "what" not in self.said or not (heads := list(dict.fromkeys(self.like.values()))):
+        if not (self.example or "what" in self.said) or not (heads := list(dict.fromkeys(self.like.values()))):
             return None
         counts: dict[str, int] = {}
         for head in heads:
@@ -149,19 +150,19 @@ class Answers:
         if self.refused:
             return []
         count, pushed = len(self.things), [thing for thing in self.things if thing["role"] == "driver"]
-        right = self.said.get("things", {}).get("right", False)
+        right = self.example or self.said.get("things", {}).get("right", False)
         made = [_question("things", right, {"en": f"{count} thing{'s'[: count != 1]}", "ko": f"물건 {count}개"})]
         for head in dict.fromkeys(self.like.values()):
             made += self._of_a_kind(head)
         if pushed:
             its = self.starter
             line = _line_of(common.PUSHERS[its["kind"]], common.in_words(common.MATERIALS, its["material"]))
-            made.append(_question("starter", "starter" in self.said, line, answer=its))
+            made.append(_question("starter", self.example or "starter" in self.said, line, answer=its))
         ground = self.ground
         behind = [{"en": "with a wall behind", "ko": "뒤에 벽 있음"}] if ground["wall"] else []
         under = common.in_words(common.GROUNDS, ground["material"])
         line = _line_of({"en": f"on {under['en']}", "ko": f"{under['ko']} 위"}, *behind)
-        made.append(_question("ground", "ground" in self.said, line, answer=ground))
+        made.append(_question("ground", self.example or "ground" in self.said, line, answer=ground))
         if self.found["rest"] is None or self.found["still"] is None:
             times = [frame / self.found["fps"] for frame in self.when.values() if frame is not None]
             line = {
@@ -173,9 +174,9 @@ class Answers:
 
     def _of_a_kind(self, head: str) -> list[dict[str, Any]]:
         its, what, size = {"things": self.group(head)}, self.what(head), self.size(head)
-        named = self._kept("what", head) is not None
+        named = self.example or self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
-        known = named and size is not None and size["by"] in ("known", "said")
+        known = named and size is not None and size["by"] in ("known", "said", "example")
         offered = what["material"] in common.ids(
             common.MATERIALS
         )  # a tennis ball is made of tennis ball: nobody wants to hear it
@@ -204,7 +205,9 @@ class Answers:
         made = []
         for thing in self.things:
             name, driver = thing["id"], thing["role"] == "driver"
-            what, size = (None, None) if driver else (self._kept("what", name), self.size(name))
+            what = size = None
+            if not driver:
+                what, size = self.what(name) if self.example else self._kept("what", name), self.size(name)
             made.append(
                 Thing(
                     name,
