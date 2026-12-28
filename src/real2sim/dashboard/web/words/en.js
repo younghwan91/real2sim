@@ -353,7 +353,7 @@ export default {
     what_happens: "The video goes to computers that are rented by the second. They find the things, measure the scene, let physics run and draw the video anew.",
     example_free: "The example brings along what the paid steps would measure. So it runs on this computer and costs nothing.",
     start: "Make the simulation",
-    stops_early: "If something does not fit, it mostly stops in the first minutes, before most of the money is spent.",
+    stops_early: "If something does not fit, it mostly stops in the first minutes, before most of the money is spent. The very first run also sets up the programs in your account; that is not in the price.",
     goes_on: "What was made before with the same answers is kept, and is not in the price.",
     no_account: "This needs an account at Modal, and none is connected here.",
     account_why: "Modal rents out computers with graphics cards by the second. You pay Modal, and only for what is used.",
