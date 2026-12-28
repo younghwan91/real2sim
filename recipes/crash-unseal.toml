@@ -3,7 +3,7 @@
 #
 #     r2s run crash-unseal
 #
-# Course B, if there is one: `--set score.course=B`, with its own files as `course` and `before`.
+# Course B, if there is one: `--set score.course=B` and the `--set` of the steel with which it was computed, with its own files as `course` and `before`.
 #
 # `most_m` is read out of the record right before: `python -m real2sim.crash.exam.sealed crush RECORD`. A course that crash-score.toml has not scored
 # on test 5677 with the same settings is refused, and so is a second score.

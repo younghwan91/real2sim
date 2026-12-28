@@ -6,19 +6,16 @@
 #     r2s run crash-sealed                    3. the motion, for hours. It is published, and its sha256 written down, before anybody goes on
 #     r2s run crash-unseal                    4. the whole film and the score, once for each course, by whoever leads the project
 #
-# Course B, if there is one, is step 3 once more with the strength of steel that the rule found: `--set 'camera.change={ "yield:steel" = 0.85 }'`.
+# Course B, if there is one, is steps 3 and 4 once more, both with the strength of steel that the rule found: `--set 'camera.change={ "yield:steel" = 0.85 }'`.
 #
 # The rule stands in src/real2sim/evaluate/gates-crash.toml. What is not named here is as in crash.toml: the car, its springs, the way of measuring.
-# This file was written before anything was opened. After step 1 the four facts are filled in, and nothing else in it changes any more.
+# This file was written before anything was opened. After step 1 the four facts are filled in, and but for the one case below nothing else in it changes.
 #
 # WHAT IS ASSUMED. The report that says where the camera stood stays closed. Both tests were made by the same laboratory within thirteen months,
 # and both films are called the right side of the whole car, so `stands` and `wall` are those of film 9 of test 5677, the place of the camera with a
 # sigma of 0.3 m instead of 0.04. If the hall was another one, `camera` has to refuse, because it does not find the car or because something
-# speaks against what it found (`strict`). Then, and only then, the camera comes from the size of the car alone:
-#
-#     --set 'facts.stands={ from_wall = 1.65, beside = 6.19, above = 1.48, sigma = 3.0, f_px = 1900.0 }'
-#
-# If it refuses again there is no sealed test.
+# speaks against what it found (`strict`). Then, and only then, the camera comes from the size of the car alone: `sigma = 3.0` in the line `stands` below, here
+# in the file and not with `--set`, so that crash-unseal.toml, which stands on it, finds the same camera. If it refuses again there is no sealed test.
 #
 # WHEN ELSE THERE IS NONE, decided before anybody has seen the car; the rule says when. If picture 1 shows no round quartered targets on the side
 # of the car, there is no sealed test by this film. Nobody looks for another way to follow the car, and the channels do not take over; the pole test is
