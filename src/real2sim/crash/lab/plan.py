@@ -18,7 +18,7 @@ import numpy as np
 
 from ...contract import Impact, Load, Obstacle, Structure, geom
 from .digest import RAILS, level, turned
-from .small import FAMILY, SAME, apart, placed, weigh
+from .small import BEYOND_M, FAMILY, SAME, apart, placed, weigh
 from .types import Plan, Planned, Setting
 
 KMH, KG = 1 / 3.6, 1270.6  # the car of the film as the laboratory weighed it
@@ -27,7 +27,7 @@ NARROWEST = 0.40  # share of the width, as in the tests of insurers
 STEEL = (0.8, 1.25)  # times the thickness of the front rails
 SPEEDS, WIDTHS = np.linspace(35, 80, 10) * KMH, np.linspace(NARROWEST, 1, 13)  # of the page, asked how well known
 PLACES = np.linspace(0, 0.7, 6)  # of the pole, from the middle of the car to beside its left rail
-SLIDER, POLE = 6, 3  # how much more a setting counts that one slider reaches from the film's, or one with a pole
+SLIDER, STEEL_OR_POLE = 6, 3  # how much more a setting counts that one slider reaches from the film's crash
 CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> the question that follows
 
 POLE_M, BLOCK_M = (0.254, 1.5), (0.5, 2.0, 1.5)  # diameter and height; depth, width and height
@@ -108,13 +108,13 @@ def _candidates(missed: float, hit: float) -> list[tuple[str, Setting]]:
 def _asked() -> tuple[list[Setting], np.ndarray]:
     """Settings of the page, and how much each counts; together 1."""
     sliders = [_hit(speed, 1.0) for speed in SPEEDS] + [_hit(FILM, width) for width in WIDTHS]
-    sliders += [_hit(FILM, 1.0, steel) for steel in np.linspace(*STEEL, 7)]
-    poles = [Setting(speed, 0.0, "pole", 1.0, KG) for speed in SPEEDS[::3]] + [
+    second = [_hit(FILM, 1.0, steel) for steel in np.linspace(*STEEL, 7)]
+    second += [Setting(speed, 0.0, "pole", 1.0, KG) for speed in SPEEDS[::3]] + [
         Setting(FILM, place, "pole", 1.0, KG) for place in PLACES
     ]
     others = [_hit(speed, width) for speed in SPEEDS for width in WIDTHS[:-1]]
-    counts = np.r_[np.full(len(sliders), SLIDER), np.full(len(poles), POLE), np.ones(len(others))]
-    return [*sliders, *poles, *others], counts / counts.sum()
+    counts = np.r_[np.full(len(sliders), SLIDER), np.full(len(second), STEEL_OR_POLE), np.ones(len(others))]
+    return [*sliders, *second, *others], counts / counts.sum()
 
 
 def _hit(speed: float, width: float, steel: float = 1.0) -> Setting:
@@ -185,7 +185,7 @@ def _unknown(runs: list[Setting], asked: list[Setting]) -> np.ndarray:
         for end in np.unique(ways[kinds == kind]):  # up to here the same runs are there
             its = np.flatnonzero((kinds == kind) & (ways >= end))
             lower = max(ways[(kinds == kind) & (ways < end)], default=-1.0)
-            these = np.flatnonzero((wanted == kind) & (needed <= end + 1e-6) & (needed > lower + 1e-6))
+            these = np.flatnonzero((wanted == kind) & (needed <= end + BEYOND_M) & (needed > lower + BEYOND_M))
             if len(these):
                 found[these] = np.minimum(1.0, weigh(points[its], places[these])[1])
     return found
