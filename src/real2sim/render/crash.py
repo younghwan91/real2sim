@@ -71,10 +71,7 @@ def floor_paint(worn: Worn, impact: Impact, camera: Camera, look: Appearance, *,
 
 
 def _hall_with(moving: dict[str, Worn], impact: Impact, eye: Camera, look: Appearance, paint: Paint | None) -> Scene:
-    dressed = {
-        name: (_at_rest(worn), [_look_of(f"{name}/{group}", look) for group in worn.skin.groups])
-        for name, worn in moving.items()
-    }
+    dressed = {name: _dressed(name, worn, look) for name, worn in moving.items()}
     surfaces = {"obstacle": (_solid(impact.obstacle), np.asarray(impact.obstacle.T_world, float))}
     if not through_the_floor(eye):
         surfaces["support"] = _ground(eye), np.eye(4)
@@ -130,6 +127,11 @@ def part_of(shape: mesh.Mesh) -> Part:
 
 def _solid(obstacle: Obstacle) -> Part:
     return part_of(solid(obstacle))
+
+
+def _dressed(name: str, worn: Worn, look: Appearance) -> tuple[Part, list[dict[str, Any]]]:
+    """A skin as `scene_of` takes it, in the materials `<name>/<group>`."""
+    return _at_rest(worn), [_look_of(f"{name}/{group}", look) for group in worn.skin.groups]
 
 
 def _look_of(name: str, look: Appearance) -> dict[str, Any]:
