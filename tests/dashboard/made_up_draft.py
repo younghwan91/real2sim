@@ -58,14 +58,14 @@ def things_chain(folder: Path) -> takes.Chain:
     return dataclasses.replace(takes.THINGS, recipe=str(folder / "things.toml"))
 
 
-def several(runs: Path, truth: Truth, name: str, said: dict[str, Any] | None = None) -> Path:
+def several(runs: Path, truth: Truth, name: str, said: dict[str, Any] | None = None, **more: Any) -> Path:
     """A draft with several kinds of things: the pink one comes in later, the blue one stands on the green one."""
-    folder = make(runs, truth, name, said)
+    folder = make(runs, truth, name, said, **more)
     found = look.read(folder / "found.json")
     pieces = {piece["id"]: piece for piece in found["pieces"]}
     x0, _, x1, y1 = pieces["blue"]["box"]
     pieces["green"]["box"] = [x0 - 12, y1 - 14, x1 + 8, y1 + 12]
-    pieces["pink"] |= {"comes_later": True, "begins": 6, "frame": 4, "shape": "sphere"}
+    pieces["pink"] |= {"comes_later": True, "begins": 6, "frame": 4, "alone": 7, "shape": "sphere"}
     found["pieces"] = [piece for piece in found["pieces"] if piece["role"] != "driver"]
     look.write(folder / "found.json", found)
     return folder

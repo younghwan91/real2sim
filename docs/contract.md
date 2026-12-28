@@ -257,6 +257,10 @@ Its types stand in `contract/crash.py`.
 - **A course by a formula** says so: its engine is `mock@...` and `Course.made_up` is true. It is there for tests and for trying a picture out, and no score takes it
   for a result.
 - **The skin** belongs to one structure and one course: where elements break it holds the surface before and after (`since`, `until`).
+- **The riders** are a second `Structure` with a `Course` of its own, on the clock of their car's and in the same frames; `Course.told` is the same word for word.
+  `riders.source["paint"]` names the paint of every part; `riders.skin` makes a group of each, and `riders.dress` adds their materials, `riders/<paint>`, to an
+  appearance. Their weight is in the run of the car as mass that is fixed to it, so they do not push back on it a second time. Nothing of their motion comes from
+  a film; what was chosen, and from where, stands in `riders/numbers.py`.
 
 ## `scene.xml` and who applies parameters
 

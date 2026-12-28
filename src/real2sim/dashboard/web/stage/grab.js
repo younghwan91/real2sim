@@ -6,6 +6,7 @@
 import { signal } from "@preact/signals";
 import * as THREE from "three";
 import { bodies, foot, lowest } from "./model.js";
+import { places, stood } from "./stand.js";
 import { thrown } from "./throw.js";
 import { after, back, fromVector, turned } from "./turns.js";
 
@@ -17,7 +18,6 @@ const LOOK = 0.01; // rad per px, one looks around
 const SPIN = 0.012; // rad per px, a thing is turned
 const STEP = { move: 5e-3, fine: 1e-3, lift: 5e-3, turn: Math.PI / 12 }; // m, m, m, rad for one press of a key
 const LET_GO_MS = 600; // after the last key what stands on the table is let go by itself
-const RISE_MS = 500; // for what is stood up
 const REACH = 1.6; // times the eye's distance: farther away nothing is put
 
 /** How a pull is meant: along the table, in the upright plane that faces the eye, or as a turn. @typedef {"table" | "upright" | "turn"} Way */
@@ -333,21 +333,14 @@ export class Grab {
     return up[2] < 0 ? 1 : Math.hypot(up[0], up[1]);
   }
 
-  /** Stands it up where it lies. @param {string} id */
-  stand(id) {
-    this.hold(id);
-    const its = this.carried;
+  /** Stands it up where it lies, or as near to that as there is room. In one step: the hand would need as long as the pictures do, and could not
+   * lift what lies under others. @param {string} id @returns {Promise<boolean>} whether there was room */
+  async stand(id) {
     const thing = this.body(id);
-    if (!its || !thing) return;
-    const up = turned(after(its.quat, back(thing.quat)), [0, 0, 1]);
-    const angle = Math.acos(Math.min(1, Math.max(-1, up[2])));
-    const [x, y] = Math.hypot(up[0], up[1]) > 1e-6 ? [up[1], -up[0]] : [1, 0];
-    const share = angle / Math.hypot(x, y);
-    its.quat = after(fromVector([x * share, y * share, 0]), its.quat);
-    [its.low, its.foot, its.lift] = [lowest(thing, its.quat), foot(thing, its.quat), HOVER];
-    its.pos.z = 0;
-    this.settle();
-    this.waiting = setTimeout(() => this.letGo(), RISE_MS);
+    if (!thing) return false;
+    this.letGo();
+    const { position: at, quaternion: now } = this.picture.its[id].thing;
+    return this.live.ask("place", id, places(thing, [at.x, at.y], stood([now.w, now.x, now.y, now.z], thing.quat), this.picture.ground));
   }
 
   // --- keys ---
