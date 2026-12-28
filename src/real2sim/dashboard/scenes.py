@@ -182,7 +182,7 @@ def _card(folder: Path, *stamps: int | None) -> Record | None:
 
 
 def _job_card(folder: Path, state: str) -> Record:
-    job = _job(folder) or {"recipe": folder.name.rpartition("-")[0], "started": ""}
+    job = {"recipe": folder.name.rpartition("-")[0], "started": ""} | _note(folder, "job.json")
     return {
         "id": folder.name,
         "title": _title(folder, job["recipe"]),
@@ -200,12 +200,12 @@ def _job_card(folder: Path, state: str) -> Record:
     }
 
 
-def _job(folder: Path) -> Record | None:
-    """What `jobs` wrote when it began this run; None: somebody else began it, or that cannot be read."""
+def _note(folder: Path, name: str) -> Record:
+    """What `jobs` wrote beside a run; empty: it wrote nothing, or that cannot be read."""
     try:
-        return json.loads((folder / "job.json").read_text())
+        return json.loads((folder / name).read_text())
     except (OSError, ValueError):
-        return None
+        return {}
 
 
 def _progress(folder: Path) -> Record | None:
@@ -224,11 +224,9 @@ def _progress(folder: Path) -> Record | None:
 
 def _went_wrong(folder: Path) -> bool:
     """Whether a job ended without a scene, and nobody wanted it so."""
-    if not (job := _job(folder)):
+    if not (job := _note(folder, "job.json")) or _note(folder, "stopped.json").get("why") == "person":
         return False
-    stopped = folder / "stopped.json"
-    by_hand = stopped.exists() and json.loads(stopped.read_text())["why"] == "person"
-    return not by_hand and (job["draft"] is None or drafts.title(folder.name) is not None)
+    return job["draft"] is None or drafts.title(folder.name) is not None
 
 
 def _title(folder: Path, recipe: str) -> dict[str, str]:

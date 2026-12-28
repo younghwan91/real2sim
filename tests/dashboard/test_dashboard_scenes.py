@@ -167,6 +167,10 @@ def test_a_job_that_cannot_be_read_breaks_nothing(
     assert list(shown(page)) == [SCENE]
     monkeypatch.setattr(jobs, "running", lambda _: job)
     assert shown(page)[job]["title"]["en"] == "Mine"
+    begun(runs, job)
+    (runs / job / "stopped.json").write_text("{")
+    monkeypatch.setattr(jobs, "running", lambda _: None)
+    assert shown(page)[job]["state"] == "failed"
 
 
 def test_a_scene_can_be_called_otherwise_at_any_time(page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
