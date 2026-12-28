@@ -19,7 +19,6 @@ import numpy as np
 from ...contract import Clip, media
 from ...core import remote
 from .. import Trouble
-from ..media import kept
 from . import pictures, price, says
 
 STATES = {
@@ -75,7 +74,8 @@ def picture(folder: Path, step: str) -> Path:
     if not row or not (kind := _pictured(row)):
         raise Trouble(404, "no_such_picture", "There is no picture of this step.", "이 단계에는 그림이 없습니다.")
     output = next(name for name, its in row["outputs"].items() if its["type"] == kind)
-    target = kept(f"{(folder / 'artifacts' / f'{step}.{output}').resolve().parent.name}-{step}.jpg")
+    made = (folder / "artifacts" / f"{step}.{output}").resolve().parent.name  # in the store: the key of the step
+    target = media.cache_dir() / "dashboard" / "steps" / f"{made}-{step}.jpg"
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(f"{uuid.uuid4().hex}.jpg")
