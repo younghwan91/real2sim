@@ -55,6 +55,9 @@ def bare(car: Structure, gone: np.ndarray, sprayed: list[dict], left_out: list[s
                   lost=np.isfinite(until), inside=car.nodes[np.unique(faces)].mean(0))  # fmt: skip
     draft = Draft.of(car.nodes, fine, groups, number[part[fine.owner]], _in_front(car)[element][fine.owner])
     draft.until = until[fine.owner]
+    for row in kept:
+        if named[row] == "window":
+            draft.even_out(np.flatnonzero(part[fine.owner] == row))
     return draft
 
 
