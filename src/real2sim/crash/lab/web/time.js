@@ -89,7 +89,7 @@ function Names({ moments, share, onSeek }) {
         made[i] = Math.min(made[i], edge - GAP_PX - sizes[i]);
         edge = made[i];
       }
-      for (let i = 1; i < made.length; i++) made[i] = Math.max(made[i], made[i - 1] + sizes[i - 1] + GAP_PX);
+      made.forEach((left, i) => (made[i] = Math.max(left, i ? made[i - 1] + sizes[i - 1] + GAP_PX : 0)));
       setLefts(made);
     };
     const watch = new ResizeObserver(measure);

@@ -1,7 +1,7 @@
 // What the page is made of. Names, properties and classes are those of the dashboard's own parts, which take their place when this page becomes one of its views.
 
 import { html } from "htm/preact";
-import { useId } from "preact/hooks";
+import { useEffect, useId, useRef } from "preact/hooks";
 
 const LINES = {
   sun: "M10 6.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8M10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.35 4.35l1.05 1.05M14.6 14.6l1.05 1.05M4.35 15.65l1.05-1.05M14.6 5.4l1.05-1.05",
@@ -32,8 +32,13 @@ export function Button({ kind = "plain", icon, label, pressed, onPress, children
 /** @template T @param {{label: string, options: {value: T, say: string}[], value: T, onChange: (value: T) => void}} props */
 export function Segmented({ label, options, value, onChange }) {
   const name = useId();
+  const row = useRef(/** @type {any} */ (null));
+  useEffect(() => { // a row that is wider than its place shows what is chosen
+    const [all, one] = [row.current, row.current.querySelector("input:checked")?.parentElement].map((its) => its?.getBoundingClientRect());
+    if (one) row.current.scrollLeft += one.left + one.width / 2 - (all.left + all.width / 2);
+  }, [value, options.length]);
   return html`
-    <div class="segmented" role="radiogroup" aria-label=${label}>
+    <div ref=${row} class="segmented" role="radiogroup" aria-label=${label}>
       ${options.map((one) => html`<label key=${one.value}><input type="radio" name=${name} checked=${one.value === value} onChange=${() => onChange(one.value)} /><span>${one.say}</span></label>`)}
     </div>
   `;

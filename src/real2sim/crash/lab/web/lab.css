@@ -860,7 +860,14 @@ input[type="range"].lab-wipe::-moz-range-thumb {
     display: grid;
     grid-template-columns: repeat(4, auto);
     justify-content: space-between;
-    gap: var(--s-2);
+    gap: 0 var(--s-2);
+  }
+
+  /* where one label takes two lines, the numbers still stand on one */
+  .lab-numbers dl > div {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-items: end;
   }
 
   .lab-numbers dd b {
