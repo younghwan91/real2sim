@@ -33,19 +33,22 @@ parts, scaled down, labelled, converted to GIF. In the simulation the empty tabl
 ```bash
 git clone https://github.com/younghwan91/real2sim && cd real2sim
 uv sync --all-extras
-uv run r2s run recipes/offline.toml
+uv run r2s run offline
 ```
 
 This tests the physics part only. The recipe draws a small film of falling blocks, so every true value is known. It hands the true camera, sizes,
 start positions and friction to the simulation; none of them is measured from the film. The engine computes the fall, and the fall of a second
 take of which it gets only the first 0.3 seconds. Both are scored against the truth.
 
-You get `runs/offline-<time>/` with `report.json` (first take), `report2.json` (second take) and `compare.mp4`: the input film on the left, the
-simulation on the right. Both are drawn by the same simple renderer; the one for real clips needs a container on Modal.
-`uv run r2s show offline-<time>` prints what every step did.
+The last line is the path of the film, `show.mp4`: the input and the simulation side by side, then slowly, then in one picture. Both are drawn by the same
+simple renderer; the one for real clips needs a container on Modal. Beside it lie `report.json` (first take), `report2.json` (second take) and
+`compare.mp4`, the plain pair. `uv run r2s show offline-<time>` prints what every step did.
 
 The run takes about 20 seconds on a desktop processor and needs no account and no graphics card. You need Linux with EGL (`libegl1` on Debian and
 Ubuntu), [uv](https://docs.astral.sh/uv/) and ffmpeg. macOS and Windows do not work yet.
+
+A real clip is one command too: `uv run r2s run domino` and `uv run r2s run pillow` fetch the video, take it through every step on [Modal](https://modal.com) and end with
+the path of the film. Neither has gone through in one piece yet, see [What you should know](#what-you-should-know).
 
 ## How it works
 
@@ -58,8 +61,9 @@ video ─► masks ─► camera, sizes, first poses ─► scene ─► physics
 - **The motion is computed, never copied.** The engine gets two things about the motion: where everything stands at the start, and how an outside
   hand or stick moves before it touches anything. It does the rest in one run. Camera, sizes, friction and light are fitted to the video as
   constant numbers.
-- **One module per function.** A recipe such as [`domino.toml`](recipes/domino.toml) names the modules and what each one reads. You replace a
-  technology by changing the `use` line of its step, and its `inputs` when the new module reads something else.
+- **What is done, and what it is done to.** A chain such as [`rigid.toml`](recipes/chains/rigid.toml) names the modules, what each one reads, and what it has to be told
+  about a clip. The recipe of a clip, such as [`domino.toml`](recipes/domino.toml), answers that once. Drawn clips whose truth is known go through the same steps.
+- **One module per function.** You replace a technology by changing the `use` line of its step, and its `inputs` when the new module reads something else.
 - **Modules are tested against a known truth.** A synthetic scene supplies the true camera, poses, friction and light, and tests check how well a
   module finds them. Not covered yet: the segmentation network itself. The tests of `register` and `track` on whole clips are slow and run by hand.
 - **It refuses instead of guessing.** A clip it cannot handle ends with a reason such as `moving_camera` or `no_known_size`.
@@ -146,7 +150,7 @@ Right are the frame of the touch (88.5, as filmed), the speeds of the weight at 
   [Narcissus](https://arxiv.org/abs/2612.26114) (Cao et al., 2026) for how the picture is put together, [GraftRay](https://arxiv.org/abs/2610.37036) (Ai and Nießner, 2026) for
   shadows that multiply the real table, and [Beaumont et al.](https://doi.org/10.1093/genetics/162.4.2025) (2002) for reading friction off thousands of runs. None of their code is used.
 - The first clips come from [Physics-IQ](https://github.com/google-deepmind/physics-IQ-benchmark). No clip is in this repository, only frames of two in the pictures above:
-  `scripts/dev/fetch_clip.py` gets the clips from the source.
+  a run gets the one it needs from the source.
 
 ## Contributing
 

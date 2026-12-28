@@ -1,16 +1,14 @@
-# The first thing that bends: a kettlebell let down on a pillow by a strap (Physics-IQ, CC BY 4.0).
+# The first thing that bends: a kettlebell let down on a pillow by a rubber band (Physics-IQ, CC BY 4.0).
 #
-#     r2s run recipes/pillow.toml
+#     r2s run pillow              from the video to show.mp4, on Modal
+#     r2s run pillow-score        and how close that is
 #
-# Take 1, centre camera, is the only video that anything is made from. What the scene may know of it: the shapes and places before the first
-# contact (frame 89) and the way of the hand up to frame 84. The fit looks at the frames after it; its result is one constant set of numbers. One of
-# them is a shape: how much lower the pillow's top lies before the weight than frame 0 lets one guess (`lower_m`), fitted on frames up to 130.
+# Take 1, centre camera, is the only video that anything is made from.
 #
-# mock-pillow.toml runs the same steps on a drawn clip whose truth is known.
-#
-# The chain has not run in one go yet; docs/build.md, "Merged, not proven", says which steps have run by themselves. By estimate it takes 25 minutes
-# of 16 cores for the fit, 10 of one core for the engine, 4 in five containers with a graphics card for the pictures, and more than an hour
-# for the scores.
+# The recipe has not run in one go yet; docs/build.md, "Merged, not proven", says which steps have run by themselves. By estimate it takes 25
+# minutes of 16 cores for the fit, 10 of one core for the engine and 4 in five containers with a graphics card for the pictures.
+
+extends = "chains/soft.toml"
 
 [[objects]]
 id = "pillow"
@@ -20,12 +18,14 @@ surface = "cotton"
 material = "pillow"
 prompt = { frame = 0, box = [0, 283, 730, 653] }
 
-[objects.sewn] # two flat panels, sewn together. 20 x 26 inch is a common size and assumed: one picture does not tell it. Pixels on the piping
+# Two flat panels, sewn together. 20 x 26 inch is a common size and assumed: one picture does not tell it. Marks on the same pillows in another
+# clip, with a tennis ball as the scale, ask for 0.508 to 0.520 m across; nothing tells the depth. `piping`: pixels on the cord, from left to right
+[objects.sewn]
 panel = [0.508, 0.660]
 gathered = 0.08
 cover_m = 0.0003
 cord_m = 0.0042
-lower_m = 0.007 # from the fit, 5 to 9 mm (68 %), and not from the still picture, which leaves this top open by a centimetre
+lower_m = 0.007 # the top before the weight, from the fit on frames up to 130: 5 to 9 mm (68 %). The still picture leaves it open by a centimetre
 piping = [[0.5, 558], [205, 555], [405, 574], [550, 551], [625, 562], [668, 590], [690, 586], [706, 609], [727.5, 626.5]]
 
 [[objects]]
@@ -48,10 +48,8 @@ id = "kettlebell"
 label = "black kettlebell, 30 LB"
 role = "dynamic"
 surface = "iron"
-mass_kg = 13.6
-kind = "round"
-size_m = [0.148]
-size_sigma = 0.027
+mass_kg = 13.6 # written on it
+width_m = 0.148 # the one length that is known, +- 0.003: what weighs that much and looks like this
 prompt = { frame = 86, box = [353, 9, 588, 299] }
 
 [[objects]]
@@ -65,153 +63,34 @@ prompt = { frame = 239, box = [466, 0, 503, 227] }
 [inputs]
 clip = "../data/clips/physiq-weight-on-pillow/full-videos/take-1/30FPS/0194_full-videos_30FPS_perspective-center_take-1_trimmed-weight-on-pillow.mp4"
 
-# ---- what is there and how it moves ----
-
-[steps.film] # nearly everything in this picture moves, so the camera is checked on the front of the table alone
-use = "ingest.clip"
-inputs = { clip = "clip" }
-params = { exposure_s = 0.011, readout_s = 0.031, still_in = [[60, 680, 200, 720], [200, 684, 640, 718], [700, 684, 1270, 718]] }
-
-[steps.masks] # SAM 3.1 draws white cloth before a grey wall half as ragged. Its weights are given out by hand: `segment.track` does without
-use = "strong.sam31.track"
-inputs = { clip = "film" }
-
-[steps.eye] # camera and point map from frame 0; metres from the width of the kettlebell. Memor: every result is for noncommercial research only
-use = "geometry.start"
-inputs = { clip = "film", masks = "masks" }
-
-[steps.shape] # both pillows, the kettlebell, the band, the wall, the table's outline, and where they lie. `table`: two pixels on each edge
-use = "softshape.build"
-inputs = { clip = "film", masks = "masks", camera = "eye" }
-
-[steps.shape.params]
-weight_frames = [70, 76, 82, 87]
-touch_frame = 88.5
-readout_s = 0.03
-table = { front = [[54.4, 700.2], [1270, 692.4]], left = [[127.4, 625], [76, 675]], right = [[1253, 650], [1279, 685]] }
-
-[steps.place] # the start: no frame after `last` is read. It hands the places of the pillows on
-use = "track.place"
-inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "shape" }
-params = { last = 84 }
-
-[steps.follow] # the kettlebell in every frame: for the fit and the scores, never for the scene
-use = "track.hanging"
-inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place" }
-
-[steps.points] # places on the cloth. Its results are for research only; `points.robotracker` is free
-use = "points.track"
-inputs = { clip = "film", masks = "masks" }
-params = { things = ["pillow"] }
-
-[steps.tied]
-use = "track.tie"
-inputs = { tracks = "points", camera = "shape", assets = "shape", poses = "place" }
-
-# ---- how it moves by itself ----
-
-[steps.scene] # the band: 0.66 m from the bar to the hand and 1.34 times its own length, while it carries the whole kettlebell. It is a
-# loop around the bar and so resists turning. The step also notes how much it would have to by the way in which the turning slows down
-use = "scene.build"
-inputs = { camera = "shape", assets = "shape", poses = "place" }
-params = { t0 = 1.5, rope_frames = [60, 84], rope_m = 0.66, rope_stretch = 1.34, rope_width = "bar" }
-
-[steps.prior] # `measured`: what the band says about the hand, read off its width
-use = "sysid.priors"
-inputs = { masks = "masks", assets = "shape" }
-params = { materials = { support = "wood" }, fluffed = ["pillow"], measured = { "/ropes/strap:let_go" = [0.64, 0.085] } }
-
-[steps.fit] # some 180 runs side by side with the kettlebell led along its measured way: about 25 minutes of 16 cores, by estimate
-use = "sysid.soft"
-inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape" }
-
-[steps.fit.params]
-settings = { push = 2.5 } # s, how long the push of this take lasts, of which `loss` speaks
+[facts]
+exposure_s = 0.011 # +- 0.003
+readout_s = 0.031 # +- 0.005
+# The paper about the clips names the camera, a Sony a6400 with a 16-50 mm lens: its wide end, in 4K at 30 frames per second.
+focal_px = [1066.0, 21.0]
+still_in = [[60, 680, 200, 720], [200, 684, 640, 718], [700, 684, 1270, 718]] # the front of the table: nearly everything else moves
+still_frames = 48
+lowers_from = 60
+lowers_to = 84
 touch = 88.5
-last = 130 # nothing after it is looked at: what comes later is for the scores
-held = ["exponent", "loss", "bending"]
-lag = 13.0
-# The strap is a rubber band whose width says what it carries: first frame, last frame, newtons that the pillow carries, sigma
+weight_frames = [70, 76, 82, 87]
+print = { frame = 84, box = [472, 198, 546, 236] } # "30 LB"
+table = { front = [[54.4, 700.2], [1270, 692.4]], left = [[127.4, 625], [76, 675]], right = [[1253, 650], [1279, 685]] }
+support = "wood"
+followed = ["pillow"] # the black kettlebell shows only reflections, and the right pillow gets a card that is not simulated
+squares = 1950 # of 10 px
+fluffed = ["pillow"]
+t0 = 1.5
+fit_until = 130 # what comes later is for the scores
+leave_out = [[850, 0, 1280, 420], [760, 270, 1280, 420]] # on the right a hand lets a green card down on a stick
+drawn = [45, 239]
+crop = [0, 0, 652, 720] # without the card
+event = [84, 134]
+sheet = [60, 88, 100, 112, 124, 140, 160, 239]
+credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
+rope_width = "bar"
+rope_m = 0.66
+rope_stretch = 1.34
+measured = { "/ropes/strap:let_go" = [0.64, 0.085] }
 scale = [[89, 91, 3.6, 2.5], [92, 96, 6.8, 2.7], [97, 99, 3.4, 3.5], [100, 106, 2.8, 2.4], [107, 111, 6.7, 2.5], [112, 117, 11.4, 2.7], [118, 123, 20.6, 2.1], [124, 130, 25.8, 1.9]]
-
-[steps.roll] # a filling under a loose woven cover, which MuJoCo refuses. With edges of 13 mm one run takes nine minutes of one core
-use = "engines.superdex.rollout"
-inputs = { scene = "scene", params = "fit.params" }
-
-# ---- how it looks ----
-
-[steps.plate] # `leave_out`: a hand lets a green card down on the right pillow, on a stick. It has no mask, so those places count as never seen
-use = "plate.build"
-inputs = { clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape" }
-params = { first = 48, leave_out = [[850, 0, 1280, 420], [760, 270, 1280, 420]] }
-runtime = { where = "modal", cpu = 4 }
-
-[steps.light] # one window: after the event nothing lies where it was
-use = "light.fit"
-inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "place", appearance = "plate" }
-params = { still = [[0, 48]] }
-
-[steps.skin] # frame 0 on the pillow; the kettlebell from two frames before it touches
-use = "render.skin"
-inputs = { clip = "film", masks = "masks", camera = "shape", assets = "light", poses = "place", appearance = "light" }
-params = { photos = [0, 84] }
-
-[steps.frames]
-use = "render.frames"
-inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
-params = { frames = [45, 200] }
-
-# ---- how close it is ----
-
-[steps.compare]
-use = "evaluate.compare"
-inputs = { clip = "film", frames = "frames" }
-params = { crop = [0, 0, 652, 720], sheet = [60, 88, 100, 112, 124, 140, 160, 199], event = [84, 134], credit = "Real video: Physics-IQ (Google DeepMind), CC BY 4.0" }
-runtime = { where = "modal", cpu = 4 }
-
-# The lines were frozen twice, because the first ones took the band for a stiff strap. Both stay in force, and a result shows both. `bends` asks
-# the engine for up to nine more runs, with another hand and with wrong numbers that have to break something, and `audit` for two. One after
-# the other on one core that lasts an hour and more.
-
-[steps.bends_first] # outline, piping, places and depth against the clip
-use = "evaluate.bends"
-inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape", tracks = "tied", scene = "scene", params = "fit.params", left_clip = false, left_camera = false, right_clip = false, right_camera = false }
-params = { file = "gates-weight-on-pillow.toml", engine = "superdex" }
-runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 7200 }
-
-[steps.bends]
-use = "evaluate.bends"
-inputs = { rollout = "roll", clip = "film", masks = "masks", poses = "follow", camera = "shape", assets = "shape", tracks = "tied", scene = "scene", params = "fit.params", left_clip = false, left_camera = false, right_clip = false, right_camera = false }
-params = { file = "gates-weight-on-pillow-2.toml", engine = "superdex" }
-runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 7200 }
-
-[steps.cloth] # light, folds, what comes into view and shadows: 15 lines, alike in both versions
-use = "evaluate.cloth"
-inputs = { rollout = "roll", clip = "film", frames = "frames", masks = "masks", poses = "follow", camera = "shape", assets = "shape", scene = "scene" }
-runtime = { where = "modal", cpu = 2 }
-
-[steps.speed] # with the first guess, as for the domino
-use = "evaluate.speed"
-inputs = { scene = "scene", params = "prior" }
-params = { engine = "superdex", repeats = 1 }
-runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4, timeout_s = 3600 }
-
-[steps.audit]
-use = "evaluate.audit"
-inputs = { scene = "scene", params = "fit.params", rollout = "roll", camera = "shape", assets = "shape", poses = "follow", clip = "film", masks = "masks", frames = "frames", appearance = "skin", dressed = "light" }
-params = { engine = "superdex", rope_frames = [60, 84], fit_until = 130, declared = ["the frame of the first contact, 88.5: the height of the crest under the foot", "the pillow's top before the weight, 7 mm lower than frame 0 lets one guess: the fit on frames up to 130", "the band's share of the weight, from its width in all frames"] }
-runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 8, timeout_s = 3600 }
-
-[steps.first]
-use = "evaluate.summary"
-inputs = { bends = "bends_first", speed = "speed", look = "cloth", physics = false, audit = false, compare = false, earlier = false }
-params = { file = "gates-weight-on-pillow.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "ecb2001ccf746c0ab99b953e810fa7033db1c7766229953e3d5db9dcb088e354" }
-
-[steps.lines]
-use = "evaluate.summary"
-inputs = { bends = "bends", speed = "speed", look = "cloth", compare = "compare", earlier = "first", physics = false, audit = false }
-params = { file = "gates-weight-on-pillow-2.toml", gates = ["physics", "fitted", "inside", "speed", "look"], sha256 = "d38ea20b0b39dba309b776f685144e9d5a8e50917762d4c8322d894fe7c5268b" }
-
-[results]
-compare = "compare"
-report = "lines"
+lag = 13.0

@@ -1,0 +1,88 @@
+# Rigid things on a table that a turning stick tips over: from the video to the film for people.
+#
+# A chain: the steps, and under [asks] what the recipe of a clip has to tell them; recipes/toy.toml explains both. domino.toml is such a clip,
+# synthetic.toml a drawn one whose truth is known, and `r2s new VIDEO` drafts another. docs/build.md, "Wiring", says what is easy to get wrong.
+
+# Frames are counted from the start of the clip. [first, stop) leaves the second number out, [first, last] does not.
+[asks]
+exposure_s = "how long the shutter was open, in seconds: the smear of fast edges shows it"
+readout_s = "how much later the last row was read than the first, in seconds: the bend of fast edges shows it"
+still = "[first, stop) from the first frame on, in which nothing moves but the driver"
+driver = "[first, last] in which the driver moves evenly and touches nothing yet, all of `still` when nothing drives; steps that count up to a stop leave the last one out"
+rest = "[first, stop) up to the end, in which everything has come to rest"
+wall = "true when a wall stands behind the table and its foot is the strongest line above the things, else false"
+support = "what the table or floor is made of, such as wood or laminate: its friction is guessed from the word"
+event = "[first, last] of what the film shows slowly"
+sheet = "frames that sheet.png shows, real above simulated"
+credit = "whose video it is, for the footer of the film"
+
+[facts]
+sheet = []
+credit = ""
+
+# ---- what is there and how it moves ----
+
+[steps.film]
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { exposure_s = "$exposure_s", readout_s = "$readout_s" }
+
+[steps.masks]
+use = "segment.track"
+inputs = { clip = "film" }
+
+[steps.register] # camera, sizes, and where everything stands and lies
+use = "register.solve"
+inputs = { clip = "film", masks = "masks" }
+params = { still = "$still", driver = "$driver", rest = "$rest", wall = "$wall" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.track] # every body in every frame
+use = "track.poses"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "register" }
+params = { still = "$still", driver = "$driver", rest = "$rest" }
+
+# ---- how it moves by itself; `register`'s assets, so that a new look does not run the physics again ----
+
+[steps.scene] # `register`'s poses, never a track: every take starts from the same estimator, and what a tracker gets wrong is not fitted away
+use = "scene.build"
+inputs = { camera = "register", assets = "register", poses = "register" }
+params = { driver_frames = "$driver" }
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "register" }
+params = { materials = { support = "$support" } }
+
+[steps.fit] # friction and density with which the engine moves like the clip. On Modal, a minute
+use = "sysid.fit"
+inputs = { scene = "scene", params = "prior", poses = "track", camera = "register", assets = "register" }
+
+[steps.roll]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+
+# ---- how it looks ----
+
+[steps.plate] # the table and the wall without the things, and the camera's blur, focus, noise and colours
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "track", camera = "register", assets = "register" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.light] # lamps, paints and gloss
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "register", assets = "register", poses = "track", appearance = "plate" }
+params = { still = ["$still", "$rest"] }
+
+[steps.frames] # on Modal about 0.0012 USD per frame. A part of them: --set frames.frames=[80,128], or those of the sheet: --set 'frames.pick=$sheet'
+use = "render.frames"
+inputs = { assets = "light", camera = "register", appearance = "light", rollout = "roll" }
+
+[steps.compare] # show.mp4: the film for people, with titles, the event slowly and a line between both. compare.mp4: the plain pair. sheet.png: single frames
+use = "evaluate.compare"
+inputs = { clip = "film", frames = "frames" }
+params = { event = "$event", sheet = "$sheet", credit = "$credit" }
+runtime = { where = "modal", cpu = 4 } # both films are a minute of one core
+
+[results]
+compare = "compare"
