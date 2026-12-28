@@ -226,6 +226,9 @@ def test_at_the_touch_the_model_lies_against_the_wall_even_when_the_real_car_is_
     told = solve.impact(found, np.arange(40) / 1000, 18, want)
     before_the_face = geom.transform(geom.invert(np.array(told.obstacle.T_world)), told.before(car, 0.0))
     assert before_the_face[:, 0].max() == pytest.approx(0.0, abs=1e-4)
+    assert told.speed.sigma == pytest.approx(
+        solve.AGAIN * its["speed"], rel=1e-3
+    )  # a fit that is certain does not make the reading so
 
 
 def test_a_strict_run_takes_no_result_that_doubts_itself() -> None:

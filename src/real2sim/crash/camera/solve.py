@@ -19,6 +19,7 @@ SETTLED = 0.1  # px, the car's median step from round to round
 ROUNDS = 8
 STILL = 0.3  # px, by how much the hall may move
 AHEAD = 0.3  # m; how far before the wall a camera may stand from where it was measured, at least: its housing is long
+AGAIN = 0.0005  # share of the speed by which it differs when one film is read again: with grain, a picture less, or from a copy of half the size
 TOUCH = 0.0007  # s; the touch has to be known as well as this, `touch_sigma_s` of evaluate/gates-crash.toml
 
 
@@ -142,12 +143,17 @@ def fits_well(fit: Fit) -> None:
         )
 
 
+def _speed_sigma(fit: Fit) -> float:
+    """m/s. The fit knows of the model's errors, but not that the same film read again gives a slightly different answer."""
+    return float(np.hypot(fit.sigma("speed"), AGAIN * fit.view["speed"]))
+
+
 def camera(found: Found, t: np.ndarray) -> Camera:
     """In the world, for all pictures of the clip: it stands still."""
     fit, its = found.fit, found.fit.view.camera()
     return Camera(
         size=its.size, K=its.K, T_world_cam=found.T_world_car @ its.T(), t=t, dist=its.dist, metric=True, scale_anchor="model",
-        scale_sigma=fit.sigma("speed") / fit.view["speed"], residual_px=fit.lines_px,
+        scale_sigma=_speed_sigma(fit) / fit.view["speed"], residual_px=fit.lines_px,
     )  # fmt: skip
 
 
@@ -169,7 +175,7 @@ def impact(found: Found, t: np.ndarray, last: int, want: dict[str, Any]) -> Impa
     sink = [found.floor.at(x) for x in ahead]
     flat = [found.floor.at(x, found.floor.beside) - a.up for x, a in zip(ahead, found.axles)]
     return Impact(
-        speed=measured(view["speed"], "m/s", fit.sigma("speed"), 100, "marks on the paint, the model of the car as the ruler"),
+        speed=measured(view["speed"], "m/s", _speed_sigma(fit), 100, "marks on the paint, the model of the car as the ruler"),
         T_world_car=found.T_world_car @ view.body(found.after),
         obstacle=Obstacle(
             "wall", _face(found).tolist(), [want["wall"]["depth"], found.plate.width, found.plate.above + found.plate.height],
@@ -239,7 +245,7 @@ def numbers(found: Found) -> dict[str, float]:
     left, lean, yaw, raised, _ = found.wall.values[1:]
     eye = geom.transform(found.T_world_car, view.values[8:11])
     return said | {
-        "camera_above_floor_m": round(float(eye[2]), 4), "turn_sigma_mrad": round(1000 * max(fit.sigma(f"turn_{a}") for a in "xyz"), 2),
+        "speed_sigma": round(_speed_sigma(fit), 6), "camera_above_floor_m": round(float(eye[2]), 4), "turn_sigma_mrad": round(1000 * max(fit.sigma(f"turn_{a}") for a in "xyz"), 2),
         "lines_px": round(fit.lines_px, 3), "marks_px": fit.marks_px and round(fit.marks_px, 3), "hall_moves_px": round(found.hall_px, 3),
         "wall_left_mm": round(1000 * left, 1), "wall_lean_mrad": round(1000 * lean, 1), "wall_yaw_mrad": round(1000 * yaw, 1),
         "wall_raised_mm": round(1000 * raised, 1), "car_leans_left_mrad": round(1000 * found.floor.level, 1), "wall_px": round(found.wall.rms_px, 2),

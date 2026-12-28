@@ -22,15 +22,14 @@ LOW, HIGH = (
 )  # from straight down, both ways: there the tyre's outer line is free of floor and car
 FIRST = 2  # number of the wall's far edge among lines, after a panel and the hall
 FOOT = 0.04  # m on both sides of the axle, where a tyre under load lies flat
-FOOT_SIGMA = (
-    0.004  # m; how well a film shows where the rubber ends and the floor begins, as drawn films with a known truth say
-)
+FOOT_SIGMA = 0.005  # m; how well a film shows where the rubber ends and the floor begins: drawn films with a known truth say 4 mm
 RADIUS_SIGMA = 0.003  # m, of a tyre against the model's
 EDGE = 0.5  # px; how far an edge of the wall may be off as a whole
 NOSE = np.array(
     [0.08, 0.15]
 )  # m, ahead and up: so far from its foremost point the outline of a car counts as its front
 NOSE_SIGMA = 0.002  # m, between that outline, seen from the side, and the point itself
+AGAIN = 0.001  # m; as far apart are the ways to the wall when one film is read again: with grain, a picture less, or from a copy of half the size
 FAINT = 25.0  # levels; a white sheet may stand before a white wall
 # The wall's unknowns, m and rad, with what is known beforehand: how far ahead its face is, how far its middle is to the left of the car's, how its
 # top leans away, how its left side turns away, how far its lower edge is from where it was measured, how its left side rises
@@ -315,7 +314,7 @@ def touch(
     wall = np.linalg.norm(edges, axis=0)
     causes = {
         "camera": camera[0], "wall": wall[0], "front": front[1] / fit.view["speed"],
-        "speed": abs(now[0]) * fit.sigma("speed") / fit.view["speed"],
+        "speed": abs(now[0]) * fit.sigma("speed") / fit.view["speed"], "again": AGAIN / fit.view["speed"],
     }  # fmt: skip
     return float(now[0]), {cause: float(s) for cause, s in causes.items()}, float(np.hypot(camera[1], wall[1]))
 
