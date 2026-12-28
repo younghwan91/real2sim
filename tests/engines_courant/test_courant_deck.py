@@ -91,8 +91,7 @@ def test_welds_are_pairs_of_nodes_with_or_without_a_number_of_their_own():
 def test_what_touches_itself_does_so_in_one_place_and_rubs_as_its_deck_says(tmp_path):
     car, going = read(tube(tmp_path)), Going(9000.0, 0.0, False)
     assert "*CONTACT_AUTOMATIC" not in makers_file(car, going)
-    [_, itself] = main_file(car, going, {}, {}).split("/INTER/TYPE25/")
-    _, _, sides, _, _, pushes, _, law, slower, decays, *_ = itself.splitlines()
-    assert number(sides, 1) == 0  # no other surface
+    [_, itself] = main_file(car, going, {}, {}).split("/INTER/")
+    *_, pushes, _, law, slower, decays, _ = itself.splitlines()
     assert number(pushes, 1, 20) == 0.1 and number(law, 0) == 2
     assert number(slower, 4, 20) == pytest.approx(0.1) and number(decays, 0, 20) == -1e-3

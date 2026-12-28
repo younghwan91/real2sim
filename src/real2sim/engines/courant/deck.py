@@ -283,7 +283,7 @@ def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dic
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
-        _itself(car),
+        native.itself(ITSELF, "the car with itself", car.touching, car.rubs),
         floor(car, going),
         _accelerometers(car),
         *more,
@@ -327,11 +327,6 @@ def _start(car: Car, going: Going) -> str:
 def _welds(car: Car) -> str:
     """`*CONSTRAINED_SPOTWELD` holds two nodes together like a rigid bar without a mass. The engine's reader makes a spring of 1 g of each."""
     return native.welds(WELDS, "spot welds", car.welds, 1e5, 1e6, 1e-10) if car.welds else ""
-
-
-def _itself(car: Car) -> str:
-    title = "the car with itself"
-    return native.surface(ITSELF, title, car.touching) + native.contact(ITSELF, title, ITSELF, 0, car.rubs)
 
 
 def floor(car: Car, going: Going) -> str:

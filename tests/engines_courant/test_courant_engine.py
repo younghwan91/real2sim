@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from courant_toys import MASS, Tube, rim, tube
+from courant_toys import MASS, Tube, facing, rim, tube
 
 from real2sim.car.build import areas, volumes
 from real2sim.car.modules import read
@@ -221,24 +221,21 @@ def begin(folder: Path, *blocks: str) -> None:
     solve.start(folder, 1)
 
 
-def listed(folder: Path, car: deck.Car) -> set[str]:
-    """What the starter says of the contact of a car with itself."""
-    folder.mkdir()
-    going = deck.Going(9000.0, 0.0, False)
-    (folder / f"{deck.RUN}_0000.rad").write_text(deck.main_file(car, going, {}, {}))
-    (folder / deck.MAKERS).write_text(deck.makers_file(car, going))
-    solve.start(folder, 1)
-    said = (folder / f"{deck.RUN}_0000.out").read_text("latin-1").split("TYPE==25")[1].split("RIGID BODY")[0]
-    return {line.strip() for line in said.splitlines() if ". ." in line or "NSN" in line}
-
-
-def test_the_contact_with_itself_is_the_readers_but_for_its_damping(tmp_path, monkeypatch):
-    car = deck.read(tube(tmp_path))
-    ours = listed(tmp_path / "ours", car)
-    monkeypatch.setattr(deck, "_itself", lambda _: "")
-    theirs = [card for card in car.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
-    differs = ours ^ listed(tmp_path / "theirs", replace(car, loads=theirs))
-    assert {line.split(" .")[0] for line in differs} <= {"CRITICAL DAMPING FACTOR", "INTERFACE NUMBER"}, differs
+@pytest.mark.parametrize("apart", [2.5, 1.5, 0.3])
+def test_sheets_that_begin_within_each_other_rest_there_and_do_not_part_faster_than_they_met(tmp_path, apart):
+    """At the longest step that the sheets alone allow. The contact that the engine's reader makes gives 18 % to such a meeting."""
+    after = {}
+    for speed in (0.0, 2000.0):
+        folder = tmp_path / f"{speed:.0f}"
+        folder.mkdir()
+        begin(folder, facing(apart, speed))
+        solve.orders(folder, 1, 0.003, 1.0, 1.0, 1e-5, 1e-9)
+        solve.go(folder, 1, 1, 60.0)
+        energy = read_histories(folder / "runT01").whole
+        after[speed] = energy["kinetic"] + energy["rotation"] + energy["internal"]
+    print(f"{apart} mm apart: keeps {after[2000.0][-1] / after[2000.0][0]:.2f} of its motion")
+    assert after[0.0].max() < 1e-6 * after[2000.0][0]
+    assert 0.6 < after[2000.0][-1] / after[2000.0][0] < 1.0
 
 
 def test_a_warped_rim_turns_without_a_brake(tmp_path):

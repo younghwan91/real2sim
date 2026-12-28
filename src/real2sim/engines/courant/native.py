@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-DAMPING = 0.05  # of what touches, as a share of the critical one
-
 
 @dataclass(frozen=True)
 class Friction:
@@ -102,17 +100,38 @@ def surface(number: int, title: str, parts: Iterable[int]) -> str:
     return block(f"/SURF/PART/EXT/{number}", title, *numbers(parts))
 
 
-def contact(number: int, title: str, one: int, other: int, friction: Friction) -> str:
-    """Between two surfaces, or of one with itself when `other` is 0, half a sheet's thickness away from them. In everything but the damping it is
-    what the engine's reader makes of `*CONTACT_AUTOMATIC_SINGLE_SURFACE` with SOFT 1."""
+def contact(number: int, title: str, one: int, other: int, friction: float) -> str:
+    """Between two surfaces, half a sheet's thickness away from them. In everything else it is what the engine's reader makes of
+    `*CONTACT_AUTOMATIC_SINGLE_SURFACE`."""
     return block(
         f"/INTER/TYPE25/{number}", title,
-        whole(one, other, 4, 0, 2, 0) + " " * 10 + whole(1, 0, 1),
-        whole(0) + " " * 10 + reals(1, 0, 0, 0),
-        reals(0, 0) + whole(0, 0) + reals(0, 0.05),
-        reals(1, friction.sliding, 0, 0, 0),
-        " " * 7 + "000" + " " * 10 + whole(0, 5) + reals(DAMPING) + whole(0) + " " * 10 + reals(0),
-        whole(2, 0) + reals(0) + " " * 10 + whole(0) + reals(0) + " " * 10 + whole(0),
+        whole(one, other, 4, 0, 2, 0) + " " * 10 + whole(1, 0, 0),
+        whole(0) + " " * 10 + reals(0, 0, 0, 0),
+        reals(0, 0) + whole(0, 0) + reals(0, 0),
+        reals(0, friction, 0, 0, 0),
+        " " * 7 + "000" + " " * 10 + whole(0, 5) + reals(0) + whole(0) + " " * 10 + reals(0),
+        whole(0, 0) + reals(0) + " " * 10 + whole(0) + reals(0) + " " * 10 + whole(0),
+    )  # fmt: skip
+
+
+def itself(number: int, title: str, parts: Sequence[int], friction: Friction) -> str:
+    """The nodes of these parts against all of their sheets and the outside of their solids, half a sheet's thickness away. What begins closer is
+    left where it is.
+
+    The engine's reader makes another contact of a deck's, type 25, in which a node touches one sheet at a time. Between two layers of a pressed
+    fold it is thrown from the one to the other, each time by a push that nobody has worked for: 8 of 60 rails made up to 15 % of their energy
+    that way, with half the step as well. Type 7 pushes from all sides at once. As stiff as the engine takes it by itself it is too hard for the
+    step: two sheets that meet part with 13 % more than they came with. With 0.3 of that they lose, as its damping of 5 % wants."""
+    flags, blank = " " * 7 + "000", " " * 10
+    text = surface(number, title, parts) + block(f"/GRNOD/PART/{number}", title, *numbers(parts))
+    return text + block(
+        f"/INTER/TYPE7/{number}", title,
+        whole(number, number, 4, 0, 3) + blank + whole(0, 1, 0, 0),
+        reals(1, 0, 0) + blank * 2 + whole(0, 0),
+        reals(0, 0, 0.4, 0) + whole(2, 1),
+        reals(0.3, friction.sliding, 0.3, 0, 0),
+        flags + blank * 2 + whole(5) + reals(0.05, 0, 0),
+        whole(2, 0) + reals(0) + whole(2, 0, 0) + reals(0) + whole(0),
         reals(0, 0, 0, 0, friction.at_rest - friction.sliding),
         reals(-friction.decay),
     )  # fmt: skip
