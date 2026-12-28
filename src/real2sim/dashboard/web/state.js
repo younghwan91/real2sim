@@ -34,22 +34,33 @@ let address = location.href;
 export function go(to, { replace = false } = {}) {
   const over = layers.splice(0);
   over.forEach((layer) => layer.close());
+  leftAt.set(location.pathname, scrollY);
   history[replace || over.length ? "replaceState" : "pushState"](null, "", to);
-  arrive();
+  arrive(0);
 }
+
+/** @type {Map<string, number>} how far down the page somebody was when they left an address */
+const leftAt = new Map();
+/** Another value whenever somebody has come to another view, with the place on the page: its top, and after Back where they were. The tabs of a
+ * scene are one view. */
+export const arrived = signal({ times: 0, to: 0 });
+history.scrollRestoration = "manual"; // the browser would do it before the view has anything to show
 
 /** Keep something in the address without a step for Back; null takes it out. @param {Record<string, string | number | null>} values */
 export function keep(values) {
   const now = new URL(location.href);
   for (const [name, value] of Object.entries(values)) value === null ? now.searchParams.delete(name) : now.searchParams.set(name, String(value));
   history.replaceState(history.state, "", now);
-  arrive();
+  arrive(scrollY);
 }
 
-function arrive() {
+/** @param {number} to where on the page */
+function arrive(to) {
+  const [before, now] = [place.peek(), read(location.pathname)];
   address = location.href;
-  if (JSON.stringify(read(location.pathname)) !== JSON.stringify(place.peek())) place.value = read(location.pathname);
+  if (JSON.stringify(now) !== JSON.stringify(before)) place.value = now;
   if (location.search !== `?${query.peek()}`) query.value = new URLSearchParams(location.search);
+  if (JSON.stringify({ ...now, tab: null }) !== JSON.stringify({ ...before, tab: null })) arrived.value = { times: arrived.value.times + 1, to };
 }
 
 // --- what lies over the view, such as a menu or a dialog: each one is a step for Back, which closes the top one and nothing else ---
@@ -85,8 +96,9 @@ addEventListener("popstate", () => {
   layers.length -= over.length;
   over.reverse().forEach((layer) => layer.close());
   if (leaving || over.length) history.replaceState(history.state, "", address);
+  else leftAt.set(new URL(address).pathname, scrollY);
   leaving = false;
-  arrive();
+  arrive(leftAt.get(location.pathname) ?? 0);
 });
 if (history.state?.layer) history.back(); // loaded anew while a layer was open
 
@@ -120,29 +132,54 @@ export function t(key, values = {}) {
 
 // --- what the server answered ---
 
-const AGAIN_MS = 10_000;
+const AGAIN_S = 10;
+/** @type {Map<string, any>} by its path, the last answer: so a view that somebody comes back to is there at once */
+const answers = new Map();
 
-/** The answer to `GET /api/<path>`. While there is trouble it is asked again every 10 s; an older answer stays meanwhile.
- * @template T @param {string} path @returns {{value: T | null, trouble: Trouble | null}} */
-export function useAnswer(path) {
-  const [answer, setAnswer] = useState(/** @type {{path: string, value: any, trouble: Trouble | null}} */ ({ path, value: null, trouble: null }));
+/** The answer to `GET /api/<path>`. While the server is silent it is asked again every 10 s, and an older answer stays. `again` says after how many
+ * seconds to ask anew although all is well, null: never. Nobody asks for a page that is hidden; it asks at once when it is looked at again.
+ * @template T @param {string} path @param {(value: T) => number | null} [again]
+ * @returns {{value: T | null, trouble: Trouble | null, ask: () => void}} */
+export function useAnswer(path, again = () => null) {
+  const [answer, setAnswer] = useState(/** @type {{path: string, value: any, trouble: Trouble | null}} */ (known(path)));
+  const asking = useRef(() => {});
   useEffect(() => {
-    let over = false;
+    let last = 0;
     let waiting = 0;
-    const ask = () =>
-      get(path).then(
-        (value) => over || setAnswer({ path, value, trouble: null }),
-        (trouble) => {
-          if (over) return;
-          setAnswer((before) => ({ path, value: before.path === path ? before.value : null, trouble }));
-          if (trouble.status === 0 || trouble.status >= 502) waiting = setTimeout(ask, AGAIN_MS);
-        },
-      );
-    ask();
-    return () => {
-      over = true;
+    let wanted = true;
+    const ask = async () => {
       clearTimeout(waiting);
+      const mine = ++last;
+      const next = await get(path).then(
+        (value) => ({ value, trouble: null }),
+        (trouble) => ({ value: null, trouble }),
+      );
+      if (mine !== last) return; // asked anew meanwhile, or nobody wants it any more
+      if (next.value) answers.set(path, next.value);
+      const now = { ...known(path), trouble: next.trouble };
+      setAnswer((before) => (JSON.stringify(before) === JSON.stringify(now) ? before : now));
+      const seconds = next.trouble ? (silent(next.trouble) ? AGAIN_S : null) : again(next.value);
+      wanted = seconds !== null;
+      if (wanted && !document.hidden) waiting = setTimeout(ask, 1000 * Number(seconds));
+    };
+    const look = () => {
+      clearTimeout(waiting);
+      if (wanted && !document.hidden) ask();
+    };
+    asking.current = ask;
+    ask();
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      last = -1;
+      clearTimeout(waiting);
+      document.removeEventListener("visibilitychange", look);
     };
   }, [path]);
-  return answer.path === path ? answer : { value: null, trouble: null };
+  return { ...(answer.path === path ? answer : known(path)), ask: () => asking.current() };
 }
+
+/** @param {string} path */
+const known = (path) => ({ path, value: answers.get(path) ?? null, trouble: null });
+
+/** No answer came, which may be otherwise in a moment. What the server refuses it refuses again. @param {Trouble} trouble */
+const silent = (trouble) => trouble.status === 0 || trouble.status >= 502;
