@@ -68,6 +68,7 @@ def scene(scene_id: str, beside: Path, its: Parts) -> Record:
         },
         "moments": _moments(happens, float(run.t[0]) + AT_ONCE / float(media.rate(frames.t))),
         "facts": _facts(happens, ruler.from_film(run, case) or {}, run, frames, _yardstick(things)),
+        "drift": None,  # m, how far a newer run that the facts are of ends from the one in the film
         "things": things,
         "numbers": knobs(case),
         "credit": _credit(beside, its),

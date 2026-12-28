@@ -14,7 +14,7 @@
 /** A number that somebody can vary. `low` to `high` is worth a look, `least` to `most` possible; `ends` are both ends in words; `band` is where the fitted
  * value lies. @typedef {{name: string, kind: string, say: Say, of: Say | null, ends: [Say, Say], unit: string, value: number, low: number, high: number,
  * least: number, most: number, factors: boolean, band: [number, number] | null, provenance: string | null, tells: boolean | null}} Quantity */
-/** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], things: Thing[], numbers: Quantity[], terms: string[], credit: string | null}} Scene */
+/** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], drift: number | null, things: Thing[], numbers: Quantity[], terms: string[], credit: string | null}} Scene */
 /** @typedef {{version: string, libraries: "ready" | "fetching" | "failed", lost: string | null, account: boolean, language: "en" | "ko"}} Here */
 
 const PATIENCE_MS = 30_000;

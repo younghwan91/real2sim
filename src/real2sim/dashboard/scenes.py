@@ -53,7 +53,7 @@ def described(runs: Path, scene_id: str, today: Record | None = None) -> Record:
     """Everything the page says about a scene. `today`: what `tries.own` has of it, whose numbers count then."""
     folder = _open(runs, scene_id)
     said = _ready(folder) | _said(folder, *_stamps(folder))
-    return said | {"facts": about.of_today(said["facts"], today)} if today else said
+    return said | {"facts": about.of_today(said["facts"], today), "drift": today["drift"]} if today else said
 
 
 def parts(runs: Path, scene_id: str) -> dict[str, Path]:

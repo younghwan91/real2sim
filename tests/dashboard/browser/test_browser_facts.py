@@ -42,3 +42,16 @@ def test_a_large_distance_is_several_of_them_and_none_is_none(facts) -> None:
     said = facts(0.0341, 0.0)
     assert "3.4 cm · 2.4 times a block's thickness (1.4 cm)" in said, said
     assert "0 mm" in said
+
+
+def test_numbers_that_are_not_those_of_the_film_say_so(page: Page, scene: str) -> None:
+    """Whoever has read 2.4 mm here before wants to know why it is 2.6 now."""
+
+    def later(route: Route) -> None:
+        route.fulfill(json=route.fetch().json() | {"drift": 0.0032})
+
+    page.route(f"**/api/scenes/{scene}", later)
+    page.goto(f"/scene/{scene}/compare?t=0")
+    said = page.locator(".compare-facts > small").last
+    said.filter(has_text="Computed anew").wait_for()
+    assert "3.2 mm" in said.inner_text().replace("\u00a0", " ")

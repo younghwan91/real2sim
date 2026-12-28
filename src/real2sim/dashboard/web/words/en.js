@@ -104,6 +104,7 @@ export default {
     part: "1/{n} of {what}",
     times: "{n} times {what}",
     sized: "{what} ({size})",
+    anew: "Computed anew with the present version of the physics engine, so these numbers are not those of before. The simulation in the picture is an earlier run; the two end {far} apart on average.",
   },
   quiz: {
     ask: "Which one is real?",

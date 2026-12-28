@@ -53,10 +53,13 @@ def about(runs: Path, scene: str) -> dict[str, Any]:
 
 def own(runs: Path, scene: str) -> dict[str, Any] | None:
     """`facts` and `far` of the scene as the engine of today computes it, which is the run that every try is compared with. So every view can say
-    the same of a scene. None: nobody has computed it yet."""
+    the same of a scene. `drift`: how far it ends from the run that the film was drawn from. None: nobody has computed it yet."""
     its = lab(runs, scene)
-    done = read(its.folder / name_of(its, orders.unchanged(its)) / "done.json", {})
-    return {"facts": done["facts"], "far": _far(done)} if done.get("state") == "done" else None
+    name = name_of(its, orders.unchanged(its))
+    done = read(its.folder / name / "done.json", {})
+    if done.get("state") != "done":
+        return None
+    return {"facts": done["facts"], "far": _far(done), "drift": _drift(its, name)}
 
 
 def beforehand(runs: Path, scene: str) -> None:

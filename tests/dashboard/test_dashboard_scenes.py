@@ -244,12 +244,13 @@ def test_compare_says_the_same_numbers_as_try_out(
     """One said 2.44 mm and the other 2.64 of the same scene: the engine had changed after its film was drawn."""
     before = page.get(f"/api/scenes/{SCENE}").json()
     shown = {fact["id"]: fact for fact in before["facts"]}
-    today = {"facts": [shown["fall"] | {"value": 5}], "far": {"way": 0.00264, "rest": None}}
+    today = {"facts": [shown["fall"] | {"value": 5}], "far": {"way": 0.00264, "rest": None}, "drift": 0.0032}
     monkeypatch.setattr(tries, "own", lambda *_: today)
     after = page.get(f"/api/scenes/{SCENE}").json()
     now = {fact["id"]: fact["value"] for fact in after["facts"]}
     assert (now["fall"], now["way"], now["rest"]) == (5, 0.00264, shown["rest"]["value"])
     assert after["moments"] == before["moments"], "the line of time is that of the film one sees"
+    assert (before["drift"], after["drift"]) == (None, 0.0032), "and the page says that both are not the same run"
 
     def cannot(*_: object) -> None:
         raise Trouble(409, "not_repeatable", "", "")
