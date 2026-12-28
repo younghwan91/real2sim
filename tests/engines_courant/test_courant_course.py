@@ -8,7 +8,7 @@ from courant_toys import CORNERS, NODE_IDS, PLACES, SHELL_IDS, histories, pictur
 
 from real2sim.contract import Obstacle, Part, Refused, Structure
 from real2sim.engines.courant import course, obstacle
-from real2sim.engines.courant.files import GLOBAL, read_histories, read_picture
+from real2sim.engines.courant.files import GLOBAL, Histories, read_histories, read_picture
 
 
 def plate() -> Structure:
@@ -99,6 +99,26 @@ def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
     np.testing.assert_allclose(signals["energy:kinetic"][1], 4e3)  # J, with what turns
     np.testing.assert_allclose(signals["added_mass"][1], 0.02 / 1.98, rtol=1e-5)
     np.testing.assert_allclose(course.mass(h), 1980.0, rtol=1e-6)
+
+
+def test_energy_that_comes_from_nowhere_is_told_from_energy_that_is_booked_wrongly():
+    """What contact and friction take may only grow, whatever the engine books as theirs."""
+    t = np.linspace(0, 0.1, 101)
+    taken = np.interp(t, [0, 0.05, 0.1], [0, 5e6, 4.6e6])  # mJ: a contact gives back a little of what its springs held
+    whole = {name: np.zeros(101) for name in GLOBAL} | {"internal": 9e7 * t / 0.1}
+    whole["kinetic"] = 1e8 - whole["internal"] - taken
+    share, *_ = course.made(Histories(t, whole, {}))
+    assert share == pytest.approx(0.004, abs=1e-4)
+    whole["internal"] += np.interp(t, [0.06, 0.07], [0, 3e7])
+    assert course.made(Histories(t, whole, {})) == pytest.approx((0.30, 0.06, 0.07), abs=0.01)
+
+
+def test_the_part_in_which_energy_came_up_is_the_one_that_folded_meanwhile():
+    [one] = plate().parts
+    two = replace(plate(), shell_part=np.arange(2, dtype=np.int32), parts=[one, replace(one, id=2, name="rail")])
+    rows = {"t": np.array([0.0, 0.01, 0.02]), "strain": np.array([[0, 0], [200, 0], [200, 90]], np.uint8)}
+    assert course.folded_most(rows, two, 0.0, 0.009) == "plate"
+    assert course.folded_most(rows, two, 0.0101, 0.0102) == "rail"
 
 
 def test_histories_of_two_runs_are_one(tmp_path):

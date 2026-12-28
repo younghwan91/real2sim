@@ -4,7 +4,10 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from courant_toys import tube
 
+from real2sim.car import build
+from real2sim.car import deck as cards_of_a_car
 from real2sim.contract import Impact, Obstacle, Quantity, Refused, geom
 from real2sim.engines.courant import obstacle, plan
 from real2sim.engines.courant.deck import Car
@@ -87,3 +90,12 @@ def test_a_car_goes_as_its_impact_says():
     going = plan.going(rolls)
     np.testing.assert_allclose([going.ahead, going.left], [15e3 * np.cos(0.2), 15e3 * np.sin(0.2)])
     assert going.rolls and not plan.going(replace(rolls, comes="carried")).rolls
+
+
+def test_a_course_says_how_the_deck_was_read_and_what_touches_itself(tmp_path):
+    """The words by which the score tells whether two courses may be compared."""
+    archive, wall = tube(tmp_path), Obstacle("wall", np.eye(4).tolist(), [0.5, 9.0, 1.4], 0.6)
+    car = build.structure(cards_of_a_car.read(archive))
+    said = plan.write(tmp_path, archive, car, impact(wall, np.eye(4)), {}, {}).settings
+    assert said["reading"] == "as LS-DYNA: ELFORM 2 as Ishell 4, 9 and 16 as Ishell 12, thickness kept"
+    assert said["contact"] == "TYPE7, stiffness 0.3"

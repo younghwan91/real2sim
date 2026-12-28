@@ -10,8 +10,8 @@ Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("says.toml").read_text())
 STEPS, REFUSED, ENDED, TAKES = (_TABLE[name] for name in ("steps", "refused", "ended", "takes"))
-CHECKS, CHANGES, WORKS = (_TABLE[name] for name in ("checks", "changes", "works"))
-QUESTIONS = ("video", "things", "what", "size", "starter", "ground", "when")  # what somebody can be asked again
+CHECKS, CHANGES, WORKS, RULES = (_TABLE[name] for name in ("checks", "changes", "works", "rules"))
+QUESTIONS = ("video", "things", "what", "size", "on", "starter", "ground", "when")  # what somebody can be asked again
 
 
 def step(module: str) -> Say:
@@ -28,9 +28,10 @@ def now(module: str) -> Say:
     return _both(STEPS[module], "now_") if module in STEPS else step(module)
 
 
-def refusal(code: str, detail: str) -> dict[str, Any]:
-    """`detail`: the step's own words, English, for whoever wants to know exactly."""
-    return _trouble(REFUSED.get(code, ENDED["inside"])) | {"code": code, "detail": detail}
+def refusal(code: str, detail: str, area: str = "") -> dict[str, Any]:
+    """`detail`: the step's own words, English, for whoever wants to know exactly. `area`: where it comes from, when a code says something else there."""
+    its = REFUSED.get(f"{area}_{code}") or REFUSED.get(code, ENDED["inside"])
+    return _trouble(its) | {"code": code, "detail": detail}
 
 
 def ended(how: str, detail: str = "", **values: Any) -> dict[str, Any]:
@@ -57,8 +58,8 @@ def works(name: str) -> Say:
 
 
 def rule(code: str) -> Say:
-    """A condition of a chain, for somebody who is about to film."""
-    return _both(TAKES[code], "rule_")
+    """What a chain wants of a scene, for somebody who is about to film."""
+    return _both(RULES[code]) if code in RULES else _both(TAKES[code], "rule_")
 
 
 def obstacle(code: str) -> dict[str, Any]:

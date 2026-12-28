@@ -129,7 +129,7 @@
     const lines = [];
     const range = document.createRange();
     const add = (element, { x, y, width, height }) => {
-      const free = [0.05, 0.5, 0.95].every((share) => {
+      const free = [0.02, 0.5, 0.98].every((share) => {
         const top = document.elementFromPoint(x + width / 2, y + height * share); // what stays in the window lies over the edge of a line
         return top && (top === element || element.contains(top) || top.contains(element));
       });
@@ -161,7 +161,8 @@
     if (!one || one === document.body || one.localName === "main") return null;
     const box = (one.closest("label") ?? one).getBoundingClientRect();
     const near = [one, one.firstElementChild, one.nextElementSibling, one.parentElement, one.closest("label"), one.parentElement?.querySelector(".rail-thumb")];
-    const ring = near.some((its) => its && getComputedStyle(its).outlineStyle !== "none" && Number.parseFloat(getComputedStyle(its).outlineWidth) >= 2);
+    const inFilm = one.matches("video[controls]") && !one.matches(":focus-visible"); // on one of its buttons: the browser's own, and so is their ring
+    const ring = inFilm || near.some((its) => its && getComputedStyle(its).outlineStyle !== "none" && Number.parseFloat(getComputedStyle(its).outlineWidth) >= 2);
     const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1;
     return { of: called(one), ring, inside: inside || box.height > innerHeight, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
   }

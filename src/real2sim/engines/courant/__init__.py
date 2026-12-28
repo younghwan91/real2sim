@@ -4,8 +4,9 @@
 called in its container; nothing of it is copied here. What this area decides:
 
 - **The makers' files stay as they are.** What the engine's reader of LS-DYNA files loses or reads otherwise is said again in the engine's own
-  words, `deck.py` and `sheets.py`: the reader left 52 kg of wheels and hubs at rest while the car around them drove, and gave every sheet the
-  element, the thinning and the points through its thickness that the engine prefers and the deck does not ask for.
+  words, `deck.py` and `sheets.py`: the reader left 52 kg of wheels and hubs at rest while the car around them drove, gave every sheet the
+  element, the thinning and the points through its thickness that the engine prefers and the deck does not ask for, and made a contact that
+  gives energy to pressed folds.
 - **The car stands on its springs** before it touches anything, as low and as tilted as it was filmed, `settling.py`.
 - **Nothing is fitted to the film or to the channels of the test.** The one free number, what a spring bears as the deck draws it, follows from
   the stance before the touch.

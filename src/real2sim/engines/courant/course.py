@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ...car.build import areas
 from ...contract import Course, Refused, Structure, geom
 from .files import Histories, Picture, read_picture
 from .solve import pictures
@@ -87,7 +88,7 @@ def mass(h: Histories) -> float:
 
 
 def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
-    """The largest share of all energy that was lost or came from nowhere, and what the steps' length made heavier."""
+    """By how much the engine's own sum of all energy was off, the largest shares of its parts, and what the steps' length made heavier."""
     total, begun = signals["energy:total"][1], signals["energy:total"][1, 0]
     contact, hourglass = (
         float(np.abs(signals[f"energy:{name}"][1]).max() / begun) for name in ("contact", "hourglass")
@@ -96,6 +97,35 @@ def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:
         "energy_off": round(float(np.abs(total / begun - 1).max()), 5), "energy_contact": round(contact, 5),
         "energy_hourglass": round(hourglass, 5), "added_mass": round(float(signals["added_mass"][1].max()), 5),
     }  # fmt: skip
+
+
+def made(h: Histories) -> tuple[float, float, float]:
+    """The share of its energy that a run has got from nowhere, and between which two moments most of it, s after the engine's start. What is gone
+    from motion and sheets went into contact and friction, and those only take, but for the little that their springs give back. The spring of a
+    wall is in no book at all: what it held at the first touch comes back as up to 0.0106 on a tube that meets it with its whole front at once.
+
+    Two of the engine's own books are too full. That of friction, which is not asked: a plate that lies still under pressure costs 3.3 J a
+    millisecond, less with a smaller step; in 43 ms of a car it had 3.9 kJ too much and with half the step 3.1, while what was really lost stayed
+    the same to 0.2 %. And that of hourglass shapes, which is asked: a folded rail that floats keeps its motion, and at 1.4 us the book fills by as
+    much every millisecond. Beside what sheets absorb while they fold that is nothing: half the step left the book of a tube as it was."""
+    level = sum(h.whole[name].astype(np.float64) for name in ("internal", "kinetic", "rotation", "hourglass"))
+    level = level - h.whole["external"]
+    taken = level[0] - level
+    fallen = np.maximum.accumulate(taken) - taken
+    most = int(fallen.argmax())
+    since = int(np.flatnonzero(fallen[: most + 1] <= 0.1 * fallen[most])[-1])
+    until = since + int(np.argmax(fallen[since:] >= 0.9 * fallen[most]))
+    return float(fallen[most] / level[0]), float(h.time[since]), float(h.time[until])
+
+
+def folded_most(rows: dict, structure: Structure, since: float, until: float) -> str:
+    """The part whose sheets did most plastic work between two moments, s after the touch: where energy came up, it came up as that."""
+    first = max(int(np.searchsorted(rows["t"], since, side="right")) - 1, 0)
+    last = min(int(np.searchsorted(rows["t"], until)), len(rows["t"]) - 1)
+    strained = rows["strain"][last].astype(float) - rows["strain"][first]
+    hard = np.array([(its.thickness_m or 0.0) * (its.yield_pa or 0.0) for its in structure.parts])[structure.shell_part]
+    work = strained * hard * areas(structure.nodes[structure.shells])
+    return structure.parts[int(np.bincount(structure.shell_part, work).argmax())].name
 
 
 def _of(histories: Histories, number: int) -> np.ndarray:

@@ -3,7 +3,7 @@
 The files stay as they are published. A run gets their cards in two parts: a main file in the engine's own format (`native.py`), which holds what
 its reader of LS-DYNA files loses or reads otherwise, and which includes the rest in the makers' format. In the main file stand
 
-- the thin sheets (`sheets.py`), the spot welds, the accelerometers;
+- the thin sheets (`sheets.py`), the spot welds, the accelerometers, the car's contact with itself;
 - all rigid bodies with a node of their own in the middle, and how they begin to move: the reader leaves the rigid parts of this car, 52 kg of
   wheels and hubs, at rest while the car around them drives;
 - for a car that has to settle on its springs first, one more rigid body, see `settling.py`.
@@ -28,7 +28,7 @@ from .cards import Card
 RUN, MAKERS = "run", "car.key"  # names of the main file and of the cards that stay in their format
 UNITS = Card("*CONTROL_UNITS", ["mm        sec       mtrc_ton  K"])
 OWN = 90_000_000  # the numbers of what this area adds begin here, far above those of the car
-SENSORS, WELDS, FLOOR = OWN + 5_000_000, OWN + 100_000, OWN + 70_000
+SENSORS, WELDS, FLOOR, ITSELF = OWN + 5_000_000, OWN + 100_000, OWN + 70_000, OWN + 75_000
 TYRES = "tyres"  # title of the history of what the floor takes up under them
 # Of the makers' combining file: the options, the contacts and gravity. The rest is this run's own
 AROUND = (
@@ -173,14 +173,24 @@ class Car:
         return nodes[nodes > 0]
 
     @property
+    def with_itself(self) -> Card:
+        """The contact that all of the car is in, and that the main file holds. The others stay: from the one inside of foam and rubber the reader
+        takes which solids may not be turned inside out."""
+        [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
+        return card
+
+    @property
+    def rubs(self) -> native.Friction:
+        return native.Friction(*(lsdyna.number(self.with_itself.lines[1], k) for k in range(3)))
+
+    @property
     def touching(self) -> list[int]:
         """The parts that are in the car's contact with itself."""
-        [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
         joined = {
             int(card.lines[0][:10]): [number for line in card.lines[1:] for number in lsdyna.ints(line) if number]
             for card in self.around if card.keyword == "*SET_PART_ADD"
         }  # fmt: skip
-        number = int(card.lines[0][:10])
+        number = int(self.with_itself.lines[0][:10])
         return [part for its in joined.get(number, [number]) for part in self.part_sets[its]]
 
     @cached_property
@@ -274,6 +284,7 @@ def main_file(car: Car, going: Going, thickness: dict[int, float], strength: dic
         _rigid_bodies(car),
         _start(car, going),
         _welds(car),
+        native.itself(ITSELF, "the car with itself", car.touching, car.rubs),
         floor(car, going),
         _accelerometers(car),
         *more,
@@ -346,7 +357,7 @@ def _accelerometers(car: Car) -> str:
 
 
 def makers_file(car: Car, going: Going) -> str:
-    around = [card for card in car.around if card.keyword.startswith(AROUND)]
+    around = [card for card in car.around if card.keyword.startswith(AROUND) and card is not car.with_itself]
     thin = sheets.of(car.parts, car.model, car.shells)
     model = [started(new, going) for card in sheets.without(car.model, thin) if (new := _without(card))]
     first = [card for card in around if card.keyword.startswith("*PARAMETER")]
@@ -410,7 +421,12 @@ def set_parameters(car: Car, values: dict[str, float]) -> None:
 
 def springs(car: Car, forces: dict[int, float]) -> None:
     """Sets the force, N, that a spring of the suspension has at the length at which it stands in the deck, by the number of its curve: the
-    curve's level stretch. It is the same as another free length."""
+    curve's level stretch. It is the same as another free length.
+
+    It follows from how the car stands: what its axle carries, by the levers of wheel and pivot, less 18.5 N for every millimetre that the spring
+    is shorter than in the deck. For the car of NHTSA test 5677 that is 3020 N in front and 2160 at the rear, for a body that sank by 25.6 and
+    50.5 mm on tyres that are flat by 19.9 and 13.0. An earlier reading of its film, 14.0 and 42.6 mm on 15.4 and 10.9, gave 3160 and 2270; the
+    makers draw 3320 and 2610. The tyres of the model flatten by 7 to 8 mm only: let go, the car rises by 2 to 3 mm in a tenth of a second."""
     for card in car.of("*DEFINE_CURVE"):
         force = forces.get(int(card.lines[0][:10]))
         if force is not None:

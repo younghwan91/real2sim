@@ -18,13 +18,13 @@ import { QUESTIONS, stageFor } from "./questions.js";
 /** @typedef {{id: string, role: string, frame: number, box: number[], outline: [number, number][][], pieces: string[], many_colours: boolean, cut_off: boolean,
  *   comes_later: boolean, like: string | null, say: Say, called: Say, picture: string}} Thing */
 /** @typedef {{id: string, frame: number, box: number[], outline: [number, number][][], small: boolean, picture: string}} Piece */
-/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[]}} Question */
+/** @typedef {{id: string, answered: boolean, said: Say, things?: string[], answer?: any, names?: any[], sizes?: any[], shape?: string, quiet?: boolean, below?: Record<string, string[]>}} Question */
 /** @typedef {{code: string, say: Say, next: Say, ask: string, things: string[]}} Obstacle */
 /** @typedef {{seconds: number, fps: number, size: [number, number], count: number, part: [number, number] | null, strip: string | null, first: string | null, film: string | null}} FilmFacts */
 /** @typedef {{id: string, state: "good" | "doubt" | "bad" | "waiting", say: Say, more: Say | null, notes: Say[]}} Check */
 /** @typedef {{id: string, title: Say, state: "looking" | "refused" | "open" | "ready", example: boolean, job: string | null, film: FilmFacts, checks: Check[],
  *   refused: {code: string, say: Say, next: Say, detail: string, may_go_on: boolean} | null, things: Thing[], aside: Piece[], questions: Question[], open: string | null,
- *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null},
+ *   obstacles: Obstacle[], price: {usd: number, at_most_usd: number, minutes: number, kept: number}, ground: {wall: [number, number][] | null}, when: {still: number | null, rest: number | null, start: number}, several: boolean,
  *   line: {from: [number, number], to: [number, number], length_m: number} | null}} Draft */
 /** @typedef {(answer: Record<string, any>) => Promise<Draft | null>} Tell */
 
@@ -34,7 +34,7 @@ const VIDEO = "video"; // and the one before the first
 
 /** @param {{id: string}} props */
 export function DraftView({ id }) {
-  const { value, trouble, ask } = useAnswer(`drafts/${id}`, (its) => (its.state === "looking" ? LOOK_S : null));
+  const { value, trouble, ask } = useAnswer(`drafts/${id}`, (/** @type {Draft} */ its) => (its.state === "looking" || (its.state !== "refused" && !its.film.film) ? LOOK_S : null));
   const [told, setTold] = useState(/** @type {Draft | null} */ (null));
   const [wrong, setWrong] = useState(/** @type {Trouble | null} */ (null));
   const its = /** @type {Draft | null} */ (told ?? value);
@@ -138,7 +138,7 @@ function Asking({ its, at, tell, wrong }) {
     <aside class="scene-beside make-beside" ref=${list}>
       ${at === VIDEO ? html`<${FilmChecks} its=${its} tell=${tell} onDone=${() => goTo(its.open ?? MAKE)} />` : html`<${Answered} said=${its.checks[0].more} title=${t("common.video")} icon="down" onOpen=${() => goTo(VIDEO)} />`}
       <ol class="make-questions">
-        ${its.questions.map((one) => html`
+        ${its.questions.filter((one) => !one.quiet || one.id === at).map((one) => html`
           <li key=${one.id}>
             ${one.id === at
               ? html`<section class="make-open" tabindex="-1" data-open aria-label=${kindOf(one).title(one)}>

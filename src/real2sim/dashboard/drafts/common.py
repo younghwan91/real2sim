@@ -33,10 +33,16 @@ def _name(row: dict[str, Any]) -> Name:
 
 
 NAMES: list[Name] = [_name(row) for row in _TABLE["name"]]
-MATERIALS, GROUNDS, STARTERS = (_choices(kind) for kind in ("material", "ground", "starter"))
+SHAPES, MATERIALS, GROUNDS, STARTERS = (_choices(kind) for kind in ("shape", "material", "ground", "starter"))
 PUSHERS = {row["id"]: row["label"] for row in _TABLE["starter"]}
 LENGTHS = [{"say": _say(row), "length_m": KNOWN[row["known"]]["size_m"][0]} for row in _TABLE["length"]]
-EDGES = {"box": 3, "cylinder": 2, "sphere": 1}  # how many numbers a size has
+EDGES = {
+    "box": 3,
+    "cylinder": 2,
+    "sphere": 1,
+    "cup": 3,
+    "other": 0,
+}  # how many numbers a size has; a cup is wider at its upper rim
 FITS = 0.15  # by so much of itself what is seen of a thing may differ from what one of a known size would show
 
 
@@ -88,16 +94,17 @@ def off(name: Name, high: float, wide: float, scale: float | None) -> float:
 def size_from(shape: str, high: float, wide: float, scale: float) -> list[float]:
     """A first size of a thing beside which a line of known length lies, in whole millimetres. How deep it is nobody sees."""
     deep = 0.75 * wide  # most show a part of a second side
-    metres = {"box": (deep, deep, high), "cylinder": (wide, high), "sphere": ((wide + high) / 2,)}[shape]
+    round_ones = {"cylinder": (wide, high), "sphere": ((wide + high) / 2,), "cup": (wide, deep, high), "other": ()}
+    metres = round_ones.get(shape, (deep, deep, high))
     return [max(round(length * scale, 3), 0.001) for length in metres]
 
 
 def many(name: Name, count: int) -> str:
-    """`6 wooden blocks`."""
+    """`6 wooden blocks`, `wooden block`."""
     word = name["name"]["en"]
-    if count > 1:
-        word = name["many"] or word + ("es" if word.endswith(("x", "s", "ch")) else "s")
-    return f"{count} {word}"
+    return (
+        word if count == 1 else f"{count} {name['many'] or word + ('es' if word.endswith(('x', 's', 'ch')) else 's')}"
+    )
 
 
 def ids(choices: Sequence[dict[str, Any]]) -> set[str]:

@@ -120,7 +120,7 @@ def tube(folder: Path, its: Tube = Tube()) -> Path:
     around_it = (
         "*KEYWORD\n*PARAMETER\nR VEL_1     10000.00\n*INCLUDE\ntube.key\n"
         + f"*CONTROL_TIMESTEP\n{'':40}{-its.step:10.2e}\n*CONTROL_HOURGLASS\n{4:10d}{0.02:10.2f}\n"
-        + f"*CONTACT_AUTOMATIC_SINGLE_SURFACE\n{11:10d}{0:10d}{2:10d}\n{0.2:10.2f}{0.2:10.2f}\n\n*END\n"
+        + f"*CONTACT_AUTOMATIC_SINGLE_SURFACE\n{11:10d}{0:10d}{2:10d}\n{0.2:10.2f}{0.1:10.2f}{1e-3:10.4f}\n\n{1:10d}\n*END\n"
     )
     with zipfile.ZipFile(folder / "tube.zip", "w") as packed:
         packed.writestr("tube/tube.key", text)
@@ -149,6 +149,25 @@ def _part(number: int, name: str) -> str:
 
 def _element(number: int, part: int, corners: np.ndarray) -> str:
     return f"{number:8d}{part:8d}" + "".join(f"{node + 1:8d}" for node in corners) + "\n"
+
+
+# --- two sheets -------------------------------------------------------------------------------------
+
+
+def facing(apart: float, speed: float) -> str:
+    """The engine's cards for two square sheets of steel, 2 mm thick, whose middles are `apart` mm from each other. One comes at `speed`, mm/s."""
+    along = np.linspace(0, 120, 11)
+    y, z = (g.ravel() for g in np.meshgrid(along, along, indexing="ij"))
+    rows = np.arange(1, 122).reshape(11, 11)
+    corners = np.stack([rows[:-1, :-1], rows[1:, :-1], rows[1:, 1:], rows[:-1, 1:]], -1).reshape(-1, 4)
+    text = native.elastic(1, "steel", 7.89e-9, 2e5, 0.3)
+    for number, x, beside in ((1, 0.0, 0.0), (2, -apart, 3.0)):  # not node on node
+        first = 1000 * number
+        text += native.nodes(first + rows.ravel(), np.c_[np.full(121, x), y + beside, z + beside])
+        text += native.part(number, "sheet", number, 1) + native.sheet(number, "sheet", 2.0, 0, 4, 0.04, 1.0)
+        text += native.shells(number, np.c_[first + np.arange(1, 101), first + corners].tolist())
+    text += native.node_group(1, "comes", 2000 + rows.ravel()) + native.start(1, "comes", 1, speed, 0.0)
+    return text + native.itself(3, "both", [1, 2], native.Friction(0.2, 0.1, 1e-3))
 
 
 # --- a wheel ----------------------------------------------------------------------------------------
