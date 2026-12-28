@@ -12,6 +12,7 @@ import os
 from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -33,9 +34,10 @@ SEEN = 0.3  # share of the outline that has to be found for a frame to count as 
 
 
 def tracked(
-    clip: Clip, masks: Masks, camera: Camera, assets: Assets, still: Poses, shutter: Shutter
+    clip: Clip, masks: Masks, camera: Camera, assets: Assets, still: Poses, shutter: Shutter, folder: Path
 ) -> tuple[Poses, dict[str, Any]]:
-    """Each thing by a process of its own. `still`: the poses in the frames in which everything lies still."""
+    """Each thing by a process of its own, which share the clip's pictures in `folder`. `still`: the poses in the frames in which everything lies
+    still."""
     count, notes = len(clip), {}
     clock = {"exposure_s": shutter.exposure_s, "readout_s": shutter.readout_s}
     out = Poses(np.arange(count), clip.t, metric=camera.metric, **clock)
@@ -43,7 +45,9 @@ def tracked(
     for i in things:
         if body_of(assets, i).kind != "sphere" and (i not in still.pos or not len(Track.of(still, i))):
             raise refused("never_at_rest", f"{i} is seen lying still in no frame, so nobody knows how it is turned")
-    given = clip, masks, camera, assets, still, shutter
+    pictures = folder / "pictures.npy"
+    np.save(pictures, clip.read())
+    given = clip, masks, camera, assets, still, shutter, pictures
     workers = min(len(things), _cores())
     os.environ |= dict.fromkeys(THREADS, "1")  # for the processes to come: their matrices are small
     with ProcessPoolExecutor(max(workers, 1), mp_context=get_context("spawn")) as pool:
@@ -64,8 +68,9 @@ def _cores() -> int:
 
 def _one(given: tuple, i: str) -> tuple[dict[int, tuple], dict[str, Any]]:
     """{frame: (pos, quat, info, state)} of one thing, and what is worth noting."""
-    clip, masks, camera, assets, still, shutter = given
-    film = Film(clip, masks, camera, shutter.readout_s, len(clip) - 1, soft=False)
+    clip, masks, camera, assets, still, shutter, pictures = given
+    pictures = np.load(pictures, mmap_mode="r")
+    film = Film(clip, masks, camera, shutter.readout_s, len(clip) - 1, soft=False, pictures=pictures)
     body, before = body_of(assets, i), Track.of(still, i)
     driven = assets.get(i).role == "driver"
     follower = Follower(film, i, body, look_of(assets, i), driven)

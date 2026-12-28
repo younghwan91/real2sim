@@ -68,7 +68,7 @@ def shapes(job: Job) -> None:
     "things.track",
     inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
     outputs={"poses": Poses},
-    # A process for each thing, and no more of them than cores. Each holds the whole clip: 1 GB in all for 240 pictures of 1280 x 720
+    # A process for each thing, and no more of them than cores. They share the clip, 0.7 GB for 240 pictures of 1280 x 720, and take 0.2 GB each
     runtime=Runtime(cpu=4, memory_gb=6, timeout_s=1800),
     uses=("register", "scene", "track"),
 )
@@ -80,7 +80,7 @@ def track(job: Job) -> None:
 
     clip, masks, camera, assets, still = (job.load(name) for name in job.module.inputs)
     shutter = shutter_of(clip, None, None)
-    poses, notes = tracked(clip, masks, camera, assets, still, shutter)
+    poses, notes = tracked(clip, masks, camera, assets, still, shutter, job.scratch)
     job.save("poses", poses)
     job.note(**notes)
 

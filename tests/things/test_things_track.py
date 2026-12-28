@@ -7,12 +7,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from real2sim.contract import Assets, Poses, Refused, call, geom
+from real2sim.contract import Assets, Clip, Poses, Refused, call, geom
 from real2sim.register.start import WAYS
 from real2sim.things import poses
 from real2sim.things.follow import visible
 from real2sim.things.kinds import Body
 from real2sim.things.modules import track
+from real2sim.track.outline import Film
 
 SAME = [np.array(turn, float) for turn in np.eye(4)]  # turns after which a box looks the same
 
@@ -111,6 +112,15 @@ def test_what_rolls_is_held_on_the_table(synth, tmp_path):
     made = _tracked(told, tmp_path, (22, 24), only="ball")
     assert made.pos["ball"][4:22, 2] == pytest.approx(size / 2, abs=0.0015)
     assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
+
+
+def test_pictures_that_somebody_has_read_are_not_read_again(truth_slide_bounce, monkeypatch):
+    """The processes share them, whatever a long clip weighs."""
+    clip, masks, camera = (truth_slide_bounce.load(name) for name in ("clip", "masks", "camera"))
+    pictures = clip.read()
+    monkeypatch.setattr(Clip, "read", lambda *_: pytest.fail("read again"))
+    film = Film(clip, masks, camera, 0.03, len(clip) - 1, soft=False, pictures=pictures)
+    assert (film.crop(5, 10, 10, 30, 20)[0] == pictures[5, 10:20, 10:30]).all()
 
 
 def test_no_more_processes_than_the_step_has_cores(monkeypatch):
