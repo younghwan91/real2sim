@@ -4,13 +4,13 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Clip, Impact, call, media
+from real2sim.contract import Camera, Clip, Impact, Refused, call, media
 from real2sim.crash.lab import film, libraries, page
 from real2sim.crash.lab.library import build
 from real2sim.crash.lab.modules import digest, plan
@@ -118,6 +118,11 @@ def test_the_modules_hand_their_results_on(car, crash, tmp_path):
     assert Digest.load(tmp_path / "out" / "digest").made_up
     job = call(plan, {"structure": given["structure"]}, tmp_path / "out", {"usd": 5.0})
     assert job.notes["runs"] == len(Plan.load(tmp_path / "out" / "plan").runs)
+
+
+def test_computed_and_made_up_crashes_never_share_a_page(car, runs):
+    with pytest.raises(Refused, match="mixed"):
+        build(car, runs | {"film": replace(runs["film"], engine="courant@1")})
 
 
 def test_the_library_survives_the_disk(library, tmp_path):

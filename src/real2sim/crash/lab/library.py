@@ -25,6 +25,11 @@ WITHIN_M = (
 def build(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> Library:
     if any(not np.array_equal(its.rows, next(iter(runs.values())).rows) for its in runs.values()):
         raise Refused("other_car", "the runs do not belong to one structure")
+    if len({its.made_up for its in runs.values()}) > 1:
+        raise Refused(
+            "mixed",
+            "some of these crashes were computed and some made up by a formula; nobody could tell what the page then says",
+        )
     seen, deep = drawn(car), depths(car)
     piece = np.array([IN_PIECE[depth] for depth in deep])[seen.part]
     way = _Ways(seen, runs)

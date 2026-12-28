@@ -104,6 +104,7 @@ def reduce(job: Job) -> None:
     outputs={"library": Library},
     params={"rows_hz": 500.0},
     runtime=Runtime(cpu=4.0, memory_gb=16.0, timeout_s=3600),
+    uses=("crash",),
 )
 def rehearse(job: Job) -> None:
     from dataclasses import replace
