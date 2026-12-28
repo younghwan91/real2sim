@@ -1,7 +1,8 @@
 """A finished run as the live stage needs it. Nothing is computed anew: it is the run's own scene, numbers and look in other files.
 
     world.json         camera, room, lamps, things, and what the engine is told, as `Simulator._with` tells it for a run
-    plate.png          the empty room, as the camera saw it
+    plate.png          the empty room, as the camera saw it; where a thing never left its place, what is around goes on
+    room/<thing>.jpg   a flat part of the room seen straight on, and beyond the borders of the film: there it goes on as in a mirror
     mesh/<thing>.bin   a drawn mesh, see `pack`: position, normal, uv, index; its groups in the head
     texture/<file>     as the look has it
     motion.bin         the run's own motion, see `pack`: poses (T, B, 7) of `things`, position and quaternion
@@ -31,6 +32,12 @@ from . import Trouble, kept
 MOTION_HZ = 120  # samples per second of `motion.bin`, at most: twice as many as a screen shows
 STILL_M, STILL_RAD = 5e-4, 4e-3  # what moves less than this before a driver touches anything stands still at the start
 AROUND = 0.12  # m
+BESIDE = 0.016  # picture widths: so near to a thing that never left its place the table has its shade
+DARK = 1e-3  # added to light before its logarithm
+GAP = 0.004  # picture widths left out between two parts of the room: their edges are known no better
+NEAR_PX, BLURS = 4, (24, 72, 216)  # px of `room/<thing>.jpg`
+COARSE = 8  # the wide blurs are made on a picture that many times smaller
+ROOM_PX = 1024  # the longer side of `room/<thing>.jpg`
 THICK = 0.03  # m; so far behind its picture something flat ends, a wall for example
 ROUND = 0.1  # share by which the hull of a thing in the room may be larger than the thing and still stand for it
 
@@ -104,7 +111,8 @@ def _world(parts: Parts, _: str, target: Path) -> None:
                     "plate": "plate.png",
                     "glow": _glow(camera, look, scene),
                     "support": scene.support,
-                    "things": _room(parts, camera),
+                    "table": _table(parts, camera),
+                    "things": room(parts, camera),
                 },
                 "lights": [asdict(light) for light in look.lights],
                 "materials": {name: _paint(material) for name, material in look.materials.items()},
@@ -200,13 +208,41 @@ def _rests(scene: Scene, rollout: Rollout) -> bool:
     )
 
 
-def _room(parts: Parts, camera: Camera) -> list[dict[str, Any]]:
-    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself."""
-    return [
-        {"id": i, "solid": _solid(mesh.read_obj(path), camera.T()[:3, 3])}
-        for i, path in _things(parts).items()
-        if _role(parts, i) == "background"
-    ]
+def _table(parts: Parts, camera: Camera) -> dict[str, Any] | None:
+    seen = _shows(parts, "support")
+    return {"picture": "room/support.jpg", "chart": _table_chart(camera, seen).tolist()} if seen.any() else None
+
+
+def room(parts: Parts, camera: Camera) -> list[dict[str, Any]]:
+    """What stands around and was never touched. `solid`: the corners of its hull, when that is the thing itself. `chart`: which row and
+    column of `picture` shows a place (x, y, z, 1) of something flat, as shares. `plain`: the mean of the linear light of anything else."""
+    made, plate = [], Appearance.load(parts["appearance"]).plate
+    for i, path in _things(parts).items():
+        if _role(parts, i) == "background":
+            shape = mesh.read_obj(path)
+            its = {"id": i, "solid": _solid(shape, camera.T()[:3, 3])}
+            if (chart := _chart(shape.vertices)) is not None:
+                its |= {"picture": f"room/{i}.jpg", "chart": chart.tolist()}
+            elif plate is not None and (shows := _shows(parts, i)).any():
+                its["plain"] = plate[shows].mean(0).tolist()
+            made.append(its)
+    return made
+
+
+def _chart(points: np.ndarray) -> np.ndarray | None:
+    """(2, 4) for something flat, whose upper edge is up in the picture; None for anything else."""
+    middle = points.mean(0)
+    _, sizes, axes = np.linalg.svd(points - middle, full_matrices=False)
+    if sizes[-1] > 1e-6:
+        return None
+    across = axes[2]
+    right = np.cross([0, 0, 1.0], across) if abs(across[2]) < 0.9 else np.array([1.0, 0, 0])
+    right /= np.linalg.norm(right)
+    rows = []
+    for way in (right, np.cross(across, right)):
+        far = points @ way
+        rows.append(np.append(way, -far.min()) / np.ptp(far))
+    return np.array(rows)
 
 
 def _solid(shape: mesh.Mesh, eye: np.ndarray) -> list[list[float]] | None:
@@ -265,9 +301,133 @@ def _plate(parts: Parts, _: str, target: Path) -> None:
     look = Appearance.load(parts["appearance"])
     if look.plate is None:
         raise _nothing()
-    shown = np.round(look.camera.to_display(look.plate) * 255).astype(np.uint8)
+    _write(target, look.camera.to_display(_mended(look, _shows(parts, "support"))), "png")
+
+
+def _write(target: Path, picture: np.ndarray, kind: str, **how: Any) -> None:
     with target.open("wb") as out:
-        media.Image.fromarray(shown).save(out, "png")
+        media.Image.fromarray(np.round(np.clip(picture, 0, 1) * 255).astype(np.uint8)).save(out, kind, **how)
+
+
+def _shows(parts: Parts, thing: str) -> np.ndarray:
+    """(H, W) bool: where the film's camera sees this part of the room, without its edges, which nobody knows to the pixel."""
+    from ..plate.fill import away_from
+
+    which = media.Image.open(file(parts, "room/which.png"))
+    return away_from(np.asarray(which) != _around(parts).index(thing) + 1) > GAP * which.width
+
+
+def _around(parts: Parts) -> list[str]:
+    """The parts of the room: the table first."""
+    return ["support", *(i for i in _things(parts) if _role(parts, i) == "background")]
+
+
+def _which(parts: Parts, _: str, target: Path) -> None:
+    """In every pixel the number of the part of the room that is nearest there, counted from 1 as in `_around`; 0 where there is none."""
+    import cv2
+
+    camera = Camera.load(parts["camera"])
+    width, height = camera.size
+    x, y = np.meshgrid(np.arange(width) + 0.5, np.arange(height) + 0.5)
+    rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
+    eye = camera.T()[:3, 3]
+    nearest = np.where(rays[..., 2] < 0, eye[2] / np.maximum(-rays[..., 2], 1e-9), np.inf)
+    which = np.isfinite(nearest).astype(np.uint8)
+    for number, thing in enumerate(_around(parts)[1:], 2):
+        shape = mesh.read_obj(_things(parts)[thing])
+        for face in shape.vertices[shape.faces]:
+            pixels, depth = camera.project(face)
+            if depth.min() <= 0:
+                continue
+            left, top = np.clip(np.floor(pixels.min(0)), 0, camera.size).astype(int)
+            right, below = np.clip(np.ceil(pixels.max(0)) + 1, 0, camera.size).astype(int)
+            if left >= right or top >= below:
+                continue
+            here = np.s_[top:below, left:right]
+            covered = np.zeros((below - top, right - left), np.uint8)
+            cv2.fillConvexPoly(covered, np.round(np.clip(pixels, -1e4, 1e4) - [left, top] - 0.5).astype(np.int32), 1)
+            across = np.cross(face[1] - face[0], face[2] - face[0])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                far = across @ (face[0] - eye) / (rays[here] @ across)
+            nearer = (covered > 0) & (far < nearest[here] - 1e-4)
+            nearest[here][nearer], which[here][nearer] = far[nearer], number
+    with target.open("wb") as out:
+        media.Image.fromarray(which).save(out, "png")
+
+
+def _mended(look: Appearance, table: np.ndarray) -> np.ndarray:
+    """The plate with the table whole again where things stood from first to last. Nobody saw it there, and what is seen right beside them
+    has their shade and their glow on it: its even light comes from farther off, its grain from the wood around."""
+    from ..plate.fill import away_from, continued, invent, smooth
+
+    plate = np.asarray(look.plate, np.float32)
+    if look.plate_count is None or not (never := look.plate_count == 0).any():
+        return plate
+    width = table.shape[1]
+    beside, covered = away_from(never) / width, look.plate_count < 0.95 * look.plate_count.max()
+    seen, clear = table & (beside > BESIDE), table & (beside > 1.5 * BESIDE) & ~(covered & (beside < 4 * BESIDE))
+    if not clear.any():
+        return plate
+    blur = max(0.01 * width, 3)
+    own, even = (np.log(smooth(plate, where, blur) + DARK).astype(np.float64) for where in (seen, clear))
+    even = continued(np.where(clear[..., None], even, 0), table & ~clear, clear)
+    share = np.clip(away_from(clear) / (BESIDE * width), 0, 1)[..., None] * table[..., None]
+    evened = np.exp(np.log(np.maximum(plate, 0) + DARK) + share * (even - own)) - DARK
+    return invent(np.maximum(evened, 0).astype(np.float32), seen | ~table, table)
+
+
+def _room_picture(parts: Parts, name: str, target: Path) -> None:
+    """Seen straight on, as far as the film shows it. Around that it goes on without detail, the farther the less."""
+    import cv2
+    from scipy.ndimage import distance_transform_edt
+
+    from ..plate.fill import smooth
+
+    thing, camera = name.removeprefix("room/").removesuffix(".jpg"), Camera.load(parts["camera"])
+    if thing not in _around(parts):
+        raise _nothing()
+    shows = _shows(parts, thing)
+    path = _things(parts).get(thing)
+    points = mesh.read_obj(path).vertices if path else np.zeros((1, 3))
+    chart = _chart(points) if path else _table_chart(camera, shows)
+    if chart is None or not shows.any():
+        raise _nothing()
+    long = np.linalg.norm(chart[:, :3], axis=1)  # shares per metre
+    height, width = (max(int(ROOM_PX * min(long) / one), 1) for one in long[::-1])
+    column, row = np.meshgrid((np.arange(width) + 0.5) / width, 1 - (np.arange(height) + 0.5) / height)
+    ways = chart[:, :3] / long[:, None] ** 2
+    across = np.cross(*ways) / np.linalg.norm(np.cross(*ways))
+    pixels, _ = camera.project(np.stack([column, row], -1) @ ways - chart[:, 3] @ ways + across * (across @ points[0]))
+    where = np.nan_to_num(pixels, nan=-1e4).astype(np.float32) - 0.5
+    plate = media.read_image(file(parts, "plate.png")).astype(np.float32)
+    inside = (where >= 0).all(-1) & (where <= np.array(camera.size) - 1).all(-1)
+    known = inside & (cv2.remap(shows.astype(np.uint8), where, None, cv2.INTER_NEAREST) > 0)
+    seen, away = cv2.remap(plate, where, None, cv2.INTER_LINEAR), distance_transform_edt(~known).astype(np.float32)
+    made = np.where(known[..., None], seen, smooth(seen, known, NEAR_PX))
+    small = (max(width // COARSE, 1), max(height // COARSE, 1))
+    share = cv2.resize(known.astype(np.float32), small, interpolation=cv2.INTER_AREA)
+    coarse = cv2.resize(np.where(known[..., None], seen, 0), small, interpolation=cv2.INTER_AREA)
+    coarse = coarse / np.maximum(share, 1e-3)[..., None]
+    for blur in BLURS:
+        weight = np.clip(3 * away / blur - 0.5, 0, 1)[..., None]
+        farther = cv2.resize(
+            smooth(coarse, share > 0.5, blur / COARSE), (width, height), interpolation=cv2.INTER_LINEAR
+        )
+        made = made * (1 - weight) + farther * weight
+    _write(target, made / 255, "jpeg", quality=90)
+
+
+def _table_chart(camera: Camera, table: np.ndarray) -> np.ndarray:
+    """As `_chart`, for as much of the table as the film shows and half as much again around it."""
+    y, x = np.nonzero(table)
+    pick = slice(None, None, max(1, len(x) // 5000))
+    pixels = np.stack([x[pick] + 0.5, y[pick] + 0.5, np.ones(len(x[pick]))])
+    rays = camera.T()[:3, :3] @ np.linalg.inv(camera.K) @ pixels
+    eye = camera.T()[:3, 3]
+    places = (eye[:, None] - rays * eye[2] / rays[2])[:2]
+    low, high = np.percentile(places, 1, axis=1), np.percentile(places, 99, axis=1)
+    low, size = low - 0.25 * (high - low), 1.5 * (high - low)
+    return np.column_stack([np.diag(1 / size), np.zeros(2), -low / size])
 
 
 def _texture(parts: Parts, name: str, target: Path) -> None:
@@ -304,7 +464,21 @@ def _model(parts: Parts, _: str, target: Path) -> None:
     simulator.spec.copy_back(simulator._with(simulator.values))
     for i in scene.pos0:
         simulator.spec.body(i).pos, simulator.spec.body(i).quat = start.pos0[i], start.quat0[i]
+    for its in room(parts, Camera.load(parts["camera"])):
+        if its["solid"]:
+            _stand(simulator.spec, its["id"], np.array(its["solid"]), simulator.spec.pairs)
     target.write_text(simulator.spec.to_xml())
+
+
+def _stand(spec: Any, name: str, corners: np.ndarray, pairs: list[Any]) -> None:
+    """Something of the room as a fixed body that holds things as the table does."""
+    spec.add_mesh(name=name, uservert=corners.ravel())
+    shape = spec.worldbody.add_body(name=name).add_geom(name=name, contype=0, conaffinity=0)
+    shape.type, shape.meshname = type(shape.type).mjGEOM_MESH, name
+    for pair in [pair for pair in pairs if pair.geomname1.partition("/")[0] == "support"]:
+        rounding = float(pair.geomname1.partition("/")[2] or 0)
+        its = {key: getattr(pair, key) for key in ("condim", "friction", "solref", "solreffriction", "solimp")}
+        spec.add_pair(geomname1=name, geomname2=pair.geomname2, margin=pair.margin - rounding, **its)
 
 
 def _model_file(parts: Parts, name: str, target: Path) -> None:
@@ -327,8 +501,9 @@ Maker = Callable[[Parts, str, Path], None]
 MAKERS: dict[str, Maker] = {
     "world.json": _world,
     "plate.png": _plate,
+    "room/which.png": _which,
     "motion.bin": _motion,
     "model/model.xml": _model,
     "model/drivers.json": _drivers,
 }
-FAMILIES: dict[str, Maker] = {"mesh/": _mesh, "texture/": _texture, "model/": _model_file}
+FAMILIES: dict[str, Maker] = {"room/": _room_picture, "mesh/": _mesh, "texture/": _texture, "model/": _model_file}

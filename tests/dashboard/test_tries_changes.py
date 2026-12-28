@@ -22,7 +22,8 @@ NAMES = {i: {"en": f"{i} block", "ko": f"{i} 블록"} for i in ("purple", "blue"
 @pytest.fixture(scope="module")
 def case(truth_domino: Truth) -> Case:
     names = NAMES | {"stick": {"en": "stick", "ko": "막대"}}
-    around = export._room({"assets": truth_domino.dir("assets")}, truth_domino.load("camera"))
+    parts = {name: truth_domino.dir(name) for name in ("assets", "appearance", "camera", "masks", "clip")}
+    around = export.room(parts, truth_domino.load("camera"))
     room = {its["id"]: np.array(its["solid"]) for its in around if its["solid"]}
     return standing_apart(Case(*(truth_domino.load(name) for name in ("scene", "params", "assets")), names, room))
 

@@ -10,6 +10,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from . import kept
 
@@ -26,8 +27,25 @@ class File:
 
 
 @functools.cache
+def _table() -> dict[str, dict[str, Any]]:
+    return tomllib.loads(TABLE.read_text())
+
+
+def listed() -> list[dict[str, str]]:
+    """Whose work it is and under which licence, with the address of its text."""
+    return [
+        {
+            "name": name,
+            "version": its["version"],
+            "licence": its["licence"],
+            "text": f"/lib/{name}-{its['version']}/LICENSE",
+        }
+        for name, its in _table().items()
+    ]
+
+
+@functools.cache
 def files() -> tuple[File, ...]:
-    table = tomllib.loads(TABLE.read_text())
     return tuple(
         File(
             f"{name}-{its['version']}/{file['name']}",
@@ -35,7 +53,7 @@ def files() -> tuple[File, ...]:
             file["sha256"],
             file.get("as"),
         )
-        for name, its in table.items()
+        for name, its in _table().items()
         for file in its["files"]
     )
 

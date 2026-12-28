@@ -11,7 +11,7 @@ const SHOWN = /** @type {Record<string, [string, number][]>} */ ({
 });
 
 /** Units that differ from one language to the other. */
-const WORDS = /** @type {Record<string, string>} */ ({ s: "unit.s", min: "unit.min", px: "unit.px", frames: "unit.frames" });
+const WORDS = /** @type {Record<string, string>} */ ({ s: "unit.s", min: "unit.min", px: "unit.px", frames: "unit.frames", times: "unit.times" });
 
 /** The unit in which a number of about this size reads best. @param {string} unit @param {number} typical @returns {{unit: string, factor: number}} */
 export function readable(unit, typical) {

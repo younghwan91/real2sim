@@ -3,7 +3,8 @@
     <cache>/dashboard/tries/<scene>/<try>/asked.json       {"changes"}, as `changes.plain` gives them
                                          /scene /params /assets   what the engine was given; what is missing here is the scene's own
                                          /rollout          what it computed
-                                         /done.json        {"state": "done" | "failed", "seconds", "why", "facts", "against"}
+                                         /done.json        {"state": "done" | "failed", "seconds", "why", "facts", "against"}; the scene
+                                                           as it was also has "drift", its way from the run that the film was drawn from
                                    /<sweep>.json           {"changes", "vary", "own", "tries": [{"id", "value"}]}
                                    /names.json             {id: name}, what somebody wants to find again
                                    /pace.json              s that the last runs took
@@ -73,7 +74,7 @@ def _lab(runs: Path, scene: str, _: int) -> Lab:
     parts, said = scenes.parts(runs, scene), scenes.described(runs, scene)
     record = json.loads((runs / scene / "run.json").read_text())
     camera = Camera.load(parts["camera"])
-    room = {its["id"]: np.array(its["solid"]) for its in export._room(parts, camera) if its["solid"]}
+    room = {its["id"]: np.array(its["solid"]) for its in export.room(parts, camera) if its["solid"]}
     made = (kind.load(parts[kind.TYPE]) for kind in (Scene, Params, Assets))
     called = {thing["id"]: thing["label"] for thing in said["things"]} | {i: names.thing(i) for i in room}
     case = standing_apart(Case(*made, called, room))

@@ -126,9 +126,11 @@ def test_without_a_network_the_page_can_say_so(monkeypatch: pytest.MonkeyPatch, 
         assert page.get("/api/here").json()["libraries"] == "failed"
 
 
-def test_every_library_brings_its_licence() -> None:
-    with_licence = {file.place.partition("/")[0] for file in libraries.files() if file.place.endswith("LICENSE")}
-    assert with_licence == {file.place.partition("/")[0] for file in libraries.files()}
+def test_every_library_brings_its_licence(page: TestClient) -> None:
+    said = page.get("/api/libraries").json()
+    places = {f"/lib/{file.place}" for file in libraries.files()}
+    assert {one["text"] for one in said} == {place for place in places if place.endswith("/LICENSE")}
+    assert {place.split("/")[2] for place in places} == {f"{one['name']}-{one['version']}" for one in said}
 
 
 def test_the_types_are_those_of_the_versions_that_are_served() -> None:
