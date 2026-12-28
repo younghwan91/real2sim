@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+import operator
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
@@ -42,3 +45,19 @@ def table(given: Iterable[Card], keyword: str, columns: int, width: int = 8) -> 
     text = np.array([line[: columns * width] for line in lines], f"S{columns * width}").view(f"S{width}")
     text = np.char.strip(text)
     return np.where(text == b"", b"0", text).astype(np.int64).reshape(len(lines), columns)
+
+
+def reckoned(text: str, known: dict[str, float]) -> float:
+    """The value of a number, or of an expression of parameters such as `&DUM_1*.035+1e-3`."""
+    return _reckon(ast.parse(re.sub(r"&(\w+)", r"\1", text).strip(), mode="eval").body, known)
+
+
+def _reckon(node: ast.expr, known: dict[str, float]) -> float:
+    if isinstance(node, ast.Constant):
+        return float(node.value)
+    if isinstance(node, ast.Name):
+        return known[node.id.upper()]
+    if isinstance(node, ast.UnaryOp):
+        return -_reckon(node.operand, known)
+    does = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+    return does[type(node.op)](_reckon(node.left, known), _reckon(node.right, known))

@@ -56,3 +56,16 @@ def test_a_car_that_is_carried_slides_on_its_platform():
     for rolls, rubs in ((True, 0.9), (False, 0.0)):
         _, _, _, about, *_ = floor(car, Going(9000.0, 0.0, rolls)).split("/RWALL/PLANE")[1].splitlines()
         assert number(about, 1, 20) == rubs
+
+
+def test_masses_on_nodes_and_on_parts_count_with_the_decks_own_expressions():
+    model = [
+        Card("*PARAMETER_EXPRESSION", ["R M1_1    &DUM_1*.035+1e-3"]),
+        Card("*ELEMENT_MASS", [" 5001001 5001828&M1_1", f"{7:8d}{8:8d}{2.5e-3:16.6e}"]),
+        Card("*ELEMENT_MASS_PART", [f"{2000317:8d}{0.011:16.6e}"]),
+    ]  # fmt: skip
+    car = Car(
+        model, [Card("*PARAMETER", ["R DUM_1          0.6"])], [Card("*ELEMENT_MASS", [f"{9:8d}{8:8d}{1e-3:16.6e}"])]
+    )
+    assert car.on_nodes == {5001828: pytest.approx(0.022), 8: pytest.approx(3.5e-3)}
+    assert car.on_parts == {2000317: pytest.approx(0.011)}

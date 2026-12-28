@@ -43,7 +43,7 @@ def write(
     x, origin, touch, first, more = 1e3 * structure.nodes.astype(np.float64), np.zeros(3), GAP / speed, GAP / speed, ""
     if impact.stance:
         body = settling.held(car, structure)
-        stands = settling.pose(structure, impact.stance, settling.centre(structure, body))
+        stands = settling.pose(structure, impact.stance, settling.centre(car, structure, body))
         x, origin, touch, first = stands.of(x), stands.of(origin), times.touch, times.release
         brakes = {name: settling.braked(car, structure, name) for name in settling.BRAKES}
         more = settling.cards(body, brakes, stands, going, times)

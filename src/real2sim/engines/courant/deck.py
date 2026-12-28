@@ -182,6 +182,32 @@ class Car:
         number = int(card.lines[0][:10])
         return [part for its in joined.get(number, [number]) for part in self.part_sets[its]]
 
+    @cached_property
+    def values(self) -> dict[str, float]:
+        """The deck's parameters by name, those that follow from others too."""
+        made: dict[str, float] = {}
+        for card in [*self.around, *self.model]:
+            for line in card.lines if card.keyword.startswith("*PARAMETER") else ():
+                made[line[2:10].strip().upper()] = lsdyna.reckoned(line[10:], made)
+        return made
+
+    @cached_property
+    def on_nodes(self) -> dict[int, float]:
+        """t that the deck and the load put on single nodes."""
+        made: dict[int, float] = {}
+        for line in (
+            line for card in [*self.model, *self.loads] if card.keyword == "*ELEMENT_MASS" for line in card.lines
+        ):
+            node = int(line[8:16])
+            made[node] = made.get(node, 0.0) + lsdyna.reckoned(line[16:32], self.values)
+        return made
+
+    @cached_property
+    def on_parts(self) -> dict[int, float]:
+        """t that the deck spreads over the elements of a part."""
+        lines = [line for card in self.of("*ELEMENT_MASS_PART") for line in card.lines if line.strip()]
+        return {int(line[:8]): lsdyna.number(line[8:], 0, 16) for line in lines}
+
     @property
     def step(self) -> float:
         """s: at least so long are the makers' steps, because nodes that would need a smaller one are made heavier."""

@@ -107,18 +107,24 @@ def braked(car: Car, structure: Structure, group: str) -> np.ndarray:
     return np.setdiff1d(leading(car, still), leading(car, rolling))
 
 
-def centre(structure: Structure, nodes: np.ndarray) -> np.ndarray:
-    """(3,) mm: about the centre of mass of what these nodes carry. The engine turns the piece about its own, a few mm from here."""
+def centre(car: Car, structure: Structure, nodes: np.ndarray) -> np.ndarray:
+    """(3,) mm: the centre of mass of what these nodes carry. The engine turns the piece about it: 17 cm beside, where the elements alone have
+    theirs, a pitch of 11 mrad leaves the whole car 2 mm too high."""
     density = np.array([part.density for part in structure.parts])
     sheet_kg = density * [part.thickness_m for part in structure.parts]
     sheet, block = structure.nodes[structure.shells], structure.nodes[structure.solids]
-    weight = np.concatenate([
-        areas(sheet) * sheet_kg[structure.shell_part], volumes(block) * density[structure.solid_part]
-    ])  # fmt: skip
-    at = np.concatenate([sheet.mean(1), block.mean(1)])
+    kg = np.concatenate([areas(sheet) * sheet_kg[structure.shell_part], volumes(block) * density[structure.solid_part]])
+    part = np.concatenate([structure.shell_part, structure.solid_part])
+    more = 1e3 * np.array([car.on_parts.get(its.id, 0.0) for its in structure.parts])
+    kg += kg * (more / np.bincount(part, kg, len(more)))[part]
     in_it = np.isin(structure.node_ids, nodes)
     inside = np.concatenate([in_it[structure.shells].any(1), in_it[structure.solids].any(1)])
-    return 1e3 * np.average(at[inside], axis=0, weights=weight[inside])
+    at, held_too = 1e3 * np.concatenate([sheet.mean(1), block.mean(1)])[inside], set(nodes.tolist())
+    single = {node: 1e3 * tonnes for node, tonnes in car.on_nodes.items() if node in held_too}
+    places = {int(n): 1e3 * x for n, x in zip(structure.node_ids[in_it], structure.nodes[in_it])} | car.places
+    if single:
+        at = np.concatenate([at, [places[node] for node in single]])
+    return np.average(at, axis=0, weights=[*kg[inside], *single.values()])
 
 
 def cards(nodes: np.ndarray, brakes: dict[str, np.ndarray], stands: Pose, going: Going, times: Times) -> str:
