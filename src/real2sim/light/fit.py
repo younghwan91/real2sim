@@ -232,7 +232,8 @@ def views(b: Bench, look: Appearance) -> list[solve.View]:
         things = rays.placed(b.assets, b.poses, b.time(n))
         seen = rays.look(b.camera, size, things, b.ids)
         painted, dark = (
-            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=SAMPLES, per_light=True) for x in (drawn, black)
+            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=SAMPLES, per_light=True, things_only=x is black)
+            for x in (drawn, black)
         )
         table = seen.owner == rays.SUPPORT
         trusted = np.where(table, ~still.covered & seen.inside(MARGIN), seen.inside(MARGIN))
@@ -442,7 +443,10 @@ def _photos(b: Bench, look: Appearance) -> list[paint.Photo]:
     for n, still in enumerate(b.stills):
         near = (still.frame, min(still.frame + 5, b.windows[n][1]))  # still pixels repeat: a few frames are enough
         real = measure.still(b.clip, b.masks, near, look.camera, _full_size(b.clip)).picture
-        painted, dark = (layers(b.assets, b.camera, x, b.poses, b.time(n), samples=2 * SAMPLES) for x in (drawn, black))
+        painted, dark = (
+            layers(b.assets, b.camera, x, b.poses, b.time(n), samples=2 * SAMPLES, things_only=True)
+            for x in (drawn, black)
+        )
         things = rays.placed(b.assets, b.poses, b.time(n))
         seen = rays.look(b.camera, b.camera.size, things, b.ids)
         light = np.full_like(painted.color, np.nan)
@@ -496,7 +500,7 @@ def _delight(b: Bench, look: Appearance, a: Asset, folder: Path) -> tuple[Appear
         for lit in names:  # one group at a time shows its picture, the others are black
             made = {n: whole if n == lit else dark for n in names}
             shown[lit] = layers(b.assets, b.camera, replace(look, materials=look.materials | made), b.poses, t,
-                                samples=SAMPLES, size=b.small)  # fmt: skip
+                                samples=SAMPLES, size=b.small, things_only=True)  # fmt: skip
         # Only where the thing itself is seen: what it throws back at the others is lit by the photograph, too.
         inside = cv2.resize(b.mask(a.id, frame).astype(np.float32), b.small, interpolation=cv2.INTER_AREA) > 0.99
         total = sum(x.color for x in shown.values()).sum(-1)
