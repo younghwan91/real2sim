@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import cv2
 import numpy as np
 
-from ..contract import Appearance, Asset, Assets, Camera, CameraProfile, Material, Refused, geom, media
+from ..contract import Appearance, Asset, Assets, Camera, CameraProfile, Light, Material, Refused, geom, media
 from ..contract.look import Layers, lens
 from . import parts as meshes
 from .cycles import Blender
@@ -45,12 +45,16 @@ if TYPE_CHECKING:
 MARGIN = 0.12  # m of table around the things where their shadow and reflection still count
 STEPS = 32  # poses while the shutter is open, less one; fits `motion_steps` in inside.py
 STRAIGHT = 0.05  # px by which a soft thing may miss its path between two of the moments at which it is drawn
+MISSED = 0.05  # px by which a drawn ray may miss the place where a bent lens throws it
 KEPT = 64  # pictures of the surfaces alone, one per lamp or set of lamps
 FEATHER = 16  # px over which the effect of the things fades to nothing at the edge of what was drawn
 
 Crop = tuple[int, int, int, int]  # x0, y0, x1, y1 px
 Poses = dict[str, tuple[np.ndarray, np.ndarray]]  # body -> positions (N, 3), quaternions (N, 4)
 Bends = dict[str, np.ndarray]  # part of a soft body -> (1, 3, 5, 9, 17 or 33 moments, V, 3) m, world
+Moves = dict[
+    str, dict[str, np.ndarray]
+]  # part that goes straight while the shutter is open -> what `_move` in `inside.py` takes
 
 
 class Motion(Protocol):
@@ -133,8 +137,6 @@ def _scene(
     eye, pictures = paint.seen_from(camera) if paint else (camera, None)
     if camera.T_world_cam.ndim != 2:
         raise Refused("moving_camera", "one plate cannot serve a camera that moves")
-    if np.abs(camera.dist).max() > 0.01:
-        raise Refused("lens_distortion", f"{camera.dist}: only a straight lens can be drawn so far")
     if look.plate is None:
         raise Refused("no_plate", "the look has no picture of the empty scene")
     parts, corners, still = [], {}, {}
@@ -164,16 +166,51 @@ def _scene(
                     add(name, asset.id, asset.role, mesh)
     p = look.camera
     window = p.shutter_s + p.readout_s
-    projector, optics = ({"size": list(c.size), "K": c.K.tolist(), "T": c.T_world_cam.tolist()} for c in (eye, camera))
-    optics |= {"focus_m": p.focus_m, "aperture_m": p.aperture_m}
+    projector, optics = (_optics(c) for c in (eye, camera))
+    optics |= {"focus_m": p.focus_m, "aperture_m": p.aperture_m, "bend": bend(camera)}
     optics |= {"shutter_share": p.shutter_s / window if window > 0 else None}
-    lamps = [{"kind": x.kind, **{k: np.asarray(getattr(x, k), float).tolist() for k in ("radiance", "pos", "quat", "size")}}
-             for x in look.lights]  # fmt: skip
+    lamps = [lamp(light, look.textures) for light in look.lights]
     light = (look.plate / lens(look.camera, look.plate.shape[:2])).astype(np.float32)
     if paint:  # which may go on beyond the borders of the plate
         above, aside = ((n - m) // 2 for n, m in zip(eye.size[::-1], light.shape))
         light = np.pad(light, ((above, above), (aside, aside), (0, 0)), "edge")
     return Scene(camera, optics, projector, parts, corners, lamps, still, light, pictures, assets)
+
+
+def _optics(camera: Camera) -> dict[str, Any]:
+    """A camera as `inside.py` takes it."""
+    if np.any(camera.dist[2:4]):
+        raise Refused("lens_distortion", f"{camera.dist}: a lens that does not bend alike all around cannot be drawn")
+    return {"size": list(camera.size), "K": camera.K.tolist(), "T": camera.T_world_cam.tolist(),
+            "dist": camera.dist[[0, 1, 4]].tolist()}  # fmt: skip
+
+
+def bend(camera: Camera) -> list[float]:
+    """[a1, a2, a3, a4]: a ray that lands r focal lengths beside the axis came in at the angle a1 r + a2 r^2 + ..., rad. Empty for a
+    straight lens."""
+    if not np.any(camera.dist):
+        return []
+    f, (cx, cy) = camera.K[0, 0], camera.K[:2, 2]
+    if abs(camera.K[1, 1] / f - 1) > 1e-6:
+        raise Refused("lens_distortion", "a bent lens cannot be drawn on pixels that are not square")
+    corners = np.array([[x - cx, y - cy] for x in (0, camera.size[0]) for y in (0, camera.size[1])]) / f
+    lands = np.linspace(0, np.linalg.norm(corners, axis=1).max(), 500)
+    came = lands.copy()
+    for _ in range(50):
+        came = lands * came / np.maximum(geom.distort(np.stack([came, 0 * came], -1), camera.dist)[:, 0], 1e-12)
+    powers = lands[:, None] ** np.arange(1, 5)
+    made = np.linalg.lstsq(powers, np.arctan(came), rcond=None)[0]
+    if (off := f * np.abs(powers @ made - np.arctan(came)).max()) > MISSED:
+        raise Refused("lens_distortion", f"{camera.dist}: the lens can only be drawn to {off:.2f} px")
+    return made.tolist()
+
+
+def lamp(light: Light, textures: Path | None) -> dict[str, Any]:
+    """A light as `inside.py` takes it."""
+    numbers = {k: np.asarray(getattr(light, k), float).tolist() for k in ("radiance", "pos", "quat", "size")}
+    if light.picture and textures is None:
+        raise Refused("no_textures", f"{light.picture} is named, but the look has no textures")
+    return {"kind": light.kind, **numbers, "picture": light.picture and str(Path(textures).resolve() / light.picture)}
 
 
 @functools.lru_cache(64)
@@ -206,7 +243,7 @@ def _at(motion: Motion, object_id: str, t: np.ndarray) -> tuple[np.ndarray, np.n
 def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]:
     strength = {"strength": list(map(float, m.base_color)) if m else [1.0] * 3} if role == "background" else {}
     m = m or Material()
-    made = {"roughness": m.roughness, "ior": m.ior, "metallic": m.metallic, "coat": m.coat, **strength}
+    made = plain(m) | strength
     if strength:  # what the camera sees of it is the light that falls on it, so any colour does
         return {**made, "base_color": [0.5] * 3}
     if not m.base_color_texture:
@@ -218,6 +255,12 @@ def _material(m: Material | None, look: Appearance, role: str) -> dict[str, Any]
         return {**made, "base_color": geom.srgb_to_linear(media.read_image(file) / 255).mean((0, 1)).tolist()}
     own = file.with_name(f"{file.stem}.glow{file.suffix}")  # light it gives off by itself, on the same mesh
     return {**made, "texture": str(file)} | ({"own": str(own)} if own.exists() else {})
+
+
+def plain(m: Material) -> dict[str, Any]:
+    """What `inside.py` wants to know of every material, whatever its colour is."""
+    names = ("roughness", "ior", "metallic", "coat", "coat_roughness", "clear", "glow")
+    return {name: getattr(m, name) for name in names}
 
 
 def _ground(camera: Camera) -> meshes.Part:
@@ -367,7 +410,7 @@ class Studio:
 
     def load(self, scene: Scene) -> None:
         """Send what differs from the last scene."""
-        plate = str(self._store("plate", scene.plate))
+        plate = str(self.store("plate", scene.plate))
         materials = {p["name"]: p["material"] for p in scene.parts}
         materials |= {
             name: {**m, **{k: self._texture(m[k]) for k in ("texture", "own") if k in m}}
@@ -376,7 +419,7 @@ class Studio:
         }
         materials |= {name: {**m, "glows": plate} for name, m in materials.items() if "strength" in m}
         for name, pictures in (scene.paint or {}).items():
-            files = {kind: str(self._store(kind, picture)) for kind, picture in pictures.items()}
+            files = {kind: str(self.store(kind, picture)) for kind, picture in pictures.items()}
             materials[name] = materials[name] | files
         shape = _digest(
             scene.optics,
@@ -452,7 +495,7 @@ class Studio:
 
     def _draw(
         self, names: list[str], crop: Crop, samples: int, seed: int, poses: Poses, pinhole: bool = False,
-        bends: Bends | None = None,
+        bends: Bends | None = None, moves: Moves | None = None,
     ) -> dict[str, np.ndarray]:  # fmt: skip
         self.count += 1
         out = self.blender.folder / f"picture{self.count}"
@@ -463,9 +506,12 @@ class Studio:
             file = out.with_name(f"{out.name}-{number}.pc2")
             _write_cache(file, places)
             caches[part] = [str(file), len(places)]
-        took = self.blender.ask("draw", **what, poses=plain, bends=caches, pinhole=pinhole)
-        for cache, _ in caches.values():
-            Path(cache).unlink()
+        moved = {part: str(out.with_name(f"{out.name}-{part}.npz")) for part in moves or {}}
+        for part, file in moved.items():
+            np.savez(file, **moves[part])
+        took = self.blender.ask("draw", **what, poses=plain, bends=caches, moves=moved, pinhole=pinhole)
+        for file in (*(cache for cache, _ in caches.values()), *moved.values()):
+            Path(file).unlink()
         self.took.append({"layers": names, "pixels": (crop[2] - crop[0]) * (crop[3] - crop[1]), **took})
         file = out.with_suffix(".npz")
         with np.load(file) as arrays:
@@ -473,7 +519,7 @@ class Studio:
         file.unlink()
         return found
 
-    def _store(self, kind: str, array: np.ndarray) -> Path:
+    def store(self, kind: str, array: np.ndarray) -> Path:
         path = self.blender.folder / f"{kind}-{_digest(array)}.npy"
         if not path.exists():
             np.save(path, np.asarray(array, np.float32))

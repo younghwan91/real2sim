@@ -1,5 +1,5 @@
 """`render.skin`: what the things that move are painted with. `render.frames`: the rollout as the clip's camera would have filmed it.
-Both draw with Blender 5.3.1 (GNU GPL)."""
+`render.plain`: a computed crash, in plain colours. All draw with Blender 5.3.1 (GNU GPL)."""
 
 from __future__ import annotations
 
@@ -8,13 +8,30 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ..contract import Appearance, Assets, Camera, Clip, Frames, Job, Masks, Poses, Refused, Rollout, Runtime, module
+from ..contract import (
+    Appearance,
+    Assets,
+    Camera,
+    Clip,
+    Course,
+    Frames,
+    Impact,
+    Job,
+    Masks,
+    Poses,
+    Refused,
+    Rollout,
+    Runtime,
+    Structure,
+    module,
+)
 
 if TYPE_CHECKING:
     from .paint import Paint
 
 CHUNK = 8  # frames of one call; each call starts a Blender of its own, which takes as long as two or three frames
 PREVIEW = 16  # samples
+LONG = 24  # frames of one call for a car, whose course takes some seconds to load
 
 
 @module(
@@ -67,10 +84,7 @@ def skin(job: Job) -> None:
 )
 def frames(job: Job) -> None:
     camera, rollout = job.load("camera"), job.load("rollout")
-    first, last = job.params["frames"] or (0, len(camera.t) - 1)
-    numbers = sorted(set(job.params["pick"] or range(first, last + 1)))
-    if not numbers or numbers[0] < 0 or numbers[-1] >= len(camera.t):
-        raise Refused("no_such_frames", f"the clip has the frames 0 to {len(camera.t) - 1}")
+    numbers = wanted(job, camera)
     if job.params["mode"] not in ("plate", "full", "preview"):
         raise ValueError(f"mode is plate, full or preview, not {job.params['mode']}")
     last = camera.t[numbers[-1]]
@@ -82,6 +96,25 @@ def frames(job: Job) -> None:
         raise Refused("no_result", f"{', '.join(led)} was moved by hand in this rollout")
     paint = job.map(mix_paint, [None])[0] if job.params["mode"] == "full" else None
     done = job.map(draw, [(numbers[i : i + CHUNK], paint) for i in range(0, len(numbers), CHUNK)])
+    keep(job, camera, numbers, job.params["mode"], done)
+    if paint:
+        job.note(
+            empty_scene_off_levels=round(paint.off, 2),
+            mirror_weakened_share=round(float((paint.shine < 0.9).mean()), 3),
+        )
+
+
+def wanted(job: Job, camera: Camera) -> list[int]:
+    """The frames of the clip that the params `frames` and `pick` name."""
+    first, last = job.params["frames"] or (0, len(camera.t) - 1)
+    numbers = sorted(set(job.params["pick"] or range(first, last + 1)))
+    if not numbers or numbers[0] < 0 or numbers[-1] >= len(camera.t):
+        raise Refused("no_such_frames", f"the clip has the frames 0 to {len(camera.t) - 1}")
+    return numbers
+
+
+def keep(job: Job, camera: Camera, numbers: list[int], mode: str, done: list[dict[str, Any]]) -> None:
+    """Saves the pictures of all calls as one `frames`."""
     images = job.scratch / "images"
     images.mkdir()
     pictures = [picture for part in done for picture in part["pictures"]]
@@ -89,16 +122,11 @@ def frames(job: Job) -> None:
         (images / f"{k:06d}.png").write_bytes(picture["png"])
     seconds = sum(part["seconds"] for part in done) / len(numbers)
     share, relit = (float(np.mean([picture[name] for picture in pictures])) for name in ("plate_share", "relit_share"))
-    job.save("frames", Frames(images, camera.size, camera.t[numbers], job.params["mode"], share, relit,
-                              done[0]["renderer"], seconds))  # fmt: skip
+    renderer = done[0]["renderer"]
+    job.save("frames", Frames(images, camera.size, camera.t[numbers], mode, share, relit, renderer, seconds))
     job.note(
         device=done[0]["device"], seconds_per_frame=round(seconds, 2), frames=len(numbers), pictures=done[0]["took"]
     )
-    if paint:
-        job.note(
-            empty_scene_off_levels=round(paint.off, 2),
-            mirror_weakened_share=round(float((paint.shine < 0.9).mean()), 3),
-        )
 
 
 def mix_paint(job: Job, _: None) -> Paint:
@@ -112,7 +140,7 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
     """The finished pictures of some clip frames."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from .layers import layers, studio
+    from .layers import layers
     from .paint import without_plate
     from .surfaces import filmed, settled
 
@@ -132,6 +160,12 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
         pictures = [picture.result() for picture in waiting]
     if paint:  # no pixel is a real one
         pictures = [picture | {"plate_share": 0.0, "relit_share": 0.0} for picture in pictures]
+    return drawn(pictures, began)
+
+
+def drawn(pictures: list[dict[str, Any]], began: float) -> dict[str, Any]:
+    from .layers import studio
+
     about = studio().blender.about
     return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": about["device"],
             "renderer": f"cycles@{about['blender']}", "took": studio().took[:4]}  # fmt: skip
@@ -139,12 +173,49 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
 
 def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
     """Layers of light -> the picture as a PNG file, and how much of it is real pixels, untouched or relit."""
-    import cv2
-
     from ..contract.look import behind, finish
 
     picture = np.round(finish(now, look, number, frame=number) * 255).astype(np.uint8)
-    png = cv2.imencode(".png", picture[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
     changed = np.abs(behind(now, look).mean(-1) / np.maximum(look.plate.mean(-1), 1e-6) - 1) > 0.05
     real = 1 - now.alpha
-    return {"png": png, "plate_share": float(real.mean()), "relit_share": float((real * changed).mean())}
+    return {"png": png(picture), "plate_share": float(real.mean()), "relit_share": float((real * changed).mean())}
+
+
+def png(picture: np.ndarray) -> bytes:
+    import cv2
+
+    return cv2.imencode(".png", picture[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+
+
+@module(
+    "render.plain",
+    inputs={"structure": Structure, "course": Course, "impact": Impact, "camera": Camera},
+    outputs={"frames": Frames},
+    params={
+        "frames": None,  # as of `render.frames`
+        "pick": None,
+        "dress": "car",  # strain: every sheet has the colour of its plastic strain, and the outer panels are ghosts
+        "exposure_s": 0.0,  # how long the shutter is open
+        "samples": 16,  # rays per pixel
+    },
+    runtime=Runtime(where="modal", cpu=1, timeout_s=1800),
+    items=Runtime(where="modal", image="render", gpu="T4", cpu=2, memory_gb=12, timeout_s=900),
+)
+def plain_frames(job: Job) -> None:
+    """The film of a crash within minutes, for whoever wants to see what an engine computed. No pixel of it is real."""
+    camera = job.load("camera")
+    numbers = wanted(job, camera)
+    keep(
+        job, camera, numbers, "full", job.map(draw_plain, [numbers[i : i + LONG] for i in range(0, len(numbers), LONG)])
+    )
+
+
+def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
+    from .plain import Plain
+
+    began = time.perf_counter()
+    structure, course, impact, camera = (job.load(name) for name in ("structure", "course", "impact", "camera"))
+    want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
+    scene = Plain(structure, course, impact, camera, **want)
+    pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
+    return drawn([{"png": picture, "plate_share": 0.0, "relit_share": 0.0} for picture in pictures], began)

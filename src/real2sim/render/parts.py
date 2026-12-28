@@ -13,10 +13,12 @@ from ..contract import mesh
 @dataclass
 class Part:
     vertices: np.ndarray  # (V, 3) m
-    faces: np.ndarray  # (F, 3) int
-    normals: np.ndarray  # (F, 3, 3) one per face corner
+    faces: np.ndarray  # (F, 3) int, or (F, 4) where a triangle repeats its last corner
+    normals: np.ndarray | None  # (F, 3, 3) one per face corner; None: smooth, but for a `crease`
     uv: np.ndarray | None  # (F, 3, 2)
     lines: np.ndarray | None = None  # (V,) int, the `v` line of the file each vertex comes from, counted from 0
+    index: np.ndarray | None = None  # (F,) int, which of its materials each face has, when it has several
+    crease: float | None = None  # rad, by which an edge is bent that is not smooth
 
 
 def read(obj: str | Path) -> dict[str, Part]:
