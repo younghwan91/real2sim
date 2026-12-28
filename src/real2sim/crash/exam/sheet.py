@@ -81,7 +81,7 @@ def draw(
         page.chart(
             (GAP + 46 + n * (panel + GAP), middle, GAP + n * (panel + GAP) + panel, middle + charts), title, curves
         )
-    page.lines(middle + charts + 60, judged, row)
+    page.lines(middle + charts + 60, judged, row, verdict=not made_up)
     return page.done()
 
 
@@ -182,7 +182,7 @@ class _Page:
             known = np.isfinite(x)
             self.line(at(t[known], x[known]), HUES[who], 2.4 if who in ("real", "computed") else 1.6)
 
-    def lines(self, y: float, judged: Sequence[Line], row: int) -> None:
+    def lines(self, y: float, judged: Sequence[Line], row: int, verdict: bool) -> None:
         """One row for a line. The bar is as long as the number is of its limit: what goes past the dashed stroke is broken."""
         value, bar, end = 440, 640, 1500
         limit = bar + (end - bar) / 2
@@ -194,7 +194,7 @@ class _Page:
         at = lambda line, x: bar + _of_limit(line, x) * (limit - bar)
         for n, its in enumerate(judged, 1):
             line, middle = its.line, y + n * row + 10
-            colour, sign = WORDS[its.word]
+            colour, sign = WORDS[its.word if verdict else "not measured"]
             self.pen.ellipse([GAP * BIG, (middle - 8) * BIG, (GAP + 16) * BIG, (middle + 8) * BIG], colour)
             self.text(GAP + 8, middle, sign, 13, PAPER, "mm")
             self.text(GAP + 24, middle, MEANT.get(line["metric"], line["metric"]), 15, INK, "lm")
