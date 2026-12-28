@@ -71,8 +71,8 @@ inputs = { clip = "truth" }
 [steps.shape] # coarse, and few runs of the fit, for four cores of a free runner
 params = { nodes = 1200, cloth_m = 0.025 }
 
-[steps.fit]
-params = { runs = 48, cores = 4, patience_s = 6000.0 }
+[steps.fit] # nine numbers are in doubt, and each asks for four runs of the first two thirds
+params = { runs = 96, cores = 4, patience_s = 6000.0 }
 
 [steps.place]
 runtime = { where = "modal", cpu = 2 }
