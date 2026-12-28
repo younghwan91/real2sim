@@ -76,7 +76,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
+      - run: .github/mirror.sh && sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
       - run: uv sync --all-extras --group browser
       - uses: actions/cache/restore@v4
         with:
@@ -108,7 +108,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - run: sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
+      - run: .github/mirror.sh && sudo apt-get update -q && sudo apt-get install -qy ffmpeg libegl1 fonts-noto-cjk
       - run: uv sync --all-extras --group browser
       - uses: actions/cache/restore@v4
         with:
