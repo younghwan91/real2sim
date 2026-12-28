@@ -110,6 +110,8 @@ export default {
     invite: "Ten times real beside simulated. Can you tell them apart?",
     start: "Take a guess",
     number: "{n} of 10",
+    noted: "{n} noted.",
+    at_end: "The answers come at the end.",
     left: "The left one is real",
     right: "The right one is real",
     upper: "The upper one is real",

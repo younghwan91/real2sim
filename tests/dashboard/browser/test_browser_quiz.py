@@ -203,6 +203,39 @@ def test_back_ends_the_round_and_stays_in_the_scene(page: Page, scene: str) -> N
     assert f"/scene/{scene}/compare" in page.url and page.locator(FILM_IS_THERE).count() == 1
 
 
+def test_an_answer_that_did_not_get_through_is_given_again(browser: Browser, address: str, scene: str) -> None:
+    """And only that one: whoever is at the ninth pair does not begin anew."""
+
+    def lost(route: Route) -> None:
+        route.abort() if route.request.method == "POST" else route.fallback()
+
+    with look.opened(browser, address, "en", 1440) as (
+        page,
+        _,
+    ):  # the browser itself reports a lost request as an error
+        begun(page, scene)
+        page.keyboard.press("ArrowLeft")
+        step(page, 2)
+        page.route("**/api/quiz/*/1", lost)
+        page.keyboard.press("ArrowLeft")
+        page.get_by_text("The dashboard does not answer").wait_for()
+        page.unroute("**/api/quiz/*/1")
+        page.get_by_role("button", name="Try again").click()
+        step(page, 2)
+        page.keyboard.press("ArrowLeft")
+        step(page, 3)
+
+
+def test_every_answer_is_noted_at_once(page: Page, scene: str) -> None:
+    begun(page, scene)
+    page.get_by_text("The answers come at the end.", exact=True).wait_for()
+    page.keyboard.press("ArrowLeft")
+    page.get_by_text("1 noted. The answers come at the end.").wait_for()
+    step(page, 2)
+    page.keyboard.press("ArrowLeft")
+    page.get_by_text("2 noted.").wait_for()
+
+
 def test_a_round_that_the_server_has_forgotten(browser: Browser, address: str, scene: str) -> None:
     over = {"en": "This round is over. Start a new one.", "ko": "끝난 회차입니다. 새로 시작하세요."}
 
