@@ -2,8 +2,8 @@
 
 import { html, render } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { arrived, language, place, t, theme } from "./state.js";
-import { Button, Link } from "./ui/parts.js";
+import { arrived, head, language, place, t, theme } from "./state.js";
+import { Button, Link, Tabs } from "./ui/parts.js";
 
 /** Every view is loaded when it is first needed. Each module exports one component under the name of its view. */
 const VIEWS = {
@@ -16,6 +16,7 @@ const VIEWS = {
 
 function App() {
   const { view, ...its } = place.value;
+  const { name, label, places } = head.value;
   const id = "id" in its ? its.id : null;
   const [shown, setShown] = useState(/** @type {{view: string, View: any} | null} */ (null));
   const main = useRef(/** @type {HTMLElement | null} */ (null));
@@ -32,7 +33,11 @@ function App() {
   }, [arrived.value]);
   return html`
     <header class="top">
-      <${Link} to="/" class="top-name">real2sim<//>
+      <div class="top-where">
+        <${Link} to="/" class="top-home" title=${t("common.home")}>real2sim<//>
+        ${name && html`<h1 title=${name}>${name}</h1>`}
+      </div>
+      ${places.length > 0 && html`<${Tabs} label=${label} places=${places} />`}
       <div class="top-choices">
         <${Button} kind="quiet" lang=${other()} onPress=${() => (language.value = other())}>${t("common.other_language")}<//>
         <${Button} kind="quiet" icon=${dark() ? "sun" : "moon"} label=${t(dark() ? "common.light" : "common.dark")}

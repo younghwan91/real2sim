@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -20,14 +19,13 @@ from starlette.types import ASGIApp
 
 from .. import __version__
 from ..core import runs
-from . import Trouble, drafts, export, guard, jobs, kept, libraries, media, quiz, scenes, tries
+from . import Trouble, drafts, export, guard, jobs, libraries, media, quiz, scenes, tries
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
 AGAIN_S = 10  # until the libraries are asked for again
 LOOK_S = 5  # until somebody looks for a new scene again
-MOST_FILM_BYTES = 2 * 1024**3  # of the pictures of a film that the page has drawn
 
 
 def build() -> ASGIApp:
@@ -114,6 +112,40 @@ async def _hold_to_the_cap() -> None:
 # --- /api -------------------------------------------------------------------------------------------
 
 
+def ask(path: str, made: Callable[..., Any], method: str = "GET", status: int = 200) -> Route:
+    """A route that answers with what `made` returns. It is called with the names in the path, in a thread."""
+
+    async def endpoint(request: Request) -> Response:
+        return answer(await asyncio.to_thread(made, *request.path_params.values()), status)
+
+    return Route(path, endpoint, methods=[method])
+
+
+def tell(path: str, made: Callable[..., Any], method: str = "POST", status: int = 200) -> Route:
+    """The same, and `made` gets the body as well."""
+
+    async def endpoint(request: Request) -> Response:
+        body = await _body(request)
+        return answer(await asyncio.to_thread(made, *request.path_params.values(), body), status)
+
+    return Route(path, endpoint, methods=[method])
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise Trouble(400, "not_understood", "The request could not be read.", "요청을 읽지 못했습니다.")
+    return body
+
+
+def of_runs(made: Callable[..., Any], *more: Any) -> Callable[..., Any]:
+    """`made` for the folder of runs as it is called now."""
+    return lambda *names: made(runs(), *names, *more)
+
+
 def here(request: Request) -> Response:
     ready = not libraries.missing()
     return answer(
@@ -126,14 +158,6 @@ def here(request: Request) -> Response:
     )
 
 
-def scene_list(_: Request) -> Response:
-    return answer(scenes.listed(runs()))
-
-
-def scene(request: Request) -> Response:
-    return answer(scenes.described(runs(), request.path_params["id"]))
-
-
 def scene_file(request: Request) -> Response:
     scene_id, name = request.path_params["id"], request.path_params["name"]
     if name in media.FILES:
@@ -141,87 +165,38 @@ def scene_file(request: Request) -> Response:
     return guard.file(export.file(scenes.parts(runs(), scene_id), name))
 
 
-async def begin_quiz(request: Request) -> Response:
-    return answer(await asyncio.to_thread(quiz.begin, runs(), await _body(request)), 201)
-
-
 def quiz_picture(request: Request) -> Response:
+    """Without its name or its age: they would tell which one is real."""
     path = quiz.picture(request.path_params["id"], request.path_params["number"])
     kind = "image/jpeg" if path.suffix == ".jpg" else "video/mp4"
-    return Response(
-        path.read_bytes(), media_type=kind, headers={"cache-control": "no-store"}
-    )  # not a word more about it
-
-
-async def answer_quiz(request: Request) -> Response:
-    return answer(quiz.answered(request.path_params["id"], request.path_params["number"], await _body(request)))
-
-
-async def start_try(request: Request) -> Response:
-    return answer(await asyncio.to_thread(tries.start, runs(), await _body(request)), 201)
-
-
-async def start_sweep(request: Request) -> Response:
-    return answer(await asyncio.to_thread(tries.sweep, runs(), await _body(request)), 201)
+    return Response(path.read_bytes(), media_type=kind, headers={"cache-control": "no-store"})
 
 
 def tries_of_scene(request: Request) -> Response:
     return answer(tries.about(runs(), request.query_params.get("scene", "")))
 
 
-def read_try(request: Request) -> Response:
-    return answer(tries.find(runs(), request.path_params["id"]))
-
-
-def read_sweep(request: Request) -> Response:
-    return answer(tries.find_sweep(runs(), request.path_params["id"]))
-
-
-def stop_try(request: Request) -> Response:
-    return answer(tries.stop(runs(), request.path_params["id"]))
-
-
-def stop_sweep(request: Request) -> Response:
-    return answer(tries.stop_sweep(runs(), request.path_params["id"]))
-
-
-async def keep_try(request: Request) -> Response:
-    return answer(tries.keep(runs(), request.path_params["id"], await _body(request)))
-
-
-async def keep_sweep(request: Request) -> Response:
-    return answer(tries.keep(runs(), request.path_params["id"], await _body(request), sweeps=True))
-
-
 def try_file(request: Request) -> Response:
     name = request.path_params["id"]
     if request.path_params["name"] == "scene.zip":
-        return download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+        return _download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
     if request.path_params["name"] == "film.mp4":
-        made = guard.file(tries.film(runs(), name))
-        made.headers["content-disposition"] = f'attachment; filename="try-{name[:6]}.mp4"'
-        return made
+        film = guard.file(tries.film(runs(), name))
+        film.headers["content-disposition"] = f'attachment; filename="try-{name[:6]}.mp4"'
+        return film
     return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
 
 
 async def try_film(request: Request) -> Response:
-    """The page draws the pictures of a film and sends them all at once."""
-    name = request.path_params["id"]
-    pictures = kept("tries", f"{uuid.uuid4().hex}.pictures")
-    try:
-        await guard.received(request, pictures, MOST_FILM_BYTES)
-        await asyncio.to_thread(tries.as_film, runs(), name, pictures)
-    finally:
-        pictures.unlink(missing_ok=True)
-    return answer({"film": f"/api/tries/{name}/film.mp4"}, 201)
+    return answer(await tries.receive_film(runs(), request.path_params["id"], request), 201)
 
 
 def sweep_numbers(request: Request) -> Response:
     name = request.path_params["id"]
-    return download(tries.as_table(runs(), name), "text/csv; charset=utf-8", f"range-{name[:6]}.csv")
+    return _download(tries.as_table(runs(), name), "text/csv; charset=utf-8", f"range-{name[:6]}.csv")
 
 
-def download(body: str | bytes, media_type: str, name: str) -> Response:
+def _download(body: str | bytes, media_type: str, name: str) -> Response:
     return Response(body, media_type=media_type, headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
@@ -229,38 +204,15 @@ async def begin_draft(request: Request) -> Response:
     return answer(await drafts.receive(request.query_params.get("name", ""), request), 201)
 
 
-def begin_example(_: Request) -> Response:
-    return answer(drafts.example(), 201)
-
-
-def draft_offers(_: Request) -> Response:
-    return answer(drafts.offers())
-
-
-async def answer_draft(request: Request) -> Response:
-    body = await _body(request)
-    return answer(await asyncio.to_thread(drafts.answer, request.path_params["id"], body))
-
-
-def read_draft(request: Request) -> Response:
-    return answer(drafts.read(request.path_params["id"]))
-
-
-def forget_draft(request: Request) -> Response:
-    return answer(drafts.forget(request.path_params["id"]))
-
-
 def draft_file(request: Request) -> Response:
     return guard.file(drafts.file(request.path_params["id"], request.path_params["name"]))
 
 
-async def start_job(request: Request) -> Response:
-    body = await _body(request)
-    return answer(await asyncio.to_thread(jobs.start, runs(), body), 201)
-
-
-def stop_job(request: Request) -> Response:
-    return answer(jobs.stop(runs(), request.path_params["id"], "person"))
+def job(job_id: str) -> dict[str, Any]:
+    """What a run is about; how it goes comes from its events."""
+    about = jobs.read(runs(), job_id)
+    its = {key: about[key] for key in ("draft", "at_most_usd", "started")}
+    return its | {"title": scenes.title(runs() / job_id, about["recipe"])}
 
 
 def job_events(request: Request) -> Response:
@@ -281,50 +233,42 @@ def job_picture(request: Request) -> Response:
     return guard.file(progress.picture(runs() / job, request.path_params["step"]))
 
 
-async def _body(request: Request) -> dict[str, Any]:
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise Trouble(400, "not_understood", "The request could not be read.", "요청을 읽지 못했습니다.")
-    return body
-
-
 def unknown(_: Request) -> Response:
     raise Trouble(404, "no_such_address", "There is nothing at this address.", "이 주소에는 아무것도 없습니다.")
 
 
 API = [
     Route("/here", here),
-    Route("/scenes", scene_list),
-    Route("/scenes/{id}", scene),
+    ask("/libraries", libraries.listed),
+    ask("/scenes", of_runs(scenes.listed)),
+    ask("/scenes/{id}", of_runs(scenes.described)),
     Route("/scenes/{id}/{name:path}", scene_file),
-    Route("/quiz", begin_quiz, methods=["POST"]),
+    tell("/quiz", of_runs(quiz.begin), status=201),
     Route("/quiz/{id}/{number:int}", quiz_picture),
-    Route("/quiz/{id}/{number:int}", answer_quiz, methods=["POST"]),
+    tell("/quiz/{id}/{number:int}", quiz.answered),
     Route("/tries", tries_of_scene),
-    Route("/tries", start_try, methods=["POST"]),
-    Route("/tries/sweep", start_sweep, methods=["POST"]),
-    Route("/tries/sweep/{id}", read_sweep),
-    Route("/tries/sweep/{id}", keep_sweep, methods=["PUT"]),
-    Route("/tries/sweep/{id}/stop", stop_sweep, methods=["POST"]),
+    tell("/tries", of_runs(tries.start), status=201),
+    tell("/tries/sweep", of_runs(tries.sweep), status=201),
+    ask("/tries/sweep/{id}", of_runs(tries.find_sweep)),
+    tell("/tries/sweep/{id}", of_runs(tries.keep, True), "PUT"),
+    ask("/tries/sweep/{id}/stop", of_runs(tries.stop_sweep), "POST"),
     Route("/tries/sweep/{id}/numbers.csv", sweep_numbers),
-    Route("/tries/{id}", read_try),
-    Route("/tries/{id}", keep_try, methods=["PUT"]),
-    Route("/tries/{id}/stop", stop_try, methods=["POST"]),
+    ask("/tries/{id}", of_runs(tries.find)),
+    tell("/tries/{id}", of_runs(tries.keep), "PUT"),
+    ask("/tries/{id}/stop", of_runs(tries.stop), "POST"),
     Route("/tries/{id}/film", try_film, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
-    Route("/drafts", draft_offers),
+    ask("/drafts", drafts.offers),
     Route("/drafts", begin_draft, methods=["POST"]),
-    Route("/drafts/example", begin_example, methods=["POST"]),
-    Route("/drafts/{id}", answer_draft, methods=["PUT"]),
-    Route("/drafts/{id}", forget_draft, methods=["DELETE"]),
-    Route("/drafts/{id}", read_draft),
+    ask("/drafts/example", drafts.example, "POST", 201),
+    tell("/drafts/{id}", drafts.answer, "PUT"),
+    ask("/drafts/{id}", drafts.forget, "DELETE"),
+    ask("/drafts/{id}", drafts.read),
     Route("/drafts/{id}/{name}", draft_file),
-    Route("/jobs", start_job, methods=["POST"]),
+    tell("/jobs", of_runs(jobs.start), status=201),
+    ask("/jobs/{id}", job),
     Route("/jobs/{id}/events", job_events),
     Route("/jobs/{id}/{step}.jpg", job_picture),
-    Route("/jobs/{id}/stop", stop_job, methods=["POST"]),
+    ask("/jobs/{id}/stop", of_runs(jobs.stop, "person"), "POST"),
     Route("/{rest:path}", unknown),
 ]

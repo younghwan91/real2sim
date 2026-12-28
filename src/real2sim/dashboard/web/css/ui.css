@@ -125,14 +125,20 @@ main {
 }
 
 .top {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s-4);
+  gap: var(--s-2) var(--s-4);
   padding-block: var(--s-3);
 }
 
-.top-name {
+.top-where {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+.top-home {
   display: flex;
   align-items: center;
   min-height: var(--control);
@@ -140,10 +146,43 @@ main {
   text-decoration: none;
 }
 
+.top-where > h1 {
+  overflow: hidden;
+  font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-where > h1::before {
+  padding-inline: var(--s-2);
+  color: var(--ink-quiet);
+  font-weight: var(--fw-text);
+  content: "/" / "";
+}
+
 .top-choices {
   display: flex;
+  grid-column: 3;
+  justify-self: end;
   gap: var(--s-1);
   margin-right: calc(-1 * var(--s-3));
+}
+
+@media (width < 900px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .top-choices {
+    grid-column: 2;
+  }
+
+  .top > nav {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 /* The stage: near black in both themes, so that a film looks the same in both. */
@@ -156,6 +195,7 @@ main {
   border-radius: var(--r-2);
   background: var(--stage);
   color: var(--stage-ink);
+  color-scheme: dark; /* what stands on it, such as a button, is dressed for the dark */
 }
 
 /* what a picture is: a recording, a simulation, a live preview */
@@ -800,6 +840,38 @@ main {
   .dialog-box {
     padding: var(--s-4) var(--edge) calc(var(--s-5) + env(safe-area-inset-bottom));
   }
+}
+
+.dialog.full {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--stage);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.dialog.full > .dialog-box {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding: calc(var(--s-3) + env(safe-area-inset-top)) var(--edge) calc(var(--s-4) + env(safe-area-inset-bottom));
+}
+
+.dialog.full header {
+  margin: 0;
+}
+
+.dialog.full h2 {
+  font-size: var(--fs-title);
+}
+
+.dialog.full .dialog-body {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
 }
 
 /* menu.js */

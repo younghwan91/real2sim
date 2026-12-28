@@ -1,0 +1,94 @@
+"""The browser computes a scene as our adapter does, and gets all it needs for that from the server."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pytest
+from made_up_run import SCENE
+from starlette.testclient import TestClient
+
+from real2sim.contract import load_engine
+from real2sim.dashboard import libraries
+from real2sim.synth.truth import Truth
+
+STAGE = Path(__file__).with_name("stage")
+CACHE = libraries.folder().parents[1]  # before a test puts another one in its place
+FILES = f"/api/scenes/{SCENE}"
+
+
+def test_the_browser_ends_where_our_engine_ends(page: TestClient, truth_domino: Truth, tmp_path: Path) -> None:
+    """Six blocks fall over in 2 s. A hair decides how, so this also says that not a hair is different."""
+    if not shutil.which("node") or not list((CACHE / "dashboard" / "lib").glob("mujoco-*/mujoco.js")):
+        pytest.skip("needs node, and the libraries of the page in the cache")
+    for name in ("world.json", "model/drivers.json"):
+        (tmp_path / Path(name).name).write_bytes(page.get(f"{FILES}/{name}").content)
+    env = os.environ | {"R2S_CACHE": str(CACHE)}
+    ran = subprocess.run(["node", STAGE / "course.js", tmp_path], capture_output=True, text=True, check=True, env=env)
+    live = json.loads(ran.stdout)
+    poses = np.reshape(live["poses"], (live["count"], len(live["ids"]), 7))
+    [exact] = load_engine("mujoco", truth_domino.load("scene"), truth_domino.load("params")).run([{}])
+    fell = 0
+    for k, thing in enumerate(live["ids"]):
+        assert np.abs(poses[:, k, :3] - exact.pos[thing]).max() < 1e-6, thing
+        fell += abs(exact.quat[thing][-1] @ exact.quat[thing][0]) < 0.9
+    assert fell >= 5
+
+
+def test_every_file_that_the_world_names_is_there(page: TestClient) -> None:
+    world = page.get(f"{FILES}/world.json").json()
+    around, things = world["room"]["things"], world["things"]
+    names = [
+        world["room"]["plate"],
+        world["room"]["table"]["picture"],
+        *(its["picture"] for its in around if "picture" in its),
+    ]
+    names += [f"mesh/{its['id']}.bin" for its in [*things, *around]] + ["motion.bin", "model/model.xml"]
+    assert {name: page.get(f"{FILES}/{name}").status_code for name in names} == dict.fromkeys(names, 200)
+    assert world["rests"] and {its["id"] for its in around} == {"disc", "wall"}
+
+
+@pytest.mark.parametrize("name", ["mesh/nobody.bin", "room/nobody.jpg", "model/../../../run.json", "world.xml"])
+def test_there_is_nothing_else(page: TestClient, name: str) -> None:
+    assert page.get(f"{FILES}/{name}").status_code == 404
+
+
+def test_the_motion_is_that_of_the_run(page: TestClient, truth_domino: Truth) -> None:
+    head, arrays = _unpacked(page.get(f"{FILES}/motion.bin").content)
+    rollout = truth_domino.load("rollout")
+    k = head["things"].index("green")
+    for sample in (0, 30, arrays["poses"].shape[0] - 1):
+        pos, quat = rollout.at("green", head["t0"] + sample * head["step"])
+        assert np.allclose(arrays["poses"][sample, k], [*pos, *quat], atol=1e-5)
+
+
+def test_the_model_for_others_has_the_numbers_of_the_scene(
+    page: TestClient, truth_domino: Truth, tmp_path: Path
+) -> None:
+    text = page.get(f"{FILES}/model/model.xml").text
+    (tmp_path / "model.xml").write_text(text)
+    for name in {line.split('file="')[1].split('"')[0] for line in text.splitlines() if 'file="' in line}:
+        (tmp_path / name).write_bytes(page.get(f"{FILES}/model/{name}").content)
+    model, values = mujoco.MjModel.from_xml_path(str(tmp_path / "model.xml")), truth_domino.load("params")
+    table = model.pair_friction[[model.geom(g).name.startswith("support") for g in model.pair_geom1], 0]
+    assert np.allclose(table, values.get("/pairs/block__support:friction"), rtol=1e-5)
+    volume = truth_domino.load("assets").get("green").volume
+    assert model.body("green").mass[0] == pytest.approx(volume * values.get("/objects/green:density"), rel=1e-5)
+    assert model.body("disc").id > 0, "what stands around holds things here, too"
+
+
+def _unpacked(body: bytes) -> tuple[dict, dict[str, np.ndarray]]:
+    (length,) = struct.unpack_from("<I", body)
+    head = json.loads(body[4 : 4 + length])
+    arrays = {
+        name: np.frombuffer(body, its["type"], int(np.prod(its["shape"])), 4 + length + its["at"]).reshape(its["shape"])
+        for name, its in head["arrays"].items()
+    }
+    return head, arrays

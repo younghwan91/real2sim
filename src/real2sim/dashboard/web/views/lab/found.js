@@ -97,7 +97,7 @@ export function Table({ facts, title, own, film }) {
       <thead><tr>
         <th scope="col">${t("lab.happens")}</th>
         <th scope="col">${title}</th>
-        ${film && html`<th scope="col">${t("lab.video")}</th>`}
+        ${film && html`<th scope="col">${t("common.video")}</th>`}
         ${!own && html`<th scope="col">${t("lab.before")}</th>`}
       </tr></thead>
       <tbody>
@@ -119,7 +119,7 @@ function Acts({ its }) {
   const [table, setTable] = useState(false);
   const near = its.nearest[measure.value];
   const again = (/** @type {number} */ low, /** @type {number} */ high) => start(its.vary, low, high, its.tries.length);
-  if (its.state === "running") return html`<div class="acts"><${Button} icon="stop" onPress=${stop}>${t("lab.stop")}<//></div>`;
+  if (its.state === "running") return html`<div class="acts"><${Button} icon="stop" onPress=${stop}>${t("common.stop")}<//></div>`;
   const next = near && closer(its, near);
   return html`
     <div class="acts">

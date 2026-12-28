@@ -1,5 +1,5 @@
 """The dashboard: a small server on this computer and a page on which anybody turns a video into a simulation, compares it, moves
-things in it and tries things out. `python -m real2sim.dashboard` starts it."""
+things in it and tries things out. `r2s dashboard` starts it."""
 
 from __future__ import annotations
 
@@ -14,10 +14,6 @@ class Trouble(Exception):
     def __init__(self, status: int, code: str, en: str, ko: str) -> None:
         super().__init__(en)
         self.status, self.code, self.say = status, code, {"en": en, "ko": ko}
-
-
-def not_there_yet() -> Trouble:
-    return Trouble(501, "not_there_yet", "This part is still being built.", "아직 만들고 있는 부분입니다.")
 
 
 def kept(*names: str) -> Path:

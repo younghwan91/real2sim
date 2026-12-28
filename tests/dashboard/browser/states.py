@@ -116,21 +116,68 @@ def _as_a_table(page: Page) -> None:
 
 
 LAB, ANSWER = "/scene/{scene}/lab", "/scene/{scene}/lab?range=" + "e" * 16
+FILM_IS_THERE = ".stage:has(canvas):not(:has(.compare-wait))"
+
+
+def _begin_quiz(page: Page) -> None:
+    page.locator(".compare-ask button").click()
+    page.locator(".compare-choice button:not([aria-disabled])").first.wait_for()
+
+
+def _end_quiz(page: Page) -> None:
+    _begin_quiz(page)
+    for n in range(10):
+        page.locator(".compare-steps", has_text=str(n + 1)).wait_for()
+        page.locator(".compare-choice button:not([aria-disabled])").nth(n % 2).click()
+    page.locator(".compare-marks").wait_for()
+
+
+BEGUN = [
+    {"id": f"fall-{state}", "title": says, "state": state, "made": f"2026-12-28T0{hour}:02:03.456Z", "picture": picture}
+    for hour, (state, picture, says) in enumerate(
+        [
+            ("ready", "/web/icon.svg", {"en": "fall", "ko": "떨어지는 공"}),
+            ("open", "/web/icon.svg", {"en": "IMG_2041", "ko": "IMG_2041"}),
+            ("looking", None, {"en": "A video with a long name from a phone", "ko": "휴대폰에서 온 이름이 긴 영상"}),
+            ("open", None, {"en": "The oldest", "ko": "가장 오래된 것"}),
+        ][::-1]
+    )
+]
 
 STATES = [
     State("home", "/", ".home-film canvas"),
     State("home-busy", "/", ".home-making", answers={"scenes": BUSY}),
+    State("home-begun", "/", ".home-begun", answers={"scenes": [], "drafts": {"drafts": BEGUN}}),
     State("home-empty", "/", ".drop", answers={"scenes": []}),
     State("home-lost", "/", "[role=alert]", answers={"scenes": SILENCE}),
-    State("compare", "/scene/{scene}/compare", ".stage"),
-    State("move", "/scene/{scene}/move", ".stage"),
+    State("compare", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE),
+    State("compare-beside", "/scene/{scene}/compare?t=1.2&look=beside", FILM_IS_THERE),
+    State("compare-difference", "/scene/{scene}/compare?t=1.2&look=difference", FILM_IS_THERE),
+    State("compare-lost", "/scene/{scene}/compare?t=1.2", "[role=alert]", answers={"scenes/*/both.mp4": SILENCE}),
+    State("compare-quiz", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_begin_quiz),
+    State("compare-score", "/scene/{scene}/compare?t=1.2", FILM_IS_THERE, act=_end_quiz),
+    State("move", "/scene/{scene}/move", ".move-stage.ready"),
+    State(
+        "move-chosen",
+        "/scene/{scene}/move",
+        ".move-stage.ready",
+        act=lambda page: page.locator(".move-things button").nth(2).click(),
+    ),
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),
     State("lab-flat", LAB, ".lab-span", act=_try_the_weight),
     State("lab-table", LAB, ".lab-span", act=_as_a_table),
-    State("lab-going", ANSWER, ".lab-verdict progress", answers={"tries/sweep/*": _range("dddrrwww")}),
     State(
-        "lab-broken", ANSWER, ".lab-verdict", answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0)}
+        "lab-going",
+        ANSWER,
+        ".lab-verdict progress",
+        answers={"tries/sweep/*": _range("dddrrwww"), "tries/0*/*": SILENCE},
+    ),
+    State(
+        "lab-broken",
+        ANSWER,
+        ".lab-verdict",
+        answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
     ),
     State("lab-elsewhere", LAB, ".panel p", answers={"tries?scene=*": ELSEWHERE}),
     State("lab-lost", LAB, "[role=alert]", answers={"tries?scene=*": SILENCE}),

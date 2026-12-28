@@ -9,16 +9,20 @@ other try has a room that holds things, and is compared with the unchanged scene
 
 from __future__ import annotations
 
+import asyncio
 import atexit
 import re
 import shutil
 import tempfile
 import threading
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .. import Trouble, kept
+from starlette.requests import Request
+
+from .. import Trouble, guard, kept
 from . import desk as line
 from . import take
 from .asked import plain
@@ -31,6 +35,7 @@ from .words import impossible, out_of_range
 NAME = re.compile(r"[0-9a-f]{16}")
 MANY = 2, 32  # so many values a range may have
 LONG_NAME = 80
+MOST_FILM_BYTES = 2 * 1024**3  # of the pictures of a film on their way here
 WITHOUT_ASKING_S = 60.0  # what takes longer is not started before somebody asks for it
 
 IN_ROOM = {"room": True}  # no change a person makes, so `asked.plain` does not know it
@@ -168,9 +173,15 @@ def as_table(runs: Path, name: str) -> str:
     return take.table(read(its.folder / f"{name}.json"), swept, tries, its)
 
 
-def as_film(runs: Path, name: str, pictures: Path) -> None:
-    """The pictures that the page has drawn of a try, one for each of the video, become its film."""
-    take.film(_of(runs, name), pictures, film(runs, name))
+async def receive_film(runs: Path, name: str, request: Request) -> dict[str, str]:
+    """The page draws the pictures of a try, one for each of the video, and sends them all at once; here they become its film."""
+    target, pictures = film(runs, name), kept("tries", f"{uuid.uuid4().hex}.pictures")
+    try:
+        await guard.received(request, pictures, MOST_FILM_BYTES)
+        await asyncio.to_thread(take.film, _of(runs, name), pictures, target)
+    finally:
+        pictures.unlink(missing_ok=True)
+    return {"film": f"/api/tries/{name}/{target.name}"}
 
 
 def film(runs: Path, name: str) -> Path:

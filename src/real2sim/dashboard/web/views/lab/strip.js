@@ -63,7 +63,7 @@ export function Strip({ phone = false }) {
   if (!its) return null;
   return html`
     <ul ref=${box} class=${`lab-strip${phone ? " phone" : ""}`} aria-label=${t("lab.runs")}>
-      <li><button type="button" class="lab-tile" onClick=${() => lay(null)}><${Moving} name=${VIDEO} waits=${true} /><b>${t("lab.video")}</b><small>${t("lab.to_match")}</small></button></li>
+      <li><button type="button" class="lab-tile" onClick=${() => lay(null)}><${Moving} name=${VIDEO} waits=${true} /><b>${t("common.video")}</b><small>${t("lab.to_match")}</small></button></li>
       ${runs.value.map((run) => html`<${Tile} key=${run.id} run=${run} its=${its} />`)}
     </ul>
   `;

@@ -5,12 +5,12 @@
 // shadow map of its own in one large picture.
 
 export const SIDE = 8; // shadow maps in a row of the large picture, and rows
-export const LAMP_TEXELS = 6; // per lamp: pos; power; normal; right and 1 / tan of half its view; up and near; ahead and far
+export const PER_LAMP = 6; // four numbers each: pos; power; normal; right and 1 / tan of half its view; up and near; ahead and far
 
 const LAMPS = `
-uniform highp sampler2D lamps;
+layout(std140) uniform Lamps { vec4 lamps[${SIDE * SIDE * PER_LAMP}]; };
 uniform int lampCount;
-vec4 of(int lamp, int which) { return texelFetch(lamps, ivec2(which, lamp), 0); }
+vec4 of(int lamp, int which) { return lamps[lamp * ${PER_LAMP} + which]; }
 `;
 
 /** Draws every caster into the map of every lamp at once. */
@@ -113,7 +113,7 @@ in vec2 chart;
 uniform vec3 cameraPosition, color, glow;
 uniform sampler2D paint;
 uniform bool painted, mirrored;
-uniform float roughness, f0, given;
+uniform float roughness, f0;
 layout(location = 0) out vec4 pixel;
 ${LIGHT}
 ${SHOWN}
@@ -133,7 +133,7 @@ void main() {
   matte += glow * PI * (0.5 - 0.5 * n.z);
   vec3 own = painted ? texture(paint, chart).rgb : color;
   vec3 light = own / PI * matte + shine;
-  pixel = mirrored ? vec4(light, 1.0) : vec4(shown(light), given);
+  pixel = mirrored ? vec4(light, 1.0) : vec4(shown(light), 1.0);
 }`,
 };
 
@@ -178,11 +178,13 @@ precision highp float;
 precision highp int;
 in vec3 at, facing;
 uniform vec3 cameraPosition, plain, stage;
+uniform vec4 across, upward;
 uniform mat4 film;
-uniform sampler2D plate, mirror, left, before, after;
+uniform sampler2D plate, straight, mirror, left, before, after;
+uniform bool charted;
 uniform highp sampler2D seen;
 uniform vec2 screen;
-uniform float roughness, f0, gloss, soft;
+uniform float roughness, f0, gloss, soft, apart;
 layout(location = 0) out vec4 pixel;
 ${SHOWN}
 void main() {
@@ -190,8 +192,14 @@ void main() {
   vec2 uv = there.xy / there.w * 0.5 + 0.5;
   vec2 past = max(max(-uv, uv - 1.0), 0.0);
   float beyond = there.w > 0.0 ? max(past.x, past.y) : 1.0;
-  float hidden = there.w > 0.0 && beyond == 0.0 ? step(texture(seen, uv).r + 2e-3, there.z / there.w * 0.5 + 0.5) : 1.0;
-  vec3 light = mix(texture(plate, uv).rgb, plain, hidden);
+  vec2 border = min(uv, 1.0 - uv);
+  float filmed = 0.0;
+  if (there.w > 0.0 && beyond == 0.0 && texture(seen, uv).r + 2e-3 > there.z / there.w * 0.5 + 0.5)
+    filmed = apart > 0.0 ? smoothstep(0.0, 0.04 * apart, min(border.x, border.y)) : 1.0;
+  // What the film does not show is what lies around it, without detail
+  vec4 place = vec4(at, 1.0);
+  vec3 other = charted ? texture(straight, clamp(vec2(dot(across, place), dot(upward, place)), 0.0, 1.0)).rgb : plain;
+  vec3 light = mix(other, texture(plate, uv).rgb, filmed);
 
   vec2 here = gl_FragCoord.xy / screen;
   vec4 lit = textureLod(left, here, soft);
@@ -205,7 +213,47 @@ void main() {
     // The things shine on the matte wood beside them as well: a coarse mirror image tells how much of them is near
     changed += light / max(lit.a, 1e-3) * textureLod(mirror, here, 5.0).rgb * NEAR;
   }
-  pixel = vec4(mix(shown(changed), stage, smoothstep(0.0, 0.3, beyond)), 1.0);
+  pixel = vec4(mix(shown(changed), stage, smoothstep(0.02, 0.5, beyond)), 1.0);
+}`,
+};
+
+/** Which thing is where, for the line around it. */
+export const MARK = {
+  vertexShader: `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position;
+void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+precision highp float;
+uniform vec4 mark;
+out vec4 pixel;
+void main() { pixel = mark; }`,
+};
+
+/** A line around what is chosen, and a fainter one around what a pointer is over. */
+export const AROUND = {
+  vertexShader: `
+precision highp float;
+in vec3 position;
+out vec2 at;
+void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+precision highp float;
+in vec2 at;
+uniform sampler2D marks;
+uniform vec2 screen;
+uniform vec3 chosen, pointed;
+uniform float wide;
+out vec4 pixel;
+void main() {
+  vec2 here = texture(marks, at).rg, near = vec2(0.0);
+  for (int k = 0; k < 16; k++) {
+    float way = float(k) * 0.3927;
+    near = max(near, texture(marks, at + wide * vec2(cos(way), sin(way)) / screen).rg);
+  }
+  vec2 line = near * (1.0 - here);
+  pixel = line.r > 0.0 ? vec4(chosen, line.r) : vec4(pointed, 0.8 * line.g);
 }`,
 };
 
