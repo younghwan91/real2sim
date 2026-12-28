@@ -124,11 +124,13 @@ def unseal(job: Job) -> None:
     same settings is refused, and so is a second score."""
     from dataclasses import replace
 
-    from . import sealed
-    from .rules import Rules, admitted
+    from . import run, sealed, verdict
+    from .rules import Rules, admitted, made
 
     p, rules = job.params, Rules.read(job.params["file"])
     sealed.admit(job.load("impact"), admitted(p["file"]))
+    course = job.load("course")
+    verdict.counts(course, run.made_share(course), made(p["file"]))
     camera = job.load("camera")
     if len(camera.t) != p["trigger_picture"] - 2:
         raise Refused(
@@ -150,7 +152,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     from ...evaluate import gates
     from . import outline, sheet, verdict
     from . import score as work
-    from .rules import every_line, fit
+    from .rules import beside_b, every_line, fit, made
 
     want, clip, course = job.params, job.load("clip"), job.load("course")
     lines = gates.read(want["file"], want["sha256"], sets)
@@ -162,15 +164,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     verdict.fits(course, car)
     before = job.load("before") if "before" in job.inputs else None
     earlier = verdict.history(before.notes if before else [])
-    this = {
-        "test": test,
-        "course": want["course"],
-        "remark": want["remark"],
-        "engine": course.engine,
-        "origin": course.origin,
-        "settings": course.settings,
-        "told": verdict.told_to(course),
-    }
+    this = verdict.entry(course, test, want["course"], want["remark"])
     if test == "6059":
         verdict.once(earlier, this)
     camera = replace(job.load("camera"), t=clip.t)  # it stands still, whichever pictures it was found on
@@ -196,23 +190,25 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     metrics |= {f"sigma/{name}": x for name, x in sigmas.items()}
     metrics |= {f"real/{name}": x for name, x in work.measured(given, here).items()}
     metrics |= {f"{who}/{name}": x for who, its in beside.items() for name, x in its.items()}
-    said = (
-        "a formula made this course: numbers to try the exam with, and no verdict"
-        if course.made_up
-        else verdict.counted(judged)
+    share, limits = metrics["run/made_share"], made(want["file"])
+    why_not = verdict.no_course(course, share, limits)
+    said = f"{why_not}: numbers, and no verdict" if why_not else verdict.counted(judged)
+    with_it = (
+        [f"it has made {share:.1%} of the energy that it began with"] if share and share > limits["told_from"] else []
     )
     notes = [
         f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *with_it,
+        *([f"fitted steel: {beside_b(want['file'])}"] if want["course"] == "B" else []),
         *verdict.told(judged, beside, knew),
         *verdict.listed(earlier, this | {"verdict": said}),
         "the makers of the car model compared it with this test themselves: it is an exam for the engine and for us, not for the model",
         *(f"not compared: {why}" for why in here.seen.left_out),
     ]
     metrics = {name: None if x is None else float(x) for name, x in metrics.items()}
-    job.save("report", Report(metrics, [] if course.made_up else [its.gate for its in judged], notes=notes))
-    media.write_image(
-        job.outputs["report"] / "exam.png", sheet.draw(given, here, records, edges[0], judged, clip, knew)
-    )
+    job.save("report", Report(metrics, [] if why_not else [its.gate for its in judged], notes=notes))
+    shown = sheet.draw(given, here, records, edges[0], judged, clip, knew, why_not)
+    media.write_image(job.outputs["report"] / "exam.png", shown)
     job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))
 
 
@@ -242,7 +238,7 @@ def steel(job: Job) -> None:
     from ...evaluate import gates
     from . import places, verdict
     from . import steel as work
-    from .rules import Rules, fit
+    from .rules import Rules, beside_b, fit
 
     file, rule = job.params["file"], fit(job.params["file"])
     gates.read(file, job.params["sha256"], ["film"])
@@ -270,20 +266,25 @@ def steel(job: Job) -> None:
     metrics |= {f"tried/{factor}": x for factor, x in zip(factors, found.tried)}
     said = f"course B: {change} = {found.factor}. One course at this factor, whatever it scores, and no second round"
     job.save(
-        "report", Report(metrics, notes=[said, f"read: {', '.join(rule['reads'])}, and nothing else that was measured"])
+        "report",
+        Report(
+            metrics,
+            notes=[said, beside_b(file), f"read: {', '.join(rule['reads'])}, and nothing else that was measured"],
+        ),
     )
     job.note(factor=found.factor)
 
 
-@module("crash.exam.first", inputs={"clip": Clip}, outputs={"report": Report})
+@module("crash.exam.first", inputs={"clip": Clip}, outputs={"report": Report}, params={"test": "6059"})  # or "7145"
 def first(job: Job) -> None:
     """Picture 1 of a sealed film and nothing else, as `picture-1.png` in the report's folder: for its caption, which names the day and the picture of
-    the trigger ("T0: 21")."""
+    the trigger ("T0: 21"), and for where the pole stands."""
     from ...contract import media
     from . import sealed
 
     clip = job.load("clip")
-    said = f"read the caption of picture-1.png. The day has to be {sealed.DAY}: if it is another one, there is no sealed test"
+    day = sealed.DAYS[job.params["test"]]
+    said = f"read the caption of picture-1.png. The day has to be {day}: if it is another one, there is no sealed test"
     job.save("report", Report({"opened_pictures": 1.0}, notes=[said, "opened for this: picture 1, counted from 1"]))
     media.write_image(job.outputs["report"] / "picture-1.png", sealed.first_picture(clip.video, clip.size))
 
@@ -303,8 +304,8 @@ def cut(job: Job) -> None:
     from . import sealed
 
     clip, trigger = job.load("clip"), job.params["trigger_picture"]
-    if job.params["day"] != sealed.DAY:
-        raise Refused("other_film", f"the caption says {job.params['day'] or 'nothing'}, the crash was on {sealed.DAY}")
+    if job.params["day"] != (day := sealed.DAYS["6059"]):
+        raise Refused("other_film", f"the caption says {job.params['day'] or 'nothing'}, the crash was on {day}")
     last = trigger - 2  # counted from 1
     if last < 2 or trigger > len(clip) or clip.first_frame:
         raise Refused("no_run_up", f"the trigger is picture {trigger} of {len(clip)}")
@@ -332,3 +333,114 @@ def admit(job: Job) -> None:
     off = sealed.admit(impact, admitted(file))
     job.save("impact", impact)
     job.note(speed_kmh=round(impact.speed.value * 3.6, 2), off_share=round(off, 4))
+
+
+@module(
+    "crash.exam.pole",
+    inputs={
+        "structure": Structure,
+        "course": Course,
+        "channels": Archive,
+        "wall": Archive,
+        "other": Archive,
+        "before": Report,
+        "nearer": Course,
+        "farther": Course,
+    },
+    optional=("nearer", "farther"),
+    outputs={"report": Report},
+    params={
+        "file": "gates-crash-pole.toml",
+        "sha256": "",
+        "course": "",  # "A" or "B"
+        "door_m": [],  # how far the left door was pushed back, above and below: `python -m real2sim.crash.exam.sealed door RECORD`
+        "remark": "",
+    },
+    runtime=Runtime(cpu=2.0, memory_gb=6.0),
+    uses=("evaluate",),
+)
+def into_pole(job: Job) -> None:
+    """The one score of a course on the sealed test with a pole: is it worth more than a guess without computing? `channels` are those of that test,
+    `wall` those of test 5677, which the guess is made of, `other` those of test 7144, another car against the same pole. `before` is the last report
+    of `crash.exam.score`: a course that was not scored there with the same settings is refused, and so is a second score. `nearer` and `farther` are the
+    two neighbours, with the pole nearer to the car's middle and farther from it: told, and never counted."""
+    from ...contract import media
+    from ...evaluate import gates
+    from . import after, pole, run, sheet, verdict
+    from .rules import made as may_make
+
+    want, car, course = job.params, job.load("structure"), job.load("course")
+    verdict.fits(course, car)
+    lines = [line | {"clock": 1.0} for line in gates.read(want["file"], want["sha256"], ["pole"])]
+    if len(want["door_m"]) != 2:
+        raise Refused("no_door", "nobody says how far the left door was pushed back by the record")
+    this = verdict.entry(course, "7145", want["course"], want["remark"])
+    earlier = verdict.history(job.load("before").notes)
+    verdict.once(earlier, this)
+    rules, opened = pole.Rules.read(want["file"]), pole.opened(want["file"])
+    # all that can be wrong with a course is found before the sealed channels are opened
+    place, turned = opened["pole_left_mm"], opened["turned_deg"]
+    courses = {place[0]: course}
+    for name, mm in zip(("nearer", "farther"), opened["beside_mm"]):
+        if name in job.inputs:
+            courses[mm] = job.load(name)
+    computed, pushed = {}, {}
+    for mm, its in courses.items():
+        verdict.fits(its, car)
+        verdict.alike(its, course)
+        verdict.counts(its, run.made_share(its), may_make())
+        pole.told_right(its, car, mm, turned[0])
+        computed[mm], pushed[mm] = pole.computed(its, car, rules), after.nearer(car, its, pole.DOOR, pole.ENDS)
+        if computed[mm].agrees < 0:
+            raise Refused(
+                "other_side", "the car turns to one side by its sensors ahead and to the other by those across"
+            )
+    made = computed[place[0]]
+    channels, others = job.load("channels").file, job.load("other").file
+    guess = pole.guessed(job.load("wall").file, rules)
+    real = [pole.measured(channels, touch, rules) for touch in (0.0, -rules.clock_s, rules.clock_s)]
+    score = lambda truth, its, back: pole.compare(truth.sums, its.sums, guess, rules) | pole.door(door_m, back, rules)
+    door_m = want["door_m"]
+    numbers = [score(truth, made, pushed[place[0]]) for truth in real]
+    near = {mm: score(real[0], its, pushed[mm]) for mm, its in computed.items() if its is not made}
+    judged = verdict.judge(lines, *numbers, rules.clock_s, rules.clock_s, {})
+    other = pole.measured(others, 0.0, rules)
+    beside = score(real[0], other, rules.other_door_m)
+    said, off = verdict.counted(judged), pole.guess_off(numbers[0])
+    hangs = pole.neighbours(numbers[0], near, opened["apart_most"])
+    notes = [
+        f"{said}: {want['file']}, sha256 {want['sha256']}",
+        *(
+            line + (f"; the guess is {off[name]} off" if (name := its.line["metric"]) in off else "") + hangs[name]
+            for line, its in zip(verdict.told(judged, {"other": beside}, {}), judged)
+        ),
+        "every number is how wrong the computed crash is over how wrong the guess is, which knows test 5677 against a wall and computes nothing",
+        f"by picture 1 of the sealed film the pole passes the front axle {place[0]} mm (sigma {place[1]}) to the left of the car's middle, and the car is turned by {turned[0]} degrees (sigma {turned[1]}). The engine was told the same",
+        *verdict.listed(earlier, this | {"verdict": said}),
+        *pole.names(channels, rules),
+        f"the car turns alike by its sensors ahead and across: {real[0].agrees:.2f} of 1 for the real one, {made.agrees:.2f} for the computed one",
+    ]
+    metrics = numbers[0] | {
+        f"other/{name.removeprefix('pole/')}": x for name, x in beside.items() if "guess" not in name
+    }
+    metrics |= {f"pole/door_{end}_mm": x and x * 1e3 for end, x in zip(("upper", "lower"), pushed[place[0]])}
+    metrics |= {
+        f"at_{mm}/{name.removeprefix('pole/')}": x
+        for mm, its in near.items()
+        for name, x in its.items()
+        if "guess" not in name
+    }
+    job.save("report", Report(metrics, [its.gate for its in judged], notes=notes))
+    shown = pole.curves({"real": real[0].sums, "computed": made.sums, "guess": guess, "other": other.sums}, rules)
+    image = sheet.draw_curves(
+        "A computed crash into a pole beside the real one",
+        f"{course.origin or course.engine}; {said}",
+        shown,
+        judged,
+        off,
+        beside,
+        list(near.values()),
+        1e3 * rules.span_s[1],
+    )
+    media.write_image(job.outputs["report"] / "exam.png", image)
+    job.note(engine=course.engine, verdict=said, **({"terms": course.terms} if course.terms else {}))

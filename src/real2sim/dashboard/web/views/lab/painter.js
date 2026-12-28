@@ -61,8 +61,14 @@ export class Painter {
     this.took = null;
   }
 
-  /** Whether the last picture is long enough ago. @param {boolean} computing whether runs are on their way */
+  /** Whether the last picture is drawn: more of them would pile up in the browser, and what one sees would be seconds old. */
+  ready() {
+    return !this.scene.busy();
+  }
+
+  /** Whether it is also long enough ago. @param {boolean} computing whether runs are on their way */
   rested(computing) {
+    if (!this.ready()) return false;
     const pause = (this.took ?? 0) <= SWIFT_MS ? 0 : /** @type {number} */ (this.took) * BREATH[computing ? "computing" : "resting"];
     return performance.now() - this.last >= pause;
   }

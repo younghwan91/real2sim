@@ -18,7 +18,7 @@ from real2sim.core.recipe import RecipeError, load
 RECIPES = sorted((PROJECT / "recipes").glob("*.toml"))
 CHAINS = sorted((PROJECT / "recipes" / "chains").glob("*.toml"))
 # Modules that recipes name and that may still be to come. As soon as one is there, its wiring is checked
-COMING = {"engines.courant.run", "crash.hall.build", "car.look.paint"}
+COMING = {"engines.courant.run"}
 
 
 @pytest.fixture(scope="module")

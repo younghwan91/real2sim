@@ -36,7 +36,7 @@ from ...register.wall import foot_line
 from ...synth.cache import cached
 from ...synth.truth import Truth
 from .. import media as films
-from . import film, recipes, things
+from . import drawn, film, recipes, things
 from .takes import LEAST
 
 SHORT_SIDE = 720  # px of the raster on which everything is measured, as in `ingest.clip`
@@ -57,15 +57,15 @@ Found = dict[str, Any]
 
 def look(folder: Path) -> None:
     """Everything that a program can find out about the film in this folder."""
-    video = folder / read(folder / "about.json")["video"]
+    about = read(folder / "about.json")
+    video = folder / about["video"]
     part = read(folder / "said.json", {}).get("part")
     found: Found = {"stage": "drawing", "refused": None, "part": part, "pieces": [], "preview": False}
     write(folder / "found.json", found)
-    if not video.exists():
-        truth = _example()
+    truth = _example() if about["name"] is None else None
+    if truth:
         shutil.copyfile(truth.dir("clip") / "clip.mp4", video)
-        blocks = [asset for asset in truth.load("assets").items if asset.role == "dynamic"]
-        found["known"] = {"size_m": blocks[0].collision[0].size}  # nobody can measure what was drawn
+        found["known"] = {"size_m": drawn.known_size(truth)}
     found["stage"] = "opening"
     try:
         seen = _opened(video, folder, found, part)
@@ -75,7 +75,7 @@ def look(folder: Path) -> None:
     write(folder / "found.json", found | {"stage": "looking"})
     event = None
     try:
-        event = find_event(seen.small, seen.fps)
+        event = drawn.event(truth, seen) if truth else find_event(seen.small, seen.fps)
     except Refused as refusal:
         found["refused"] = {"code": refusal.code, "detail": refusal.detail, "of": "event"}
     if late := event and _begun_late(seen, event):
@@ -91,7 +91,7 @@ def look(folder: Path) -> None:
         seen.frames[: found["count"]], Fraction(seen.fps).limit_denominator(1001), folder / "film.mp4", PAGE_CRF
     )
     write(folder / "found.json", found | {"stage": "over", "preview": True})
-    if not read(folder / "about.json")["job"]:  # else a run may read them
+    if not about["job"]:  # else a run may read them
         for other in set(folder.glob("clip-*.mp4")) - {folder / found["clip"]}:
             other.unlink()
 

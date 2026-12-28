@@ -22,15 +22,17 @@ const view = newView("beside");
 export function Quiz({ scene, onClose, onShow }) {
   const { size } = scene.film;
   const [turn, setTurn] = useState(0);
-  const { round, pictures, trouble, setTrouble } = useRound(scene.id, turn);
+  const { round, pictures, trouble } = useRound(scene.id, turn);
+  const [unheard, setUnheard] = useState(/** @type {Trouble | null} */ (null)); // what became of an answer that did not get through
   const [answers, setAnswers] = useState(/** @type {Answer[] | null} */ (null));
   const [now, setNow] = useState(0);
   const sending = useRef(false);
   const table = useRef(/** @type {any} */ (null));
   const [width, height] = useRoom(table, size);
 
-  const again = () => {
+  const deal = () => {
     setAnswers(null);
+    setUnheard(null);
     goTo(0);
     setTurn(turn + 1);
   };
@@ -54,7 +56,7 @@ export function Quiz({ scene, onClose, onShow }) {
         said(t("quiz.number", { n: now + 2 }));
       }
     } catch (error) {
-      setTrouble(/** @type {Trouble} */ (error));
+      setUnheard(/** @type {Trouble} */ (error));
     }
     sending.current = false;
   };
@@ -79,15 +81,15 @@ export function Quiz({ scene, onClose, onShow }) {
         ${answers ? html`<${Marks} answers=${answers} now=${now} goTo=${goTo} />` : html`<${Steps} now=${now} count=${round?.pairs.length ?? 10} />`}
         <div class="compare-table" ref=${table}>
           <div class="stage" style=${`width: ${width}px; height: ${height}px`}>
-            ${trouble
-              ? html`<${Lost} trouble=${trouble} again=${again} />`
+            ${trouble || unheard
+              ? html`<${Lost} trouble=${trouble ?? unheard} again=${trouble || unheard?.code === "no_such_round" ? deal : () => setUnheard(null)} />`
               : pair && picture
                 ? html`<${Both} key=${picture} film=${shown(pair, picture, size)} view=${view} sides=${truth && names(truth)} onPick=${answers ? undefined : answer} onPlayer=${(/** @type {any} */ its) => its?.play()} />`
                 : html`<${Waiting} what=${t("quiz.loading")} />`}
           </div>
           <div class="compare-choice" style=${`width: ${width}px`}>
             ${truth
-              ? html`<${Button} onPress=${() => onShow(truth.t)}>${t("quiz.show")}<//><${Button} kind="main" autofocus onPress=${again}>${t("quiz.again")}<//>`
+              ? html`<${Button} onPress=${() => onShow(truth.t)}>${t("quiz.show")}<//><${Button} kind="main" autofocus onPress=${deal}>${t("quiz.again")}<//>`
               : html`<${Choice} below=${height > width} ready=${Boolean(picture)} onChoose=${answer} />`}
           </div>
         </div>
@@ -105,7 +107,7 @@ function useRound(scene, turn) {
   useEffect(() => {
     let over = false;
     const made = /** @type {string[]} */ ([]);
-    const deal = async () => {
+    const bring = async () => {
       const dealt = await send("quiz", { scene });
       if (over) return;
       setRound(dealt);
@@ -116,7 +118,7 @@ function useRound(scene, turn) {
         setPictures([...made]);
       }
     };
-    deal().catch((error) => over || setTrouble(error));
+    bring().catch((error) => over || setTrouble(error));
     return () => {
       over = true;
       made.forEach((address) => URL.revokeObjectURL(address));
@@ -125,7 +127,7 @@ function useRound(scene, turn) {
       setTrouble(null);
     };
   }, [scene, turn]);
-  return { round, pictures, trouble, setTrouble };
+  return { round, pictures, trouble };
 }
 
 /** How large the stage is: as large as the table lets the two pictures be, with the answers right below them.
@@ -164,6 +166,7 @@ const Steps = ({ now, count }) => html`
   <div class="compare-steps">
     <span>${t("quiz.number", { n: now + 1 })}</span>
     <progress max=${count} value=${now} aria-label=${t("quiz.ask")}></progress>
+    <small>${now > 0 && `${t("quiz.noted", { n: now })} `}${t("quiz.at_end")}</small>
   </div>
 `;
 

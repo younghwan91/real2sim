@@ -83,6 +83,7 @@ export class Scene3D {
     this.room = new THREE.Scene();
     this.its = /** @type {Record<string, Its>} */ ({});
     this.stale = true; // something has changed since the last picture
+    this.sent = /** @type {WebGLSync | null} */ (null); // the last picture, until the graphics card is done with it
     this.pointer = new THREE.Raycaster();
     this.outline = new Outline();
     this.marked = { chosen: "", pointed: "" };
@@ -316,6 +317,16 @@ export class Scene3D {
     this.stale = true;
   }
 
+  /** Whether the graphics card still draws the last picture. Whoever waits for it never sees what was long ago: a weak one would get more and more
+   * pictures to draw, and hold up the whole browser with them. */
+  busy() {
+    const gl = /** @type {WebGL2RenderingContext} */ (this.renderer.getContext());
+    if (this.sent && gl.clientWaitSync(this.sent, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
+    gl.deleteSync(this.sent);
+    this.sent = null;
+    return false;
+  }
+
   /** Draws when something has changed. @returns {boolean} whether it did */
   draw() {
     if (!this.stale) return false;
@@ -349,6 +360,10 @@ export class Scene3D {
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
     this.outline.draw(renderer, this.things, eye, its[marked.chosen]?.thing, its[marked.pointed]?.thing);
+    const gl = /** @type {WebGL2RenderingContext} */ (renderer.getContext());
+    gl.deleteSync(this.sent);
+    this.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
     return true;
   }
 

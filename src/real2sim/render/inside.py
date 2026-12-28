@@ -542,12 +542,14 @@ def _place(item, positions: list, quaternions: list) -> None:
 def _move(item, arrays) -> None:
     """`places` (V, 3) m at the middle of the exposure, `way` (V, 3) m from the opening of the shutter to its closing, and what else has
     changed: `faces`, as `_mesh` had them, for those that are not there any more all corners in one; `value` (F,) for `scale`, `wear` (V,)
-    for paint that comes off."""
+    for paint that comes off, `normals` (V, 3) to shade it with, when they are not those of the places."""
     mesh = item.data
     mesh.attributes["position"].data.foreach_set("vector", arrays["places"].ravel())
     _attribute(mesh, "velocity", "FLOAT_VECTOR", "POINT").foreach_set("vector", (RATE * arrays["way"]).ravel())
     if "faces" in arrays:
         mesh.loops.foreach_set("vertex_index", arrays["faces"])
+    if "normals" in arrays:
+        _attribute(mesh, "custom_normal", "FLOAT_VECTOR", "POINT").foreach_set("vector", arrays["normals"].ravel())
     for name, domain in (("value", "FACE"), ("wear", "POINT")):
         if name in arrays:
             _attribute(mesh, name, "FLOAT", domain).foreach_set("value", arrays[name])

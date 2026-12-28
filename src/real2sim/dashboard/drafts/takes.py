@@ -73,6 +73,7 @@ CONDITIONS: dict[str, Condition] = {
 @dataclass(frozen=True)
 class Chain:
     recipe: str  # below recipes/
+    works: str  # a name under [works]: in one sentence what one can film for it
     conditions: tuple[str, ...]
     shown: tuple[str, ...] = field(
         default=()
@@ -83,6 +84,7 @@ class Chain:
 CHAINS = (
     Chain(
         "chains/rigid.toml",
+        works="row",
         conditions=tuple(CONDITIONS),
         shown=("boxes", "one_size", "turning_stick", "still_before", "still_after"),
     ),
@@ -93,6 +95,11 @@ def choose(scene: Scene) -> tuple[Chain, list[dict[str, Any]]]:
     """The chain for this scene, and what stands in the way: nothing, or what the most able chain says."""
     ways = [(chain, _obstacles(chain, scene)) for chain in CHAINS]
     return next(((chain, []) for chain, obstacles in ways if not obstacles), ways[0])
+
+
+def works() -> says.Say:
+    """What works today in one sentence, for somebody who has not filmed anything yet."""
+    return says.works(CHAINS[0].works)
 
 
 def rules() -> list[says.Say]:
