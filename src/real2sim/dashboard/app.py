@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import threading
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,11 @@ def build(key: str) -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        work = _fetch_libraries(app), first_scene(), _make_films()
+        over = threading.Event()
+        work = _fetch_libraries(app), first_scene(), _make_films(over)
         beside = [asyncio.create_task(one) for one in work]
         yield
+        over.set()  # what runs in a thread cannot be cancelled, and Python waits for it
         for task in beside:
             task.cancel()
         await asyncio.to_thread(tries.close)
@@ -107,11 +110,11 @@ async def first_scene() -> None:
             await asyncio.to_thread(jobs.first, runs())
 
 
-async def _make_films() -> None:
+async def _make_films(over: threading.Event) -> None:
     made: set[str] = set()
     while True:
         try:
-            await asyncio.to_thread(scenes.prepare, runs(), made)
+            await asyncio.to_thread(scenes.prepare, runs(), made, over)
         except Exception as error:  # noqa: BLE001 - what is wrong with the runs now may be gone at the next look
             LOG.warning("no films are made: %r", error)
         await asyncio.sleep(LOOK_S)

@@ -12,6 +12,7 @@ import functools
 import json
 import logging
 import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -76,21 +77,21 @@ def on_its_way(runs: Path, job: str) -> Record:
     }
 
 
-def prepare(runs: Path, made: set[str]) -> None:
+def prepare(runs: Path, made: set[str], over: threading.Event) -> None:
     """Make the films of the scenes that people know and what is drawn of them, so that nobody waits for one; first what the list shows. `made`
-    are the scenes for which that is done, or did not work."""
+    are the scenes for which that is done, or did not work; `over` says that the server ends."""
     new = [card["id"] for card in listed(runs) if card["state"] == "ready" and card["known"] and card["id"] not in made]
-    for name in ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4"):
+    films = ("preview.jpg", "preview.mp4", "both.jpg", "both.mp4")
+    works = [(name, functools.partial(film, name=name)) for name in films]
+    works += [("3D", lambda runs, scene_id: export.prepare(parts(runs, scene_id)))]
+    for what, make in works:
         for scene_id in new:
+            if over.is_set():
+                return
             try:
-                film(runs, scene_id, name)
+                make(runs, scene_id)
             except Exception as error:  # noqa: BLE001 - one that cannot be read holds up no other
-                LOG.warning("no %s of %s: %r", name, scene_id, error)
-    for scene_id in new:
-        try:
-            export.prepare(parts(runs, scene_id))
-        except Exception as error:  # noqa: BLE001 - as above
-            LOG.warning("no 3D of %s: %r", scene_id, error)
+                LOG.warning("no %s of %s: %r", what, scene_id, error)
     made.update(new)
 
 
