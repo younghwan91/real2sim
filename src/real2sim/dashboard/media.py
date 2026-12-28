@@ -138,11 +138,12 @@ def _encode(
     to = f"{size[0]}:{size[1]}:flags=area+accurate_rnd+full_chroma_int:" if size else ""
     right, down = media.CHROMA["left"]
     scale = f"scale={to}out_color_matrix=bt709:out_range=tv:out_h_chr_pos={right}:out_v_chr_pos={down}"
+    # ffmpeg 8 takes the names of the colours from the pictures and passes over the options that stand for them.
+    named = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
     command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}"]
-    command += ["-r", str(fps), "-i", "-", "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
-    command += ["-threads", "2", "-bf", "0", "-g", str(max(1, int(fps / KEYS_PER_S)))]
-    command += ["-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-colorspace", "bt709"]
-    command += ["-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
+    command += ["-r", str(fps), "-i", "-", "-vf", f"{scale},{named}", "-c:v", "libx264", "-preset", "veryfast"]
+    command += ["-crf", str(crf), "-bf", "0", "-g", str(max(1, int(fps / KEYS_PER_S))), "-threads", "2"]
+    command += ["-pix_fmt", "yuv420p", "-chroma_sample_location", "left", "-movflags", "+faststart"]
     # When ffmpeg gives up, its pipe breaks; its message is on stderr and its exit code is asked for below.
     with (
         _encoder,

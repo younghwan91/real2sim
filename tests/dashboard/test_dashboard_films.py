@@ -55,14 +55,15 @@ def test_its_first_picture_is_there_before_the_film(pair: tuple[Clip, Frames]) -
 
 @pytest.mark.parametrize("name", ["both.mp4", "real.mp4", "simulated.mp4", "preview.mp4"])
 def test_a_browser_finds_every_picture_at_once(pair: tuple[Clip, Frames], name: str) -> None:
-    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "json", "-show_entries"]
-    command += [
-        "packet=pts_time,dts_time,flags:stream=codec_name,pix_fmt,color_space,color_range",
-        films.file(*pair, name),
-    ]
-    found = json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
+    tags = "color_space", "color_primaries", "color_transfer"
+    entries = f"packet=pts_time,dts_time,flags:stream=codec_name,pix_fmt,color_range,{','.join(tags)}"
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "json", "-show_entries", entries]
+    found = json.loads(
+        subprocess.run([*command, films.file(*pair, name)], check=True, capture_output=True, text=True).stdout
+    )
     [stream] = found["streams"]
-    assert stream == {"codec_name": "h264", "pix_fmt": "yuv420p", "color_space": "bt709", "color_range": "tv"}
+    # With one of the tags missing Chrome guesses all of them from the size, and a small film gets other colours.
+    assert stream == {"codec_name": "h264", "pix_fmt": "yuv420p", "color_range": "tv"} | dict.fromkeys(tags, "bt709")
     keys = [float(p["pts_time"]) for p in found["packets"] if "K" in p["flags"]]
     assert keys[0] == 0 and np.diff([*keys, len(found["packets"]) / coded.FPS]).max() <= 0.5 + 1e-3
     assert all(p["pts_time"] == p["dts_time"] for p in found["packets"])  # none waits for a later one
