@@ -10,7 +10,7 @@ from real2sim.car.look import Worn
 from real2sim.car.look.draft import Draft
 from real2sim.car.look.surface import refine
 from real2sim.car.look.worn import upright
-from real2sim.contract import Course, geom, mesh
+from real2sim.contract import Course, Refused, Rollout, geom, mesh
 
 TURN = geom.rotvec_to_quat(np.array([0.1, -0.4, 0.3]))
 
@@ -60,6 +60,25 @@ def test_a_stiff_piece_keeps_its_shape(worn):
     away = lambda x: np.linalg.norm(x[:, None] - x[None], axis=2)
     assert np.abs(away(now) - away(rest)).max() < 1e-5
     assert np.abs(now - geom.transform(T, rest + np.array([0.45, 0, 0]))).max() < 3e-4
+
+
+def test_a_piece_that_has_come_loose_goes_its_own_way(worn):
+    worn, _, _ = worn
+    named = replace(worn.skin, source={"pieces": {"box": 0}})
+    t = np.linspace(-0.03, 0.05, 81)
+    turned = geom.rotvec_to_quat(np.stack([0 * t, 0 * t, 9.0 * t], 1))
+    loose = Rollout(
+        t=t, pos={"box": np.stack([t, 0 * t + 2, 0 * t + 1], 1)}, quat={"box": turned}, overlap=0 * t, engine="mock@0"
+    )
+    now, its = Worn(named, worn.course, loose).surface(np.array([0.0, 0.02])), worn.skin.stiff == 0
+    for k, at in enumerate((0.0, 0.02)):
+        want = worn.skin.rest[its] @ geom.quat_to_mat(geom.rotvec_to_quat(np.array([0, 0, 9.0 * at]))).T + [at, 2, 1]
+        assert np.abs(now[k, its] - want).max() < 1e-5
+    assert np.array_equal(now[:, ~its], worn.surface(np.array([0.0, 0.02]))[:, ~its])
+    turn, shift = Worn(named, worn.course).pose("box", 0.02)
+    assert np.abs(worn.skin.rest[its] @ turn.T + shift - worn.surface(0.02)[its]).max() < 1e-5
+    with pytest.raises(Refused, match="wing"):
+        Worn(named, worn.course, replace(loose, pos={"wing": loose.pos["box"]}, quat={"wing": turned}))
 
 
 def test_what_broke_away_is_no_longer_there_and_what_was_strained_is_worn(worn):
