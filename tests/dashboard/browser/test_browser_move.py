@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import look
+import made_up_run
 import pytest
 
+from real2sim.synth.truth import Truth
+
 if TYPE_CHECKING:
-    from playwright.sync_api import Locator, Page
+    from playwright.sync_api import Browser, Locator, Page
 
 GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
 UNDO = "[aria-label=Undo]"
@@ -51,6 +57,36 @@ def test_a_mouse_takes_a_thing_and_undo_puts_it_back(page: Page, live: Callable[
     assert not touched(page)
 
 
+def test_what_one_can_do_stands_in_sight_until_somebody_has_done_it(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    page.set_viewport_size({"width": 1440, "height": 790})  # what a laptop's browser leaves of 900
+    stage = live(page)
+    hint = page.locator(".move-hint")
+    assert "Take a thing with the mouse" in hint.inner_text()
+    for part in (hint, page.locator(".transport")):
+        box = part.bounding_box()
+        assert box["y"] + box["height"] <= 790
+    page.mouse.move(*at(stage, *GREEN))
+    page.mouse.down()
+    page.mouse.move(*at(stage, GREEN[0], 0.75), steps=5)
+    page.get_by_text("Let go and it falls").wait_for()
+    page.mouse.up()
+    page.get_by_role("button", name="As in the video").wait_for()
+    assert not page.get_by_text("Take a thing with the mouse").locator("visible=true").count()
+
+
+def test_the_handles_are_beside_a_thing_from_the_first_moment(page: Page, live: Callable[[Page], Locator]) -> None:
+    page.clock.install()
+    stage = live(page).bounding_box()
+    look.stop_the_clock(page)  # so nothing is drawn any more, as if a slow computer still drew the last picture
+    page.get_by_role("button", name="Red wooden block").press("Enter")
+    for name in ("Lift", "Turn"):
+        handle = page.get_by_role("button", name=name, exact=True)
+        handle.wait_for()
+        assert 0.2 * stage["width"] < handle.bounding_box()["x"] - stage["x"] < 0.8 * stage["width"], name
+
+
 def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Page], Locator]) -> None:
     live(page)
     page.get_by_role("button", name="Red wooden block").press("Enter")
@@ -65,10 +101,38 @@ def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Pag
 
 
 def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
+    phone.clock.install()
     stage = live(phone)
+    look.stop_the_clock(phone)  # on a busy computer the finger's steps come so late that it would have rested
     look.swipe(phone, stage, down=-150)
     look.until(phone, "() => scrollY > 50")
     assert not touched(phone)
+
+
+LANDS = """([x, y]) => {
+  const stage = document.querySelector(".move-stage");
+  stage.setPointerCapture = () => {}; // the browser knows no such finger
+  const finger = (kind, up, more) => new PointerEvent(kind, { pointerId: 7, pointerType: "touch", clientX: x, clientY: y - up, ...more });
+  stage.dispatchEvent(finger("pointerdown", 0));
+  const first = finger("pointermove", 20);
+  window.scrolls = (heard) => {
+    if (heard === "one") stage.dispatchEvent(first);
+    if (heard === "several") stage.dispatchEvent(finger("pointermove", 90, { coalescedEvents: [first] }));
+    stage.dispatchEvent(finger("pointercancel", 0));
+  };
+}"""
+
+
+def test_what_a_slow_page_took_from_a_finger_that_scrolls_it_puts_back(
+    phone: Page, live: Callable[[Page], Locator]
+) -> None:
+    stage = live(phone)
+    for heard in ("nothing", "one", "several"):  # of the movements that were made before the page took the thing
+        phone.evaluate(LANDS, at(stage, *GREEN))
+        look.until(phone, CAN_UNDO)
+        phone.evaluate("(heard) => window.scrolls(heard)", heard)
+        look.until(phone, f"() => !({CAN_UNDO})()")
+        assert not phone.locator(".move-stage.held, .move-grip").locator("visible=true").count(), heard
 
 
 def test_a_finger_takes_a_thing_sideways_or_after_a_rest(phone: Page, live: Callable[[Page], Locator]) -> None:
@@ -84,7 +148,7 @@ def test_a_finger_takes_a_thing_sideways_or_after_a_rest(phone: Page, live: Call
 
 
 def _rest_then_down(page: Page, x: float, y: float) -> None:
-    session = page.context.new_cdp_session(page)
+    session = look.finger(page)
     session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     page.wait_for_timeout(REST_MS)
     for step in range(1, 7):
@@ -126,3 +190,49 @@ def test_the_exact_run_ends_where_the_live_one_does(page: Page, live: Callable[[
     look.until(page, "() => document.querySelector('.stage-tag').textContent === 'Computed exactly'", seconds=20)
     page.get_by_role("button", name="Go on moving things").click()
     page.get_by_role("button", name="Compute exactly").wait_for()
+
+
+def test_the_page_passes_on_what_the_server_says(browser: Browser, address: str, scene: str) -> None:
+    said = {"code": "gone", "say": {"en": "A part of this scene is missing.", "ko": "이 장면의 일부가 없습니다."}}
+    with look.opened(browser, address, "en", 1440) as (page, errors):
+        page.route("**/world.json", lambda route: route.fulfill(status=410, json=said))
+        page.goto(f"/scene/{scene}/move")
+        page.get_by_text("A part of this scene is missing.").wait_for()
+    assert all("410" in error for error in errors), errors
+
+
+def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:
+    said = {"original": {"state": "done"}, "drift": 0.0081}
+    page.route("**/api/tries?scene=*", lambda route: route.fulfill(json=said))
+    page.goto(f"/scene/{scene}/move")
+    page.get_by_text("ends 8.1 mm from the pictures in Compare").wait_for()
+
+
+@pytest.fixture
+def balls(address: str, truth_slide_bounce: Truth, tmp_path: Path) -> Iterator[str]:
+    """One more scene beside the first, only for this test: a box that slides and a ball that bounces."""
+    if "DASHBOARD" in os.environ:
+        pytest.skip("only in the folder of a server of our own")
+    made = made_up_run.make(tmp_path, truth_slide_bounce, "ball-20261228T010204.456Z")
+    there = Path(os.environ["R2S_RUNS"]) / made.name
+    there.symlink_to(made)
+    yield made.name
+    there.unlink()
+
+
+def test_a_ball_is_moved_a_can_is_put_in_and_the_exact_run_agrees(page: Page, balls: str) -> None:
+    page.goto(f"/scene/{balls}/move")
+    page.locator(".move-stage.ready").wait_for()
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Can").click()
+    page.get_by_role("heading", name="Can").wait_for()
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name=re.compile("ball", re.IGNORECASE)).click()
+    page.locator(".move-stage").focus()
+    for key in ("ArrowLeft", "ArrowLeft", "ArrowUp"):
+        page.keyboard.press(key)
+    page.keyboard.press("Enter")  # it hangs in the air at the start: nobody but us lets it go
+    page.get_by_role("button", name="Pause").wait_for()
+    page.get_by_role("button", name="Compute exactly").click()
+    page.get_by_role("heading", name="Live and exact").wait_for(timeout=60_000)
+    page.get_by_text("both end at the same place").wait_for()
