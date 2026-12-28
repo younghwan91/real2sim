@@ -77,10 +77,11 @@ def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     runs = [
         {"id": f"{k:016x}", "value": round(0.06 * 1.37**k, 3), "state": names[state]}
         | {"far": {"way": 0.004 * (k + 1), "rest": 0.007 * (k + 1)} if state == "d" else None}
-        | {"why": why if state == "f" else None}
+        | {"why": why if state == "f" else None, "off": 0.004 * (k + 1) if state == "d" else None}
+        | {"tells": [{"en": "Nothing falls over.", "ko": "아무것도 쓰러지지 않습니다."}] if state == "d" else None}
         for k, state in enumerate(states)
     ]
-    own = {"id": "f" * 16, "value": 0.18, "state": "waiting", "far": None, "why": None}
+    own = {"id": "f" * 16, "value": 0.18, "state": "waiting", "far": None, "why": None, "tells": None, "off": None}
     its = {
         "id": "e" * 16,
         "scene": "",
@@ -94,6 +95,7 @@ def made_up_range(states: str, **changes: Any) -> dict[str, Any]:
     its |= {
         "luck": None,
         "luck_to_come": False,
+        "strikes": next((run["id"] for run in reversed(runs) if run["state"] == "done"), None),
         "nearest": {"way": None, "rest": None},
         "state": "running",
         "left_s": 7,

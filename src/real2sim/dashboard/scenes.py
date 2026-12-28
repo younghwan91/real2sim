@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 import functools
-import json
 import logging
 import re
 import threading
@@ -23,7 +22,7 @@ from ..contract import Clip, Frames, Poses
 from ..core import PROJECT
 from ..core.recipe import is_draft
 from ..core.store import is_holdout
-from . import Trouble, about, drafts, export, jobs, media
+from . import Trouble, about, drafts, export, jobs, media, notes
 from .drafts import progress
 
 LOG = logging.getLogger(__name__)
@@ -105,7 +104,7 @@ def _open(runs: Path, scene_id: str) -> Path:
 
 @functools.lru_cache(maxsize=32)
 def _said(folder: Path, *stamps: int | None) -> Record:
-    record = json.loads((folder / "run.json").read_text())
+    record = notes.read(folder / "run.json")
     name, step = _beside(record)
     report = folder / "artifacts" / f"{name}.{next(iter(step['outputs']))}"
     return about.scene(folder.name, report, _belonging(folder, *stamps)) | {"terms": step.get("terms") or []}
@@ -113,7 +112,7 @@ def _said(folder: Path, *stamps: int | None) -> Record:
 
 @functools.lru_cache(maxsize=32)
 def _belonging(folder: Path, *stamps: int | None) -> dict[str, Path]:
-    record = json.loads((folder / "run.json").read_text())
+    record = notes.read(folder / "run.json")
     refs = _refs(record)
     followed = _followed(folder, record, refs)
     return {kind: _path(folder, record, ref) for kind, ref in refs.items()} | ({"track": followed} if followed else {})
@@ -166,14 +165,14 @@ def _changed(file: Path) -> int | None:
 def _card(folder: Path, *stamps: int | None) -> Record | None:
     """None: this run is no scene."""
     try:
-        record = json.loads((folder / "run.json").read_text())
+        record = notes.read(folder / "run.json")
         refs = _refs(record)
         if not NEEDED <= set(refs) or any(_kept_back(folder, record, ref) for ref in _shown(record, refs)):
             return None
         with np.load(_path(folder, record, refs["frames"]) / "arrays.npz") as drawn:
             if not media.is_film(drawn["t"]):
                 return None
-        soft = bool(json.loads((_path(folder, record, refs["scene"]) / "scene.json").read_text()).get("soft"))
+        soft = bool(notes.read(_path(folder, record, refs["scene"]) / "scene.json").get("soft"))
         return {
             "id": folder.name,
             "recipe": record["recipe"],
@@ -216,10 +215,7 @@ def _job_card(folder: Path, state: str) -> Record:
 
 def _note(folder: Path, name: str) -> Record:
     """What `jobs` wrote beside a run; empty: it wrote nothing, or that cannot be read."""
-    try:
-        return json.loads((folder / name).read_text())
-    except (OSError, ValueError):
-        return {}
+    return notes.found(folder / name) or {}
 
 
 def _progress(folder: Path) -> Record | None:

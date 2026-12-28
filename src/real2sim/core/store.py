@@ -90,11 +90,12 @@ def code_key(mod: Module, params: dict[str, Any], image: str) -> str:
     return hashlib.sha256("".join(map(_code, _places(mod, params, image))).encode()).hexdigest()
 
 
-def not_covered(mod: Module, params: dict[str, Any], image: str) -> list[str]:
-    """Files of the package that this process has loaded although no key of the step would change with them."""
+def not_covered(mod: Module, params: dict[str, Any], image: str, files: set[Path] | None = None) -> list[str]:
+    """Those of these files of the package with which no key of the step would change. None: all that this process has loaded."""
     covered = [PACKAGE / "core", *_places(mod, params, image)]
-    loaded = [getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("real2sim.")]
-    files = {Path(file).resolve() for file in loaded if file}
+    if files is None:
+        loaded = [getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("real2sim.")]
+        files = {Path(file).resolve() for file in loaded if file}
     files -= {parent / "__init__.py" for place in covered for parent in place.parents}  # such as engines/__init__.py
     alien = [file for file in files if not any(_belongs(file, place) for place in covered)]
     return sorted(file.relative_to(PACKAGE).as_posix() for file in alien)

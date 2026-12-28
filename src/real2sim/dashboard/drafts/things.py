@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from ...contract import geom
+
 LARGEST = 480  # px of the longer side of a picture of one thing
 MARGIN = 0.06  # of its size, around it
 EXACT = 0.75  # px by which an outline may miss the mask: fewer corners to draw
@@ -15,10 +17,20 @@ SPECK = 0.02  # of the whole: a smaller piece of a mask gets no outline
 SOFT = 0.3  # how much of the step from 0 to 1 the edge of a cut-out takes
 LOOSE = 0.12  # of its width: how far from its edge a mask may be wrong
 ROUND = (0.72, 0.85)  # the share of its box that a disc fills, pi / 4 = 0.785
-NEAR = (
+EDGE_PX = 4  # of the film: so exactly an outline ends where another one begins
+LIKE = (
     1.3,
-    2.0,
-)  # by which factor the heights and the widths of two things of one kind may differ in a picture: a box shows one side or two
+    1.6,
+    1.3,
+)  # by which factor `Look.high`, `slim` and `taper` may differ in one kind: a box shows one side or two
+RIM = 1.28  # `Look.taper` from which on something is a cup: blocks reach 1.2
+SQUAT = 0.45, 1.3  # between these `Look.slim` of a cup lies
+RASTER = 48
+TINT, DARK, BRIGHT = (
+    0.35,
+    -2.2,
+    0.15,
+)  # logarithms of light against the bare ground: how far apart the channels of a shadow are, how dark it is
 
 Box = Sequence[float]  # x0, y0, x1, y1
 
@@ -49,9 +61,9 @@ def cut(film: np.ndarray, mask: np.ndarray) -> Cut:
     return Cut([x0, y0, x1, y1], [(line + 0.5).tolist() for line in lines], picture)
 
 
-def refined(film: np.ndarray, mask: np.ndarray) -> np.ndarray:
+def refined(film: np.ndarray, mask: np.ndarray, bare: np.ndarray | None = None) -> np.ndarray:
     """(H, W) bool: the same thing with its edge where the picture has it. The finder works on a coarse raster and leaves its edges torn. When the
-    picture says something quite different, the mask stays as it was."""
+    picture says something quite different, the mask stays as it was. `bare`: the same place without the thing, which tells its shadow from it."""
     height, width = film.shape[:2]
     mask = cv2.resize(mask.astype(np.float32), (width, height), interpolation=cv2.INTER_LINEAR) > 0.5
     x0, y0, x1, y1 = _bounds(mask)
@@ -62,6 +74,8 @@ def refined(film: np.ndarray, mask: np.ndarray) -> np.ndarray:
     labels = np.where(near, cv2.GC_PR_BGD, cv2.GC_BGD).astype(np.uint8)
     labels[mask[part]] = cv2.GC_PR_FGD
     labels[sure] = cv2.GC_FGD
+    if bare is not None:
+        labels[_shaded(film[part], bare[part])] = cv2.GC_BGD
     found = _parts(_split(film[part], labels))
     if not 0.7 < found.sum() / mask.sum() < 1.4:
         return mask
@@ -87,12 +101,60 @@ def in_box(film: np.ndarray, box: Box) -> np.ndarray:
     return whole
 
 
-def alike(boxes: Mapping[str, Box]) -> dict[str, str]:
-    """For each thing the first one that is as high and as wide in the picture: probably the same kind of thing."""
+@dataclass(frozen=True)
+class Look:
+    """What stays nearly the same when a thing of the same kind stands beside it and is turned a little."""
+
+    shape: str
+    high: float  # px
+    slim: float  # its area, of a square as high as it
+    taper: float  # how wide its upper quarter is, of the lower one
+
+    @property
+    def kind(self) -> str:
+        """The shape that it probably has: a cup is wider at its rim, and a can looks like a box."""
+        low, high = SQUAT
+        return "cup" if self.shape == "box" and self.taper > RIM and low < self.slim < high else self.shape
+
+    def like(self, other: Look) -> bool:
+        pairs = zip(LIKE, (self.high, self.slim, self.taper), (other.high, other.slim, other.taper))
+        return self.shape == other.shape and all(1 / most <= mine / its <= most for most, mine, its in pairs)
+
+
+def look(box: Box, outline: Sequence[Sequence[Sequence[float]]], shape: str) -> Look:
+    """Of a thing with this outline; without one it fills its box."""
+    x0, y0, x1, y1 = box
+    wide, high = x1 - x0, y1 - y0
+    filled = np.zeros((RASTER, RASTER), np.uint8)
+    lines = [np.rint((np.array(line) - (x0, y0)) / (wide, high) * (RASTER - 1)).astype(np.int32) for line in outline]
+    cv2.fillPoly(filled, lines or [np.array([[0, 0], [0, RASTER], [RASTER, RASTER], [RASTER, 0]])], 1)
+    top, bottom = (part.mean() + 1 / RASTER for part in (filled[: RASTER // 4], filled[-RASTER // 4 :]))
+    return Look(shape, high, wide * filled.mean() / high, top / bottom)
+
+
+def alike(looks: Mapping[str, Look]) -> dict[str, str]:
+    """For each thing the first one that looks like it: probably the same kind of thing."""
     first: dict[str, str] = {}
-    for name, box in boxes.items():
-        first[name] = next((head for head in dict.fromkeys(first.values()) if _near(box, boxes[head])), name)
+    for name, its in looks.items():
+        first[name] = next((head for head in dict.fromkeys(first.values()) if its.like(looks[head])), name)
     return first
+
+
+def stacked(boxes: Mapping[str, Box]) -> dict[str, dict[str, bool]]:
+    """For each thing those on which it may stand, as far as one camera can tell, and whether it probably does: `{upper: {lower: probably}}`. What
+    stands behind another thing seems to end at its upper edge; what stands on it ends inside of its outline."""
+    found: dict[str, dict[str, bool]] = {}
+    for name, (x0, y0, x1, y1) in boxes.items():
+        for other, (left, top, right, bottom) in boxes.items():
+            over = min(x1, right) - max(x0, left)
+            if (
+                other != name
+                and y0 < top
+                and over > 0.5 * min(x1 - x0, right - left)
+                and top - EDGE_PX <= y1 < bottom - 0.2 * (bottom - top)
+            ):
+                found.setdefault(name, {})[other] = y1 > top + EDGE_PX
+    return found
 
 
 def shape(mask: np.ndarray) -> str:
@@ -103,9 +165,14 @@ def shape(mask: np.ndarray) -> str:
     return "sphere" if disc else "box"
 
 
-def _near(a: Box, b: Box) -> bool:
-    ratios = [(a[i + 2] - a[i]) / (b[i + 2] - b[i]) for i in (1, 0)]
-    return all(1 / most <= ratio <= most for ratio, most in zip(ratios, NEAR))
+def _shaded(film: np.ndarray, bare: np.ndarray) -> np.ndarray:
+    """(H, W) bool: the bare ground, as it was or in a shadow, which darkens all three channels by nearly one factor."""
+    now, before = (
+        geom.srgb_to_linear(cv2.medianBlur(np.ascontiguousarray(p), 5).astype(np.float32) / 255) + 0.005
+        for p in (film, bare)
+    )
+    change = np.log(now / before)
+    return (np.ptp(change, axis=-1) < TINT) & (change.mean(-1) > DARK) & (change.mean(-1) < BRIGHT)
 
 
 def _bounds(mask: np.ndarray) -> tuple[int, int, int, int]:
@@ -114,7 +181,11 @@ def _bounds(mask: np.ndarray) -> tuple[int, int, int, int]:
 
 
 def _split(film: np.ndarray, labels: np.ndarray) -> np.ndarray:
-    """GrabCut (Rother et al. 2004): what belongs to the thing, from labels that say it for sure or probably."""
+    """GrabCut (Rother et al. 2004): what belongs to the thing, from labels that say it for sure or probably. When they say it of all or of nothing,
+    there is nothing to be learned."""
+    mine = (labels == cv2.GC_PR_FGD) | (labels == cv2.GC_FGD)
+    if mine.all() or not mine.any():
+        return mine
     cv2.setRNGSeed(0)
     cv2.grabCut(film.copy(), labels, None, np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK)
     return (labels == cv2.GC_PR_FGD) | (labels == cv2.GC_FGD)
