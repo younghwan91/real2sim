@@ -68,7 +68,7 @@ params = { end_s = 0.32, strict = true }
 [steps.admitted] # the speed is that of the laboratory's record within what the rule allows, or nothing is computed
 use = "crash.exam.admit"
 inputs = { impact = "camera" }
-params = { sha256 = "440aee15486df19c7eb9917fc9987cce16a6929e6735ae74e7bed13af4af0349" }
+params = { sha256 = "d089d7186386b4e101c5fef23581b0a00c770b6961e4699e04eaec0123eab9bc" }
 
 [steps.engine]
 use = "engines.courant.run"
