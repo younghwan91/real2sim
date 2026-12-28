@@ -58,3 +58,13 @@ test("the lowest point of a thing, whichever way it is turned", () => {
   const ball = { ...its, shapes: [{ kind: "sphere", size: [0.02, 0, 0], pos: [0, 0, 0.01], quat: [1, 0, 0, 0] }] };
   assert.ok(Math.abs(lowest(ball, [0, 1, 0, 0]) + 0.03) < 1e-9);
 });
+
+test("a hand brings nothing behind a wall, whichever way it stands", () => {
+  const [sine, cosine] = [Math.sin(0.3), Math.cos(0.3)];
+  const ground = new Ground([], [{ normal: { x: sine, y: -cosine, z: 0 }, point: { x: 0, y: 0.8, z: 0 } }]);
+  const foot = [[-0.02, 0], [0.02, 0], [0, -0.03], [0, 0.03]];
+  assert.deepEqual(ground.before(0.1, 0.5, foot), [0.1, 0.5]);
+  const [x, y] = ground.before(0.1, 1.5, foot);
+  const near = Math.min(...foot.map(([dx, dy]) => (x + dx) * sine - (y + dy - 0.8) * cosine));
+  assert.ok(Math.abs(near - 2e-3) < 1e-9, `${near} m`);
+});
