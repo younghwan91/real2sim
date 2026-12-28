@@ -31,7 +31,8 @@ RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
     runtime=Runtime(where="modal", image="engines.courant", cpu=32, memory_gb=16, timeout_s=3200),
 )
 def run(job: Job) -> None:
-    from . import course, plan, solve
+    from . import course, obstacle, plan, settling, solve
+    from .files import read_histories
     from .state import State, keep, take_up
 
     began, folder, params = time.monotonic(), job.scratch, job.params
@@ -54,13 +55,20 @@ def run(job: Job) -> None:
     )  # the runner tells a step in this way how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
 
+    taken = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
     rows = course.crumpling(folder, structure, planned.shells, planned.to_world, planned.touch)
     made = Course(
         **rows,
-        signals=course.signals(folder, planned.touch, plan.WALL, planned.sensors),
+        signals=course.signals(taken, planned.touch, obstacle.NUMBER, planned.sensors),
         engine=f"opencourant@{RELEASE}",
-        settings=planned.settings | {"step_us": 1e6 * step, "ranks": state.ranks, "precision": "single"},
-        terms=f"name whose car it is: {structure.source['credit']}" if "credit" in structure.source else "",
+        settings=planned.settings
+        | {
+            "mass_kg": round(course.mass(taken) - planned.still_kg, 2),
+            "step_us": 1e6 * step,
+            "ranks": state.ranks,
+            "precision": "single",
+        },
+        terms=f"to be named wherever it is shown. {credit}" if (credit := structure.source.get("credit")) else "",
         car=structure.digest(),
         told=impact.plain(),
     )
@@ -72,9 +80,10 @@ def run(job: Job) -> None:
     keep(folder, state, kept, finished)
     job.save("course", made.with_run_up(structure, impact, np.arange(-RUN_UP, made.t[0] - EVERY / 2, EVERY)))
     job.save("state", Archive(file=kept))
+    held = settling.held_with(taken, planned.settled) if planned.settled else {}
     job.note(
         terms=made.terms, finished=finished, reached_s=round(reached, 4), set_up_s=round(set_up), spent=state.spent,
-        **course.balance(made.signals), **planned.held(folder), **made.settings,
+        **course.balance(made.signals), **held, **made.settings,
     )  # fmt: skip
 
 

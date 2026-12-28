@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from ...contract import Course, Refused, Structure, geom
-from .files import Histories, Picture, read_histories, read_picture
+from .files import Histories, Picture, read_picture
 
 MM, MJ = 1e-3, 1e-3  # the engine's units in m and J
 ENERGIES = ("internal", "contact", "hourglass", "plastic", "external", "total")
@@ -61,10 +61,9 @@ def _rows(there: np.ndarray, wanted: np.ndarray, what: str) -> np.ndarray:
     return rows
 
 
-def signals(folder: Path, touch: float, wall: int, sensors: dict[int, str]) -> dict[str, np.ndarray]:
+def signals(h: Histories, touch: float, wall: int, sensors: dict[int, str]) -> dict[str, np.ndarray]:
     """Histories at `KEPT_HZ`. The engine writes what the wall and the sensors have taken up since the start: the slope between two samples is the
     mean force and acceleration in between."""
-    h = read_histories(*sorted(folder.glob("runT[0-9][0-9]")))
     thin = max(1, round(1 / KEPT_HZ / float(np.median(np.diff(h.time)))))
     clock, made = (h.time - touch)[::thin], {}
     push = _slope(h, _of(h, wall)[:, :3] + _of(h, wall)[:, 3:6])
@@ -79,6 +78,11 @@ def signals(folder: Path, touch: float, wall: int, sensors: dict[int, str]) -> d
     made["energy:kinetic"] = np.stack([clock, MJ * (h.whole["kinetic"] + h.whole["rotation"])[::thin]])
     made["added_mass"] = np.stack([clock, (h.whole["added_mass"] / (h.whole["mass"] - h.whole["added_mass"]))[::thin]])
     return {name: signal.astype(np.float32) for name, signal in made.items()}
+
+
+def mass(h: Histories) -> float:
+    """kg of the whole model, without what the steps' length made heavier."""
+    return 1e3 * float(h.whole["mass"][0] - h.whole["added_mass"][0])
 
 
 def balance(signals: dict[str, np.ndarray]) -> dict[str, float]:

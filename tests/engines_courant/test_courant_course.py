@@ -73,13 +73,14 @@ def written(folder, name: str, times: np.ndarray, push: float) -> None:
 
 def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
     written(tmp_path, "runT01", np.arange(0, 0.02, 2e-5), push=4e5)
-    signals = course.signals(tmp_path, 0.005, wall=1, sensors={})
+    signals = course.signals(read_histories(tmp_path / "runT01"), 0.005, wall=1, sensors={})
     t, force = signals["wall_force_x"]
     np.testing.assert_allclose(force, 4e5, rtol=2e-3)
     np.testing.assert_allclose(np.diff(t), 1e-4, rtol=1e-2)
     assert -0.005 <= t[0] < -0.0048
     np.testing.assert_allclose(signals["energy:kinetic"][1], 4e3)  # J, with what turns
     np.testing.assert_allclose(signals["added_mass"][1], 0.02 / 1.98, rtol=1e-5)
+    np.testing.assert_allclose(course.mass(read_histories(tmp_path / "runT01")), 1980.0, rtol=1e-6)
 
 
 def test_histories_of_two_runs_are_one(tmp_path):

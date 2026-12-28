@@ -60,11 +60,13 @@ def start(number: int, title: str, group: int, speed: float, spin: float = 0.0, 
 
 
 def flat_wall(number: int, title: str, corner: Sequence[float], along: Sequence[float], up: Sequence[float],
-              friction: float, reach: float, pushes: bool) -> str:  # fmt: skip
-    """A rectangle whose front is on the side of `along` x `up`. Nodes up to `reach` before it can meet it. `pushes`: by a penalty, on every
-    node; otherwise it stops nodes, and lets those through that are tied to something or belong to a rigid body."""
+              friction: float, reach: float) -> str:  # fmt: skip
+    """A rectangle whose front is on the side of `along` x `up`. It pushes by a penalty on every node that was up to `reach` before it. The
+    engine's other form stops nodes, and lets those through that are tied to something or belong to a rigid body."""
     about = reals(reach, friction, 0) + " " * 20 + whole(0)
-    return block(f"/RWALL/PARAL/{number}", title, whole(0, 2, 0, 0, int(pushes)), about, reals(*corner), reals(*along), reals(*up))  # fmt: skip
+    return block(
+        f"/RWALL/PARAL/{number}", title, whole(0, 2, 0, 0, 1), about, reals(*corner), reals(*along), reals(*up)
+    )
 
 
 def accelerometer(number: int, title: str, origin: int, ahead: int, beside: int) -> str:
@@ -77,6 +79,29 @@ def floor(number: int, title: str, group: int, friction: float) -> str:
     """The plane z = 0 for the nodes of a group."""
     about = reals(0, friction, 0) + " " * 20 + whole(0)
     return block(f"/RWALL/PLANE/{number}", title, whole(0, 2, group, 0, 0), about, reals(0, 0, 0), reals(0, 0, 1))
+
+
+def fixed(number: int, title: str, group: int) -> str:
+    return block(f"/BCS/{number}", title, "   111 111" + whole(0, group))
+
+
+def surface(number: int, title: str, parts: Iterable[int]) -> str:
+    """The sheets of these parts and the outside of their solids."""
+    return block(f"/SURF/PART/EXT/{number}", title, *numbers(parts))
+
+
+def contact(number: int, title: str, one: int, other: int, friction: float) -> str:
+    """Between two surfaces, half a sheet's thickness away from them. In everything else it is what the engine's reader makes of
+    `*CONTACT_AUTOMATIC_SINGLE_SURFACE`."""
+    return block(
+        f"/INTER/TYPE25/{number}", title,
+        whole(one, other, 4, 0, 2, 0) + " " * 10 + whole(1, 0, 0),
+        whole(0) + " " * 10 + reals(0, 0, 0, 0),
+        reals(0, 0) + whole(0, 0) + reals(0, 0),
+        reals(0, friction, 0, 0, 0),
+        " " * 7 + "000" + " " * 10 + whole(0, 5) + reals(0) + whole(0) + " " * 10 + reals(0),
+        whole(0, 0) + reals(0) + " " * 10 + whole(0) + reals(0) + " " * 10 + whole(0),
+    )  # fmt: skip
 
 
 def history(kind: str, number: int, title: str, values: str, things: Iterable[int]) -> str:

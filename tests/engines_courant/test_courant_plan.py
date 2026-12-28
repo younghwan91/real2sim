@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Impact, Obstacle, Quantity, Refused, geom
-from real2sim.engines.courant import plan
+from real2sim.engines.courant import obstacle, plan
+from real2sim.engines.courant.deck import Car
 
 
 def turned(yaw: float, pitch: float, place: list[float]) -> np.ndarray:
@@ -45,7 +46,7 @@ def test_beside_its_way_the_car_is_where_it_was_filmed():
 
 def test_what_goes_past_a_narrow_obstacle_does_not_meet_it():
     block = Obstacle("block", np.eye(4).tolist(), [1.0, 1.0, 0.65], 0.3)
-    ahead = plan.ahead_of(
+    ahead = obstacle.ahead_of(
         block, np.array([[-1.0, 0.4, 0.3], [-1.0, 0.6, 0.3], [-1.0, 0.0, 0.7]]), np.array([1.0, 0, 0])
     )
     np.testing.assert_allclose(ahead, [1.0, np.inf, np.inf])
@@ -55,15 +56,16 @@ def test_a_pole_is_met_first_in_its_middle():
     pole = Obstacle("pole", np.eye(4).tolist(), [0.254, 1.5], 0.3)
     places = np.array([[-1.0, 0.0, 0.3], [-1.0, 0.127 * 0.6, 0.3], [-1.0, 0.2, 0.3]])
     np.testing.assert_allclose(
-        plan.ahead_of(pole, places, np.array([1.0, 0, 0])), [1.0, 1.0 + 0.127 * 0.2, np.inf], atol=1e-12
+        obstacle.ahead_of(pole, places, np.array([1.0, 0, 0])), [1.0, 1.0 + 0.127 * 0.2, np.inf], atol=1e-12
     )
 
 
 def test_a_wall_may_stand_askew_but_must_be_wider_than_what_comes():
     car = np.array([[0.0, y, z] for y in (-0.8, 0.8) for z in (0.3, 1.45)] + [[-4.2, y, 0.3] for y in (-0.8, 0.8)])
     askew = Obstacle("wall", turned(np.pi / 6, 0.0, [1.0, 0.0, 0.0]).tolist(), [0.5, 4.0, 1.4], 0.3)
-    text = plan.obstacle_cards(impact(askew, np.eye(4)), np.eye(4), car)
+    text, kg = obstacle.cards(impact(askew, np.eye(4)), np.eye(4), car, Car([], []))
     corners = np.array([[float(line[k : k + 20]) for k in (0, 20, 40)] for line in text.splitlines()[4:7]])
+    assert kg == 0
     np.testing.assert_allclose(corners[0] - corners[1], 4000 * np.array([-0.5, np.sqrt(3) / 2, 0]), atol=1e-6)
-    with pytest.raises(Refused, match="no_such_obstacle"):
-        plan.obstacle_cards(impact(replace(askew, size_m=[0.5, 1.5, 1.4]), np.eye(4)), np.eye(4), car)
+    with pytest.raises(Refused, match="narrow_wall"):
+        obstacle.cards(impact(replace(askew, size_m=[0.5, 1.5, 1.4]), np.eye(4)), np.eye(4), car, Car([], []))

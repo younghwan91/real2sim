@@ -159,6 +159,17 @@ class Car:
         return nodes[nodes > 0]
 
     @property
+    def touching(self) -> list[int]:
+        """The parts that are in the car's contact with itself."""
+        [card] = [card for card in self.around if card.keyword == "*CONTACT_AUTOMATIC_SINGLE_SURFACE"]
+        joined = {
+            int(card.lines[0][:10]): [number for line in card.lines[1:] for number in lsdyna.ints(line) if number]
+            for card in self.around if card.keyword == "*SET_PART_ADD"
+        }  # fmt: skip
+        number = int(card.lines[0][:10])
+        return [part for its in joined.get(number, [number]) for part in self.part_sets[its]]
+
+    @property
     def step(self) -> float:
         """s: at least so long are the makers' steps, because nodes that would need a smaller one are made heavier."""
         [control] = [card for card in self.around if card.keyword == "*CONTROL_TIMESTEP"]

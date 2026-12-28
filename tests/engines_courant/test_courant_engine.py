@@ -35,10 +35,9 @@ def inputs(tmp_path_factory) -> dict[str, Path]:
     return {"deck": folder / "deck", "structure": folder / "car" / "structure", "impact": folder / "impact"}
 
 
-def told(inputs: dict[str, Path], folder: Path, **change: float) -> dict[str, Path]:
-    """The same with an experiment."""
-    impact = replace(Impact.load(inputs["impact"]), change={name.replace("_", ":"): x for name, x in change.items()})
-    impact.save(folder / "impact")
+def told(inputs: dict[str, Path], folder: Path, **other) -> dict[str, Path]:
+    """The same with another impact."""
+    replace(Impact.load(inputs["impact"]), **other).save(folder / "impact")
     return inputs | {"impact": folder / "impact"}
 
 
@@ -70,17 +69,45 @@ def test_the_tube_folds_as_hard_as_the_formula_says(whole):
     np.testing.assert_allclose(force(whole), MEAN, rtol=0.2)
 
 
+def taken_up_and_lost(job: Job) -> tuple[float, float]:
+    """N s along the way: by the obstacle, and by all that moves, until both have the mean speed of the last millisecond."""
+    t, push = Course.load(job.outputs["course"]).signals["wall_force_x"]
+    until, lost = t <= END - 5e-4, 0.0
+    for part in Structure.load(job.inputs["structure"]).parts:
+        lost += part.mass_kg * (SPEED - (way(job, END, part.name) - way(job, END - 1e-3, part.name)) / 1e-3)
+    return float(np.trapezoid(push[until], t[until])), lost
+
+
 def test_the_wall_takes_up_what_the_car_loses(whole):
-    t, push = Course.load(whole.outputs["course"]).signals["wall_force_x"]
-    until = t <= END - 5e-4  # when both have the mean speed of the last millisecond
-    lost = 0.0
-    for part in Structure.load(whole.inputs["structure"]).parts:
-        lost += part.mass_kg * (SPEED - (way(whole, END, part.name) - way(whole, END - 1e-3, part.name)) / 1e-3)
-    np.testing.assert_allclose(np.trapezoid(push[until], t[until]), lost, rtol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(whole), rtol=0.02)
+
+
+def depth(its: Obstacle, x: np.ndarray) -> np.ndarray:
+    """m that places are inside of a pole or a block, below 0 outside."""
+    x = x - np.array(its.T_world)[:3, 3]
+    if its.kind == "pole":
+        return its.size_m[0] / 2 - np.linalg.norm(x[:, :2] - [its.size_m[0] / 2, 0], axis=1)
+    return np.minimum(np.minimum(x[:, 0], its.size_m[0] - x[:, 0]), its.size_m[1] / 2 - np.abs(x[:, 1]))
+
+
+@pytest.mark.parametrize(("kind", "beside", "size"), [("pole", 0.0, [0.1, 0.6]), ("block", 0.1, [0.4, 0.2, 0.6])])
+def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, kind, beside, size):
+    """A pole in the middle of the tube, and a block that only half of the tube meets."""
+    here = np.eye(4)
+    here[:3, 3] = [0.5, beside, 0.0]
+    its = Obstacle(kind, here.tolist(), size, 0.2)
+    job = call(run, told(inputs, tmp_path, obstacle=its), tmp_path, RANKS)
+    course = Course.load(job.outputs["course"])
+    deepest = max(depth(its, course.nodes(t)).max() for t in course.t)
+    print(
+        f"{kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
+    )
+    assert deepest < 1e-3 and job.notes["energy_off"] < 0.02
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
 def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
-    softer = call(run, told(inputs, tmp_path, yield_steel=0.8), tmp_path, RANKS)
+    softer = call(run, told(inputs, tmp_path, change={"yield:steel": 0.8}), tmp_path, RANKS)
     np.testing.assert_allclose(force(softer) / force(whole), 0.8, atol=0.05)
 
 
