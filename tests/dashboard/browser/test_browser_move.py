@@ -15,12 +15,13 @@ import pytest
 from real2sim.synth.truth import Truth
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, Locator, Page, Route
 
 GREEN = (0.495, 0.55)  # shares of the stage: the green block of the made-up scene, in the film's view
 UNDO = "[aria-label=Undo]"
 CAN_UNDO = f"() => !document.querySelector('{UNDO}').ariaDisabled"
 REST_MS = 400  # a finger that stays this long holds on
+AT_THE_END = "document.querySelector('.clock b').textContent === '2.00'"
 PICTURES = (
     "(count) => new Promise((done) => { const next = () => (count-- ? requestAnimationFrame(next) : done()); next(); })"
 )
@@ -103,6 +104,20 @@ def test_a_press_chooses_and_the_arrow_keys_move(page: Page, live: Callable[[Pag
     look.until(page, CAN_UNDO)
 
 
+def test_what_is_let_go_before_the_next_picture_was_held_all_the_same(
+    page: Page, live: Callable[[Page], Locator]
+) -> None:
+    page.clock.install()
+    stage = live(page)
+    page.get_by_role("button", name="Red wooden block").click()
+    stage.focus()
+    look.stop_the_clock(page)  # as if the computer were too busy to draw another picture
+    page.keyboard.press("PageUp")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="As in the video").wait_for()
+    page.get_by_role("button", name="Pause").wait_for()  # it falls
+
+
 def test_a_finger_that_scrolls_the_page_moves_nothing(phone: Page, live: Callable[[Page], Locator]) -> None:
     phone.clock.install()
     stage = live(phone)
@@ -181,6 +196,46 @@ def test_what_one_adds_is_in_sight_and_can_be_taken_by_its_middle(page: Page, li
                 break
             page.get_by_role("button", name=kind, exact=True).click()
         assert taken == kind
+
+
+def test_what_one_adds_at_the_end_is_there_when_play_begins_anew(page: Page, live: Callable[[Page], Locator]) -> None:
+    """Everybody plays the scene once, puts something in and plays again. That begins at 0, and there the thing was gone."""
+    live(page)
+    page.get_by_role("slider", name="Time").press("End")
+    look.until(page, AT_THE_END)
+    _add_a_box(page)
+    page.get_by_role("button", name="Play", exact=True).click()  # whether it lies there already or still falls
+    look.until(page, f"!({AT_THE_END})")
+    page.get_by_role("button", name="Box", exact=True).wait_for()
+    assert not page.get_by_text("What you changed comes later").count()
+
+
+def test_who_goes_back_to_before_a_change_reads_where_it_is(page: Page, live: Callable[[Page], Locator]) -> None:
+    live(page)
+    rail, box = page.get_by_role("slider", name="Time"), page.get_by_role("button", name="Box", exact=True)
+    later = page.get_by_text("What you changed comes later. Playing from here leaves it out.")
+    rail.press("End")
+    _add_a_box(page)
+    rail.press("Home")
+    later.wait_for()
+    box.wait_for(state="detached")
+    rail.press("End")  # on the way back to it, it comes again
+    box.wait_for()
+    later.wait_for(state="detached")
+    rail.press("Home")
+    page.get_by_role("button", name="Change it from here on").click()
+    box.wait_for()
+    later.wait_for(state="detached")
+    assert page.locator(".clock b").inner_text() == "0.00"
+
+
+def _add_a_box(page: Page) -> None:
+    page.get_by_role("button", name="Add a thing").click()
+    page.get_by_role("menuitem", name="Box").click()
+    page.get_by_role("heading", name="Box").wait_for()
+    page.get_by_role("button", name="As in the video").wait_for()  # the engine has it
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Box", exact=True).wait_for()
 
 
 def test_what_has_fallen_over_stands_up_again(page: Page, live: Callable[[Page], Locator]) -> None:
@@ -285,6 +340,19 @@ def test_the_page_passes_on_what_the_server_says(browser: Browser, address: str,
         page.goto(f"/scene/{scene}/move")
         page.get_by_text("A part of this scene is missing.").wait_for()
     assert all("410" in error for error in errors), errors
+
+
+def test_a_mark_is_where_it_happens_on_the_clock_of_the_live_scene(page: Page, live: Callable[[Page], Locator]) -> None:
+    """That clock begins with the simulation, and the video may have begun long before: two balls come out of their pipes after 2.8 s."""
+
+    def later(route: Route) -> None:
+        world = route.fetch().json()
+        route.fulfill(json=world | {"t0": world["t0"] + 0.2})
+
+    page.route("**/world.json", later)
+    live(page)
+    page.get_by_role("button", name="The wooden stick touches").click()  # at 0.30 s in the video
+    page.locator(".transport .clock b", has_text=re.compile(r"^0\.1\d$")).wait_for()
 
 
 def test_the_page_says_how_far_the_engine_has_come_since_the_film(page: Page, scene: str) -> None:

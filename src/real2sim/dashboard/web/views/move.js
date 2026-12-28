@@ -1,8 +1,9 @@
 // The scene live: take a thing, move it, let go, and physics goes on from there. What is open stands in move/open.js.
 
 import { html } from "htm/preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { added } from "../stage/model.js";
+import { onLine } from "../stage/moments.js";
 import { capital, say, t } from "../state.js";
 import { amount, Button, Icon, Menu, Nothing, Panel, Segmented, Tag, Things, Transport, Waiting } from "../ui/parts.js";
 import { Exact, turn } from "./move/exact.js";
@@ -55,12 +56,12 @@ export function Stage({ scene }) {
 
 /** Right below the stage. @param {Props} props */
 export function Under({ scene }) {
-  const { live, grab } = open.value ?? {};
-  if (!live || !grab) return null;
+  const { live, grab, picture } = open.value ?? {};
+  const moments = useMemo(() => (picture ? onLine(scene.moments, picture.world.t0, picture.world.seconds) : []), [scene, picture]);
+  if (!live || !grab || !picture) return null;
   if (both.value) return html`<${Twice} />`;
   /** @param {import("../stage/model.js").New} kind */
   const add = (kind) => {
-    const { picture } = /** @type {import("./move/open.js").Open} */ (open.peek());
     const taken = Object.values(picture.its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ x: thing.position.x, y: thing.position.y, wide }));
     const thing = added(kind, picture.world, live.changes.peek(), taken, picture.seenPlaces(), (at, wide, high) => picture.clear(at, wide, high));
     live.change((before) => ({ ...before, added: [...before.added, thing] })).then(() => (grab.chosen.value = thing.id));
@@ -71,9 +72,11 @@ export function Under({ scene }) {
     { say: t("common.can"), onPress: () => add("can") },
     { say: t("move.plank"), onPress: () => add("plank") },
   ];
+  const later = live.later.value;
   return html`
-    <${Transport} player=${live} moments=${scene.moments} note=${live.touched.value ? t("move.changed") : ""}
+    <${Transport} player=${live} moments=${moments} note=${later ? t("move.later") : live.touched.value ? t("move.changed") : ""}
       undo=${html`<${Button} icon="undo" label=${t("move.undo")} off=${!live.undoable.value} onPress=${live.undo} />`}>
+      ${later && html`<${Button} kind="quiet" onPress=${() => live.change(() => later)}>${t("move.from_here")}<//>`}
       ${live.touched.value && html`<${Button} kind="quiet" icon="film" onPress=${() => live.asFilmed()}>${t("move.as_filmed")}<//>`}
       <div class="move-add"><${Menu} icon="plus" items=${things}>${t("move.add")}<//></div>
     <//>

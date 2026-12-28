@@ -2,6 +2,7 @@
 
 import { html } from "htm/preact";
 import { useRef } from "preact/hooks";
+import { rolls } from "../../stage/model.js";
 import { say, t } from "../../state.js";
 import { Button, Panel, Slider, toast } from "../../ui/parts.js";
 import { lies, open, withThing } from "./open.js";
@@ -32,7 +33,8 @@ export function Numbers({ scene, id, name, children }) {
   const own = picture.world.things.find((/** @type {any} */ thing) => thing.id === id) ?? body;
   const scale = changes.things[id]?.scale ?? 1;
   const weight = scene.numbers.find((number) => number.name === `/things/${id}:mass_kg`);
-  const table = scene.numbers.filter((number) => number.name.startsWith("/pairs/") && names(number.name).join() === [body.surface, "support"].sort().join());
+  const touches = `/pairs/${[body.surface, "support"].sort().join("__")}:`;
+  const table = scene.numbers.filter(({ name }) => name.startsWith(touches) && (rolls(body) || name !== `${touches}rolling`));
   return html`
     <${Panel} title=${name} onClose=${close}>
       <${Slider} label=${t("move.weight")} unit="kg" log value=${body.mass} was=${own.mass * scale ** 3} low=${own.mass / 10} high=${own.mass * 10}
@@ -62,9 +64,6 @@ function from(number) {
 
 /** @param {string} short @param {string} long */
 const Source = (short, long) => html`<span title=${long}>${short}<span class="unseen">. ${long}</span></span>`;
-
-/** @param {string} name of a parameter of two surfaces */
-const names = (name) => name.replace(/^\/pairs\//, "").replace(/:.*$/, "").split("__");
 
 /** A number that belongs to two kinds of things, not to one alone. @param {{number: import("../../api.js").Quantity, change: (how: (before: Changes) => Changes, ends: boolean) => void}} props */
 function Pair({ number, change }) {

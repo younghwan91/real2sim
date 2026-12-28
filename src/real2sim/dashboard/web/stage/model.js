@@ -34,6 +34,8 @@ export const withEngine = (world, engine) => ({
 
 /** Whether a thing moves, by itself or as a driver does. @param {Body} thing */
 export const moves = ({ role }) => role !== "static";
+/** What is made of boxes alone slides and falls over. @param {Body} thing */
+export const rolls = ({ shapes }) => shapes.some(({ kind }) => kind !== "box");
 
 /** Everything that is there after the changes, those that move first. @param {any} world as `withEngine` makes it @param {Changes} changes
  * @returns {Body[]} */

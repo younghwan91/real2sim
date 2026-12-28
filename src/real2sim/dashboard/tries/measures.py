@@ -37,7 +37,7 @@ class Ruler:
     """For the runs of one scene. `followed` is where a tracker saw its things in the film; None: nobody followed them."""
 
     def __init__(self, was: Case, camera: Camera, followed: Poses | None) -> None:
-        self.was, self.camera, self.followed = was, camera, followed
+        self.was, self.camera, self.followed = was, camera, followed and _since(followed, was.scene.t0)
 
     # --- how far -----------------------------------------------------------------------------------
 
@@ -140,6 +140,17 @@ class Ruler:
         t = np.concatenate([t[t <= run.t[-1] + step / 2], np.arange(t[-1] + step, run.t[-1] - step / 2, step)])
         frame = np.flatnonzero(t >= run.t[0] - 1e-6)
         return see.film(run, case.assets, self.camera, frame, t[frame])
+
+
+def _since(followed: Poses, begun: float) -> Poses | None:
+    """What the film shows before the simulation begins happens in no run: a hand lets go of a thing, or it rolls into the picture."""
+    rows = followed.t >= begun - 1e-6
+    if rows.all() or not rows.any():
+        return followed if rows.any() else None
+    tables = {
+        name: {i: x[rows] for i, x in getattr(followed, name).items()} for name in ("pos", "quat", "info", "state")
+    }
+    return replace(followed, frames=followed.frames[rows], t=followed.t[rows], **tables)
 
 
 def _ends(motion: see.Motion) -> np.ndarray:

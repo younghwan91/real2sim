@@ -138,6 +138,16 @@ def _as_a_table(page: Page) -> None:
     page.locator(".menu:popover-open button").last.click()
 
 
+def _back_to_before_a_change(page: Page) -> None:
+    rail = page.locator(".transport input[type=range]")
+    rail.press("End")
+    page.locator(".move-add button").first.click()
+    page.locator(".menu:popover-open button").first.click()
+    page.locator(".timeline-below.noted").wait_for()
+    rail.press("Home")
+    page.locator(".transport-own .button.quiet:not(:has(svg))").wait_for()  # to have the change from here on
+
+
 LAB, ANSWER = "/scene/{scene}/lab", "/scene/{scene}/lab?range=" + "e" * 16
 FILM_IS_THERE = ".stage:has(canvas):not(:has(.compare-wait))"
 
@@ -198,6 +208,7 @@ STATES = [
         ".move-stage.ready",
         act=lambda page: page.locator(".things button").nth(2).click(),
     ),
+    State("move-later", "/scene/{scene}/move", ".move-stage.ready", act=_back_to_before_a_change),
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),
     State("lab-flat", LAB, ".lab-span", act=_try_the_weight),
