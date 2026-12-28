@@ -23,7 +23,7 @@ runtime = { where = "modal", image = "engines.superdex", cpu = 1, memory_gb = 4,
 
 [steps.cloth] # light, folds, what comes into view and shadows: 15 lines, alike in both versions
 use = "evaluate.cloth"
-inputs = { rollout = "roll", clip = "film", frames = "frames", masks = "masks", poses = "follow", camera = "shape", assets = "shape", scene = "scene" }
+inputs = { rollout = "folds", clip = "film", frames = "frames", masks = "masks", poses = "follow", camera = "shape", assets = "shape", scene = "scene" }
 runtime = { where = "modal", cpu = 2 }
 
 [steps.speed] # with the first guess, as for the domino

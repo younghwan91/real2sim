@@ -392,6 +392,20 @@ def test_things_drawn_elsewhere_than_simulated_are_refused(check: Check, truth_d
         check(dressed=dressed("longer", ending(1, 0.008)))
 
 
+@pytest.mark.parametrize("role", ["static", "dynamic"])
+def test_what_stands_still_may_be_drawn_larger_than_it_is_simulated(
+    truth_stack_push: Truth, tmp_path: Path, role: str
+) -> None:
+    """Like a pillow beside the scene, whose slabs lie inside of its cloth. What falls may not."""
+    truth_stack_push.load("assets").save(tmp_path / "dressed")
+    assets, dressed = truth_stack_push.load("assets"), Assets.load(tmp_path / "dressed")
+    for its in (assets, dressed):
+        its.items = [replace(a, role=role) if a.id == "can" else a for a in its.items]
+    shape = mesh.read_obj(dressed.visual_path("can"))
+    mesh.write_obj(dressed.visual_path("can"), replace(shape, vertices=1.1 * shape.vertices))
+    assert look_for.only_looks(assets, dressed, truth_stack_push.load("rollout")).kept is (role == "static")
+
+
 def test_a_hull_that_the_dress_wrote_over_is_refused(truth_stack_push: Truth, tmp_path: Path) -> None:
     truth_stack_push.load("assets").save(tmp_path / "dressed")
     assets, dressed = truth_stack_push.load("assets"), Assets.load(tmp_path / "dressed")

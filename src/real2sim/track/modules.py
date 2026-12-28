@@ -2,7 +2,7 @@
 
 `track.poses`: boxes that stand, fall and lie, and the stick that pushes them. `track.place` and `track.hanging`: a rigid thing
 of any shape that hangs on something and is let down, before it touches anything and in all frames; and where the soft things
-lie before that.
+lie before that. `track.band`: how much of that thing the band above it carries.
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
-from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Refused, Runtime, Tracks, module
+from ..contract import Assets, Camera, Clip, Job, Masks, Poses, Pull, Refused, Runtime, Tracks, module
+from .hanging import Film
 from .place import found
 from .shot import Shutter
 from .solve import solve
@@ -144,3 +145,37 @@ def tied(job: Job) -> None:
         raise Refused("nothing_tied", f"no followed place lies on the body of a soft thing: {told}")
     job.save("tracks", out)
     job.note(**{f"{i}_{name}": count for i, counts in told.items() for name, count in counts.items()})
+
+
+@module(
+    "track.band",
+    inputs={"clip": Clip, "masks": Masks, "camera": Camera, "assets": Assets, "poses": Poses},
+    outputs={"pull": Pull},
+    params={
+        "touch": None,  # the frame of the first contact: until then the band carries the whole weight
+        # What a clip in which the band is never slack cannot tell, each with its sigma: width and length without a load, m, the
+        # length from the bar to the hand
+        "width_m": None,
+        "length_m": None,
+        # Pull that it loses when it is let go within seconds over what it would lose at rest: an estimate for latex
+        "stiffer": [1.1, 0.07],
+        "layers": 2,  # of it above the bar: 2 when it is laid around that, 1 when it ends there
+    },
+    runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
+    uses=("register", "scene"),
+)
+def band(job: Job) -> None:
+    """What a rubber band carries, from its width in the picture and the `poses` of `track.hanging`."""
+    from .band import read
+
+    clip, poses, p = job.load("clip"), job.load("poses"), job.params
+    if p["touch"] is None:
+        raise Refused("touch_unknown", "say in which frame something first touches what hangs on the band")
+    if p["width_m"] is None or p["length_m"] is None or p["layers"] not in (1, 2):
+        said = "say how wide and how long the band is without a load, each with its sigma, and whether it hangs in 1 or 2 layers"
+        raise Refused("band_unknown", said)
+    shutter = shutter_of(clip, poses.exposure_s, poses.readout_s)
+    film = Film(clip, job.load("masks"), job.load("camera"), shutter.readout_s, len(clip) - 1)
+    pull, notes = read(film, poses, job.load("assets"), **p)
+    job.save("pull", pull)
+    job.note(**notes)

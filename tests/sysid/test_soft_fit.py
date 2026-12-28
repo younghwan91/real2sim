@@ -167,6 +167,13 @@ def test_the_report_says_which_sets_were_lost_and_why(truth_pillow, monkeypatch)
     assert 2.5 * true < low < middle < high <= 5 * true and made.fit["rollouts"] == 90 - lost["first"]
 
 
+def test_too_few_runs_for_so_many_unknowns_are_refused_before_the_first(truth_pillow, monkeypatch) -> None:
+    parts, told = without_an_engine(truth_pillow, monkeypatch)
+    monkeypatch.setattr(soft, "many", lambda *_: pytest.fail("a run was made"))
+    with pytest.raises(Refused, match=r"too_few_runs: 10 runs for 2 unknowns, .* 11$"):
+        fit(*parts, **told | {"runs": 10})
+
+
 def test_an_answer_that_lies_among_lost_sets_is_none(truth_pillow, monkeypatch) -> None:
     """Three quarters of the first sets come through, so nothing would tell that the video points to the others."""
     parts, told = without_an_engine(truth_pillow, monkeypatch, gone=lambda young: 0.8 < young < 1.25)
