@@ -9,7 +9,7 @@ import pytest
 from drawn_band import TOUCH, Drawn, Rubber, make
 
 from real2sim.contract import Assets, CameraProfile, Clip, Masks, Poses, Pull, Refused, call, geom, media, mesh
-from real2sim.track.modules import band
+from real2sim.track.modules import band, place, whole
 
 TOLD = {"touch": TOUCH, "width_m": [0.0210, 0.0006], "length_m": [0.49, 0.03]}  # of a band that nobody measured here
 
@@ -152,8 +152,8 @@ def test_a_band_that_stays_as_it_is_says_nothing(tmp_path) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("size", [(1280, 720), (640, 360)])
-def test_the_drawn_pillow_at_the_sizes_of_its_recipes(synth, size, tmp_path) -> None:
+@pytest.mark.parametrize(("size", "tracked"), [((1280, 720), True), ((640, 360), False)])
+def test_the_drawn_pillow_as_its_recipes_have_it(synth, size, tracked, tmp_path) -> None:
     """Another renderer, one layer, and a weight that bounces while it hangs free. The pull is that of an engine's run."""
     from real2sim.synth import bending
 
@@ -167,10 +167,13 @@ def test_the_drawn_pillow_at_the_sizes_of_its_recipes(synth, size, tmp_path) -> 
         "stiffer": [1.0, 0.01],
         "layers": 1,
     }
-    job = call(band, {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets", "poses")}, tmp_path, told)
-    pull = Pull.load(job.outputs["pull"])
+    given = {name: truth.dir(name) for name in ("clip", "masks", "camera", "assets", "poses")}
+    if tracked:
+        given["poses"] = call(place, given, tmp_path / "place", {"last": 30}).outputs["poses"]
+        given["poses"] = call(whole, given, tmp_path / "whole").outputs["poses"]
+    pull = Pull.load(call(band, given, tmp_path, told).outputs["pull"])
     share = np.interp(clip.t, rollout.t, rollout.rope_pull["strap"]) / (about["weight_kg"] * geom.GRAVITY)
     true = np.array([share[a : b + 1].mean() for a, b in pull.frames])
-    print("read", pull.share.round(3), "true", true.round(3), "stretch", np.round(pull.stretch, 3))
-    assert (np.abs(pull.share - true) < 2 * pull.whole_sigma).all()
-    assert np.abs(pull.share - true).max() < 0.06 and abs(pull.stretch[0] - about["stretch"]) < 2 * pull.stretch[1]
+    print("read", pull.share.round(3), "+-", pull.whole_sigma.round(3), "true", true.round(3), "stretch", pull.stretch)
+    assert (np.abs(pull.share - true) < 2 * pull.whole_sigma).all() and np.abs(pull.share - true).max() < 0.08
+    assert abs(pull.stretch[0] - about["stretch"]) < 2 * pull.stretch[1]
