@@ -179,13 +179,17 @@ def draw(job: Job, what: tuple[list[int], Paint | None]) -> dict[str, Any]:
     return answer(pictures, began)
 
 
-def answer(pictures: list[dict[str, Any]], began: float, about: str = "") -> dict[str, Any]:
-    """What one call hands back. `about`: what whoever sees the film has to know."""
+def answer(
+    pictures: list[dict[str, Any]], began: float, course: Course | None = None, ride: Course | None = None
+) -> dict[str, Any]:
+    """What one call hands back. Whoever sees the film has to know who computed the `course` in it, and the `ride`."""
     from .layers import studio
 
     blender = studio().blender.about
+    about = [course.origin] if course and course.origin else []
+    about += [f"the riders: {ride.origin}"] if ride and ride.origin else []
     return {"pictures": pictures, "seconds": time.perf_counter() - began, "device": blender["device"],
-            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": [about] if about else []}  # fmt: skip
+            "renderer": f"cycles@{blender['blender']}", "took": studio().took[:4], "about": about}  # fmt: skip
 
 
 def develop(now: Any, look: Appearance, number: int) -> dict[str, Any]:
@@ -250,7 +254,7 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     for n in numbers:
         now = crash_layers(worn, impact, camera, look, impact.since(float(camera.t[n])), **want)
         pictures.append(develop(now, look, n))
-    return answer(pictures, began, course.origin)
+    return answer(pictures, began, course, ride)
 
 
 @module(
@@ -296,4 +300,4 @@ def draw_plain(job: Job, numbers: list[int]) -> dict[str, Any]:
     want = {name: job.params[name] for name in ("dress", "exposure_s", "samples")}
     scene = Plain(structure, course, impact, camera, riders=Worn(riders, ride) if riders else None, look=look, **want)
     pictures = [png(scene.at(impact.since(float(camera.t[n])))) for n in numbers]
-    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course.origin)
+    return answer([{"png": p, "plate_share": 0.0, "relit_share": 0.0} for p in pictures], began, course, ride)
