@@ -23,7 +23,7 @@ def all_of_it():
     folded = {
         m.name: m.bag.x * [0.4, 0.4, 0.3] for m in members
     }  # any small shape will do for a bag that is not looked at
-    made = compose(members, folded, car, course, told, numbers)
+    made = compose(members, folded, car, course, told, numbers, told.end_s)
     return car, told, course, members, folded, made
 
 
@@ -102,7 +102,7 @@ def test_who_is_never_thrown_ahead_needs_no_bag(all_of_it):
         [150, 0, 0], np.int16
     )
     with pytest.raises(Refused, match="too_soft"):
-        compose(members, folded, car, still, told, Numbers())
+        compose(members, folded, car, still, told, Numbers(), told.end_s)
 
 
 def test_the_deck_holds_both_riders_and_what_they_touch(all_of_it):
@@ -136,7 +136,6 @@ def test_nobody_guesses_how_they_sat(all_of_it):
 def given(tmp_path_factory) -> dict:
     """What `riders.run` gets, from a press that gives a small bag."""
     folder, car, told = tmp_path_factory.mktemp("given"), toys.cabin(), toys.impact()
-    told.end_s = 0.004
     for name, its in (("structure", car), ("impact", told), ("course", toys.course(car, told))):
         its.save(folder / name)
     with pytest.MonkeyPatch.context() as patch:

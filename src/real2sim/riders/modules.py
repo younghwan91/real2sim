@@ -54,6 +54,7 @@ def build(job: Job) -> None:
     params={
         "ranks": 8,  # processes
         "hours": 0.8,  # it refuses when it is not done by then
+        "end_s": None,  # s after the touch; None: as long as the course of the car goes
     },
     uses=("engines.courant",),
     runtime=Runtime(where="modal", image="engines.courant", cpu=8, memory_gb=8, timeout_s=3600),
@@ -74,14 +75,14 @@ def run(job: Job) -> None:
     numbers, folder, ranks = Numbers(), job.scratch, job.params["ranks"]
     with np.load(job.load("folded").file) as kept:
         seated, folded = json.loads(str(kept["seated"])), {name: kept[name] for name in kept.files if name != "seated"}
-    members = crew(car, seated, numbers)
-    made = compose(members, folded, car, course, impact, numbers)
+    members, end = crew(car, seated, numbers), min(job.params["end_s"] or impact.end_s, float(course.t[-1]))
+    made = compose(members, folded, car, course, impact, numbers, end)
     (folder / f"{RUN}_0000.rad").write_text(made.text)
     solve.start(folder, ranks)
-    solve.orders(folder, 1, impact.end_s, 0.0, EVERY, SAMPLE, STEP)
+    solve.orders(folder, 1, end, 0.0, EVERY, SAMPLE, STEP)
     if said := solve.go(folder, 1, ranks, 3600 * job.params["hours"]):
         raise Refused("engine_stopped", said[-600:])
-    went, taken = records.went(folder, made.handles, impact.end_s), records.histories(folder)
+    went, taken = records.went(folder, made.handles, end), records.histories(folder)
     ride = outcome.outcome(
         seen.parts(members, steering_wheel(car)), riders.nodes.astype(float), members, made, went, impact, course,
         numbers.tape_tears,

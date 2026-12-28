@@ -56,9 +56,9 @@ class Composed:
 
 
 def compose(
-    members: list[Member], folded: dict[str, np.ndarray], car: Structure, course: Course, impact: Impact, numbers: Numbers
+    members: list[Member], folded: dict[str, np.ndarray], car: Structure, course: Course, impact: Impact, numbers: Numbers, end: float
 ) -> Composed:  # fmt: skip
-    """`folded`: per member the corners of the bag in its own frame, as they come out of the press. The run goes on as long as `impact` says."""
+    """`folded`: per member the corners of the bag in its own frame, as they come out of the press. `end`: s after the touch."""
     if impact.ahead()[0] < 0.999:
         raise Refused("drives_elsewhere", "the riders' run is written for a car that drives along +x of the world")
     stands = cabin.stands(car, course)
@@ -78,7 +78,7 @@ def compose(
         rails = nearest(pieces, f"rails {side}", seat.centre)
         pieces[seat.name] = dataclasses.replace(seat, centre=rails.centre, turn=rails.turn, way=rails.way)
     model = Model(numbers, speed, fire)
-    model.cabin(list(pieces.values()), clock, impact.end_s)
+    model.cabin(list(pieces.values()), clock, end)
     for r in riders:
         model.rider(r)
     for member, rider in zip(members, riders):
