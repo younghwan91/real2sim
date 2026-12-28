@@ -64,6 +64,13 @@ def test_uneven_times_are_kept(still, tmp_path):
     assert not notes["even_clock"]
 
 
+def test_a_film_that_plays_slower_than_life_gets_its_true_clock(still, tmp_path):
+    """Taken with 1000 pictures a second and stored as 30; `duration_s` is then in the time in which things happened."""
+    out, notes = run(still, tmp_path, rate_hz=1000.0, start_s=0.01, duration_s=0.02)
+    assert (out.first_frame, len(out)) == (10, 20) and notes["even_clock"]
+    np.testing.assert_allclose(out.t, np.arange(20) / 1000)
+
+
 def test_rounded_times_become_even():
     exact = np.arange(100) / 30
     times, even = checks.steady_times(np.round(exact, 3))

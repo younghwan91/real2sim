@@ -8,10 +8,10 @@ import pytest
 
 from real2sim.contract import (
     TYPES,
+    Archive,
     ArtifactError,
     Axle,
     Course,
-    Deck,
     Impact,
     Load,
     Obstacle,
@@ -77,7 +77,7 @@ def crash(**change: object) -> Course:
 def test_they_come_back_as_they_were_saved(tmp_path: Path) -> None:
     (tmp_path / "car.zip").write_bytes(b"PK")
     for given in (
-        Deck(tmp_path / "car.zip", {"sha256": "a"}),
+        Archive(tmp_path / "car.zip", {"sha256": "a"}),
         cart(),
         told(change={"yield:body": 0.8}, touch_s=told().speed, stance=Stance([told().speed] * 2, [told().speed] * 2)),
         crash(),
@@ -184,6 +184,26 @@ def test_a_course_knows_every_node_at_any_time() -> None:
     np.testing.assert_allclose(course.strained(0.01), [0.5, 0.1, 0, 0], atol=1e-6)
     np.testing.assert_allclose(course.strained(-1.0), 0)
     assert course.made_up and not crash(engine="courant@1").made_up
+
+
+def test_motion_is_stored_as_what_changes_from_step_to_step(tmp_path: Path) -> None:
+    """It takes a fraction of the space, every number comes back, and a file from before that still reads."""
+    t = np.arange(200) / 1000
+    way = np.rint(150 * np.arange(200)[:, None, None] + np.random.default_rng(0).uniform(0, 1e4, (1, 500, 3)))
+    move = ((way - way[0]) % 2**16).astype(np.uint16).astype(np.int16)
+    course = Course(
+        t, np.zeros((500, 3), np.float32), move, np.zeros((1, 1), np.uint8), t[:1], np.zeros(1), engine="mock@1"
+    )
+    np.testing.assert_array_equal(Course.load(course.save(tmp_path / "course")).move, move)
+    with np.load(tmp_path / "course" / "arrays.npz") as packed:
+        assert "move" not in packed.files and np.abs(packed["move.steps"][2:]).max() == 0
+    np.savez(
+        tmp_path / "course" / "arrays.npz",
+        **{n: getattr(course, n) for n in ("gone", "move", "strain", "t", "t_strain", "x0")},
+    )
+    header = tmp_path / "course" / "course.json"
+    header.write_text(header.read_text().replace("move.steps", "move"))
+    np.testing.assert_array_equal(Course.load(tmp_path / "course").move, move)
 
 
 def test_what_flies_far_stays_at_the_end_of_the_scale() -> None:
