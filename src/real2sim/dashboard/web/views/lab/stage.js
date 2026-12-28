@@ -4,7 +4,7 @@
 import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { hands } from "../../stage/hands.js";
+import { useHands } from "../../stage/hands.js";
 import { laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { t } from "../../state.js";
@@ -121,12 +121,13 @@ export function Picture({ scene }) {
     };
   }, [scene.id]);
 
-  if (trouble) return html`<${Lost} trouble=${trouble.say ? trouble : { say: { en: t("lab.no_picture"), ko: t("lab.no_picture") } }} />`;
   const slide = (/** @type {number} */ x) => (line.value = Math.min(1, Math.max(0, x / canvas.current.clientWidth)));
   const wipes = look.value === "over";
+  const held = useHands({ slide: wipes ? slide : undefined });
+  if (trouble) return html`<${Lost} trouble=${trouble.say ? trouble : { say: { en: t("lab.no_picture"), ko: t("lab.no_picture") } }} />`;
   return html`
     <video ref=${video} hidden></video>
-    <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${wipes ? hands({ slide }) : {}}></canvas>
+    <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${held}></canvas>
     <${Sides} drawn=${scene.drawn} />
     ${wipes && html`<${Line} />`}
   `;
