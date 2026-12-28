@@ -36,8 +36,8 @@ CHECK_AFTER = {2: 0, 4: 1, 6: 2, 9: 3, 12: 4, 16: 5}  # runs to learn from -> th
 POLE_M, BLOCK_M = (0.254, 1.5), (0.5, 2.0, 1.5)  # diameter and height; depth, width and height
 STANDSTILL_S = 0.07, 0.105  # that all of the front hits, and the narrowest part of it
 BACK_S = 0.035  # after the standstill until the car has sprung back
-# Of the crash, estimated from the engine's pace: 0.13 s are 0.7 to 0.9 USD on 32 rented cores or 3.5 to 5 hours on four
-USD_PER_MS, CORE_HOURS_PER_MS = 0.0062, 0.135
+# Of the crash. The first two courses took 11.4 core-hours for 0.13 s, on four cores; on 32 rented ones that is 0.7 to 0.9 USD by the engine's pace
+USD_PER_MS, CORE_HOURS_PER_MS = 0.0062, 0.088
 
 
 def plan(car: Structure, usd: float) -> Plan:
