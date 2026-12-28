@@ -444,15 +444,15 @@ def only_looks(assets: Assets, dressed: Assets, rollout: Rollout) -> Finding:
             wide = max((solid.min(0) - shown.min(0)).max(), (shown.max(0) - solid.max(0)).max())
             numbers[f"{body}/drawn_beyond_mm"] = 1e3 * float(max(wide, 0))
             # What drives may wear more than what touches, like the tape on the stick, and hide an end below it, but not where it
-            # touches. What falls may not.
+            # touches. What stands still may wear more, too. What falls may not.
             if ours.role == "driver":
                 for other, gap in _where_it_touches(body, look, assets, rollout).items():
                     numbers[f"{body}/drawn_from_{other}_mm"] = 1e3 * gap
                     if abs(gap) > DRAWN * np.ptp(np.concatenate(see.solids(assets, simulated[other])), axis=0).max():
                         side = "inside" if gap < 0 else "away from"
                         names.append(f"drawn {1e3 * abs(gap):.1f} mm {side} {other} when they first touch")
-            elif max(short, wide) > DRAWN * np.ptp(solid, axis=0).max():
-                names.append(f"drawn {1e3 * max(short, wide):.1f} mm beside its simulated shape")
+            elif (off := max(short, wide if ours.role == "dynamic" else 0.0)) > DRAWN * np.ptp(solid, axis=0).max():
+                names.append(f"drawn {1e3 * off:.1f} mm beside its simulated shape")
         if names:
             wrong.append(f"{body} ({', '.join(names)})")
     said = (
