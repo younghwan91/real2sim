@@ -39,7 +39,7 @@ def test_the_wheel_is_found(all_of_it):
 
 def test_the_cabin_is_stiff_and_the_bags_fire_by_the_rule(all_of_it):
     made = all_of_it[-1]
-    assert max(made.off.values()) < 3e-4
+    assert all(count == 1 and most < 3e-4 for count, _, most in made.loose.values())
     assert made.fire == pytest.approx(np.sqrt(2 * 0.1778 / toys.SLOWS) - 0.030, abs=5e-4)
     assert made.gas == pytest.approx(made.fire + 0.0036)
 

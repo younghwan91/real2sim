@@ -51,27 +51,47 @@ def going(structure: Structure, bent: float = 0.0, nod: float = 1.0) -> Course:
 
 def test_a_stiff_cabin_is_one_piece_each_and_goes_its_way():
     its = car()
-    pieces = {p.name: p for p in cabin.cut(its, going(its), ["dashboard", "wheel", "seat left", "floor"], 0.015)}
-    assert set(pieces) == {"dashboard", "wheel", "seat left", "floor"}
-    for piece in pieces.values():
-        assert piece.off.max() < 2e-4  # the steps in which a course is kept
+    for name in ("dashboard", "wheel", "seat left", "floor"):
+        surface = cabin.carried(its, going(its), name, 0.015)
+        [piece] = surface.pieces
+        assert piece.name == name and piece.off.max() < 2e-4  # the steps in which a course is kept
         want = piece.x @ turn("y", 0.1).T + [15 * 0.1 - 1.0, 0, 0]
         assert np.abs(piece.at(-1, piece.x) - want).max() < 3e-4
 
 
-def test_a_piece_that_bends_is_cut_until_it_fits():
+def test_a_surface_that_bends_is_carried_by_as_many_pieces_as_it_takes():
     its = car()
     course = going(its, bent=0.06)
-    whole = cabin.cut(its, course, ["dashboard"], np.inf)
-    assert whole[0].off.max() > 0.015
-    halves = cabin.cut(its, course, ["dashboard"], 0.015)
-    assert len(halves) > 1 and max(p.off.max() for p in halves) < 0.015
-    assert sum(len(p.faces) for p in halves) == len(whole[0].faces)
+    [whole] = cabin.carried(its, course, "dashboard", np.inf).pieces
+    assert whole.off.max() > 0.015
+    surface = cabin.carried(its, course, "dashboard", 0.010)
+    assert 2 <= len(surface.pieces) <= 4 and max(p.off.max() for p in surface.pieces) < 0.012
+    assert sum(len(p.x) for p in surface.pieces) == len(surface.x) and surface.faces.max() == len(surface.x) - 1
+    assert [p.name for p in surface.pieces] == [f"dashboard {k}" for k in range(1, len(surface.pieces) + 1)]
+    for number, piece in enumerate(surface.pieces):
+        assert np.array_equal(surface.x[surface.of == number], piece.x)
+
+
+def test_things_that_go_different_ways_are_told_apart_wherever_they_lie():
+    """Every second row of the plate flutters: no cut through the middle would part them, and two motions explain all of it."""
+    its = car()
+    course = going(its)
+    plate = np.unique(its.shells[its.shell_part == 0])
+    loose = plate[(np.arange(len(plate)) // 7) % 2 == 0]
+    x = np.stack([course.nodes(t).astype(float) for t in CLOCK])
+    x[:, loose, 2] += 0.05 * np.sin(200 * np.maximum(CLOCK, 0))[:, None]
+    moved = Course(
+        t=CLOCK, x0=x[0].astype(np.float32), move=np.stack([Course.way(p, x[0]) for p in x]), engine="mock@1",
+        strain=course.strain, t_strain=course.t_strain, gone=course.gone,
+    )  # fmt: skip
+    surface = cabin.carried(its, moved, "dashboard", 0.010)
+    assert len(surface.pieces) == 2 and max(p.off.max() for p in surface.pieces) < 1e-3
+    assert {tuple(np.sort(p.rows)) for p in surface.pieces} == {tuple(loose), tuple(np.setdiff1d(plate, loose))}
 
 
 def test_the_spin_of_a_piece():
     its = car()
-    [floor] = cabin.cut(its, going(its), ["floor"], 0.015)
+    [floor] = cabin.carried(its, going(its), "floor", 0.015).pieces
     at, omega = cabin.spin(floor, CLOCK)
     assert omega[at > 0.01][:, 1] == pytest.approx(1.0, abs=0.35)  # from positions in steps of 0.1 mm
     assert omega[at > 0.01][:, 1].mean() == pytest.approx(1.0, abs=0.01)
@@ -81,7 +101,7 @@ def test_the_spin_of_a_piece():
 def test_the_bags_fire_by_the_rule():
     """7 inches of free flight at 200 m/s2 take 42.2 ms; 30 less."""
     its = car()
-    [floor] = cabin.cut(its, going(its, nod=0.0), ["floor"], 0.015)
+    [floor] = cabin.carried(its, going(its, nod=0.0), "floor", 0.015).pieces
     assert model.fires(15.0, floor, CLOCK, Numbers()) == pytest.approx(np.sqrt(2 * 0.1778 / 200) - 0.030, abs=5e-4)
     assert model.fires(5.0, floor, CLOCK, Numbers()) == float("inf")
 

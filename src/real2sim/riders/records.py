@@ -90,9 +90,9 @@ def beyond_their_weight(
 def on_the_car(taken: Histories, made: Composed, clock: np.ndarray) -> dict[str, float]:
     """For the notes: how much more or less than their weight fixed to it the riders push the car, and how much farther it goes by that when nothing
     else changes. `clock`: of the course."""
-    floor = next(piece for name, piece in made.pieces.items() if name.startswith("floor"))
+    seat = next(piece for name, piece in made.pieces.items() if name.startswith("rails"))
     kg = len(made.handles.bodies) * sum(body.kg for body in BODIES.values())
-    t, beyond = beyond_their_weight(taken, made.handles, clock, np.gradient(floor.way[:, 0], clock), kg)
+    t, beyond = beyond_their_weight(taken, made.handles, clock, np.gradient(seat.way[:, 0], clock), kg)
     moved = way(t, beyond, CAR_KG)
     return {
         "riders_kg": round(kg, 1), "more_push_kn": round(float(beyond.max()) / 1e3, 1), "less_push_kn": round(float(beyond.min()) / 1e3, 1),

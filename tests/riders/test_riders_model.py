@@ -8,7 +8,7 @@ import pytest
 
 from real2sim.riders import belt, model
 from real2sim.riders.bag import driver_bag, flat_radius
-from real2sim.riders.cabin import Piece
+from real2sim.riders.cabin import Piece, Surface
 from real2sim.riders.hybrid3 import BODIES
 from real2sim.riders.numbers import Numbers
 from real2sim.riders.seating import Seated, posture
@@ -18,16 +18,18 @@ SEATED = Seated(
 )  # fmt: skip
 
 
-def _cabin(names: list[str]) -> list[Piece]:
+def _cabin(names: list[str]) -> list[Surface]:
     """Square plates that slow down together."""
     t = np.arange(0, 0.0205, 0.001)
     way = np.stack([15 * t - 100 * t**2, 0 * t, 0 * t], 1)
     x = np.array([[0, 0, 0], [0, 0.3, 0], [0, 0.3, 0.3], [0, 0, 0.3]], float)
     turn = np.tile(np.eye(3), (len(t), 1, 1))
-    return [
-        Piece(name, x + [k, 0, 0], np.array([[0, 1, 2, 3]]), x.mean(0) + [k, 0, 0], turn, way, 0 * t, np.arange(4))
-        for k, name in enumerate(names)
-    ]
+    made = []
+    for k, name in enumerate(names):
+        its = x + [k, 0, 0]
+        piece = Piece(name, its, its.mean(0), turn, way, np.zeros(4), np.arange(4))
+        made.append(Surface(name, its, np.array([[0, 1, 2, 3]]), np.zeros(4, int), [piece]))
+    return made
 
 
 @pytest.fixture(scope="module")

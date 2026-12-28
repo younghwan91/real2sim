@@ -5,14 +5,14 @@ The deck's axes are those of the world, its origin is where the own frame of the
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from . import belt, figure
 from .bag import area
 from .belt import Strip
-from .cabin import Piece, spin
+from .cabin import Piece, Surface, spin
 from .cards import BLANK, Deck, reals, whole
 from .hybrid3 import BODIES, JOINTS, losses
 from .numbers import FLOW, GAS_HEAT, GAS_KG_MOL, PASSENGER_GAS, PASSENGER_TIME, Numbers
@@ -72,17 +72,19 @@ class Model:
 
     # Things that the car carries
 
-    def cabin(self, pieces: list[Piece], t: np.ndarray, end: float) -> None:
-        """Each piece is one stiff body on the way of the big run. Between two pictures it goes on a smooth curve."""
-        self.pieces, self.clock = {p.name: p for p in pieces}, t
-        self.kept: dict[str, list[np.ndarray]] = {p.name: [] for p in pieces}
+    def cabin(self, surfaces: list[Surface], t: np.ndarray, end: float) -> None:
+        """Each surface is one skin, whose corners go with the stiff pieces that carry it on the way of the big run. Between two pictures they go
+        on a smooth curve."""
+        self.clock, self.end = t, end
+        self.pieces: dict[str, Piece] = {}
+        self.kept: dict[str, list[np.ndarray]] = {}
         self.surfaces: dict[str, int] = {}
-        for piece in pieces:
-            ids = self.deck.nodes(piece.x)
-            part = self.deck.part(piece.name, self.thin, self.stiff, ids[piece.faces])
-            self.surfaces[piece.name] = self.deck.surface(piece.name, [part])
-            self.kept[piece.name].append(ids)
-        self.end = end
+        for its in surfaces:
+            ids = self.deck.nodes(its.x)
+            part = self.deck.part(its.name, self.thin, self.stiff, ids[its.faces])
+            self.surfaces[its.name] = self.deck.surface(its.name, [part])
+            for k, piece in enumerate(its.pieces):
+                self.pieces[piece.name], self.kept[piece.name] = piece, [ids[its.of == k]]
 
     def hold(self, piece: str, nodes: np.ndarray) -> None:
         """These nodes go with a piece of the cabin."""
@@ -402,8 +404,8 @@ class Model:
         )
         self._thin(f"{who.name} arms on the body", one, other, 0.004, 0.3, 2e4)
 
-    def _surfaces(self, pieces: list[str]) -> list[int]:
-        return [p for name, p in self.surfaces.items() if any(name == q or name.startswith(q + " ") for q in pieces)]
+    def _surfaces(self, names: list[str]) -> list[int]:
+        return [self.surfaces[name] for name in names]
 
     def _deep(
         self, title: str, group: int, surface: int, deep: float, rub: float, n_m: float, loss: float, loaded: bool = False
@@ -472,16 +474,16 @@ def body_solid(at: Placed) -> Solid:
     return lambda x: np.minimum.reduce([trunk(x), neck(x), legs[0](x) - 0.005, legs[1](x) - 0.005])
 
 
-def pressed_away(piece: Piece, solid: Solid, clear: float) -> Piece:
-    """A seat whose surface has made room for who sits on it, down to `clear` below the skin."""
-    x = piece.x.copy()
+def pressed_away(x: np.ndarray, solid: Solid, clear: float) -> np.ndarray:
+    """Corners of a seat that has made room for who sits on it, down to `clear` below the skin."""
+    x = x.copy()
     for _ in range(12):
         deep = clear - solid(x)
         near = deep > 0
         if not near.any():
             break
         x[near] += np.minimum(deep[near], 0.02)[:, None] * slope(solid, x[near], 2e-3)
-    return replace(piece, x=x)
+    return x
 
 
 def _length(line: np.ndarray) -> float:
@@ -521,10 +523,10 @@ def _smooth(t: np.ndarray, y: np.ndarray, at: np.ndarray) -> np.ndarray:
     return np.where(s <= 1, inside, y[-1] + (at - t[-1]) * slopes[-1])
 
 
-def fires(free: float, floor: Piece, clock: np.ndarray, numbers: Numbers) -> float:
-    """s after the touch. `free`: m/s of a thing that nothing holds, `floor`: the cabin."""
+def fires(free: float, seat: Piece, clock: np.ndarray, numbers: Numbers) -> float:
+    """s after the touch. `free`: m/s of a thing that nothing holds, `seat`: the cabin where the riders sit."""
     zero = int(np.argmin(np.abs(clock)))
     t = np.arange(0.0, clock[-1], 1e-4)
-    ahead = free * t - np.interp(t, clock[zero:], floor.way[zero:, 0] - floor.way[zero, 0])
+    ahead = free * t - np.interp(t, clock[zero:], seat.way[zero:, 0] - seat.way[zero, 0])
     far = np.flatnonzero(ahead >= numbers.fire_way)
     return float(t[far[0]] - numbers.fire_ahead) if len(far) else float("inf")

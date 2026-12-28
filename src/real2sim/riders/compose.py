@@ -13,9 +13,8 @@ from .crew import Member
 from .model import Handles, Model, Rider, body_solid, fires, pressed_away
 from .numbers import Numbers
 
-LOOSE = 0.015  # m that a stiff piece of the cabin may be off the big run's own nodes before it is cut in two
+LOOSE = 0.015  # m that a corner of the cabin may be off the big run's own node before more pieces carry it
 NAMES = ["dashboard", "wheel", "windscreen", "door right", "door left", "pillars", "floor", "rails right", "rails left"]
-SEATS = ["seat right", "seat left"]
 
 
 @dataclasses.dataclass
@@ -27,6 +26,9 @@ class Composed:
     fire: float  # s, the signal for the bags
     gas: float  # s, their first gas
     pieces: dict[str, Piece]  # of the cabin
+    loose: dict[
+        str, tuple[int, float, float]
+    ]  # surface of the cabin -> how many pieces carry it, m that 98 % of its corners stay within, and all
     stands: np.ndarray  # (4, 4) from the own frame of the car to the world at the first touch
 
     @property
@@ -35,11 +37,6 @@ class Composed:
         T = self.stands.copy()
         T[:3, 3] = 0
         return T
-
-    @property
-    def off(self) -> dict[str, float]:
-        """Piece of the cabin -> m, the farthest that one of the car's own nodes gets from it."""
-        return {name: float(piece.off.max()) for name, piece in self.pieces.items()}
 
     def stands_off(self, impact: Impact) -> float:
         """m between where the cabin has a head at the touch and where the film has it."""
@@ -63,22 +60,28 @@ def compose(
         raise Refused("drives_elsewhere", "the riders' run is written for a car that drives along +x of the world")
     stands = cabin.stands(car, course)
     here = dataclasses.replace(course, x0=(course.x0 - stands[:3, 3]).astype(np.float32))
-    pieces = {p.name: p for p in cabin.cut(car, here, NAMES, LOOSE)}
-    seats = {p.name: p for p in cabin.cut(car, here, SEATS, np.inf)}
+    surfaces = {name: cabin.carried(car, here, name, LOOSE) for name in NAMES}
+    pieces = {piece.name: piece for surface in surfaces.values() for piece in surface.pieces}
+    loose = {
+        name: (len(its.pieces), *(float(np.quantile(its.off, q)) for q in (0.98, 1.0)))
+        for name, its in surfaces.items()
+    }
     speed, clock = impact.speed.value, course.t
-    fire = fires(speed, next(p for name, p in pieces.items() if name.startswith("floor")), clock, numbers)
+    fire = fires(speed, next(p for name, p in pieces.items() if name.startswith("rails")), clock, numbers)
     if not np.isfinite(fire):
         raise Refused("too_soft", "in this crash a rider never flies 7 inches ahead of the car: no bag would fire")
-    made = Composed("", Handles(), fire, fire + numbers.gas_after, pieces, stands)
+    made = Composed("", Handles(), fire, fire + numbers.gas_after, pieces, loose, stands)
     riders = [Rider(m.name, m.side, _placed(m, made.turn), m.outfit.curl) for m in members]
     solids = {r.name: body_solid(r.at) for r in riders}
-    for r in riders:
+    for r in riders:  # a seat goes with its rails, and has made room for who sits on it
         side = "left" if r.side > 0 else "right"
-        seat = pressed_away(seats[f"seat {side}"], solids[r.name], numbers.cushion - 0.010)
-        rails = nearest(pieces, f"rails {side}", seat.centre)
-        pieces[seat.name] = dataclasses.replace(seat, centre=rails.centre, turn=rails.turn, way=rails.way)
+        seat = cabin.carried(car, here, f"seat {side}", np.inf)
+        rails, [own] = nearest(pieces, f"rails {side}", seat.x.mean(0)), seat.pieces
+        pieces[own.name] = dataclasses.replace(own, centre=rails.centre, turn=rails.turn, way=rails.way)
+        room = pressed_away(seat.x, solids[r.name], numbers.cushion - 0.010)
+        surfaces[seat.name] = dataclasses.replace(seat, x=room, pieces=[pieces[own.name]])
     model = Model(numbers, speed, fire)
-    model.cabin(list(pieces.values()), clock, end)
+    model.cabin(list(surfaces.values()), clock, end)
     for r in riders:
         model.rider(r)
     for member, rider in zip(members, riders):

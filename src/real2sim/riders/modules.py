@@ -99,7 +99,7 @@ def run(job: Job) -> None:
     job.save("course", ride)
     job.note(
         terms=ride.terms, fires_ms=round(1e3 * made.fire, 1), stands_off_mm=round(1e3 * made.stands_off(impact), 1),
-        cabin_off_mm={name: round(1e3 * off, 1) for name, off in made.off.items()},
+        cabin_off_mm={name: [count, round(1e3 * most, 1), round(1e3 * all_, 1)] for name, (count, most, all_) in made.loose.items()},
         **records.summary(taken, made.handles), **records.on_the_car(taken, made, course.t),
     )  # fmt: skip
 
