@@ -1,0 +1,51 @@
+"""Small things on a table that fills the picture: no wall and no horizon, a ball of 34 mm and a box of 50. In frame 10 the ball is at the top of
+its bounce, from 37 on everything lies still."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Clip, geom, media
+from real2sim.light import fit
+
+WINDOWS = [[10, 11], [37, 42]]
+SUN = (298, 18)  # degrees: from low at the side, so that the camera sees the shadows
+
+
+@pytest.fixture(scope="module")
+def seen(synth):
+    """Everything that `light.fit` is given but the wall."""
+    truth = synth("slide_bounce", size=(640, 360), views=(), sun=SUN)
+    given = [truth.load(name) for name in ("clip", "masks", "camera", "assets", "poses", "appearance")]
+    given[3] = replace(given[3], items=[a for a in given[3].items if a.role != "background"])
+    return given
+
+
+def test_the_table_tells_how_much_brighter_the_second_picture_is(seen, tmp_path):
+    clip, *others = seen
+    frames = clip.read(0, len(clip))
+    darker = np.concatenate([frames[:20], (frames[20:] * 0.97).astype(np.uint8)])
+    media.write_video(tmp_path / "clip.mp4", darker, 30)
+    clip = Clip(tmp_path / "clip.mp4", clip.size, clip.t, static_camera=True)
+    assert fit.bench(clip, *others, WINDOWS).exposure == pytest.approx(0.97**2.2, abs=0.01)
+
+
+def test_an_empty_table_before_the_event_is_the_other_picture(seen):
+    """In the first window nothing has come in yet."""
+    clip, masks, camera, assets, poses, look = seen
+    bits = {i: np.where(np.arange(len(clip))[:, None, None] < 20, 0, x) for i, x in masks.bits.items()}
+    gone = {i: np.where(poses.t[:, None] < poses.t[20], np.nan, x) for i, x in poses.pos.items()}
+    bench = fit.bench(clip, replace(masks, bits=bits), camera, assets, replace(poses, pos=gone), look, WINDOWS)
+    bench.exposure = 0.9
+    assert bench.windows == [(37, 42), (10, 11)] and bench.stills[0].frame > 36
+    assert [bench.brightness(f) for f in (0, 10, 11, 40)] == [0.9, 0.9, 1.0, 1.0]
+
+
+def test_a_small_shadow_tells_where_the_lamp_stands(seen):
+    """Of 1500 places spread over the table too few lie in it."""
+    look, _ = fit.first(fit.bench(*seen, WINDOWS), seen[-1])
+    lamp = max((light for light in look.lights if light.kind == "area"), key=lambda light: max(light.radiance))
+    x, y, z = geom.quat_to_mat(np.array(lamp.quat))[:, 2]
+    assert np.degrees(np.arctan2(y, x)) % 360 == pytest.approx(SUN[0], abs=6)
+    assert np.degrees(np.arcsin(z)) == pytest.approx(SUN[1], abs=6)
