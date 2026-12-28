@@ -2,7 +2,7 @@
 
 `track.poses`: boxes that stand, fall and lie, and the stick that pushes them. `track.place` and `track.hanging`: a rigid thing
 of any shape that hangs on something and is let down, before it touches anything and in all frames; and where the soft things
-lie before that.
+lie before that. `track.band`: how much of that thing the band above it carries.
 """
 
 from __future__ import annotations
@@ -153,20 +153,18 @@ def tied(job: Job) -> None:
     outputs={"pull": Pull},
     params={
         "touch": None,  # the frame of the first contact: until then the band carries the whole weight
-        # What a clip in which the band is never slack cannot tell, each with its sigma:
-        "width_m": None,  # its width without a load
-        "length_m": None,  # its length without a load, from the bar to the hand
-        "stiffer": [
-            1.1,
-            0.07,
-        ],  # pull that it loses when it is let go within seconds over what it would lose at rest: an
-        # estimate for latex
+        # What a clip in which the band is never slack cannot tell, each with its sigma: width and length without a load, m, the
+        # length from the bar to the hand
+        "width_m": None,
+        "length_m": None,
+        # Pull that it loses when it is let go within seconds over what it would lose at rest: an estimate for latex
+        "stiffer": [1.1, 0.07],
     },
     runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
     uses=("register", "scene"),
 )
 def band(job: Job) -> None:
-    """What a rubber band carries, from its width, with the `poses` of `track.hanging`. See `track.band`."""
+    """What a rubber band carries, from its width in the picture and the `poses` of `track.hanging`."""
     from .band import read
 
     clip, poses, p = job.load("clip"), job.load("poses"), job.params
