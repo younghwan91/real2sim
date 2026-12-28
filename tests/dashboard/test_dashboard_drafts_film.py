@@ -182,3 +182,11 @@ def test_small_pictures_of_a_whole_film(plain: Path) -> None:
     pictures = film.glance(plain)
     assert pictures.shape[1:] == (90, 160, 3) and len(pictures) == pytest.approx(3 * film.GLANCES_PER_S, abs=1)
     assert np.all(np.diff(pictures.mean((1, 2, 3))) > 5)  # the film grows brighter all the time
+
+
+@pytest.mark.parametrize("longest_s", [60.0, 1.0], ids=["every picture", "key frames"])
+def test_a_whole_film_beside_itself(plain: Path, monkeypatch: pytest.MonkeyPatch, longest_s: float) -> None:
+    monkeypatch.setattr(film, "LONG_S", longest_s)
+    strip = film.strip(plain)
+    assert strip.shape == (90, 160 * film.STRIP, 3)
+    assert longest_s < 3 or np.all(np.diff(strip.reshape(90, film.STRIP, 160, 3).mean((0, 2, 3))) >= 0)

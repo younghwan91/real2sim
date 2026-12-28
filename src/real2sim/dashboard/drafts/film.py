@@ -25,6 +25,10 @@ WHITE_NITS = 203  # where HDR puts what ordinary films call white, ITU-R BT.2408
 SHORTEST_SIDE = 1440  # px; a larger HDR film is made smaller on the way
 PATIENCE_S = 300
 GLANCES_PER_S, GLANCE_PX = 5, 160  # how often and how wide a long film is looked at first
+STRIP, LONG_S = (
+    24,
+    60.0,
+)  # small pictures of a whole film; of one that lasts longer only the key frames are read for them
 BEFORE_S, AFTER_S = 4.0, 6.0  # of the busiest moment, what is used of a long film
 CHANGED, SHAKEN = (
     12,
@@ -110,13 +114,21 @@ def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
     )
 
 
-def glance(video: Path) -> np.ndarray:
-    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second."""
+def glance(video: Path, keys: bool = False) -> np.ndarray:
+    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second. `keys`: only of its key frames, which takes a tenth of the time."""
     its = about(video)
     size = GLANCE_PX, 2 * round(GLANCE_PX * its.height / its.width / 2)
     small = f"fps={GLANCES_PER_S},scale={size[0]}:{size[1]}:flags=area"
-    raw = _run("ffmpeg", "-i", str(video), "-map", "0:v:0", "-vf", small, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    given = [*(("-skip_frame", "nokey") if keys else ()), "-i", str(video), "-map", "0:v:0"]
+    raw = _run("ffmpeg", *given, "-vf", small, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
     return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
+
+
+def strip(video: Path) -> np.ndarray:
+    """(h, w, 3) uint8: the whole film in small pictures beside each other."""
+    glances = glance(video, keys=True) if about(video).seconds > LONG_S else ()
+    glances = glances if len(glances) else glance(video)
+    return np.concatenate(list(glances[np.linspace(0, len(glances) - 1, STRIP).astype(int)]), axis=1)
 
 
 def busiest(glances: np.ndarray) -> Part:

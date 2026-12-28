@@ -23,7 +23,7 @@ from typing import Any
 
 from starlette.requests import Request
 
-from ...contract import Refused
+from ...contract import Refused, media
 from ...core import runs
 from .. import Trouble, guard
 from . import answers, common, draft, film, recipes, says, takes
@@ -33,6 +33,9 @@ from .look import write as _write
 
 MOST_BYTES = 2_000_000_000
 LONGEST_NAME = 40
+KEPT = datetime.timedelta(
+    days=1
+)  # a copy that nobody can go on with stays so long, for whoever still has its page open
 ID = re.compile(r"[A-Za-z0-9-]+-[0-9a-f]{4}")
 SHOWN = re.compile(r"film\.mp4|(strip|first|frame-\d+)\.jpg|[a-z0-9_-]+\.png")
 
@@ -63,7 +66,19 @@ def example() -> dict[str, Any]:
     return _begin(_place("example"), "video.mp4", None)
 
 
+def _sweep() -> None:
+    """Videos are large. Of one that cannot be used, and of one that never came in whole, the copy goes after a while."""
+    now = datetime.datetime.now(datetime.UTC)
+    for folder in _folder("").glob("*"):
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            old = now - datetime.datetime.fromtimestamp(folder.stat().st_mtime, datetime.UTC) > KEPT
+            refused = (_read(folder / "found.json", {}).get("refused") or {}).get("of") == "film"
+            if old and ID.fullmatch(folder.name) and (refused or not (folder / "about.json").exists()):
+                shutil.rmtree(folder)
+
+
 def _place(name: str) -> Path:
+    _sweep()
     word = "-".join(re.findall("[A-Za-z0-9]+", Path(name).stem))[:24].strip("-") or "video"
     folder = _folder(f"{word}-{secrets.token_hex(2)}")
     folder.mkdir(parents=True)
@@ -147,9 +162,18 @@ def offers() -> dict[str, Any]:
 def file(draft_id: str, name: str) -> Path:
     """A picture or the film."""
     path = _open(draft_id) / name
+    if name == "strip.jpg" and not path.exists():  # most people never look at it
+        _write_strip(path, path.parent / _read(path.parent / "about.json")["video"])
     if not SHOWN.fullmatch(name) or not path.is_file():
         raise Trouble(404, "no_such_file", "There is no such file.", "그런 파일이 없습니다.")
     return path
+
+
+def _write_strip(path: Path, video: Path) -> None:
+    part = path.with_name(f"{secrets.token_hex(8)}.jpg")
+    with contextlib.suppress(Refused, FileNotFoundError):
+        media.write_image(part, film.strip(video))
+        part.replace(path)
 
 
 # --- what somebody says ----------------------------------------------------------------------------
@@ -191,7 +215,7 @@ def recipe(draft_id: str) -> Path:
     if its["state"] != "ready":
         en, ko = "Something is still missing before it can be made.", "만들기 전에 아직 정할 것이 남았습니다."
         raise Trouble(409, "not_ready", en, ko)
-    return recipes.write(folder / f"{draft_id}.toml", _answers(folder), its["example"])
+    return recipes.write(recipes.place(folder), _answers(folder), its["example"])
 
 
 def began(draft_id: str, job_id: str) -> None:

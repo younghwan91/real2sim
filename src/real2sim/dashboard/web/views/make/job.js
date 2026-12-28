@@ -5,16 +5,18 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { listen, send } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
-import { Button, Dialog, Icon, Lost, Note, Tag, timeLeft, Waiting } from "../../ui/parts.js";
+import { Button, Dialog, Halves, Icon, Lost, Note, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
-import { Head } from "./head.js";
+import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
  *   picture: boolean, expected_s: number}} Step */
-/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null,
+/** @typedef {{state: "running" | "done" | "refused" | "failed" | "stopped", usd: number, seconds: number, left_s: number | null, scene: string | null, draft: string | null, size: [number, number] | null,
  *   trouble: {code: string, step: string | null, say: Say, next: Say, ask: string | null, detail: string} | null, steps: Step[]}} Told */
 
+const WIDE = 16 / 9;
+const HICCUP_MS = 5000; // the browser asks again after three seconds
 const SIGNS = /** @type {Record<string, import("../../ui/icon.js").IconName>} */ ({ done: "check", kept: "check", refused: "alert", failed: "alert" });
 
 /** @param {{id: string}} props */
@@ -23,9 +25,22 @@ export function JobView({ id }) {
   const [silent, setSilent] = useState(false);
   const [looked, setLooked] = useState(/** @type {string | null} */ (null)); // the step whose picture somebody has asked for
   const { value: about, trouble } = useAnswer(`jobs/${id}`);
-  useEffect(() => (about ? listen(`jobs/${id}/events`, setIts, setSilent) : undefined), [Boolean(about)]);
-  const head = html`<${Head} name=${about ? say(about.title) : t("make.title")} here="make" />`;
-  if (!its) return html`${head}${trouble ? html`<${Lost} trouble=${trouble} />` : html`<${Waiting} what=${t("make.asking_run")} />`}`;
+  useEffect(() => {
+    if (!about) return;
+    let wait = 0;
+    const end = listen(`jobs/${id}/events`, setIts, (is) => {
+      clearTimeout(wait);
+      if (is) wait = setTimeout(setSilent, HICCUP_MS, true);
+      else setSilent(false);
+    });
+    return () => {
+      clearTimeout(wait);
+      end();
+    };
+  }, [Boolean(about)]);
+  const draft = about?.draft;
+  useSteps({ name: about ? say(about.title) : t("make.title"), here: "make", to: draft ? { video: `/new/${draft}?ask=video`, things: `/new/${draft}?ask=things` } : {} });
+  if (!its) return html`${trouble ? html`<${Lost} trouble=${trouble} />` : html`<${Waiting} what=${t("make.asking_run")} />`}`;
 
   const pictured = its.steps.filter((step) => step.picture);
   const shown = pictured.find((step) => step.step === looked) ?? pictured.at(-1);
@@ -36,18 +51,19 @@ export function JobView({ id }) {
     </ol>
   `;
   return html`
-    ${head}
-    <div class="make-draft">
+    <div class="scene" style=${`--film: ${its.size ? its.size[0] / its.size[1] : WIDE}`}>
       <div class="stage make-stage">
         ${its.scene
           ? html`<${Finished} scene=${its.scene} />`
-          : shown
-            ? html`<img key=${shown.step} src=${`/api/jobs/${id}/${shown.step}.jpg`} alt=${say(shown.say)} /><span class="stage-tag">${say(shown.say)}</span>`
-            : its.draft
-              ? html`<img src=${`/api/drafts/${its.draft}/frame-0.jpg`} alt=${t("make.first_picture")} />`
-              : html`<${Waiting} what=${t("make.first_step")} />`}
+          : html`<${Newest} picture=${
+              shown
+                ? { src: `/api/jobs/${id}/${shown.step}.jpg`, says: say(shown.say), named: true }
+                : its.draft
+                  ? { src: `/api/drafts/${its.draft}/frame-0.jpg`, says: t("make.first_picture"), named: false }
+                  : null
+            } />`}
       </div>
-      <aside class="make-beside">
+      <aside class="scene-beside make-beside">
         ${its.state === "running" && html`<${Going} id=${id} its=${its} now=${now} silent=${silent} />`}
         ${its.state === "done" && html`
           <section class="make-open"><h2>${t("make.finished")}</h2><p>${its.usd > 0 ? t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) }) : t("make.took_free", { time: timeLeft(its.seconds) })}</p>
@@ -61,13 +77,24 @@ export function JobView({ id }) {
   `;
 }
 
-/** Both sides of the finished scene. @param {{scene: string}} props */
+/** The picture of a step. It is drawn when it is first asked for, so until it is here the one before stays. @param {{picture: {src: string, says: string, named: boolean} | null}} props */
+function Newest({ picture }) {
+  const [seen, setSeen] = useState(/** @type {typeof picture} */ (null));
+  useEffect(() => {
+    if (!picture) return;
+    const next = new Image();
+    next.onload = () => setSeen(picture);
+    next.src = picture.src;
+    return () => void (next.onload = null);
+  }, [picture?.src]);
+  if (!seen) return html`<${Waiting} what=${t("make.first_step")} />`;
+  return html`<img src=${seen.src} alt=${seen.says} />${seen.named && html`<span class="stage-tag">${seen.says}</span>`}`;
+}
+
+/** The finished scene, real on one side of the line and simulated on the other. @param {{scene: string}} props */
 function Finished({ scene }) {
   const { value } = useAnswer(`scenes/${scene}`);
-  return html`
-    <video src=${`/api/scenes/${scene}/preview.mp4`} autoplay muted loop playsinline aria-label=${t("make.finished")}></video>
-    ${value && html`<${Tag} is=${value.drawn ? "drawn" : "real"} /><${Tag} is="simulated" right />`}
-  `;
+  return value && html`<div class="make-picture"><${Halves} film=${value.preview} still=${value.still} drawn=${value.drawn} /></div>`;
 }
 
 /** What happens now, how long it takes, what it has cost, and the way to stop it. @param {{id: string, its: Told, now: Step | undefined, silent: boolean}} props */

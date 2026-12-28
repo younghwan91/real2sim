@@ -1,25 +1,5 @@
 /* Only names that begin with `make-`; values from css/tokens.css. */
 
-.make-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-  margin-block: var(--s-1) var(--s-4);
-  color: var(--ink-quiet);
-}
-
-.make-steps > li[aria-current] {
-  color: var(--ink);
-  font-weight: var(--fw-strong);
-}
-
-.make-steps > li + li::before {
-  margin-right: var(--s-2);
-  color: var(--ink-quiet);
-  content: "›";
-  font-weight: var(--fw-text);
-}
-
 /* --- the first step --- */
 
 .make-begin {
@@ -31,6 +11,7 @@
 
 .make-give {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-4);
 }
@@ -49,6 +30,7 @@
 
 .make-rules {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-4);
 }
@@ -112,34 +94,18 @@
   object-fit: cover;
 }
 
-/* --- the film and the questions beside it --- */
+/* --- the film and the questions beside it: `.scene` with its stage --- */
 
-.make-draft {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--beside);
-  align-items: start;
-  gap: var(--s-4);
-}
-
-.make-stage {
-  position: sticky;
-  top: var(--s-3);
-  aspect-ratio: var(--film, 16 / 9);
-  max-height: max(100dvh - var(--around), var(--around));
-  width: 100%;
-}
-
-.make-stage > img,
-.make-stage > video {
-  position: absolute;
+.make-stage > img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+/* has the shape of the film, whatever shape the stage has */
 .make-picture {
   position: relative;
-  width: min(100%, max(100dvh - var(--around), var(--around)) * var(--film));
+  height: 100%;
   aspect-ratio: var(--film);
 }
 
@@ -193,6 +159,8 @@
 
 .make-beside {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--s-2);
 }
 
@@ -223,11 +191,11 @@
 /* the open one */
 .make-questions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-1);
 }
 
-.make-open,
-.make-checks {
+.make-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
@@ -238,6 +206,10 @@
 
 .make-open:focus {
   outline: none;
+}
+
+.make-open > .segmented {
+  justify-self: start;
 }
 
 .make-open h3 {
@@ -297,6 +269,7 @@
   border-radius: var(--r-1);
   background: var(--sunken);
   font-size: var(--fs-small);
+  text-wrap: balance;
 }
 
 .make-things > button[aria-pressed="true"] {
@@ -326,6 +299,7 @@
 
 .make-chosen {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
 }
 
@@ -355,6 +329,17 @@
   align-items: center;
   justify-content: space-between;
   color: var(--ink-quiet);
+}
+
+.make-edges {
+  justify-self: center;
+  width: calc(var(--control) * 3.4);
+  color: var(--ink-quiet);
+}
+
+.make-edges > .lit {
+  stroke: var(--accent);
+  stroke-width: 4;
 }
 
 .make-few {
@@ -409,6 +394,7 @@
 /* the whole of a long film, what is not used is dark */
 .make-part {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3);
 }
 
@@ -509,13 +495,31 @@
 }
 
 @media (width < 900px) {
-  .make-begin,
-  .make-draft {
+  .make-begin {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .make-stage {
+  /* the picture is the question: it stays in the window while one answers, an upright one with half the height at most, and the open question comes
+     right under it */
+  .make-stage.stage {
+    position: sticky;
     z-index: 1;
     top: 0;
+    width: 100%;
+    height: min((100vw - 2 * var(--edge)) / var(--film), 45dvh);
+    aspect-ratio: auto;
+  }
+
+  .make-open {
+    scroll-margin-top: calc(min((100vw - 2 * var(--edge)) / var(--film), 45dvh) + var(--s-3));
+  }
+
+  .make-open > .segmented {
+    justify-self: stretch;
+  }
+
+  /* nothing stands between the two */
+  .make-beside {
+    grid-row: under / beside;
   }
 }

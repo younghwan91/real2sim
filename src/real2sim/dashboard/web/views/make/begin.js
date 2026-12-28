@@ -6,7 +6,7 @@ import { send, upload } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { handed } from "../../ui/drop.js";
 import { Button, Dialog, Drop, Icon, Link, Lost } from "../../ui/parts.js";
-import { Head } from "./head.js";
+import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {import("../../api.js").Trouble} Trouble */
@@ -18,6 +18,7 @@ export function Begin() {
   const { value, ask } = useAnswer("drafts");
   const [sent, setSent] = useState(/** @type {number | null} */ (null));
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
+  useSteps({ name: t("make.title"), here: "video" });
 
   /** @param {Promise<{id: string}>} coming */
   const open = (coming) => {
@@ -40,7 +41,6 @@ export function Begin() {
   }, []);
 
   return html`
-    <${Head} name=${t("make.title")} />
     <div class="make-begin">
       <div class="make-give">
         ${sent === null
@@ -53,7 +53,7 @@ export function Begin() {
               <input type="file" accept="video/*" capture="environment" class="unseen" onChange=${(/** @type {any} */ event) => event.currentTarget.files[0] && give(event.currentTarget.files[0])} />
             </label>
           `}
-          <${Button} busy=${sent !== null} onPress=${() => open(send("drafts/example"))}>${t("make.example")}<//>
+          <${Button} kind=${isPhone.matches ? "quiet" : "plain"} busy=${sent !== null} onPress=${() => open(send("drafts/example"))}>${t("make.example")}<//>
           <small>${t("make.example_is")}</small>
         </div>
       </div>

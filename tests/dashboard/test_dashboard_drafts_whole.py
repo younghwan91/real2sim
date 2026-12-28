@@ -41,7 +41,7 @@ def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: T
     its = page.post("/api/drafts/example").json()
     assert its["title"]["en"] == "Example" and its["example"]
     its = filmed.answer_all(page, truth_domino, its)
-    assert its["state"] == "ready" and its["price"]["usd"] == its["price"]["at_most_usd"] == 0
+    assert its["state"] == "ready" and its["price"]["usd"] == its["price"]["at_most_usd"] == its["price"]["kept"] == 0
 
     job = page.post("/api/jobs", json={"draft": its["id"]}).json()["id"]
     assert page.get(f"/api/drafts/{its['id']}").json()["job"] == job
@@ -54,6 +54,11 @@ def test_from_a_film_to_a_scene_without_a_cent(page: TestClient, truth_domino: T
     assert {"film", "masks", "register", "roll", "frames"} <= set(pictured)
     for step in pictured:
         assert page.get(f"/api/jobs/{job}/{step}.jpg").headers["content-type"] == "image/jpeg"
+
+    again = page.get(f"/api/drafts/{its['id']}").json()["price"]
+    assert again["kept"] == len(states[-1]["steps"]) and again["minutes"] == 0
+    changed = filmed.told(page, its["id"], ground={"material": "wood", "wall": False})["price"]
+    assert 0 < changed["kept"] < again["kept"]  # the friction that one begins with hangs on it
 
     scene = page.get(f"/api/scenes/{job}").json()
     assert scene["title"] == {"en": "6 wooden blocks", "ko": "나무 블록 6개"} and scene["drawn"]
