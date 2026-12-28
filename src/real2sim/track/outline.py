@@ -74,9 +74,7 @@ class Film:
     readout_s: float
     last: int  # no frame after this one is ever read
     soft: bool = True  # something soft is there: it closes around what stands on it and hides its underside
-    pictures: np.ndarray | None = field(
-        default=None, repr=False
-    )  # the frames up to `last`, when somebody has read them already
+    pictures: np.ndarray | None = field(default=None, repr=False)  # frames up to `last`, if somebody has read them
     _kept: dict = field(default_factory=dict, repr=False)  # the pictures of the frame that was asked for last
 
     def __post_init__(self) -> None:
