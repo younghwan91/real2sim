@@ -76,6 +76,23 @@ def test_the_way_begins_when_the_film_first_sees_the_thing(bounce: Scene, truth_
     assert fact["value"] < bounce.facts()["travels:box"]["value"] - 0.03
 
 
+def test_what_the_film_shows_before_the_simulation_begins_counts_nowhere(
+    bounce: Scene, truth_slide_bounce: Truth
+) -> None:
+    """A thing that somebody rolls into the picture is simulated only from when nobody holds it any more."""
+    begun = 0.1
+    later = bounce.run.t >= begun
+    run = dataclasses.replace(
+        bounce.run, t=bounce.run.t[later], overlap=bounce.run.overlap[later],
+        pos={i: x[later] for i, x in bounce.run.pos.items()}, quat={i: x[later] for i, x in bounce.run.quat.items()},
+    )  # fmt: skip
+    case = dataclasses.replace(bounce.case, scene=dataclasses.replace(bounce.case.scene, t0=begun))
+    ruler = Ruler(case, truth_slide_bounce.load("camera"), truth_slide_bounce.load("poses"))
+    [fact] = [fact for fact in ruler.facts(run, case, run) if fact["id"] == "travels:box"]
+    assert fact["value"] == pytest.approx(fact["real"], abs=2e-3)
+    assert fact["real"] < bounce.facts()["travels:box"]["real"] - 0.03
+
+
 def test_when_a_thing_lands_and_how_high_it_bounces(bounce: Scene) -> None:
     facts = bounce.facts()
     touch = next(c["t"] for c in bounce.run.contacts if {c["a"], c["b"]} == {"ball", "support"})

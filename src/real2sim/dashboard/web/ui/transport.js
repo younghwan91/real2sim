@@ -8,7 +8,7 @@ import { exactly, Timeline } from "./timeline.js";
 /** What can be played: a film, a live simulation, a try. Times are in seconds of what happens; `slower`: so many times longer one looks at them at
  * speed 1.
  * @typedef {{at: import("@preact/signals").Signal<number>, playing: import("@preact/signals").Signal<boolean>, speed: import("@preact/signals").Signal<number>,
- *   slower: number, seconds: number, fps: number, play: () => void, pause: () => void, seek: (t: number) => void}} Player */
+ *   slower: number, seconds: number, fps: number, play: () => void, pause: () => void, seek: (t: number) => void, goOn?: () => void}} Player */
 
 const ROOM_PX = 8; // between the row with Play and a sheet
 const TAKES_SPACE = "button, summary, textarea, dialog, input:not([type=range])";
@@ -72,13 +72,13 @@ export function Transport({ player, moments, note, undo, children }) {
 }
 
 /** While the thumb is held the film stands still; let go, it goes on if it was playing. @param {Player} player */
-function holding({ playing, play, pause }) {
+function holding({ playing, play, pause, goOn = play }) {
   let was = false;
   return (/** @type {boolean} */ held) => {
     if (held) {
       was = playing.peek();
       pause();
-    } else if (was) play();
+    } else if (was) goOn();
   };
 }
 

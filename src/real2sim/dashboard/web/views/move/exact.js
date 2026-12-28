@@ -8,12 +8,13 @@ import { Shown } from "../../stage/course.js";
 import { apart, asked, taken } from "../../stage/exact.js";
 import { unpack } from "../../stage/pack.js";
 import { say, t } from "../../state.js";
-import { amount, Button } from "../../ui/parts.js";
-import { both, open, which } from "./open.js";
+import { amount, Button, Spend } from "../../ui/parts.js";
+import { both, open, pace, which } from "./open.js";
 
 const SHORTEST_S = 3; // a thing that is let go at the end of the film still has to come to rest
 const AGAIN_MS = 400;
 const ALIKE_M = 1e-4; // nobody sees less
+const USUAL_S = 3; // for one run, until it was measured
 
 /** @typedef {import("../../api.js").Say} Say */
 const asking = signal(/** @type {{id: string | null} | null} */ (null));
@@ -122,7 +123,7 @@ export function Exact({ scene }) {
   }
   return html`
     <div class="move-exact">
-      <${Button} kind="main" onPress=${() => compute(scene)}>${t("move.exact")}<//>
+      <${Spend} say=${t("move.exact")} usd=${0} minutes=${(pace.value ?? USUAL_S) / 60} onStart=${() => compute(scene)} />
       <p class="move-note">${t("move.exact_what")}</p>
       ${trouble.value && html`<p class="move-trouble" role="alert">${say(trouble.value)}</p>`}
     </div>

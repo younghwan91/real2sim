@@ -105,6 +105,15 @@
 
 /* --- the film and the questions beside it: `.scene` with its stage --- */
 
+/* the picture is the question: it stays in the window however long the list beside it gets */
+.make-stage.stage {
+  position: sticky;
+  z-index: 1;
+  top: var(--s-3);
+  grid-row: stage / under;
+  align-self: start;
+}
+
 .make-stage > img,
 .make-played {
   width: 100%;
@@ -167,6 +176,21 @@
   fill: var(--stage-accent);
 }
 
+/* a ring: what lies in its middle has to be seen */
+.make-corner {
+  fill: transparent;
+  stroke: var(--stage-accent);
+  stroke-width: calc(1.5 * var(--bold));
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+
+.make-corner:focus-visible {
+  outline: none;
+  stroke: var(--stage-ink);
+  stroke-width: calc(3 * var(--bold));
+}
+
 .make-beside {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -227,6 +251,11 @@
 
 .make-open:focus {
   outline: none;
+}
+
+/* there is mostly nothing in it, and then it takes no place */
+.make-ways {
+  display: contents;
 }
 
 .make-open > .segmented {
@@ -381,7 +410,9 @@
   gap: var(--s-1);
 }
 
-.make-few > .button {
+.make-few > .button,
+.make-open > .button.quiet {
+  justify-self: start;
   margin-left: calc(-1 * var(--s-3));
 }
 
@@ -394,6 +425,19 @@
 
 .make-edge > span:first-child {
   flex: 1;
+}
+
+.make-on {
+  display: grid;
+  grid-template-columns: calc(var(--control) * 1.6) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.make-on > img {
+  max-height: calc(var(--control) * 1.6);
+  margin-inline: auto;
+  object-fit: contain;
 }
 
 .make-exact > summary {
@@ -434,7 +478,9 @@
 .make-strip {
   position: relative;
   overflow: hidden;
+  min-height: var(--control);
   border-radius: var(--r-1);
+  background: var(--sunken);
 }
 
 .make-strip > img {
@@ -532,12 +578,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* the picture is the question: it stays in the window while one answers, an upright one with half the height at most, and the open question comes
-     right under it */
+  /* an upright picture takes half the height at most, and the open question comes right under it */
   .make-stage.stage {
-    position: sticky;
-    z-index: 1;
     top: 0;
+    grid-row: stage;
     width: 100%;
     height: min((100vw - 2 * var(--edge)) / var(--film), 45dvh);
     aspect-ratio: auto;

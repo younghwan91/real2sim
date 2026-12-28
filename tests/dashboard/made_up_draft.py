@@ -3,11 +3,16 @@ computer, and here every picture has to be the same everywhere."""
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import datetime
+import fcntl
 import functools
 import json
 import shutil
 import tempfile
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +21,8 @@ import made_up_run
 import numpy as np
 import pytest
 
-from real2sim.dashboard.drafts import look
+from real2sim.dashboard import app, jobs, libraries
+from real2sim.dashboard.drafts import look, takes
 from real2sim.intake.event import Event, Thing
 from real2sim.synth.truth import Truth
 
@@ -30,6 +36,39 @@ SAID = {
     "starter": {"kind": "stick", "material": "wood"},
     "ground": {"material": "laminate", "wall": False},
 }
+
+
+ASKED = """[asks]
+focal_px = "of the lens"
+known = "a length on the table"
+start = "when the simulation begins"
+"""
+ANSWERED = """[facts]
+focal_px = []
+known = {}
+start = 0.0
+"""
+
+
+def things_chain(folder: Path) -> takes.Chain:
+    """The chain for any things, as the page knows it: made of the steps of the other one, with what it asks."""
+    text = takes.RIGID.path.read_text().replace("[asks]\n", ASKED, 1).replace("[facts]\n", ANSWERED, 1)
+    text = "".join(line for line in text.splitlines(keepends=True) if not line.startswith(("driver = ", "wall = ")))
+    (folder / "things.toml").write_text(text.replace('"$driver"', "[0, 5]").replace('"$wall"', "false"))
+    return dataclasses.replace(takes.THINGS, recipe=str(folder / "things.toml"))
+
+
+def several(runs: Path, truth: Truth, name: str, said: dict[str, Any] | None = None, **more: Any) -> Path:
+    """A draft with several kinds of things: the pink one comes in later, the blue one stands on the green one."""
+    folder = make(runs, truth, name, said, **more)
+    found = look.read(folder / "found.json")
+    pieces = {piece["id"]: piece for piece in found["pieces"]}
+    x0, _, x1, y1 = pieces["blue"]["box"]
+    pieces["green"]["box"] = [x0 - 12, y1 - 14, x1 + 8, y1 + 12]
+    pieces["pink"] |= {"comes_later": True, "begins": 6, "frame": 4, "alone": 7, "shape": "sphere"}
+    found["pieces"] = [piece for piece in found["pieces"] if piece["role"] != "driver"]
+    look.write(folder / "found.json", found)
+    return folder
 
 
 def event(truth: Truth) -> Event:
@@ -67,6 +106,34 @@ def _looked_at(truth: Truth) -> Path:
         patch.setattr(look, "find_event", lambda *_: event(truth))
         look.look(folder)
     return folder
+
+
+@contextlib.contextmanager
+def served(root: Path, job: str | None = None) -> Iterator[str]:
+    """What a dashboard prints when it starts that reads `root/runs`. There is no account, nothing can be started, and `job` is running."""
+    import uvicorn
+
+    libraries.fetch()
+    there, runs = libraries.folder(), root / "runs"
+    (root / "cache" / "dashboard").mkdir(parents=True)
+    (root / "cache" / "dashboard" / "lib").symlink_to(there)
+    with pytest.MonkeyPatch.context() as patch, open(runs / jobs.LOCK, "w") as lock:
+        if job:
+            lock.write(job)
+            lock.flush()
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        patch.setenv("R2S_RUNS", str(runs))
+        patch.setenv("R2S_CACHE", str(root / "cache"))
+        patch.setattr(jobs, "account", lambda: False)
+        patch.setattr(jobs, "start", lambda *_: pytest.fail("nothing may be started here"))
+        server = uvicorn.Server(uvicorn.Config(app.build("key"), host="127.0.0.1", port=0, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        while not server.started:
+            thread.join(0.02)
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/key/"
+        server.should_exit = True
+        thread.join(5)
 
 
 def run(runs: Path, truth: Truth, draft: Path, until: str | None, ended: str, **row: Any) -> Path:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import re
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -116,6 +117,21 @@ def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
         f"scale={size[0]}:{size[1]}",
         str(target),
     )
+
+
+def focal_length(video: Path) -> float | None:
+    """mm on a film of 35 mm, as phones write it into their videos; None: it does not say."""
+    asked = ("-show_entries", "format_tags:stream_tags", "-of", "json")
+    said = json.loads(_run("ffprobe", *asked, str(video), patience=ASKED_S))
+    tags = {
+        name: value
+        for part in (said.get("format", {}), *said.get("streams", ()))
+        for name, value in part.get("tags", {}).items()
+    }
+    for name, value in tags.items():
+        if "focal_length.35mm" in name.lower() and re.fullmatch(r"\d+(\.\d+)?", value):
+            return float(value)
+    return None
 
 
 def playable(video: Path, target: Path) -> None:
