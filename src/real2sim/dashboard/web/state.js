@@ -1,7 +1,7 @@
 // What the whole page shares: where one is, the language, the theme, and what the server answered.
 
 import { effect, signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { get, Trouble } from "./api.js";
 import en from "./words/en.js";
 import { fill } from "./words/fill.js";
@@ -101,6 +101,28 @@ addEventListener("popstate", () => {
   arrive(leftAt.get(location.pathname) ?? 0);
 });
 if (history.state?.layer) history.back(); // loaded anew while a layer was open
+
+// --- the top row: what one sees, beside the way home ---
+
+/** @typedef {{to: string, say: string, here: boolean}[]} Places links to the views of one thing */
+const NOTHING = { name: "", label: "", places: /** @type {Places} */ ([]) };
+export const head = signal(NOTHING);
+
+/** As long as the view is there, its name stands in the top row and on the window, and beside it the places it has. A name that is not known yet
+ * is empty; nothing moves when it comes. @param {string} name @param {string} [label] what the places are @param {Places} [places] */
+export function useHead(name, label = "", places = NOTHING.places) {
+  useLayoutEffect(() => {
+    head.value = { name, label, places };
+    document.title = name ? `${name} · real2sim` : "real2sim";
+  }, [name, label, JSON.stringify(places)]);
+  useLayoutEffect(
+    () => () => {
+      head.value = NOTHING;
+      document.title = "real2sim";
+    },
+    [],
+  );
+}
 
 // --- language and theme: what the person chose last, else what the browser prefers ---
 

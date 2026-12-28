@@ -1,6 +1,8 @@
 // The scene as MuJoCo's own text, with the changes that were made on the page. How shapes, planes and contact pairs come about is the
 // rule of `Simulator._compile` in engines/mujoco; without changes it compiles to the adapter's very model.
 
+import { after, turned } from "./turns.js";
+
 /** @typedef {{kind: string, pos: number[], quat: number[], size: number[], rounding?: number, vertices?: number[][], faces?: number[][]}} Shape */
 /** @typedef {{id: string, role: string, surface: string, pos: number[], quat: number[], linvel: number[], angvel: number[], mass: number, density: number,
  *   inertia: number[], centre: {pos: number[], quat: number[]}, shapes: Shape[]}} Body */
@@ -52,6 +54,56 @@ function made({ id, kind, size_m, pos, quat }, { surface, density }) {
   const mass = density * a * b * c;
   const inertia = [b * b + c * c, a * a + c * c, a * a + b * b].map((x) => (mass * x) / 12);
   return { ...rest, mass, inertia, shapes: [{ kind: "box", size: size_m.map((x) => x / 2), rounding: Math.min(1e-3, 0.05 * Math.min(a, b, c)), ...here }] };
+}
+
+/** Something new, of a size that suits the things of the scene, above a free place near them. @param {"box" | "ball" | "plank"} kind @param {any} world
+ * @param {Changes} changes @param {{x: number, y: number, wide: number}[]} places where things are now, and how wide they are @returns {Added} */
+export function added(kind, world, changes, places) {
+  const own = world.things.filter((/** @type {Body} */ { role }) => role === "dynamic");
+  const thick = own.map((/** @type {Body} */ { shapes }) => middling(shapes[0])).sort((/** @type {number} */ a, /** @type {number} */ b) => a - b)[own.length >> 1];
+  const [a, b, c] = { box: [1.3, 1.3, 1.3], plank: [5, 1.3, 0.25], ball: [0.65, 0.65, 0.65] }[kind].map((share) => share * thick);
+  const wide = kind === "ball" ? a : Math.hypot(a, b) / 2;
+  const number = 1 + Math.max(0, ...changes.added.filter(({ id }) => id.startsWith(kind)).map(({ id }) => Number(id.split("_")[1])));
+  const [x, y] = freePlace(places, wide, own);
+  const size_m = kind === "ball" ? [a] : [a, b, c];
+  return { id: `${kind}_${number}`, kind: kind === "ball" ? "ball" : "box", size_m, pos: [x, y, (kind === "ball" ? a : c / 2) + thick], quat: [1, 0, 0, 0], like: own[0].id };
+}
+
+/** Neither the longest nor the shortest side. @param {Shape} shape */
+function middling({ kind, size, vertices }) {
+  if (kind === "mesh") {
+    const sides = [0, 1, 2].map((axis) => /** @type {number[][]} */ (vertices).map((point) => point[axis])).map((all) => Math.max(...all) - Math.min(...all));
+    return sides.sort((a, b) => a - b)[1];
+  }
+  return 2 * (kind === "box" ? [...size].sort((a, b) => a - b)[1] : size[0]);
+}
+
+/** The nearest place to the middle of the things, on the side of the film's camera, that is free. The camera looks along +y.
+ * @param {{x: number, y: number, wide: number}[]} places @param {number} wide @param {Body[]} own */
+function freePlace(places, wide, own) {
+  const middle = [0, 1].map((axis) => own.reduce((sum, { pos }) => sum + pos[axis] / own.length, 0));
+  for (let ring = 1; ; ring++) {
+    for (const around of [0, 0.5, -0.5, 1, -1]) {
+      const [x, y] = [middle[0] + ring * wide * Math.sin(around), middle[1] - ring * wide * Math.cos(around)];
+      if (places.every((other) => Math.hypot(x - other.x, y - other.y) > 1.1 * (wide + other.wide / 2)) || ring > 40) return [x, y];
+    }
+  }
+}
+
+/** How far the lowest point of a thing is above its origin when it is turned like this. @param {Body} thing @param {ArrayLike<number>} quat */
+export function lowest({ shapes }, quat) {
+  const heights = shapes.map(({ kind, size, pos, quat: own, vertices }) => {
+    const turn = after(quat, own);
+    const height = (/** @type {number[]} */ point) => turned(turn, point)[2];
+    const middle = turned(quat, pos)[2];
+    if (kind === "mesh") return middle + Math.min(.../** @type {number[][]} */ (vertices).map(height));
+    if (kind === "sphere") return middle - size[0];
+    const [x, y, z] = [height([1, 0, 0]), height([0, 1, 0]), height([0, 0, 1])];
+    if (kind === "box") return middle - Math.abs(x) * size[0] - Math.abs(y) * size[1] - Math.abs(z) * size[2];
+    const along = Math.abs(z) * size[1];
+    return middle - along - (kind === "capsule" ? size[0] : Math.sqrt(Math.max(0, 1 - z * z)) * size[0]);
+  });
+  return Math.min(...heights);
 }
 
 /** Friction and restitution between two surfaces. @param {any} engine @param {Changes} changes @param {string} a @param {string} b */

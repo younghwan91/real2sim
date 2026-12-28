@@ -164,7 +164,7 @@ function What({ its, question, tell, onward }) {
         onChange=${(/** @type {string} */ name) => setAnswer({ ...answer, name })} />
       <h3>${t("make.shape")}</h3>
       <${Chips} label=${t("make.shape")} value=${answer.shape} onChange=${(/** @type {string} */ shape) => setAnswer({ ...answer, shape })} options=${[
-        { value: "box", say: t("make.box") }, { value: "sphere", say: t("make.ball") }, { value: "cylinder", say: t("make.can") },
+        { value: "box", say: t("move.box") }, { value: "sphere", say: t("move.ball") }, { value: "cylinder", say: t("make.can") },
       ]} />
     `}
     <h3>${t("make.made_of")}</h3>

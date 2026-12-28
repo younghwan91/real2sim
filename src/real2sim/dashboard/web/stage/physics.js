@@ -1,51 +1,35 @@
 // The worker in which the live scene is computed, so that a slow step never holds up the page. It answers one call after another:
-// `{call, args}` with `{value}` or `{error}`. Who calls is `live.js`.
+// `{call, args}` with `{value, now}` or `{error}`. Who calls is `live.js`.
 
 import { Engine } from "./engine.js";
 
 /** @type {Engine} */
 let engine;
 
-const CALLS = {
-  /** @param {string} library address of mujoco.js: import maps do not reach into workers @param {any} world @param {any} ways */
-  async open(library, world, ways) {
-    const { default: load } = await import(library);
-    engine = new Engine(await load(), world, ways);
-  },
-  /** @param {number} seconds */
-  advance: (seconds) => engine.advance(seconds),
-  /** @param {import("./model.js").Changes} changes */
-  begin: (changes) => engine.begin(changes),
-  /** @param {import("./model.js").Changes} changes */
-  build: (changes) => engine.build(changes),
-  /** @param {string} id @param {number[]} pos @param {number[]} quat */
-  hold: (id, pos, quat) => engine.hold(id, pos, quat),
-  /** @param {number[]} [speed] */
-  release: (speed) => engine.release(speed),
-  save: () => engine.save(),
-  /** @param {import("./engine.js").Moment} moment */
-  restore: (moment) => engine.restore(moment),
-  /** @param {{running?: boolean, stopped?: boolean}} how */
-  time(how) {
-    Object.assign(engine, how);
-    if (how.stopped === false) engine.wake();
-  },
-};
+const CALLS = /** @type {const} */ (["advance", "begin", "change", "hold", "release", "play", "stop", "seek", "remember", "undo", "start", "course"]);
 
-/** What the page draws: every thing with its place, in the time of the film. */
-function shown() {
-  const { things, data, running, stopped, sample, asleep, left, world } = engine;
+/** @param {string} library address of mujoco.js: import maps do not reach into workers @param {any} world @param {any} ways */
+async function open(library, world, ways) {
+  const { default: load } = await import(library);
+  engine = new Engine(await load(), world, ways);
+}
+
+/** What the page shows: every thing with its place, and where one is in time. */
+function now() {
+  const { things, data, running, stopped, sample, left, world, touched, changes, done } = engine;
   const poses = new Float32Array(7 * things.length);
   poses.set(data.qpos.subarray(0, poses.length));
   if (engine.moves()) things.forEach((_, k) => [0, 1, 2].forEach((axis) => (poses[7 * k + axis] += data.qvel[6 * k + axis] * left)));
-  return { ids: things.map(({ id }) => id), poses, running, stopped, asleep, t: world.t0 + sample / world.engine.hz };
+  return { ids: things.map(({ id }) => id), poses, begun: running, plays: running && !stopped, seconds: sample / world.engine.hz, touched, changes, undoable: done.length };
 }
 
 onmessage = async ({ data: { call, args } }) => {
   try {
-    const value = await CALLS[/** @type {keyof typeof CALLS} */ (call)](...(/** @type {[any, any, any]} */ (args)));
-    const now = shown();
-    postMessage({ value, now }, { transfer: [now.poses.buffer] });
+    if (call === "open") await open(...(/** @type {[string, any, any]} */ (args)));
+    else if (!CALLS.includes(call)) throw new Error(`no call ${call}`);
+    const value = call === "open" ? undefined : /** @type {any} */ (engine)[call](...args);
+    const state = now();
+    postMessage({ value, now: state }, { transfer: [state.poses.buffer] });
   } catch (error) {
     postMessage({ error: String(error) });
   }

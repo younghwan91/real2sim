@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -141,17 +142,27 @@ def test_the_run_knows_its_own_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     assert free["R2S_SPEND_AT_MOST"] == "0"
 
 
-def test_the_page_hears_what_happens(
-    page: TestClient, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
+def test_the_page_hears_what_happens_until_it_is_over(
+    page: TestClient, runs: Path, pretend: Callable[[float], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pretend(0.5)
+    pretend(30)
     monkeypatch.setattr(jobs, "LOOK_S", 0.05)
     job = page.post("/api/jobs", json={"scene": "offline"}).json()["id"]
+    until((runs / job / "run.json").exists)
+
+    async def heard() -> list[dict[str, Any]]:
+        states = []
+        async for state in jobs.told(runs, job):
+            states.append(state)
+            if len(states) == 3:
+                jobs.stop(runs, job, "person")
+        return states
+
+    states = asyncio.run(heard())
+    assert states[0]["state"] == "running" and states[0] != states[1] and states[-1]["state"] == "stopped"
     lines = [line for line in page.get(f"/api/jobs/{job}/events").text.splitlines() if line]
-    states = [json.loads(line.removeprefix("data: ")) for line in lines[:-2]]
-    assert lines[-2:] == ["event: end", "data: {}"], "a browser would ask again and again"
-    assert states[0]["state"] == "running" and states[-1]["state"] == "done"
-    assert {step["step"] for step in states[-1]["steps"]} == {"film"} and 0 < states[-2]["usd"] < 0.5
+    assert json.loads(lines[0].removeprefix("data: ")) == states[-1]
+    assert lines[1:] == ["event: end", "data: {}"], "a browser would ask again and again"
 
 
 def test_a_run_that_never_began_says_so(

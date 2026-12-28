@@ -68,7 +68,7 @@
   --thumb: 1.125rem;
 
   --beside: 20rem; /* a panel beside the stage */
-  --around: 15rem; /* what stands above and below the stage, so that all of it fits into the window */
+  --around: 13.75rem; /* what stands above and below the stage, so that all of it fits into the window */
   --card-least: 28rem; /* a film in a list */
   --menu: 12rem;
   --widest: 107rem; /* the page */

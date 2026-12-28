@@ -49,6 +49,16 @@ def test_nothing_sticks_out_of_the_smallest_phone(state: State, chromium: Browse
         assert page.evaluate("document.documentElement.scrollWidth") <= 360
 
 
+@pytest.mark.parametrize("state", STATES, ids=lambda state: state.name)
+def test_the_focus_can_be_followed_through(state: State, chromium: Browser, address: str, scene: str) -> None:
+    with look.opened(chromium, address, "en", 1440) as (page, _):
+        _bring(page, state, scene)
+        stops = look.stops(page)
+        assert stops, "nothing can be reached with the Tab key"
+        assert not [stop["of"] for stop in stops if not stop["ring"]], "the focus cannot be seen"
+        assert not [stop["of"] for stop in stops if not stop["inside"]], "the focus is out of sight"
+
+
 def _bring(page: Page, state: State, scene: str) -> None:
     for path, answer in state.answers.items():
         page.route(f"**/api/{path}", _answering(answer))

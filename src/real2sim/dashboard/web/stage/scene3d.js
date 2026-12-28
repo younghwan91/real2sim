@@ -2,128 +2,66 @@
 
 import * as THREE from "three";
 import { bring } from "./bring.js";
-import { small } from "./lamps.js";
+import { bodies } from "./model.js";
+import { Outline } from "./outline3d.js";
 import { unpack } from "./pack.js";
-import { CASTERS, CHANGE, DEPTH, LAMP_TEXELS, ROOM, SIDE, THING } from "./shaders.js";
+import { Shade } from "./shade3d.js";
+import { CHANGE, DEPTH, ROOM, THING } from "./shaders.js";
+import { drawn, encoded, mirrored, projection, solid, token } from "./shapes3d.js";
 
-const LAMPS = SIDE * SIDE;
-const SHADE_PX = 256; // of one shadow map
 const CHANGE_PX = 640; // width of the picture that tells how the things change the light on the room
 const FLIP = new THREE.Matrix4().makeScale(1, -1, -1); // the film's cameras look along +z with y down
 const MIRROR = new THREE.Matrix4().makeScale(1, 1, -1);
 const HIT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // never drawn
+const PLAIN = { color: [0.62, 0.6, 0.55], roughness: 0.6, ior: 1.5 }; // what somebody put in: it is not from the film, and looks it
+const SMOOTH = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter };
+
+/** @typedef {import("./model.js").Body} Body */
+/** `solid` is what a pointer hits, `reach` how far the thing goes from its origin, `wide` the same as large as it is now.
+ * @typedef {{thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number, wide: number}} Its */
 
 export class Scene3D {
   /** @param {HTMLCanvasElement} canvas @param {string} address where world.json lies @param {any} world @param {AbortSignal} [over] */
   static async open(canvas, address, world, over) {
-    const made = new Scene3D(canvas, world);
-    await made.load(address, over);
-    return made;
-  }
-
-  /** @param {HTMLCanvasElement} canvas @param {any} world */
-  constructor(canvas, world) {
-    this.world = world;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.autoClear = false;
-    this.renderer.info.autoReset = false;
-    const [width, height] = world.camera.size;
-    this.film = new THREE.Matrix4().fromArray(world.camera.T_world_cam.flat()).transpose().multiply(FLIP);
-    this.lens = projection(world.camera.K, width, height, 0.02, 20);
-    this.eye = new THREE.PerspectiveCamera();
-    this.eye.matrixAutoUpdate = false;
-    this.look(this.film);
-    this.behind = new THREE.PerspectiveCamera(); // the eye below the table that sees what the table mirrors
-    this.behind.matrixAutoUpdate = this.behind.matrixWorldAutoUpdate = false;
-
-    this.things = new THREE.Scene();
-    this.room = new THREE.Scene();
-    this.casters = new THREE.Scene();
-    /** @type {Record<string, {thing: THREE.Mesh, casts: THREE.Group, solid: THREE.Group, reach: number}>} `solid` is what a pointer hits */
-    this.its = {};
-    this.pointer = new THREE.Raycaster();
-    for (const scene of [this.things, this.room, this.casters]) scene.matrixWorldAutoUpdate = true;
-  }
-
-  /** @param {string} address @param {AbortSignal} [over] */
-  async load(address, over) {
-    const { room, things } = this.world;
-    const fetchPicture = async (/** @type {string} */ name) => {
-      const drawn = await createImageBitmap(await (await bring(`${address}/${name}`, over)).blob(), { imageOrientation: "flipY", colorSpaceConversion: "none" });
-      return Object.assign(new THREE.Texture(drawn), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, flipY: false, needsUpdate: true });
+    const { room, things, materials } = world;
+    const picture = async (/** @type {string} */ name) => {
+      const image = await createImageBitmap(await (await bring(`${address}/${name}`, over)).blob(), { imageOrientation: "flipY", colorSpaceConversion: "none" });
+      return Object.assign(new THREE.Texture(image), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4, ...SMOOTH, flipY: false, needsUpdate: true });
     };
-    const fetchMesh = async (/** @type {string} */ id) => unpack(await (await bring(`${address}/mesh/${id}.bin`, over)).arrayBuffer());
-    const names = [...new Set(Object.values(this.world.materials).map((/** @type {any} */ its) => its.texture).filter(Boolean))];
-    const [plate, textures, bodies, around] = await Promise.all([
-      fetchPicture(room.plate),
-      Promise.all(names.map(async (name) => [name, await fetchPicture(name).catch(() => null)])),
-      Promise.all(things.map((/** @type {any} */ { id }) => fetchMesh(id))),
-      Promise.all(room.things.map((/** @type {any} */ { id }) => fetchMesh(id))),
+    const mesh = async (/** @type {{id: string}} */ { id }) => /** @type {const} */ ([id, unpack(await (await bring(`${address}/mesh/${id}.bin`, over)).arrayBuffer())]);
+    const names = [room.plate, room.table?.picture, ...room.things.map((/** @type {any} */ its) => its.picture), ...Object.values(materials).map((/** @type {any} */ its) => its.texture)];
+    const [pictures, meshes] = await Promise.all([
+      Promise.all([...new Set(names.filter(Boolean))].map(async (name) => [name, await picture(name).catch(() => null)])),
+      Promise.all([...things, ...room.things].map(mesh)),
     ]);
-    this.textures = Object.fromEntries(textures);
-    this.light(things);
-    this.shared(plate);
-    this.furnish(around);
-    things.forEach((/** @type {any} */ thing, /** @type {number} */ k) => this.add(thing, bodies[k]));
+    return new Scene3D(canvas, world, Object.fromEntries(pictures), Object.fromEntries(meshes));
   }
 
-  // --- light ---
+  /** @param {HTMLCanvasElement} canvas @param {any} world world.json @param {Record<string, THREE.Texture | null>} pictures by their names in it
+   * @param {Record<string, any>} meshes by the things' ids */
+  constructor(canvas, world, pictures, meshes) {
+    this.world = world;
+    this.pictures = pictures;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.autoClear = this.renderer.info.autoReset = false;
+    const { camera } = world;
+    const [width, height] = camera.size;
+    this.film = new THREE.Matrix4().fromArray(camera.T_world_cam.flat()).transpose().multiply(FLIP);
+    this.lens = projection(camera.K, width, height, 0.02, 20);
 
-  /** @param {any[]} things */
-  light(things) {
-    const free = things.filter(({ role }) => role === "dynamic");
-    this.middle = new THREE.Vector3(...[0, 1, 2].map((axis) => free.reduce((sum, { pos }) => sum + pos[axis] / free.length, 0)));
-    this.lamps = small(this.world.lights, this.middle.toArray(), LAMPS);
-    this.table = new Float32Array(4 * LAMP_TEXELS * LAMPS);
-    this.lamps.forEach(({ pos, power, normal }, k) => this.table?.set([...pos, 0, ...power, 0, ...(normal ?? [0, 0, 0]), normal ? 1 : 0], 4 * LAMP_TEXELS * k));
-    this.lampTable = new THREE.DataTexture(this.table, LAMP_TEXELS, LAMPS, THREE.RGBAFormat, THREE.FloatType);
-    const depth = new THREE.DepthTexture(SIDE * SHADE_PX, SIDE * SHADE_PX, THREE.UnsignedIntType);
-    depth.compareFunction = THREE.LessEqualCompare;
-    depth.minFilter = depth.magFilter = THREE.LinearFilter;
-    this.shade = new THREE.WebGLRenderTarget(SIDE * SHADE_PX, SIDE * SHADE_PX, { depthTexture: depth });
-  }
-
-  /** Every lamp looks at the things and at nothing else, so that its small map is used up. */
-  aim() {
-    const table = /** @type {Float32Array} */ (this.table);
-    const low = new THREE.Vector3(Infinity, Infinity, Infinity);
-    const high = low.clone().negate();
-    const places = Object.values(this.its).map(({ thing, reach }) => ({ at: thing.position, reach }));
-    for (const { at, reach } of places) {
-      low.min(at.clone().subScalar(reach));
-      high.max(at.clone().addScalar(reach));
-    }
-    const middle = low.clone().add(high).multiplyScalar(0.5);
-    const reach = places.reduce((most, its) => Math.max(most, its.at.distanceTo(middle) + its.reach), 0) * 1.02;
-    const [ahead, right, up] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    /** @type {any[]} */ (this.lamps).forEach(({ pos }, k) => {
-      ahead.set(middle.x - pos[0], middle.y - pos[1], middle.z - pos[2]);
-      const far = ahead.length();
-      ahead.divideScalar(far);
-      right.set(ahead.y, -ahead.x, 0);
-      if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
-      up.crossVectors(right.normalize(), ahead);
-      const wide = far > 1.05 * reach ? reach / Math.sqrt(far * far - reach * reach) : 4;
-      table.set([right.x, right.y, right.z, 1 / wide, up.x, up.y, up.z, Math.max(far - reach, 0.02), ahead.x, ahead.y, ahead.z, far + reach], 4 * (LAMP_TEXELS * k + 3));
-    });
-    /** @type {THREE.DataTexture} */ (this.lampTable).needsUpdate = true;
-  }
-
-  /** What several shaders are told. @param {THREE.Texture} plate */
-  shared(plate) {
-    const { colors, curve, size } = this.world.camera;
-    this.mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    this.change = new THREE.WebGLRenderTarget(4, 4, { count: 3, type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    this.seen = new THREE.WebGLRenderTarget(size[0], size[1], { depthTexture: new THREE.DepthTexture(size[0], size[1], THREE.UnsignedIntType) });
-    const wide = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    const free = world.things.filter((/** @type {Body} */ { role }) => role === "dynamic");
+    this.middle = new THREE.Vector3(...[0, 1, 2].map((axis) => free.reduce((/** @type {number} */ sum, /** @type {Body} */ { pos }) => sum + pos[axis] / free.length, 0)));
+    this.shade = new Shade(world.lights, this.middle.toArray());
+    this.mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, ...SMOOTH });
+    this.change = new THREE.WebGLRenderTarget(4, 4, { count: 3, type: THREE.HalfFloatType, ...SMOOTH });
+    this.seen = new THREE.WebGLRenderTarget(width, height, { depthTexture: new THREE.DepthTexture(width, height, THREE.UnsignedIntType) });
+    /** What several shaders are told. */
     this.tells = {
-      lamps: { value: this.lampTable },
-      lampCount: { value: /** @type {any[]} */ (this.lamps).length },
-      shade: { value: /** @type {any} */ (this.shade).depthTexture },
-      recorded: { value: new THREE.Matrix3().fromArray(colors.length ? colors.flat() : [1, 0, 0, 0, 1, 0, 0, 0, 1]).transpose() },
-      curved: { value: Boolean(curve.length) },
-      curve: { value: curve.length ? encoded(curve) : wide },
-      plate: { value: plate },
+      ...this.shade.tells,
+      recorded: { value: new THREE.Matrix3().fromArray(camera.colors.length ? camera.colors.flat() : [1, 0, 0, 0, 1, 0, 0, 0, 1]).transpose() },
+      curved: { value: camera.curve.length > 0 },
+      curve: { value: camera.curve.length ? encoded(camera.curve) : null },
+      plate: { value: pictures[world.room.plate] },
       mirror: { value: this.mirror.texture },
       left: { value: this.change.textures[0] },
       before: { value: this.change.textures[1] },
@@ -131,128 +69,159 @@ export class Scene3D {
       seen: { value: this.seen.depthTexture },
       screen: { value: new THREE.Vector2(1, 1) },
       film: { value: this.lens.clone().multiply(this.film.clone().invert()) },
-      stage: { value: new THREE.Vector3(12 / 255, 13 / 255, 15 / 255) },
+      stage: { value: token("--stage") },
       mirrored: { value: false },
+      apart: { value: 0 }, // 1: one does not look through the film's camera
     };
+
+    this.eye = new THREE.PerspectiveCamera();
+    this.behind = new THREE.PerspectiveCamera(); // the eye below the table that sees what the table mirrors
+    for (const one of [this.eye, this.behind]) one.matrixAutoUpdate = one.matrixWorldAutoUpdate = false;
+    this.look(this.film);
+
+    this.things = new THREE.Scene();
+    this.room = new THREE.Scene();
+    this.its = /** @type {Record<string, Its>} */ ({});
+    this.pointer = new THREE.Raycaster();
+    this.outline = new Outline();
+    this.marked = { chosen: /** @type {string | null} */ (null), pointed: /** @type {string | null} */ (null) };
+
+    this.surfaces = /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */ ([]);
+    this.solids = /** @type {THREE.Mesh[]} */ ([]); // of the room: things can stand on them
+    this.furnish(meshes);
+    for (const thing of world.things) this.add(thing, meshes[thing.id]);
   }
 
-  // --- what there is ---
+  // --- the room ---
 
-  /** The table, and what stands around it. @param {any[]} meshes */
+  /** The table, and what stands around it. @param {Record<string, any>} meshes */
   furnish(meshes) {
-    const { room, materials } = this.world;
-    const table = new THREE.PlaneGeometry(6, 6);
-    /** @type {{mesh: THREE.Mesh, look: THREE.Material, change: THREE.Material}[]} */
-    this.surfaces = [];
-    const surface = (/** @type {string} */ id, /** @type {THREE.BufferGeometry} */ geometry, /** @type {{gloss: number, soft: number, clear: number}} */ how) => {
-      const { roughness, ior, color } = materials[id] ?? { roughness: 1, ior: 1, color: [0.5, 0.5, 0.5] };
-      const uniforms = { ...this.tells, roughness: { value: roughness }, f0: { value: mirrored(ior) }, plain: { value: new THREE.Vector3(...color.map((/** @type {number} */ x) => x * 0.3)) }, gloss: { value: how.gloss }, soft: { value: how.soft }, clear: { value: how.clear } };
-      // Tape on a lid lies in it as often as on it: what the room is made of gives way by half a millimetre
-      const its = { glslVersion: THREE.GLSL3, uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
-      const look = new THREE.RawShaderMaterial({ ...ROOM, ...its });
-      const mesh = new THREE.Mesh(geometry, look);
-      this.surfaces?.push({ mesh, look, change: new THREE.RawShaderMaterial({ ...CHANGE, ...its }) });
-      this.room.add(mesh);
-    };
-    surface("support", table, { gloss: 1, soft: 0, clear: 0 });
-    room.things.forEach((/** @type {any} */ { id }, /** @type {number} */ k) => surface(id, shape(meshes[k]), { gloss: 0, soft: 3, clear: 5e-3 }));
-    this.solids = room.things.filter((/** @type {any} */ { solid }) => solid).map((/** @type {any} */ { id }) => new THREE.Mesh(shape(meshes[room.things.findIndex((/** @type {any} */ one) => one.id === id)]), HIT));
-    this.room.updateMatrixWorld(true);
+    const { room } = this.world;
+    this.stand("support", new THREE.PlaneGeometry(6, 6), room.table ?? {}, { gloss: 1, soft: 0, clear: 0 });
+    for (const its of room.things) {
+      const geometry = drawn(meshes[its.id]);
+      this.stand(its.id, geometry, its, { gloss: 0, soft: 3, clear: 5e-3 });
+      if (its.solid) this.solids.push(new THREE.Mesh(geometry, HIT));
+    }
     // Once: how far the film's camera could see
-    const from = this.eye.clone();
-    from.matrixAutoUpdate = false;
-    from.matrixWorld.copy(this.film);
-    from.matrixWorldAutoUpdate = false;
-    from.matrixWorldInverse.copy(this.film).invert();
-    from.projectionMatrix.copy(this.lens);
     this.room.overrideMaterial = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...DEPTH, side: THREE.DoubleSide });
-    this.renderer.setRenderTarget(/** @type {any} */ (this.seen));
+    this.renderer.setRenderTarget(this.seen);
     this.renderer.clear();
-    this.renderer.render(this.room, from);
+    this.renderer.render(this.room, this.eye);
     this.renderer.setRenderTarget(null);
     this.room.overrideMaterial = null;
   }
 
-  /** @param {any} thing @param {any} mesh */
+  /** @param {string} id @param {THREE.BufferGeometry} geometry @param {any} its picture and chart, or its plain colour
+   * @param {{gloss: number, soft: number, clear: number}} how it mirrors; how much its light is smoothed; m, so near to it nothing shades it */
+  stand(id, geometry, { picture, chart = [], plain = [0.1, 0.1, 0.1] }, how) {
+    const { roughness, ior } = this.world.materials[id] ?? { roughness: 1, ior: 1 };
+    const straight = this.pictures[picture] ?? null;
+    const uniforms = {
+      ...this.tells,
+      ...Object.fromEntries(Object.entries(how).map(([name, value]) => [name, { value }])),
+      roughness: { value: roughness },
+      f0: { value: mirrored(ior) },
+      charted: { value: Boolean(straight) },
+      straight: { value: straight },
+      across: { value: new THREE.Vector4(...(chart[0] ?? [])) },
+      upward: { value: new THREE.Vector4(...(chart[1] ?? [])) },
+      plain: { value: new THREE.Vector3(...plain) },
+    };
+    // Tape on a lid lies in it as often as on it: what the room is made of gives way by half a millimetre
+    const surface = { glslVersion: THREE.GLSL3, uniforms, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 500 };
+    const look = new THREE.RawShaderMaterial({ ...ROOM, ...surface });
+    const mesh = new THREE.Mesh(geometry, look);
+    this.surfaces.push({ mesh, look, change: new THREE.RawShaderMaterial({ ...CHANGE, ...surface }) });
+    this.room.add(mesh);
+  }
+
+  // --- the things ---
+
+  /** What was added is there, what is gone is not, and what was made larger is. @param {import("./model.js").Changes} changes */
+  follow(changes) {
+    const there = new Set([...this.world.things, ...changes.added].map(({ id }) => id));
+    for (const id of Object.keys(this.its)) if (!there.has(id)) this.remove(id);
+    for (const thing of bodies(this.world, { ...changes, things: {} })) if (!this.its[thing.id]) this.add(thing, null);
+    for (const [id, its] of Object.entries(this.its)) {
+      const { scale = 1, gone = false } = changes.things[id] ?? {};
+      for (const one of [its.thing, its.casts, its.solid]) {
+        one.scale.setScalar(scale);
+        one.visible = !gone;
+      }
+      its.wide = its.reach * scale;
+    }
+  }
+
+  /** @param {string} id */
+  remove(id) {
+    const { thing, casts } = this.its[id];
+    this.things.remove(thing);
+    this.shade.casters.remove(casts);
+    thing.geometry.dispose();
+    delete this.its[id];
+  }
+
+  /** @param {Body} thing @param {any} mesh as `unpack` gives it; null for what somebody put in: it is drawn as the engine has it */
   add(thing, mesh) {
     const { materials } = this.world;
-    const paints = mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? {}));
-    const body = new THREE.Mesh(shape(mesh), paints);
+    const paints = mesh ? mesh.head.groups.map((/** @type {any} */ { name }) => this.paint(materials[`${thing.id}/${name}`] ?? materials[thing.id] ?? PLAIN)) : this.paint(PLAIN);
+    const body = new THREE.Mesh(mesh ? drawn(mesh) : solid(thing.shapes[0]), paints);
+    body.frustumCulled = false;
     const [casts, hits] = [new THREE.Group(), new THREE.Group()];
-    for (const its of thing.shapes) {
-      const geometry = solid(its);
-      const many = new THREE.InstancedBufferGeometry().copy(/** @type {any} */ (geometry));
-      many.instanceCount = LAMPS;
-      const caster = new THREE.Mesh(many, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...CASTERS, uniforms: { lamps: this.tells?.lamps }, side: THREE.BackSide }));
-      const hit = new THREE.Mesh(geometry, HIT);
+    for (const shape of thing.shapes) {
+      const geometry = solid(shape);
+      const [caster, hit] = [this.shade.caster(geometry), new THREE.Mesh(geometry, HIT)];
       for (const one of [caster, hit]) {
-        one.position.fromArray(its.pos);
-        one.quaternion.set(its.quat[1], its.quat[2], its.quat[3], its.quat[0]);
+        one.position.set(shape.pos[0], shape.pos[1], shape.pos[2]);
+        one.quaternion.set(shape.quat[1], shape.quat[2], shape.quat[3], shape.quat[0]);
       }
       casts.add(caster);
       hits.add(hit);
     }
-    body.traverse((one) => (one.frustumCulled = false));
-    casts.traverse((one) => (one.frustumCulled = false));
     this.things.add(body);
-    this.casters.add(casts);
-    body.geometry.computeBoundingSphere();
-    const ball = /** @type {THREE.Sphere} */ (body.geometry.boundingSphere);
-    this.its[thing.id] = { thing: body, casts, solid: hits, reach: ball.center.length() + ball.radius };
+    this.shade.casters.add(casts);
+    const ball = new THREE.Sphere();
+    body.geometry.computeBoundingBox();
+    /** @type {THREE.Box3} */ (body.geometry.boundingBox).getBoundingSphere(ball);
+    const reach = ball.center.length() + ball.radius;
+    this.its[thing.id] = { thing: body, casts, solid: hits, reach, wide: reach };
     this.place(thing.id, [...thing.pos, ...thing.quat], 0);
   }
 
   /** @param {any} material */
-  paint({ color = [0.5, 0.5, 0.5], texture = null, roughness = 0.5, ior = 1.5 }) {
-    const picture = texture && this.textures?.[texture];
-    return new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      ...THING,
-      uniforms: {
-        ...this.tells,
-        color: { value: new THREE.Vector3(...color) },
-        painted: { value: Boolean(picture) },
-        paint: { value: picture || null },
-        roughness: { value: Math.max(roughness, 0.05) },
-        f0: { value: mirrored(ior) },
-        glow: { value: new THREE.Vector3(...this.world.room.glow) },
-        given: { value: 1 },
-      },
-      side: THREE.DoubleSide,
-    });
+  paint({ color, texture = null, roughness, ior }) {
+    const picture = this.pictures[texture] ?? null;
+    const uniforms = {
+      ...this.tells,
+      color: { value: new THREE.Vector3(...color) },
+      painted: { value: Boolean(picture) },
+      paint: { value: picture },
+      roughness: { value: Math.max(roughness, 0.05) },
+      f0: { value: mirrored(ior) },
+      glow: { value: new THREE.Vector3(...this.world.room.glow) },
+    };
+    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...THING, uniforms, side: THREE.DoubleSide });
   }
-
-  // --- every picture ---
 
   /** @param {string} id @param {ArrayLike<number>} poses @param {number} at where its seven numbers begin */
   place(id, poses, at) {
-    for (const one of [this.its[id].thing, this.its[id].casts, this.its[id].solid]) {
+    const { thing, casts, solid } = this.its[id];
+    for (const one of [thing, casts, solid]) {
       one.position.set(poses[at], poses[at + 1], poses[at + 2]);
       one.quaternion.set(poses[at + 4], poses[at + 5], poses[at + 6], poses[at + 3]);
     }
   }
 
-  /** @param {import("./live.js").Now} now */
+  /** @param {{ids: string[], poses: ArrayLike<number>}} now position and quaternion (w, x, y, z) of every thing, one after the other */
   show({ ids, poses }) {
     ids.forEach((id, k) => this.its[id] && this.place(id, poses, 7 * k));
-  }
-
-  /** Where the eye stands. @param {THREE.Matrix4} pose world from eye */
-  look(pose) {
-    this.eye.matrix.copy(pose);
-    this.eye.matrixWorld.copy(pose);
-    this.eye.matrixWorldInverse.copy(pose).invert();
-    this.eye.matrix.decompose(this.eye.position, this.eye.quaternion, this.eye.scale);
-    this.eye.projectionMatrix.copy(this.lens);
-    this.eye.projectionMatrixInverse.copy(this.lens).invert();
   }
 
   // --- what a pointer means; places on the stage are shares of its size, from the left and from the top ---
 
   /** The line of sight through a place. @param {number} x @param {number} y */
   sight(x, y) {
-    this.pointer.near = 0;
-    this.pointer.far = Infinity;
     const { origin, direction } = this.pointer.ray;
     origin.setFromMatrixPosition(this.eye.matrixWorld);
     direction.set(2 * x - 1, 1 - 2 * y, 0.5).applyMatrix4(this.eye.projectionMatrixInverse).applyMatrix4(this.eye.matrixWorld).sub(origin).normalize();
@@ -264,6 +233,7 @@ export class Scene3D {
     this.sight(x, y);
     let nearest = /** @type {{id: string, point: THREE.Vector3, distance: number} | null} */ (null);
     for (const [id, { solid }] of Object.entries(this.its)) {
+      if (!solid.visible) continue;
       solid.updateMatrixWorld(true);
       const [first] = this.pointer.intersectObject(solid, true);
       if (first && first.distance < (nearest?.distance ?? Infinity)) nearest = { id, point: first.point, distance: first.distance };
@@ -274,14 +244,32 @@ export class Scene3D {
   /** The height of the highest thing of the room below a place; the table is 0. @param {number} x @param {number} y */
   ground(x, y) {
     this.pointer.set(new THREE.Vector3(x, y, 10), new THREE.Vector3(0, 0, -1));
-    const [first] = this.pointer.intersectObjects(this.solids ?? [], false);
+    const [first] = this.pointer.intersectObjects(this.solids, false);
     return Math.max(0, first?.point.z ?? 0);
   }
 
-  /** Where a point of the world is on the stage. @param {THREE.Vector3} point */
-  onStage(point) {
-    const { x, y } = point.clone().applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
-    return { x: (x + 1) / 2, y: (1 - y) / 2 };
+  /** The part of the stage that a thing takes up. @param {string} id */
+  frame(id) {
+    const { thing } = this.its[id];
+    const { min, max } = /** @type {THREE.Box3} */ (thing.geometry.boundingBox);
+    thing.updateMatrixWorld(true);
+    const seen = Array.from({ length: 8 }, (_, k) => {
+      const corner = new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z);
+      return corner.applyMatrix4(thing.matrixWorld).applyMatrix4(this.eye.matrixWorldInverse).applyMatrix4(this.eye.projectionMatrix);
+    });
+    const [across, down] = [seen.map(({ x }) => (x + 1) / 2), seen.map(({ y }) => (1 - y) / 2)];
+    return { left: Math.min(...across), right: Math.max(...across), top: Math.min(...down), below: Math.max(...down) };
+  }
+
+  // --- every picture ---
+
+  /** Where the eye stands. @param {THREE.Matrix4} pose world from eye; `film` itself is the film's camera */
+  look(pose) {
+    this.tells.apart.value = pose === this.film ? 0 : 1;
+    this.eye.matrixWorld.copy(pose);
+    this.eye.matrixWorldInverse.copy(pose).invert();
+    this.eye.projectionMatrix.copy(this.lens);
+    this.eye.projectionMatrixInverse.copy(this.lens).invert();
   }
 
   /** @param {number} width css px @param {number} height @param {number} ratio device px per css px */
@@ -289,99 +277,45 @@ export class Scene3D {
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.tells?.screen.value.copy(size);
-    this.mirror?.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+    this.tells.screen.value.copy(size);
+    this.outline.resize(size, ratio);
+    this.mirror.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
     const share = Math.min(1, CHANGE_PX / size.x);
-    this.change?.setSize(Math.ceil(size.x * share), Math.ceil(size.y * share));
+    this.change.setSize(Math.ceil(size.x * share), Math.ceil(size.y * share));
   }
 
   draw() {
-    const { renderer, eye, behind, tells } = this;
-    if (!tells) return;
+    const { renderer, eye, behind, tells, its, marked } = this;
     renderer.info.reset();
-    this.aim();
-    renderer.setRenderTarget(/** @type {any} */ (this.shade));
-    renderer.clear();
-    renderer.render(this.casters, eye);
+    this.shade.aim(Object.values(its).filter(({ thing }) => thing.visible).map(({ thing, wide }) => ({ at: thing.position, reach: wide })));
+    this.shade.draw(renderer, eye);
 
     behind.matrixWorld.copy(eye.matrixWorld);
-    behind.matrixWorldInverse.copy(eye.matrixWorld).invert().multiply(MIRROR);
+    behind.matrixWorldInverse.copy(eye.matrixWorldInverse).multiply(MIRROR);
     behind.projectionMatrix.copy(eye.projectionMatrix);
     tells.mirrored.value = true;
-    renderer.setRenderTarget(/** @type {any} */ (this.mirror));
+    renderer.setRenderTarget(this.mirror);
     renderer.setClearColor(0, 0);
     renderer.clear();
     renderer.render(this.things, behind);
     tells.mirrored.value = false;
 
-    this.surfaces?.forEach((its) => (its.mesh.material = its.change));
-    renderer.setRenderTarget(/** @type {any} */ (this.change));
+    for (const { mesh, change } of this.surfaces) mesh.material = change;
+    renderer.setRenderTarget(this.change);
     renderer.setClearColor(0xffffff, 1);
     renderer.clear();
     renderer.render(this.room, eye);
-    this.surfaces?.forEach((its) => (its.mesh.material = its.look));
+    for (const { mesh, look } of this.surfaces) mesh.material = look;
 
     renderer.setRenderTarget(null);
-    renderer.setClearColor(0x0c0d0f, 1);
+    renderer.setClearColor(new THREE.Color(...tells.stage.value.toArray()), 1);
     renderer.clear();
     renderer.render(this.room, eye);
     renderer.render(this.things, eye);
+    this.outline.draw(renderer, this.things, eye, its[marked.chosen ?? ""]?.thing, its[marked.pointed ?? ""]?.thing);
   }
 
   close() {
     this.renderer.dispose();
   }
-}
-
-/** How much a surface mirrors when one looks straight at it. @param {number} ior */
-const mirrored = (ior) => ((ior - 1) / (ior + 1)) ** 2;
-
-/** From the numbers of a film's camera to what the graphics card wants. @param {number[][]} K @param {number} width @param {number} height
- * @param {number} near @param {number} far */
-export function projection(K, width, height, near, far) {
-  // prettier-ignore
-  return new THREE.Matrix4().set(
-    (2 * K[0][0]) / width, 0, 1 - (2 * K[0][2]) / width, 0,
-    0, (2 * K[1][1]) / height, (2 * K[1][2]) / height - 1, 0,
-    0, 0, (far + near) / (near - far), (2 * far * near) / (near - far),
-    0, 0, -1, 0,
-  );
-}
-
-/** @param {any} mesh as `unpack` gives it */
-function shape({ head, arrays }) {
-  const made = new THREE.BufferGeometry();
-  made.setAttribute("position", new THREE.BufferAttribute(arrays.position, 3));
-  made.setAttribute("normal", new THREE.BufferAttribute(arrays.normal, 3));
-  made.setAttribute("uv", new THREE.BufferAttribute(arrays.uv, 2));
-  made.setIndex(new THREE.BufferAttribute(arrays.index, 1));
-  head.groups.forEach((/** @type {any} */ { start, count }, /** @type {number} */ k) => made.addGroup(start, count, k));
-  return made;
-}
-
-/** The body as the engine has it: a few triangles are enough for a shadow. @param {import("./model.js").Shape & {faces?: number[][]}} its */
-function solid({ kind, size, vertices, faces }) {
-  if (kind === "box") return new THREE.BoxGeometry(...size.map((x) => 2 * x));
-  if (kind === "sphere") return new THREE.SphereGeometry(size[0], 24, 16);
-  if (kind === "cylinder") return new THREE.CylinderGeometry(size[0], size[0], 2 * size[1], 32).rotateX(Math.PI / 2);
-  if (kind === "capsule") return new THREE.CapsuleGeometry(size[0], 2 * size[1], 8, 24).rotateX(Math.PI / 2);
-  const made = new THREE.BufferGeometry();
-  made.setAttribute("position", new THREE.BufferAttribute(new Float32Array(/** @type {number[][]} */ (vertices).flat()), 3));
-  made.setIndex(/** @type {number[][]} */ (faces).flat());
-  return made;
-}
-
-/** The film's curve turned round: linear light -> display value. @param {number[]} curve linear light at the display levels 0 to 255 */
-function encoded(curve) {
-  const count = 4096;
-  const made = new Float32Array(4 * count);
-  for (let k = 0, level = 0; k < count; k++) {
-    const light = k / (count - 1);
-    while (level < 254 && curve[level + 1] < light) level++;
-    made[4 * k] = Math.min(1, Math.max(0, (level + (light - curve[level]) / (curve[level + 1] - curve[level])) / 255));
-  }
-  const table = new THREE.DataTexture(made, count, 1, THREE.RGBAFormat, THREE.FloatType);
-  table.minFilter = table.magFilter = THREE.NearestFilter;
-  table.needsUpdate = true;
-  return table;
 }
