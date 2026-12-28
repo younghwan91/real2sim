@@ -26,9 +26,10 @@ class State:
 
 
 def keep(folder: Path, state: State, archive: Path, finished: bool) -> None:
-    """Restart files, histories and rows of the last run into a zip; of a finished one only what it was."""
-    last = [] if finished else [*folder.glob(f"{RUN}_{state.runs:04d}_*.rst"), *folder.glob(f"{RUN}T*"), folder / ROWS]
-    told = asdict(state) | {"deck": _digest(folder), "finished": finished}
+    """Restart files, histories and rows of the last run into a zip; of a finished one, or one that broke off, only what it was."""
+    restart = [] if finished else [*folder.glob(f"{RUN}_{state.runs:04d}_*.rst")]
+    last = [*restart, *folder.glob(f"{RUN}T*"), folder / ROWS] if restart else []
+    told = asdict(state) | {"deck": _digest(folder), "over": not restart}
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as packed:
         packed.writestr(NAME, json.dumps(told))
         for file in filter(Path.exists, last):
@@ -41,8 +42,8 @@ def take_up(archive: Path, folder: Path) -> State:
         told = json.loads(packed.read(NAME))
         if told.pop("deck") != _digest(folder):
             raise Refused("other_run", "that state is of another car, impact or setting, or was written by other code")
-        if told.pop("finished"):
-            raise Refused("at_its_end", "that run reached its end, and nothing was kept to go on from")
+        if told.pop("over"):
+            raise Refused("at_its_end", "that run reached its end or broke off, and left nothing to go on from")
         packed.extractall(folder, [name for name in packed.namelist() if name != NAME])
     return State(**told)
 

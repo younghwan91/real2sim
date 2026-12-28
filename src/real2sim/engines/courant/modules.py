@@ -46,10 +46,10 @@ def run(job: Job) -> None:
     this = state.runs + 1
     solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
-    solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
+    broke = solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
     cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
-    job.note(set_up_s=round(set_up), spent=state.spent)
+    job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke)
     _hand_out(job, structure, impact, planned, state, step)
 
 
