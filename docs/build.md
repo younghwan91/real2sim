@@ -92,18 +92,23 @@ Later: robots, a drawn background instead of the video's own, videos nobody prep
 
 ## Merged, not proven
 
-Since 28 December 2026 every step of `domino.toml` is a module of this repository. The recipe has not run from end to end: a run costs money on rented
-computers, and the next clip comes first. `r2s check` accepts it, `offline.toml` runs the same wiring with stand-ins in every test.
+Since 28 December 2026 every step of `domino.toml` is a module of this repository, and `.github/workflows/whole.yml` runs whole recipes on a free runner. The
+drawn domino went from its video to the scores of both takes, the first real clip from the masks of take 1 to its film, its scores and the audit, both with
+twelve pictures instead of all (`recipes/synthetic.toml`, `recipes/domino-cpu.toml`). Not run yet: `domino.toml` itself, on rented computers with
+`segment.track` and every picture, and the exam on take 2.
 
 The film on the front page was drawn that day, before the last modules were there: from masks of a simple colour classifier, a first rough
 track, and a look put together by a script. It was not drawn again.
 
-- **The camera of this clip.** The film uses a camera with a roll of +0.08 ± 0.14°, and its friction numbers (0.108 between blocks, 0.179 on the table) were
-  fitted with it. A later run of `register.solve` gave +0.49 ± 0.18°, and friction fitted with that one came out at 0.090 and 0.191. The new checks
-  trace this roll to the outline of the turntable's lid, which is rounded; the right value is about 0 ± 0.2°. Neither that camera nor its friction
-  is in any film. With the new checks `register.solve` has not run on this clip as a whole.
-- **The friction numbers above belong to the engine before its contact rule changed.** With the new rule things come to rest 1 to 3 mm elsewhere, and
-  `sysid.fit` has not fitted this clip again.
+- **The camera of this clip.** The film uses a camera with a roll of +0.08 ± 0.14°, and friction of 0.108 between blocks and 0.179 on the table. As it is
+  now `register.solve` gives +0.07 ± 0.15° and a focal length of 1600 ± 31 px, and with the engine's new contact rule `sysid.fit` finds 0.104 and 0.179. An
+  earlier version had given +0.49 ± 0.18°, because it trusted the outline of the turntable's lid, which is rounded; now it asks the lid and leaves it out here.
+- **The wall of this clip stands 50 ± 5 mm behind the line that `register.solve` takes for its foot.** That line is the end of the table. The shadow of the stick on
+  the wall says so, in frames 227 to 239, with the lamps that the shadows on the table told. In the drawing it falls beside its place: 0.029 of
+  the 0.046 that `driver_off_share` has in frame 239 (0.025 allowed). The repair has to let the table end there, in the look only, or the shadow falls on a table
+  that is not there.
+- **Whether the stick has a point, the recipe says** (`square_end` of `register.solve`). To let the better fit decide hung on rounding: one computer solved a clip that
+  another refused.
 - `register.solve` puts each block within 0.7 to 1.3 mm of its place on synthetic clips; 0.5 mm was asked for.
 - A first camera from one picture, focal length off by (rms) on six real pictures whose cameras are known: Memor 3.9 %, pi4 8.2 %. Both take a lens for wider
   than it is where the picture says little (18 and 14 % on the pillow). `geometry.refine` brings it to 1 or 2 % where lines tell enough, and refuses otherwise, the
@@ -116,19 +121,21 @@ track, and a look put together by a script. It was not drawn again.
   0.27 to 0.34, RoboTracker 0.07 to 0.14 and 0.45 to 0.68, Lucas-Kanade 0.08 to 0.15 and 0.61 to 2.33. None of them can hold the plain top of a white
   pillow around a contact, and all take reflections on black iron for texture without noticing: leave glossy things out (`things`).
 - `track.place` has found a hanging weight in one real take and two drawn ones, never in a second real take.
-- `track.poses` as it stands has not run on a whole clip. Measuring exposure and readout ran to a bound on the real one, so both are params.
+- `track.poses` follows all six blocks of the first real clip, yellow until it has left the picture in frame 110. The only judge of that is an eye on the pictures:
+  the clip has no truth. Measuring exposure and readout ran to a bound on it, so both are params.
 - `plate.build` has 95 % of the plate within 3.2 levels of the synthetic truth; the bar is 3. Where a thing never leaves its place, a patch at its foot
   stays wrong: in the synthetic clip of a pushed bracket 1.2 % of the table, by 5 to more than 18 levels.
-- `shapes.dress` has not run as a step of a recipe in this version.
 - `r2s new` (`intake`): its finder is not robust yet. On slightly changed synthetic films it fails 15 of 52 runs, and in two of them it lists a piece of shade as
   a thing without a warning. Compare `sheet.jpg` with the list before you go on.
 - `light.fit` with two still windows, the domino's way, keeps its limits on a drawn clip whose lamps are known (`tests/light`, 35 minutes on a free runner), three of them
   barely, so the next run may show one of them red: a lamp 9.9 % too weak and a table that mirrors up to 9.5 % too much (10 % allowed), and a plate 5.3 levels off at 95 %
   (6 allowed). The lamps stand 1.2 and 0.2° from where they were. All of this after one factor, 0.82, is taken off lamps, paint and photograph alike: a picture does not
   tell bright light on pale paint from dim light on strong paint, so the factor is read off the table.
-  **Not asked by any test:** the light in the photograph of black tape comes out at 0.46, and 0.65 to 0.80 is true. On the real clip this version has not run from end to
-  end; with an older one the blocks came nearer to the film than those on the front page, stick and tape farther. The way with one window, the pillow's, has run on the
-  real clip, and only its shadows are tested against a known truth.
+  The light in the photograph of black tape comes out at 0.79, 0.74 and 0.68 where 0.80, 0.72 and 0.65 are true; it had seemed to be 0.46, because the photograph of
+  the test lacked the shine of the varnish, which on black is as bright as the paint. The way with one window, the pillow's, has run on the real clip, and only its
+  shadows are tested against a known truth.
+- **The drawn pillow is an oval cushion, and `softshape.build` sews rectangles.** Its corners stand out by 40 and 85 px of 1280, with the right size of the panels. What
+  `synthetic-soft.toml` and `mock-pillow.toml` say about its outline and its look carries that.
 
 - **`pillow.toml` has not run from end to end.** Most of its modules have run on the real clip one by one. These have not: `strong.sam31.track` as a module,
   `sysid.soft` with the engine itself (it runs on the drawn pillow, `tests/engines_superdex/test_superdex_fit.py`), and the steps of `pillow-score.toml` that ask SuperDex
