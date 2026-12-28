@@ -1,0 +1,57 @@
+"""Where a run puts the obstacle, so that the first touch is where and when the film has it."""
+
+import numpy as np
+import pytest
+
+from real2sim.contract import Impact, Obstacle, Quantity, geom
+from real2sim.engines.courant import plan
+
+
+def turned(yaw: float, pitch: float, place: list[float]) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3] = geom.quat_to_mat(geom.rotvec_to_quat(np.array([0.0, 0.0, yaw]))) @ geom.quat_to_mat(
+        geom.rotvec_to_quat(np.array([0.0, pitch, 0.0]))
+    )
+    T[:3, 3] = place
+    return T
+
+
+def impact(obstacle: Obstacle, T_world_car: np.ndarray) -> Impact:
+    speed = Quantity(15.0, "m/s", 0.0, 0.0, 40.0, "truth", "made up")
+    return Impact(speed=speed, T_world_car=T_world_car, obstacle=obstacle, end_s=0.1)
+
+
+CORNERS = np.array([[0.05, 0.7, 0.4], [0.02, -0.7, 0.5], [-4.0, 0.8, 0.3], [-4.0, -0.8, 1.0]])
+
+
+@pytest.mark.parametrize("lean", [0.0, 0.0084])
+def test_the_foremost_node_reaches_a_wall_that_leans_after_its_way_and_no_other_does(lean: float):
+    wall = Obstacle("wall", turned(0.3, lean, [7.0, 2.0, 0.0]).tolist(), [0.5, 3.0, 1.4], 0.6)
+    told = impact(wall, turned(0.28, 0.0, [6.9, 1.9, 0.0]))
+    T = plan.to_world(told, CORNERS, np.zeros(3), way=0.2)
+    at_touch = geom.transform(geom.invert(np.array(wall.T_world)), geom.transform(T, CORNERS) + 0.2 * told.ahead())
+    np.testing.assert_allclose(at_touch[:, 0].max(), 0.0, atol=1e-12)
+    np.testing.assert_allclose(T[:3, 0], told.ahead())
+    assert T[2, 3] == 0  # both floors are z = 0
+
+
+def test_beside_its_way_the_car_is_where_it_was_filmed():
+    wall = Obstacle("wall", turned(0.0, 0.0, [7.0, 2.0, 0.0]).tolist(), [0.5, 3.0, 1.4], 0.6)
+    T = plan.to_world(impact(wall, turned(0.0, 0.0, [6.9, 1.9, 0.0])), CORNERS, np.array([0.0, 0.0, -0.02]), way=0.2)
+    np.testing.assert_allclose(T[:3, 3], [7.0 - 0.05 - 0.2, 1.9, 0.0], atol=1e-12)
+
+
+def test_what_goes_past_a_narrow_obstacle_does_not_meet_it():
+    block = Obstacle("block", np.eye(4).tolist(), [1.0, 1.0, 0.65], 0.3)
+    ahead = plan.ahead_of(
+        block, np.array([[-1.0, 0.4, 0.3], [-1.0, 0.6, 0.3], [-1.0, 0.0, 0.7]]), np.array([1.0, 0, 0])
+    )
+    np.testing.assert_allclose(ahead, [1.0, np.inf, np.inf])
+
+
+def test_a_pole_is_met_first_in_its_middle():
+    pole = Obstacle("pole", np.eye(4).tolist(), [0.254, 1.5], 0.3)
+    places = np.array([[-1.0, 0.0, 0.3], [-1.0, 0.127 * 0.6, 0.3], [-1.0, 0.2, 0.3]])
+    np.testing.assert_allclose(
+        plan.ahead_of(pole, places, np.array([1.0, 0, 0])), [1.0, 1.0 + 0.127 * 0.2, np.inf], atol=1e-12
+    )

@@ -1,0 +1,101 @@
+"""From the engine's files to a course, on files that are written here."""
+
+import numpy as np
+import pytest
+from courant_toys import CORNERS, NODE_IDS, PLACES, SHELL_IDS, histories, picture
+
+from real2sim.contract import Part, Refused, Structure
+from real2sim.engines.courant import course
+from real2sim.engines.courant.files import GLOBAL, read_histories, read_picture
+
+
+def plate() -> Structure:
+    """The mesh of the toys with its nodes in the order of their numbers, and its shells as they stand in the deck: 5, 7."""
+    order = np.argsort(NODE_IDS)
+    rows = np.argsort(order)[np.array(CORNERS)]
+    return Structure(
+        nodes=PLACES[order] / 1e3, node_ids=np.sort(NODE_IDS), shells=rows[[1, 0]].astype(np.int32), shell_part=np.zeros(2, np.int32),
+        solids=np.empty((0, 8), np.int32), solid_part=np.empty(0, np.int32), parts=[Part(1, "plate", "paint", True, 0.001, 7890.0, 2e8, 1.0)],
+    )  # fmt: skip
+
+
+def test_a_picture_is_read_as_it_was_written(tmp_path):
+    picture(tmp_path / "runA001", 0.25, PLACES + 1, [0.5, 0.0], [1, 0])
+    seen = read_picture(tmp_path / "runA001")
+    assert seen.time == 0.25 and seen.node_id.tolist() == NODE_IDS and seen.shell_id.tolist() == SHELL_IDS
+    np.testing.assert_array_equal(seen.x, PLACES + 1)
+    np.testing.assert_array_equal(seen.corners, CORNERS)
+    assert seen.gone.tolist() == [False, True] and seen.on_shells["Plastic Strain"].tolist() == [0.5, 0.0]
+
+
+def drive(folder, first: int, last: int) -> None:
+    """Pictures `first` to `last`, 1 ms apart: the plate goes 2 mm between two, and its triangle, number 5, breaks away in picture 3."""
+    for k in range(first, last + 1):
+        picture(folder / f"runA{k:03d}", 1e-3 * k, PLACES + [2.0 * k, 0, 0], [0.1 * k, 0.0], [1, int(k < 3)])
+
+
+def test_the_rows_are_those_of_the_structure_and_the_clock_that_of_the_touch(tmp_path):
+    drive(tmp_path, 1, 4)
+    T = np.eye(4)
+    T[:3, 3] = [5.0, 0, 0]
+    rows = course.crumpling(tmp_path, plate(), np.array([5, 7]), T, touch=2e-3)
+    np.testing.assert_allclose(rows["t"], [-1e-3, 0, 1e-3, 2e-3], atol=1e-9)
+    np.testing.assert_allclose(rows["x0"], plate().nodes + [5.002, 0, 0], atol=1e-6)
+    np.testing.assert_array_equal(rows["move"][:, :, 0], np.arange(4)[:, None] * [20] * np.ones(5))
+    np.testing.assert_allclose(rows["gone"], [1e-3, np.inf], atol=1e-9)
+    assert rows["strain"][:, 1].tolist() == [26, 51, 76, 102]
+
+
+def test_a_run_that_went_on_gives_the_same_rows_as_one_without_a_break(tmp_path):
+    whole, first, second = (tmp_path / name for name in ("whole", "first", "second"))
+    for folder in (whole, first, second):
+        folder.mkdir()
+    drive(whole, 1, 5), drive(first, 1, 3), drive(second, 3, 5)  # the engine writes the picture of the break once more
+    seen = plate(), np.array([5, 7]), np.eye(4), 2e-3
+    np.savez(second / course.ROWS, **course.crumpling(first, *seen))
+    for name, rows in course.crumpling(second, *seen).items():
+        np.testing.assert_array_equal(rows, course.crumpling(whole, *seen)[name], name)
+
+
+def test_a_mesh_that_is_not_the_structures_is_refused(tmp_path):
+    drive(tmp_path, 1, 2)
+    with pytest.raises(Refused, match="lost_on_the_way"):
+        course.crumpling(tmp_path, plate(), np.array([5, 9]), np.eye(4), 0.0)
+
+
+def written(folder, name: str, times: np.ndarray, push: float) -> None:
+    """A wall that takes `push` N all the time, half of it by friction, and a model of 2 t."""
+    whole = np.zeros((len(times), len(GLOBAL)))
+    whole[:, GLOBAL.index("mass")], whole[:, GLOBAL.index("added_mass")] = 2.0, 0.02
+    whole[:, GLOBAL.index("kinetic")], whole[:, GLOBAL.index("rotation")] = 3e6, 1e6
+    histories(folder / name, times, whole, np.outer(push * times, [0.5, 0, 0, 0.5, 0, 0]))
+
+
+def test_a_wall_that_has_taken_up_an_impulse_is_a_force(tmp_path):
+    written(tmp_path, "runT01", np.arange(0, 0.02, 2e-5), push=4e5)
+    signals = course.signals(tmp_path, 0.005, wall=1, sensors={})
+    t, force = signals["wall_force_x"]
+    np.testing.assert_allclose(force, 4e5, rtol=2e-3)
+    np.testing.assert_allclose(np.diff(t), 1e-4, rtol=1e-2)
+    assert -0.005 <= t[0] < -0.0048
+    np.testing.assert_allclose(signals["energy:kinetic"][1], 4e3)  # J, with what turns
+    np.testing.assert_allclose(signals["added_mass"][1], 0.02 / 1.98, rtol=1e-5)
+
+
+def test_histories_of_two_runs_are_one(tmp_path):
+    written(tmp_path, "runT01", np.arange(0, 0.0101, 2e-5), push=4e5)
+    written(tmp_path, "runT02", np.arange(0.01, 0.02, 2e-5), push=4e5)
+    joined = read_histories(*sorted(tmp_path.glob("runT*")))
+    assert (np.diff(joined.time) > 0).all() and joined.time[0] == 0 and joined.time[-1] > 0.0199
+    np.testing.assert_allclose(joined.things["the wall", 1][:, 0], 2e5 * joined.time, rtol=1e-5)
+
+
+def test_the_filter_of_a_laboratory_keeps_what_is_slow_and_when_it_was():
+    step = 2e-5
+    t = np.arange(4000) * step
+    for hertz, gain in ((100, 1.0), (1650, 0.707), (5000, 0.03)):
+        wave = np.sin(2 * np.pi * hertz * t)
+        felt = course.low_pass(wave, step)[1000:3000]
+        assert abs(np.abs(felt).max() - gain) < 0.02, hertz
+    pulse = np.exp(-(((t - 0.04) / 0.002) ** 2))
+    assert abs(t[course.low_pass(pulse, step).argmax()] - 0.04) <= step
