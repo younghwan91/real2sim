@@ -28,7 +28,7 @@ from .. import __version__
 from ..contract import SPEC, Clip, Frames, Report
 from . import remote, stage, worker
 from .discover import where
-from .recipe import Recipe, Step, shielded
+from .recipe import Recipe, Step, opens, shielded
 from .store import HOLDOUT, PACKAGE, Entry, Store, check_unchanged, is_holdout, step_key
 
 OVER = ("cached", "done", "refused", "failed", "skipped")
@@ -301,7 +301,7 @@ class _Run:
                 made.mkdir(exist_ok=True)
                 shutil.rmtree(made / "_scratch", ignore_errors=True)
                 outputs = () if refused else tuple(mod.outputs)
-                held = any(key.endswith(HOLDOUT) for key in job["input_keys"].values())
+                held = not opens(mod) and any(key.endswith(HOLDOUT) for key in job["input_keys"].values())
                 record = {
                     "params": {**mod.params, **step.params},
                     "seed": step.seed,

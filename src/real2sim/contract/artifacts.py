@@ -1593,6 +1593,7 @@ class Material:
     clear: list[float] = _later(default_factory=list)
     glow: list[float] = _later(default_factory=list)  # RGB, linear, light of its own, as `Light.radiance`. []: none
     worn: str = _later(default="")  # the name of the material that shows where this one is broken off a bent sheet
+    inner: str = _later(default="")  # and of the one on the back of the sheet, where its triangles are seen clockwise
 
 
 @dataclass
@@ -1739,6 +1740,9 @@ class Frames(Artifact):
     relit_share: float = 0.0  # mean share of pixels taken from it whose light was changed by more than 5 %
     renderer: str = ""  # name@version
     seconds_per_frame: float = 0.0
+    about: list[str] = _later(
+        default_factory=list
+    )  # what whoever sees the film has to know of how it was made, a line each
 
     def read(self, start: int = 0, stop: int | None = None, step: int = 1) -> np.ndarray:
         picks = range(len(self.t))[slice(start, stop, step)]

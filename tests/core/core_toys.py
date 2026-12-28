@@ -132,6 +132,14 @@ def watch(job: Job) -> None:
     job.save("report", Report({"frames": len(clip), "mean": float(clip.read().mean())}, compare=clip.video))
 
 
+@module("toy.cut", inputs={"clip": Clip}, outputs={"clip": Clip})
+def cut(job: Job) -> None:
+    """Hands on what nobody has to hold back any more."""
+    clip = job.load("clip")
+    clip.holdout = False
+    job.save("clip", clip)
+
+
 @module("toy.show", inputs={}, outputs={"report": Report})
 def show(job: Job) -> None:
     """A report with a film for people beside it, as `evaluate.compare` leaves it."""
