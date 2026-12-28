@@ -98,6 +98,12 @@ def test_a_moving_camera_is_refused(still, tmp_path):
         run(film(moved, tmp_path), tmp_path)
 
 
+def test_a_patterned_thing_that_crosses_a_plain_table_is_no_camera_that_moves(truth_stack_push, tmp_path):
+    """The bracket is nearly all that has edges in two directions: once it goes, nobody can tell that the camera stands."""
+    out, notes = run(truth_stack_push.load("clip"), tmp_path)
+    assert out.static_camera is None and np.isnan(notes["camera_moves_px"])
+
+
 def test_a_still_camera_before_a_scene_in_which_nearly_everything_moves(tmp_path):
     """All that has texture is a cushion that is pushed, but for the edge of the table. A box says where that is."""
     grain = cv2.GaussianBlur(np.random.default_rng(0).normal(0, 60, (180, 340, 1)).astype(np.float32), (0, 0), 1.5)

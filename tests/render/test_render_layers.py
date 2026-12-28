@@ -15,7 +15,7 @@ from real2sim.contract.mesh import box
 from real2sim.render import layers
 from real2sim.render.cycles import BLENDER
 from real2sim.render.denoise import clean
-from real2sim.render.layers import studio
+from real2sim.render.layers import _poses, _scene, studio
 
 pytestmark = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 
@@ -37,6 +37,16 @@ def test_outline_of_the_synthetic_blocks(truth_domino) -> None:
             f"frame {frame}: outline off by {typical:.3f} px (median), {worst:.3f} px (worst); area {now.alpha.sum() / true.sum():.4f}"
         )
         assert worst < 0.3
+
+
+def test_no_row_of_a_crop_is_lost(tmp_path) -> None:
+    """Blender keeps the borders of a crop in 32 bits, and in 180 rows those before these four fell short of a whole pixel."""
+    table = Table(tmp_path, {"box": (block(), STANDS)})
+    layers(*table.given(), 0.0, samples=1)
+    poses = _poses(_scene(*table.given()), table.motion, 0.0, table.profile)
+    for row in (55, 59, 63, 67):
+        for crop in ((100, row, 120, row + 30), (100, row - 30, 120, row)):
+            assert studio()._draw(["things"], crop, 1, 0, poses)["things/Combined"].shape[:2] == (30, 20)
 
 
 def test_length_of_the_blur(tmp_path) -> None:
