@@ -122,10 +122,9 @@ export function Both({ film, view, sides, onPick, onPlayer }) {
       "+": { factor: ZOOM_STEP }, "=": { factor: ZOOM_STEP }, "-": { factor: 1 / ZOOM_STEP }, 0: { factor: 0 },
       ArrowLeft: close && { dx: PULL_PX }, ArrowRight: close && { dx: -PULL_PX }, ArrowUp: close && { dy: PULL_PX }, ArrowDown: close && { dy: -PULL_PX },
     }[event.key];
-    if (event.key === " " && player.current) player.current.playing.peek() ? player.current.pause() : player.current.play();
-    else if (act) move(act);
-    else return;
+    if (!act) return;
     event.preventDefault();
+    move(act);
   };
 
   const { zoom } = eye.value;

@@ -58,7 +58,7 @@ export function Quiz({ scene, onClose, onShow }) {
     }
     sending.current = false;
   };
-  const latest = useRef(answer);
+  const latest = useRef(/** @type {(side: 0 | 1) => void} */ (answer));
   latest.current = answers ? (side) => goTo((now + (side ? 1 : -1) + answers.length) % answers.length) : answer;
   useEffect(() => {
     /** @param {KeyboardEvent} event */
