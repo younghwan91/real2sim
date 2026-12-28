@@ -15,6 +15,7 @@ from .files import read_histories
 from .state import State, keep, take_up
 
 EVERY, SAMPLE = 1e-3, 2e-5  # s between two pictures of the mesh, and between two samples of a history
+HAND_OUT = 400.0  # s for all that comes after the engine: reading its pictures, and writing course and state
 RUN_UP = 0.03  # s before the touch at which a course begins, as early as a film
 INPUTS = {"deck": Archive, "structure": Structure, "impact": Impact, "state": Archive}
 PARAMS = {
@@ -114,11 +115,17 @@ def _compute(job: Job, settling: bool) -> _Done:
     this = state.runs + 1
     solve.orders(folder, this, end, planned.first_picture, EVERY, SAMPLE, step)
     set_up = time.monotonic() - began
-    broke_off = solve.go(folder, this, state.ranks, 3600 * params["hours"] - set_up)
+    broke_off = solve.go(folder, this, state.ranks, seconds_for_the_engine(params["hours"], set_up))
     cores = int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count())  # so the runner tells a step how many it has
     state.spent.append([round((time.monotonic() - began) / 3600, 3), cores])
     job.note(set_up_s=round(set_up), spent=state.spent, broke_off=broke_off)
     return _Done(structure, impact, planned, state, step, broke_off)
+
+
+def seconds_for_the_engine(hours: float, set_up: float) -> float:
+    """What is left of the `hours`, or less when the runner says that it will end the step before."""
+    left, ends = 3600 * hours - set_up, os.environ.get("R2S_ENDS_AT")
+    return min(left, float(ends) - time.time() - HAND_OUT) if ends else left
 
 
 def _keep(job: Job, state: State, over: bool) -> None:

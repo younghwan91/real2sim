@@ -1,12 +1,23 @@
 """What the modules say before they call the engine."""
 
+import time
+
 import numpy as np
 import pytest
 from courant_toys import tube
 
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Impact, Obstacle, Quantity, Refused, call
-from real2sim.engines.courant.modules import settle
+from real2sim.engines.courant import modules
+
+
+def test_the_engine_stops_in_time_for_what_comes_after_it(monkeypatch):
+    """After its `hours`, or before the runner ends the step: a cap on the money can make that earlier than the recipe says."""
+    monkeypatch.delenv("R2S_ENDS_AT", raising=False)
+    assert modules.seconds_for_the_engine(hours=0.25, set_up=60.0) == 840.0
+    monkeypatch.setenv("R2S_ENDS_AT", str(time.time() + 1000.0))
+    assert modules.seconds_for_the_engine(0.25, 60.0) == pytest.approx(1000.0 - modules.HAND_OUT, abs=1.0)
+    assert modules.seconds_for_the_engine(0.1, 60.0) == 300.0
 
 
 def test_a_car_of_which_nobody_says_how_it_stands_has_nothing_to_settle_to(tmp_path):
@@ -17,4 +28,4 @@ def test_a_car_of_which_nobody_says_how_it_stands_has_nothing_to_settle_to(tmp_p
     Impact(speed=speed, T_world_car=np.eye(4), obstacle=wall, end_s=0.01).save(tmp_path / "impact")
     given = {"deck": tmp_path / "deck", "structure": tmp_path / "car" / "structure", "impact": tmp_path / "impact"}
     with pytest.raises(Refused, match="no_stance"):
-        call(settle, given, tmp_path / "out")
+        call(modules.settle, given, tmp_path / "out")
