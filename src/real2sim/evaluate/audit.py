@@ -39,7 +39,7 @@ from .audit_finding import Finding
 from .motion import Motion
 
 SAME = 0.1, 0.1  # mm and deg between two runs of one engine with the same numbers
-DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show
+DRIVER_DEG = 0.5  # of a driver's sample from the constant motion that its frames before the contact show, or three sigmas of that
 SEEN_PX = 1.0  # at 640 px width: the median distance of the drawn things from the rollout
 ASIDE = 2.0  # px of the frames: nearer than that to an outline a pixel may show either side of it
 LEFT = 0.1  # share of a thing's own colour against its surroundings that the plate may still show
@@ -163,6 +163,7 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
         return Finding(True, "nothing drives this scene")
     first, last = clock[frames[0]], clock[frames[1]]
     numbers: dict[str, float] = {}
+    follows = True
     for body, t in scene.driver_t.items():
         pos, quat = scene.driver_pos[body], scene.driver_quat[body]
         inside = (t >= scene.t0) & (t <= scene.t0 + scene.duration)
@@ -174,14 +175,18 @@ def driver_carries_on(scene: Scene, poses: Poses | None, clock: np.ndarray, fram
         if poses is not None and body in poses.pos:
             rows = np.isfinite(poses.pos[body]).all(1) & (poses.frames >= frames[0]) & (poses.frames <= frames[1])
             if rows.sum() >= 5:
-                turned = _turning(poses.t[rows], poses.quat[body][rows], poses.info[body][rows], t[inside])
-                off = float(np.degrees(geom.quat_angle(turned, quat[inside]).max()))
-                numbers[f"{body}/off_refit_deg"] = off
+                turned, sigma = _turning(poses.t[rows], poses.quat[body][rows], t[inside])
+                off = np.degrees(geom.quat_angle(turned, quat[inside]))
+                follows &= bool((off <= np.maximum(DRIVER_DEG, 3 * np.degrees(sigma))).all())
+                numbers |= {
+                    f"{body}/off_refit_deg": float(off.max()),
+                    f"{body}/refit_sigma_deg": float(np.degrees(sigma.max())),
+                }
     bends = [v for name, v in numbers.items() if "/bends_" in name]
     off = [v for name, v in numbers.items() if name.endswith("/off_refit_deg")]
     said = f"every sample is within {max(bends):.2g} mm and deg of one constant motion"
     said += f", and within {max(off):.2g} deg of the one refitted to frames {frames[0]} to {frames[1]}" if off else ""
-    return Finding(max(bends) <= 0.1 and max(off, default=0) <= DRIVER_DEG, said, numbers)
+    return Finding(max(bends) <= 0.1 and follows, said, numbers)
 
 
 def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -196,25 +201,23 @@ def _carried_on(t: np.ndarray, pos: np.ndarray, quat: np.ndarray, rows: np.ndarr
     return path @ found, geom.quat_mul(turned, quat[middle])
 
 
-def _turning(t: np.ndarray, quat: np.ndarray, info: np.ndarray, at: np.ndarray) -> np.ndarray:
-    """Orientations at the times `at` of the constant turning through noisy ones: a line through their rotation vectors, in
-    which poses far off the line count little."""
+def _turning(t: np.ndarray, quat: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Orientations at the times `at` of the constant turning through noisy ones, and the sigma of each in rad: a line through their
+    rotation vectors, in which poses far off it count little. How well they are known is read off their scatter: the `info` of one
+    picture leaves open what a fixed axis tells."""
     middle, tau = quat[len(quat) // 2], t - t[len(t) // 2]
-    spread = np.linalg.inv(info + np.diag([1e-6] * 3 + [1e-4] * 3))[:, 3:, 3:]
-    trust = np.linalg.inv(spread)
     line = np.stack([np.ones_like(tau), tau], -1)  # the turn at `middle`, and per second
+    away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
+    weight = np.ones(len(t))
     for _ in range(10):
-        away = geom.quat_to_rotvec(geom.quat_mul(quat, geom.quat_conj(middle)))
-        weight = trust
-        for _ in range(5):
-            normal = np.einsum("na,nb,nij->aibj", line, line, weight).reshape(6, 6)
-            turn, speed = np.linalg.solve(normal, np.einsum("na,nij,nj->ai", line, weight, away).reshape(6)).reshape(
-                2, 3
-            )
-            off = away - turn - tau[:, None] * speed
-            weight = trust / (1 + np.einsum("ni,nij,nj->n", off, trust, off) / 9)[:, None, None]
-        middle = geom.quat_mul(geom.rotvec_to_quat(turn), middle)
-    return geom.quat_mul(geom.rotvec_to_quat((at - t[len(t) // 2])[:, None] * speed), middle)
+        normal = line.T * weight @ line
+        found = np.linalg.solve(normal, line.T * weight @ away)
+        off = np.linalg.norm(away - line @ found, axis=1)
+        scatter = 1.5 * np.median(off) + 1e-6
+        weight = 1 / (1 + (off / (3 * scatter)) ** 2)
+    ahead = np.stack([np.ones_like(at), at - t[len(t) // 2]], -1)
+    sigma = scatter * np.sqrt(np.einsum("na,ab,nb->n", ahead, np.linalg.inv(normal), ahead))
+    return geom.quat_mul(geom.rotvec_to_quat(ahead @ found), middle), sigma
 
 
 # --- the numbers -----------------------------------------------------------------------------------
