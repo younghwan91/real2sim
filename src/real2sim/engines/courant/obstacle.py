@@ -7,6 +7,9 @@ meets are a mesh of steel, held by one node, in a contact of its own like the on
   push as hard as 2 mm;
 - the history of a contact between two surfaces adds friction without looking on which side the pushing face is: 4 to 6 % of the force were missing
   on a tube. The node that holds the mesh gets all of it.
+
+What slides along a plane wall rubs as it should, but the engine writes the work of it nowhere: `energy:total` falls by that much, 3 % for a tube
+that meets a wall at 0.5 rad with friction 0.2.
 """
 
 from __future__ import annotations

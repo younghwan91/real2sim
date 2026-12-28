@@ -92,23 +92,38 @@ def depth(its: Obstacle, x: np.ndarray) -> np.ndarray:
     return np.minimum(np.minimum(x[:, 0], its.size_m[0] - x[:, 0]), its.size_m[1] / 2 - np.abs(x[:, 1]))
 
 
+def askew(friction: float) -> Obstacle:
+    """A wall across the way at an angle of 0.5."""
+    turn = [[np.cos(0.5), -np.sin(0.5), 0, 0.5], [np.sin(0.5), np.cos(0.5), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    return Obstacle("wall", np.array(turn).tolist(), [0.4, 2.0, 1.0], friction)
+
+
+def standing(kind: str, beside: float, size: list[float]) -> Obstacle:
+    return Obstacle(kind, [[1.0, 0, 0, 0.5], [0, 1, 0, beside], [0, 0, 1, 0], [0, 0, 0, 1]], size, 0.2)
+
+
 @pytest.mark.parametrize(
-    ("kind", "beside", "askew", "size"),
-    [("pole", 0.0, 0.0, [0.1, 0.6]), ("block", 0.1, 0.0, [0.4, 0.2, 0.6]), ("wall", 0.0, 0.5, [0.4, 2.0, 1.0])],
+    "its",
+    [standing("pole", 0.0, [0.1, 0.6]), standing("block", 0.1, [0.4, 0.2, 0.6]), askew(0.0)],
+    ids=["a pole in the middle", "a block before one half", "a smooth wall at an angle"],
 )
-def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, kind, beside, askew, size):
-    """A pole in the middle of the tube, a block that only half of the tube meets, and a wall across its way at an angle."""
-    here = np.eye(4)
-    here[:2, :2] = [[np.cos(askew), -np.sin(askew)], [np.sin(askew), np.cos(askew)]]
-    here[:3, 3] = [0.5, beside, 0.0]
-    its = Obstacle(kind, here.tolist(), size, 0.2)
+def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, its):
     job = call(run, told(inputs, tmp_path, obstacle=its), tmp_path, RANKS)
     course = Course.load(job.outputs["course"])
     deepest = max(depth(its, course.nodes(t)).max() for t in course.t)
     print(
-        f"{kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
+        f"{its.kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
     )
     assert deepest < 1e-3 and job.notes["energy_off"] < 0.02
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+
+
+def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
+    job = call(run, told(inputs, tmp_path, obstacle=askew(0.2)), tmp_path, RANKS)
+    signals = Course.load(job.outputs["course"]).signals
+    push, rub = (np.trapezoid(signals[f"wall_force_{axis}"][1], signals["wall_force_x"][0]) for axis in "xy")
+    print(f"rubs with {abs(rub / push):.3f} of what it pushes")
+    np.testing.assert_allclose(abs(rub / push), 0.2, atol=0.02)
     np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
