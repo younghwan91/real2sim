@@ -24,7 +24,8 @@ from .drafts import progress
 
 LOG = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
-AGAIN_S = 10
+AGAIN_S = 10  # until the libraries are asked for again
+LOOK_S = 5  # until somebody looks for a new scene again
 
 
 def build() -> ASGIApp:
@@ -33,7 +34,8 @@ def build() -> ASGIApp:
 
     @contextlib.asynccontextmanager
     async def life(app: Starlette) -> AsyncIterator[None]:
-        beside = [asyncio.create_task(work) for work in (_fetch_libraries(app), _hold_to_the_cap())]
+        work = _fetch_libraries(app), _hold_to_the_cap(), first_scene(), _make_films()
+        beside = [asyncio.create_task(one) for one in work]
         yield
         for task in beside:
             task.cancel()
@@ -85,6 +87,20 @@ async def _fetch_libraries(app: Starlette) -> None:
             LOG.warning("%s", error)
             app.state.lost = error
             await asyncio.sleep(AGAIN_S)
+
+
+async def first_scene() -> None:
+    """Who starts for the first time finds a scene on its way: the one that costs nothing and needs nothing."""
+    if not await asyncio.to_thread(scenes.listed, runs()):
+        with contextlib.suppress(Trouble):  # somebody else has just started one
+            await asyncio.to_thread(jobs.start, runs(), {"scene": "offline"})
+
+
+async def _make_films() -> None:
+    made: set[str] = set()
+    while True:
+        await asyncio.to_thread(scenes.prepare, runs(), made)
+        await asyncio.sleep(LOOK_S)
 
 
 async def _hold_to_the_cap() -> None:

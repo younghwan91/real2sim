@@ -16,6 +16,7 @@ const VIEWS = {
 
 function App() {
   const { view, ...its } = place.value;
+  const id = "id" in its ? its.id : null;
   const [shown, setShown] = useState(/** @type {{view: string, View: any} | null} */ (null));
   const main = useRef(/** @type {HTMLElement | null} */ (null));
   useEffect(() => {
@@ -23,7 +24,7 @@ function App() {
   }, [view]);
   useEffect(() => {
     document.title = "real2sim"; // until the view has a name of its own
-  }, [view, its.id]);
+  }, [view, id]);
   useEffect(() => {
     if (!arrived.value.times) return;
     main.current?.focus({ preventScroll: true });
