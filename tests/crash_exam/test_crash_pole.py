@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +12,7 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Archive, Course, Refused, Report, call
-from real2sim.crash.exam import pole
+from real2sim.crash.exam import pole, verdict
 from real2sim.crash.exam.modules import into_pole
 from real2sim.evaluate import gates
 
@@ -61,8 +60,7 @@ def channels(crash, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]
             rows = "\n".join(f"{v:.6f}" for v in np.interp(clock, T, x, left=0.0) + 2.0)
             archive.writestr(f"07145\\Channel\\07145.{number:03d}", head + rows)
     Archive(file=folder / "pole.zip").save(folder / "channels")
-    listed = {"number": 1, "test": "5677", "course": "A", "engine": "courant@test", "settings": {"step_us": 0.5}}
-    Report(notes=["scored: " + json.dumps(listed)]).save(folder / "before")
+    Report(notes=verdict.listed([], verdict.entry(course(crash), "5677", "A", ""))).save(folder / "before")
     return {"channels": folder / "channels", "wall": crash.inputs["channels"], "before": folder / "before"}
 
 

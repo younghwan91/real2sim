@@ -159,15 +159,7 @@ def _compare(job: Job, test: str, rules: Rules, sets: list[str]) -> None:
     car, impact, tracks = (job.load(name) for name in ("structure", "impact", "tracks"))
     before = job.load("before") if "before" in job.inputs else None
     earlier = verdict.history(before.notes if before else [])
-    this = {
-        "test": test,
-        "course": want["course"],
-        "remark": want["remark"],
-        "engine": course.engine,
-        "origin": course.origin,
-        "settings": course.settings,
-        "told": verdict.told_to(course),
-    }
+    this = verdict.entry(course, test, want["course"], want["remark"])
     if test == "6059":
         verdict.once(earlier, this)
     camera = replace(job.load("camera"), t=clip.t)  # it stands still, whichever pictures it was found on
@@ -269,15 +261,16 @@ def steel(job: Job) -> None:
     job.note(factor=found.factor)
 
 
-@module("crash.exam.first", inputs={"clip": Clip}, outputs={"report": Report})
+@module("crash.exam.first", inputs={"clip": Clip}, outputs={"report": Report}, params={"test": "6059"})  # or "7145"
 def first(job: Job) -> None:
     """Picture 1 of a sealed film and nothing else, as `picture-1.png` in the report's folder: for its caption, which names the day and the picture of
-    the trigger ("T0: 21")."""
+    the trigger ("T0: 21"), and for where the pole stands."""
     from ...contract import media
     from . import sealed
 
     clip = job.load("clip")
-    said = f"read the caption of picture-1.png. The day has to be {sealed.DAY}: if it is another one, there is no sealed test"
+    day = sealed.DAYS[job.params["test"]]
+    said = f"read the caption of picture-1.png. The day has to be {day}: if it is another one, there is no sealed test"
     job.save("report", Report({"opened_pictures": 1.0}, notes=[said, "opened for this: picture 1, counted from 1"]))
     media.write_image(job.outputs["report"] / "picture-1.png", sealed.first_picture(clip.video, clip.size))
 
@@ -297,8 +290,8 @@ def cut(job: Job) -> None:
     from . import sealed
 
     clip, trigger = job.load("clip"), job.params["trigger_picture"]
-    if job.params["day"] != sealed.DAY:
-        raise Refused("other_film", f"the caption says {job.params['day'] or 'nothing'}, the crash was on {sealed.DAY}")
+    if job.params["day"] != (day := sealed.DAYS["6059"]):
+        raise Refused("other_film", f"the caption says {job.params['day'] or 'nothing'}, the crash was on {day}")
     last = trigger - 2  # counted from 1
     if last < 2 or trigger > len(clip) or clip.first_frame:
         raise Refused("no_run_up", f"the trigger is picture {trigger} of {len(clip)}")
@@ -334,13 +327,7 @@ def into_pole(job: Job) -> None:
     lines = [line | {"clock": 1.0} for line in gates.read(want["file"], want["sha256"], ["pole"])]
     if not want["most_m"] > 0:
         raise Refused("no_crush", "the largest static crush of the record is not given")
-    this = {
-        "test": "7145",
-        "course": want["course"],
-        "remark": want["remark"],
-        "engine": course.engine,
-        "settings": course.settings,
-    }
+    this = verdict.entry(course, "7145", want["course"], want["remark"])
     earlier = verdict.history(job.load("before").notes)
     verdict.once(earlier, this)
     rules, channels = pole.Rules.read(want["file"]), job.load("channels").file

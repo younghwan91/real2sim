@@ -92,6 +92,12 @@ def history(before: Sequence[str]) -> list[dict]:
     return [json.loads(note.removeprefix(SCORED)) for note in before if note.startswith(SCORED)]
 
 
+def entry(course: Course, test: str, letter: str, remark: str) -> dict:
+    """What the list keeps of a course. `letter`: A or B."""
+    its = {"engine": course.engine, "origin": course.origin, "settings": course.settings, "told": told_to(course)}
+    return {"test": test, "course": letter, "remark": remark} | its
+
+
 def told_to(course: Course) -> dict:
     """What its engine was told and what may differ from course to course: how fast, how heavy and how strong the car is."""
     if not course.told:

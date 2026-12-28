@@ -9,7 +9,11 @@ from pathlib import Path
 
 import numpy as np
 
-DAY = "5 June 2007"  # of the crash, by its record: the caption of the film has to say so too
+# Of the crash, by its record: the caption of the film has to say so too
+DAYS = {
+    "6059": "5 June 2007",
+    "7145": "19 October 2010",
+}  # the wall of `gates-crash.toml`, the pole of `gates-crash-pole.toml`
 TOLD = {  # the only fields of the agency's record that are read out before the score, by the table they stand in
     "TEST": ("TSTNO", "TSTDAT", "TSTTYPD", "TSTCFND", "CLSSPD", "IMPANG", "OFFSET", "IMPPNT"),
     "VEHICLE": ("MAKED", "MODELD", "YEAR", "BODYD", "VEHTWT", "VEHLEN", "VEHSPD"),

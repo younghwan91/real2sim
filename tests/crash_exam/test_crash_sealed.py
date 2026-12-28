@@ -56,11 +56,13 @@ def film(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_the_first_picture_is_shown_and_no_other(film: Path, tmp_path: Path) -> None:
-    job = call(first, {"clip": film}, tmp_path)
+    job = call(first, {"clip": film}, tmp_path / "wall")
     folder = job.outputs["report"]
     assert abs(media.read_image(folder / "picture-1.png").mean() - 20) < 2
     assert [p.name for p in folder.glob("*.png")] == ["picture-1.png"] and not list(folder.glob("*.mp4"))
-    assert sealed.DAY in Report.load(folder).notes[0]
+    assert sealed.DAYS["6059"] in Report.load(folder).notes[0]
+    pole = call(first, {"clip": film}, tmp_path / "pole", {"test": "7145"}).outputs["report"]
+    assert "19 October 2010" in Report.load(pole).notes[0]
 
 
 def test_the_copy_ends_two_pictures_before_the_trigger(film: Path, tmp_path: Path) -> None:
