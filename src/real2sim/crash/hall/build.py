@@ -72,11 +72,8 @@ class Hall:
         at = lambda f: cover.Outline.at(self.camera, self.structure, self.impact, self.hull, float(self.camera.t[f]), self.facts.above_m)  # fmt: skip
         self.first, self.last = at(WINDOW - 1), at(self.touch)
         tail = self.last.tail()
-        ran = (
-            self.impact.speed.value
-            * float(self.camera.t[self.touch] - self.camera.t[self.touch - WINDOW])
-            * self.last.metre
-        )
+        seconds = float(self.camera.t[self.touch] - self.camera.t[self.touch - WINDOW])
+        ran = self.impact.speed.value * seconds * self.last.metre  # px
         marks = cover.marks(self.film, tail, self.touch, self.touch - WINDOW, ran)
         back = cover.way(self.film, marks, self.touch, 0)[::-1]
         ahead = cover.way(self.film, marks, self.touch, len(self.film) - 1)
@@ -168,17 +165,13 @@ class Hall:
         for f in range(0, len(self.film), 10):
             car |= cv2.warpAffine(self.last.car.astype(np.uint8), self.maps[f], self.size)
         light = file @ np.linalg.inv(camera.colors).T
-        printed = np.zeros_like(car)
-        for x0, y0, x1, y1 in self.facts.letters:
-            printed[y0:y1, x0:x1] = 1
-        return (car == 0) & (printed == 0) & (self.surface == 0) & (light < 0.9 * np.asarray(camera.limit)).all(-1)
+        printed = before.inside(self.facts.letters, car.shape)
+        return (car == 0) & ~printed & (self.surface == 0) & (light < 0.9 * np.asarray(camera.limit)).all(-1)
 
     def _noise(self) -> tuple[list[float], float, bool]:
         """On everything that has no edges and stays as it is until the first touch, from black to white."""
-        lamps = self.gain[: self.touch] ** 0.45  # what their flicker makes of levels
-        soft = [cv2.GaussianBlur(p @ LUMA, (0, 0), 4) for p in self.film[: self.touch].astype(np.float32)] / lamps[
-            :, None, None
-        ]
+        even = self.gain[: self.touch, None, None] ** -0.45  # what the lamps' flicker makes of levels, taken out
+        soft = even * [cv2.GaussianBlur(p @ LUMA, (0, 0), 4) for p in self.film[: self.touch].astype(np.float32)]
         usual = np.median(soft, 0).astype(np.float32)
         slope = np.hypot(*(cv2.Sobel(usual, cv2.CV_32F, *way, scale=1 / 8) for way in ((1, 0), (0, 1))))
         still = (np.std(soft, 0) < CALM) & (slope < FLAT) & ~before.inside(self.facts.letters, usual.shape)

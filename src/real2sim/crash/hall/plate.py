@@ -21,17 +21,14 @@ from ...plate.fill import away_from, continued, grow, smooth
 
 SAME = 6  # levels: pictures of one pixel that differ by less show the same thing
 LEAST = 3  # so many of them have to show a place on which the car's shade falls; elsewhere one is enough
-HANGS = (
-    7  # px that a car's lower edge may be lower than its model's: so much of the deep shade beside it does not count
-)
+# px that a car's lower edge may be lower than its model's: so much of the deep shade beside it does not count
+HANGS = 7
 FEATHER = 24.0  # px over which one state gives way to the other
 PREFER = 8  # how strongly the state counts that the car shades less
 FULL = 0.97  # share of a channel's limit from which on it may have been cut
 RIM = 48  # px beside the hidden part in which both halves of the hall are compared
-ALIKE = (
-    -0.7,
-    1.5,
-)  # in logarithms: a rim place that is darker shows something that stands before it, a brighter one another thing
+# In logarithms: a rim place that is darker than this shows something that stands before it, a brighter one another thing
+ALIKE = -0.7, 1.5
 DIM = 0.02  # scene light: below it another camera's picture is black
 COARSE = 4  # px of the picture per pixel of what changes slowly
 
