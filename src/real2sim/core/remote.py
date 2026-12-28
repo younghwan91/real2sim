@@ -196,7 +196,7 @@ def _within_the_cap(job: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 def at_most(runtime: dict[str, Any], items: dict[str, Any], seconds: float) -> float:
     """USD that a step can cost whose module may take so many seconds, with the containers of its items. Not in it: the first build of an
-    image, storage, and a container that takes longer than usual to come up."""
+    image, storage, a container that takes longer than usual to come up, and a call that Modal interrupts and repeats with its whole time."""
     return _rate(runtime, items) * (seconds + AROUND + SPARE_CAPPED)
 
 

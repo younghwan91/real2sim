@@ -47,6 +47,18 @@ none yet.
   `uv run r2s fetch mock-soft mock-pillow` brings them, the workflow does that before the tests, and a test skips itself where it is missing. A file in the
   release is never replaced: another one gets the next number, so that older commits still find theirs.
 
+## The page of the dashboard
+
+`uv run r2s dashboard` serves it from `src/real2sim/dashboard/web`; there is no build step, a reload shows a change. `/ui` shows every part that the
+views share. Colours, sizes and times stand in `css/tokens.css` alone, words in `words/{en,ko}.js`, one line each; two quick tests hold both.
+
+    uv sync --all-extras --group browser && uv run playwright install chromium
+    uv run pytest -q -p no:xdist tests/dashboard/browser -k compare    # one view; without -k all of them, about three minutes
+    ENGINE=firefox uv run pytest -q -p no:xdist tests/dashboard/browser    # or webkit, the engine of Safari
+
+It looks at each view as a person would and says what is wrong: errors, words that cannot be read on what is behind them, controls without a name or
+too small for a finger, a page that scrolls sideways. Its pictures lie in `.cache/browser`. A new state of a view is one line in `states.py`.
+
 ## A script in a container: offload.py
 
     uv run python scripts/dev/offload.py --cpu 16 --data data/clips/physiq-block-domino \
@@ -65,8 +77,9 @@ under `--out` comes back. `--map 8` starts eight containers; each does the share
 - **Cost.** A container is stopped at the module's `timeout_s`, so it costs at most that plus its start and the transfers. `r2s run --local` runs such a step on
   this computer, as long as it takes.
   `R2S_SPEND=<name> uv run r2s run ...` books on the cap of that name instead of the common item `pipeline-run`.
-  `R2S_SPEND_AT_MOST=0.5 uv run r2s run ...` cannot cost more than 0.50 USD: no step gets more time than what is left can pay for if everything it rents
-  runs until its limit. A step that would get less than 30 s is not started. The first build of an image and storage are not counted.
+  `R2S_SPEND_AT_MOST=0.5 uv run r2s run ...` costs no more than 0.50 USD: no step gets more time than what is left can pay for if everything it rents
+  runs until its limit. A step that would get less than 30 s is not started. Not counted: the first build of an image, storage, and a step that Modal
+  interrupts itself and repeats, for that begins with its whole time again.
   When Modal says that the account is at its own limit, the run ends at once with that sentence. Finished steps are kept, and the
   same command goes on from them.
 - **Stopping.** Ctrl-C or a `kill` ends the run's containers within ten seconds. After `kill -9` nobody ends them: `modal app list`.

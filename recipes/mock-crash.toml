@@ -1,0 +1,82 @@
+# The steps of a crash on one whose truth is known, in ten minutes on a processor and without an account:
+#
+#     r2s run mock-crash
+#
+# The car is the real model; the crash is a formula and obeys no physics, and every result says so. `staged` puts car, wall and camera where they
+# are in the film of the test, `shot` is the film of that, and the steps of the chain begin with it as they do with a real one.
+#
+# Stand-ins: `engine` is the same formula again, and `frames` are flat colours. What is not made up is the reading of the model, the film's way
+# through the steps, and, when `camera` is there, what it finds.
+
+extends = "chains/crash.toml"
+
+[inputs]
+model = "../data/clips/nhtsa-yaris-5677/2010-toyota-yaris-coarse-v1l.zip"
+
+[facts]
+rate_hz = 1000.0
+seconds = 0.12
+still_in = [[100, 850, 1100, 1000]]
+free = [0, 18]
+source = { version = "coarse, 1l, December 2016", address = "https://www.ccsa.gmu.edu/models/2010-toyota-yaris/", credit = "Car model: CCSA, George Mason University, for FHWA" }
+event = [15, 119]
+sheet = [0, 20, 40, 60, 80, 119]
+credit = "Not a real film: a crash made up by a formula. Car model: CCSA, George Mason University, for FHWA"
+
+# ---- the truth ----
+
+[steps.staged]
+use = "crash.staged"
+inputs = { structure = "car" }
+
+[steps.truth]
+use = "crash.mock"
+inputs = { structure = "car", impact = "staged" }
+params = { rows_hz = 500.0 }
+
+[steps.drawn]
+use = "crash.draw"
+inputs = { structure = "car", course = "truth", impact = "staged", camera = "staged" }
+
+[steps.shot]
+use = "crash.filmed"
+inputs = { frames = "drawn" }
+
+# ---- the chain ----
+
+[steps.film]
+inputs = { clip = "shot" }
+
+[steps.camera] # still to come: until then the steps after it take the truth
+use = false
+
+[steps.engine]
+use = "crash.mock"
+inputs = { structure = "car", impact = "staged" }
+params = { rows_hz = 500.0 }
+
+[steps.hall] # hall, skin and paint are still to come, and the pictures are flat
+use = false
+
+[steps.other]
+use = false
+
+[steps.dress]
+use = false
+
+[steps.paint]
+use = false
+
+[steps.skin]
+use = false
+
+[steps.frames]
+use = "crash.draw"
+inputs = { structure = "car", course = "engine", impact = "staged", camera = "staged" }
+
+[steps.against] # each answer beside the truth
+use = "synth.against"
+inputs = { true_course = "truth", made_course = "engine", true_frames = "drawn", made_frames = "frames" }
+
+[results]
+report = "against"
