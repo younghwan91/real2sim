@@ -173,7 +173,7 @@ export class Piece {
   tear(run, way) {
     const [{ torn }, its] = [this, this.moves[run]];
     let count = 0;
-    while (count < its.gone.length && its.way[count] <= way) count++;
+    while (count < its.gone.length && its.way[count] <= way + 1e-5) count++; // stored with fewer digits
     const kept = torn.run === run ? Math.min(torn.count, count) : 0;
     for (const face of this.moves[torn.run].gone.subarray(kept, torn.count)) this.cover(face, true);
     for (const face of its.gone.subarray(kept, count)) this.cover(face, false);

@@ -85,7 +85,7 @@ export function known() {
 }
 
 /** Crashes of a real car of this kind. `measured` is empty as long as nobody here has looked.
- * @returns {(import("./model.js").Setting & {id: string, sealed: boolean, measured: Record<string, number> | null})[]} */
+ * @returns {(import("./model.js").Setting & {id: string, sealed: boolean, measured: {shorter: number[], way: number[], source: string} | null})[]} */
 export const tests = () => about.value?.tests ?? [];
 /** The one at this setting, if there is one. */
 export const tested = () => tests().find((test) => alike(test, setting.value));
@@ -103,20 +103,23 @@ export function set(change) {
   if (!playing.peek() && (at.peek() < 0.004 || at.peek() > stopped - 0.004)) at.value = stopped;
 }
 
+/** Safari allows a hundred changes of the address in half a minute, and a slider makes more. */
+const REST_MS = 300;
+let waiting = 0;
 effect(() => {
   if (!about.value) return;
   const { speed_mps, overlap, obstacle, thickness, askew } = setting.value;
   const said = new URLSearchParams();
   if (!like_film()) said.set("speed", String(Math.round(speed_mps * 36) / 10));
   if (overlap !== home.value.overlap) said.set("overlap", String(Math.round(overlap * 100)));
-  if (obstacle !== "wall") said.set("obstacle", obstacle);
+  if (obstacle !== "wall") said.set("obstacle", obstacle), said.set("askew", String(Math.round(askew / DEGREE)));
   if (thickness !== 1) said.set("steel", String(Math.round(thickness * 100)));
-  if (askew) said.set("askew", String(Math.round(askew / DEGREE)));
   if (peel.value) said.set("peel", String(Math.round(peel.value * 100) / 100));
   if (cut.value !== null) said.set("cut", String(Math.round(cut.value * 100)));
   if (bent.value) said.set("colour", "bent");
   if (view.value && view.value !== "corner") said.set("view", view.value);
-  history.replaceState(null, "", said.size ? `?${said}` : location.pathname);
+  clearTimeout(waiting);
+  waiting = setTimeout(() => history.replaceState(null, "", said.size ? `?${said}` : location.pathname), REST_MS);
 });
 
 // --- language and theme: what the person chose last, else what the browser prefers ---

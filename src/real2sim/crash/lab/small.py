@@ -20,14 +20,13 @@ from .types import Digest, Setting
 LEAST = 1e-3  # a weight below this is none
 BEYOND_M = 0.01  # so much farther than the farthest run it may go, and the shape is held to be that of its end
 GROWS = {"ahead": 1, "pushed": 1, "decel": -1}  # power of the time that a heavier car takes longer, by curve
-AFTER_S = 0.05  # after the standstill until it has sprung back and is looked at
+AFTER_S = 0.1  # after the standstill until it has sprung back and is looked at, or as long as the runs know
 FAMILY = {"wall": "wall", "block": "wall", "pole": "pole"}  # a wall is a block that all of the front hits
 # How far a run tells something about others
 REACH = {"speed_mps": 14.0, "overlap": 0.35, "thickness": 0.6, "askew": 0.35}
 AXES = tuple(REACH)
 EVEN = 100.0  # how freely something may grow evenly with a setting: enough that the runs' speeds, weighted, are the speed asked for
 SAME = 0.05  # of their reach: runs that differ by less differ by chance
-HAIR = 1e-3  # of their reach: nobody means a difference that small
 
 
 class Run:
@@ -61,12 +60,12 @@ class Stretch:
 
 
 class Small:
-    def __init__(self, runs: list[Digest], reach: dict[str, float] | None = None) -> None:
-        self.runs, self.reach = [Run(its) for its in runs], reach or REACH
+    def __init__(self, runs: list[Digest]) -> None:
+        self.runs = [Run(its) for its in runs]
 
     def weights(self, among: list[int], setting: Setting) -> tuple[np.ndarray, float]:
         """How much each of these runs counts at a setting, and how far they are from it, see `weigh`."""
-        weights, far = weigh(placed([self.runs[i].setting for i in among], self.reach), placed([setting], self.reach))
+        weights, far = weigh(placed([self.runs[i].setting for i in among]), placed([setting]))
         return weights[0], float(far[0])
 
     def at(self, setting: Setting) -> Crash:
@@ -78,9 +77,9 @@ def kin(settings: list[Setting], setting: Setting) -> list[int]:
     return [i for i, its in enumerate(settings) if FAMILY[its.obstacle] == FAMILY[setting.obstacle]]
 
 
-def placed(settings: list[Setting], reach: dict[str, float] = REACH) -> np.ndarray:
+def placed(settings: list[Setting]) -> np.ndarray:
     """(n, axes) settings as points: at a distance of 1 one run says little about another."""
-    return np.array([[getattr(its, name) / reach[name] for name in AXES] for its in settings])
+    return np.array([[getattr(its, name) / REACH[name] for name in AXES] for its in settings])
 
 
 def apart(a: Setting, b: Setting) -> float:
@@ -99,7 +98,7 @@ def distinct(runs: list[Digest]) -> list[Digest]:
 
 def weigh(runs: np.ndarray, asked: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """How much each of the runs (n, axes) counts at the points asked for (q, axes): (q, n) weights. They add up to 1, and a run at its own point counts
-    alone. And (q,) how far the runs are: 0 at a run, about 1 where they say nothing."""
+    alone. And (q,) how far the runs are: 0 at a run, more than 1 where they say little."""
     middle, n = runs.mean(0), len(runs)
     runs, asked = runs - middle, asked - middle
     system = np.ones((n + 1, n + 1))

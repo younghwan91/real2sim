@@ -36,7 +36,6 @@ export default {
   unknown_more: "no computed crash is near enough",
   made_up: "Made up",
   made_up_more: "by a formula, to try out the page; no engine has computed this yet",
-  measured: "real car: {n} {unit}",
   askew: "The car comes {n}\u00b0 askew.",
   sealed: "A real car was crashed just like this. We write down our answer first; only then do we look at the result.",
 
@@ -76,6 +75,13 @@ export default {
   real_ones: "Real crashes of this car",
   see_film: "see the film",
   is_sealed: "result sealed",
+  in_the_test: "real test",
+  got_shorter: "The car got shorter by",
+  cabin_went: "The cabin went on for",
+  source: "Where the numbers come from",
+  too_stiff: "The computed car is still too stiff: it gives way {n}% less than the real one.",
+  too_soft: "The computed car is still too soft: it gives way {n}% more than the real one.",
+  gives_alike: "The computed car gives way as far as the real one, within {n}%.",
 
   inside: "Look inside",
   peel: "Take apart",

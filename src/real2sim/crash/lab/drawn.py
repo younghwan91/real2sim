@@ -8,12 +8,9 @@ import numpy as np
 
 from ...contract import Structure
 
-HIDDEN = {
-    "windshield_Top",
-    "windshield-midlayer",
-    "Windshield_Adhesive",
-    "ACCELEROMETER",
-}  # layers of one pane, glue, a block of the makers
+HIDDEN = {"Windshield_Adhesive", "ACCELEROMETER"}  # glue, a block of the makers
+# Three sheets are one pane: the glass on both sides may break, the one between them holds
+GLASS, BETWEEN = {"windshield", "windshield_Top"}, "windshield-midlayer"
 
 # How deep a part lies. The page takes the car apart in this order; what carries and drives it stays to the end
 OUTSIDE, CABIN, BODY, CORE = range(4)
@@ -39,7 +36,9 @@ class Drawn:
 def drawn(car: Structure) -> Drawn:
     corners, part = car.faces()
     shell = np.where(np.arange(len(corners)) < len(car.shells), np.arange(len(corners)), -1)
-    shown = np.array([its.name not in HIDDEN for its in car.parts])[part]
+    names = [its.name for its in car.parts]
+    hidden = HIDDEN | (GLASS if BETWEEN in names else set())
+    shown = np.array([name not in hidden for name in names])[part]
     corners, part, shell = _turned_alike(corners[shown], part[shown]), part[shown], shell[shown]
     order = np.argsort(part, kind="stable")
     corners, part, shell = corners[order], part[order], shell[order]

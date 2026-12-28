@@ -36,7 +36,6 @@ export default {
   unknown_more: "가까운 조건에서 계산한 충돌이 없습니다",
   made_up: "지어낸 충돌",
   made_up_more: "화면을 시험하려고 수식으로 만들었습니다. 아직 엔진이 계산하지 않았습니다",
-  measured: "실제 차: {n}{unit}",
   askew: "차가 {n}도 비스듬히 달려옵니다.",
   sealed: "실제 차를 똑같이 부딪친 시험이 있습니다. 우리 답을 먼저 적어 두고, 그다음에 결과를 열어 봅니다.",
 
@@ -76,6 +75,13 @@ export default {
   real_ones: "실제로 부딪쳐 본 시험",
   see_film: "영상 보기",
   is_sealed: "결과 봉인",
+  in_the_test: "실제 시험",
+  got_shorter: "차가 짧아진 길이",
+  cabin_went: "객실이 더 나아간 거리",
+  source: "숫자의 출처",
+  too_stiff: "계산한 차는 아직 너무 단단합니다. 실제 차보다 {n}% 덜 밀려 들어갑니다.",
+  too_soft: "계산한 차는 아직 너무 무릅니다. 실제 차보다 {n}% 더 밀려 들어갑니다.",
+  gives_alike: "계산한 차가 실제 차만큼 밀려 들어갑니다. 차이는 {n}% 안입니다.",
 
   inside: "속 들여다보기",
   peel: "벗겨 보기",

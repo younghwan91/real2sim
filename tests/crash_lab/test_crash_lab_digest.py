@@ -6,16 +6,28 @@ import numpy as np
 import pytest
 
 from real2sim.contract import Refused, geom
-from real2sim.crash.lab.digest import AFTER_S, STEP_M, digest, level, turned
+from real2sim.crash.lab.digest import AFTER_S, STEP_M, STEP_S, digest, level, turned
+from real2sim.crash.lab.small import Small
 from real2sim.crash.lab.types import Digest
 
 
-def test_rows_stand_at_equal_steps_of_the_way_until_the_cabin_stands_still(digested):
+def test_rows_are_close_in_way_and_in_time_until_the_cabin_stands_still(digested):
     its = digested(15.0)
-    going = its.way[: its.stop + 1]
-    assert np.allclose(np.diff(going)[:-1], STEP_M, atol=2e-4)
-    assert np.argmax(its.way) == its.stop
+    ways, times = np.diff(its.way[: its.stop + 1]), np.diff(its.t[: its.stop + 1])
+    assert ways.max() < 1.02 * STEP_M and times.max() < 1.02 * STEP_S
+    assert np.argmax(its.way) == its.stop < 3 * its.way.max() / STEP_M
     assert np.allclose(its.t[its.stop + 1 :] - its.t[its.stop], AFTER_S[: len(its.t) - its.stop - 1])
+
+
+def test_between_its_rows_a_crash_is_as_exact_as_in_them(car, crash, digested):
+    _, course = crash(15.0)
+    its = digested(15.0)
+    again = Small([its]).at(its.setting)
+    for t in (0.013, 0.5 * (its.t[its.stop - 1] + its.t[its.stop]), its.t[its.stop] + 0.0125):
+        cabin, terms = again.cabin(t), again.terms(t)
+        move = sum(weight * its.move[row].astype(float) for (_, row), weight in terms.items()) * 1e-4
+        there = geom.transform(cabin, car.nodes[its.rows] + move)
+        assert np.median(np.linalg.norm(there - course.nodes(t, its.rows), axis=1)) < 1e-3
 
 
 def test_the_rows_give_the_nodes_back(car, crash, digested):

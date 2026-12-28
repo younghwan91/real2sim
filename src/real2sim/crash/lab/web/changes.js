@@ -3,7 +3,7 @@
 import { html } from "htm/preact";
 import { Button, Icon, Segmented, Slider } from "./parts.js";
 import { SAME } from "./model.js";
-import { about, bent, cut, go, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
+import { about, bent, crash, cut, go, home, like_film, peel, set, setting, small, t, tested, tests, view } from "./state.js";
 
 const NEAR = { speed_mps: 0.17, overlap: 0.012, thickness: 0.012 }; // a slider holds on to a computed crash and to a real one when it comes so near
 const AROUND = { low: 30 / 3.6, high: 80 / 3.6 }; // m/s, what the slider shows when there is only one speed
@@ -15,8 +15,9 @@ export function Changes() {
   const its = small.value;
   if (!its) return null;
   const now = setting.value;
+  const kin = its.family(now);
   const reach = (/** @type {"speed_mps" | "overlap" | "thickness"} */ name) => {
-    const all = its.family(now).map(({ run }) => run.setting[name]);
+    const all = (kin.length ? kin : its.runs.map((run) => ({ run }))).map(({ run }) => run.setting[name]);
     return { low: Math.min(...all), high: Math.max(...all) };
   };
   const [speeds, overlap, steel] = [reach("speed_mps"), reach("overlap"), reach("thickness")];
@@ -24,7 +25,7 @@ export function Changes() {
   const speed = alone ? AROUND : speeds;
   /** @param {"speed_mps" | "overlap" | "thickness"} name @param {number} to */
   const slide = (name, to) => {
-    const marks = [...its.family(now).map(({ run }) => run.setting), ...tests().filter((test) => (test.obstacle === "pole") === pole)].map((one) => one[name]);
+    const marks = [...kin.map(({ run }) => run.setting), ...tests().filter((test) => (test.obstacle === "pole") === pole)].map((one) => one[name]);
     const mark = marks.reduce((best, one) => (Math.abs(one - to) < Math.abs(best - to) ? one : best), Infinity);
     const nearer = Math.abs(mark - to) < Math.abs(mark - now[name]); // on the way out it lets go at once
     set({ [name]: nearer && Math.abs(mark - to) < NEAR[name] ? mark : to });
@@ -46,7 +47,7 @@ export function Changes() {
       <header><h2>${t("change")}</h2>${!like_film() && html`<${Button} kind="quiet" icon="undo" onPress=${() => go(home.value)}>${t("like_film")}<//>`}</header>
       <${Slider} label=${t("speed")} value=${kmh(now.speed_mps)} low=${kmh(speed.low)} high=${kmh(speed.high)} step=${0.1} says=${t("speed_unit", { n: Math.round(kmh(now.speed_mps)) })}
         onInput=${(/** @type {number} */ to) => slide("speed_mps", to / 3.6)} under=${html`<${Known} along="speed_mps" ...${speed} />`} off=${alone} />
-      ${alone && html`<p class="note">${t("only_one", { speed: t("speed_unit", { n: Math.round(kmh(speeds.low)) }) })}</p>`}
+      ${alone && kin.length > 0 && html`<p class="note">${t("only_one", { speed: t("speed_unit", { n: Math.round(kmh(speeds.low)) }) })}</p>`}
       ${its.runs.some(({ setting }) => setting.obstacle === "pole") && html`
         <${Segmented} label=${t("obstacle")} options=${[{ value: "wall", say: t("wall") }, { value: "pole", say: t("pole") }]} value=${now.obstacle} onChange=${against} />`}
       ${overlap.high > overlap.low && html`
@@ -115,6 +116,23 @@ function Tests() {
           `;
         })}
       </div>
+      ${here?.measured && crash.value?.computed && html`<${Against} ...${here.measured} />`}
     </section>
+  `;
+}
+
+const CLOSE = 3; // percent
+/** The computed crash beside what was measured on the real car, by the same definitions: [computed, real] in m. And what one is to think of it.
+ * @param {{shorter: number[], way: number[], source: string}} props */
+function Against({ shorter, way, source }) {
+  const less = Math.round(100 * (1 - way[0] / way[1]));
+  const row = (/** @type {string} */ say, /** @type {number[]} */ both) => html`<tr><th scope="row">${t(say)}</th>${both.map((m, i) => html`<td key=${i}>${Math.round(100 * m)} cm</td>`)}</tr>`;
+  return html`
+    <table class="against">
+      <thead><tr><td></td><th scope="col">${t("computed")}</th><th scope="col">${t("in_the_test")}</th></tr></thead>
+      <tbody>${row("got_shorter", shorter)}${row("cabin_went", way)}</tbody>
+    </table>
+    <p>${t(Math.abs(less) < CLOSE ? "gives_alike" : less > 0 ? "too_stiff" : "too_soft", { n: Math.abs(less) })}</p>
+    <details class="note"><summary>${t("source")}</summary>${source}</details>
   `;
 }

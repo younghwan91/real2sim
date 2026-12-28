@@ -101,7 +101,8 @@ def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()
     asked = {}
     for name, truth in runs.items():
         others = [its for other, its in runs.items() if other != name]
-        if name in checks or between(truth.setting, [its.setting for its in others]):
+        known = [its.setting for its in others]
+        if between(truth.setting, known) or (name in checks and kin(known, truth.setting)):
             asked[name] = off(car, truth, others)
     beside = [its for its in asked.values() if its["far"] < BESIDE]
     away = {name: its for name, its in asked.items() if its["far"] >= BESIDE}

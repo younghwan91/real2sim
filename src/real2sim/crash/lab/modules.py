@@ -150,7 +150,9 @@ def rehearse(job: Job) -> None:
     optional=("clip", "camera", "impact", "clip_below", "camera_below"),
     params={
         "film": "5677",  # the number of the real crash that the clip shows
-        "measured": {},  # {number: {pushed, hardest, feet, stopped}} of the real crashes that somebody here has looked at
+        # {number: {shorter, way: [computed, real] in m, both by the definitions of `crash.exam`; source}} of the real crashes whose results
+        # somebody here has looked at: how much shorter the car got, and how far the cabin went
+        "measured": {},
         "credit": [],  # lines that name whose car and film it is, beside the terms of the runs
         "sprayed": [],  # {color, parts}: with what the underside was painted for the test, as in `car.look.skin`
         "left_out": [],  # names of parts that the filmed car did not show, as there

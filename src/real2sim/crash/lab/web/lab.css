@@ -460,6 +460,11 @@ input[type="range"].lab-wipe::-moz-range-thumb {
   pointer-events: auto;
 }
 
+/* the film's own words stand there */
+.beside .lab-said {
+  display: none;
+}
+
 /* the numbers can be read on the film, too */
 .beside .lab-numbers {
   z-index: 1;
@@ -558,11 +563,6 @@ input[type="range"].lab-wipe::-moz-range-thumb {
   font-weight: var(--fw-title);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
-}
-
-.lab-numbers .lab-real {
-  color: var(--stage-ink);
-  font-weight: var(--fw-strong);
 }
 
 .lab-sealed {
@@ -775,6 +775,32 @@ input[type="range"].lab-wipe::-moz-range-thumb {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
   gap: var(--s-3);
+}
+
+.against {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.against th,
+.against td {
+  padding: var(--s-1) 0 var(--s-1) var(--s-3);
+  font-weight: var(--fw-text);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.against th[scope="row"] {
+  padding-left: 0;
+  color: var(--ink-quiet);
+  text-align: left;
+  white-space: normal;
+}
+
+.against td {
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
 }
 
 .tests button {

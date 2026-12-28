@@ -1,4 +1,4 @@
-// What people ask about a crash, in four numbers on the stage. Each one says how well it is known; where a real car was crashed alike, what was measured stands below it.
+// What people ask about a crash, in four numbers on the stage. Each one says how well it is known.
 
 import { html } from "htm/preact";
 import { about, at, crash, DEGREE, known, playing, t, tested } from "./state.js";
@@ -31,7 +31,6 @@ export function Numbers() {
                 ${how === "between" && html`<small>${off(one.name, one.scale, now.far)}</small>`}
               </button>
               ${one.more && how !== "unknown" && html`<small class="lab-more">${one.more}</small>`}
-              ${test && html`<small class="lab-real">${test.measured?.[one.name] === undefined ? "" : t("measured", { n: Math.round(test.measured[one.name] * one.scale), unit: one.unit })}</small>`}
             </dd>
           </div>
         `)}

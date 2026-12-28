@@ -6,7 +6,7 @@
 const LEAST = 1e-3; // a weight below this is none
 const BEYOND_M = 0.01; // so much farther than the farthest run it may go, and the shape is held to be that of its end
 const GROWS = /** @type {Record<string, number>} */ ({ ahead: 1, pushed: 1, decel: -1 }); // power of the time that a heavier car takes longer, by curve
-const AFTER_S = 0.05; // after the standstill until it has sprung back and is looked at
+const AFTER_S = 0.1; // after the standstill until it has sprung back and is looked at, or as long as the runs know
 const EVEN = 100; // how freely something may grow evenly with a setting
 export const SAME = 0.05; // of their reach: runs that differ by less differ by chance
 const HAIR = 1e-3; // of their reach: nobody means a difference that small
@@ -86,8 +86,8 @@ export class Small {
     return this.runs.map((run, i) => ({ run, i })).filter(({ run }) => FAMILY[run.setting.obstacle] === FAMILY[setting.obstacle]);
   }
 
-  /** How much each of these runs counts at a setting. They add up to 1, and a run at its own setting counts alone. `far` is 0 at a run and about 1
-   * where they say nothing. @param {{run: Run, i: number}[]} among @param {Setting} setting */
+  /** How much each of these runs counts at a setting. They add up to 1, and a run at its own setting counts alone. `far` is 0 at a run and more than 1
+   * where they say little. @param {{run: Run, i: number}[]} among @param {Setting} setting */
   weights(among, setting) {
     const middle = AXES.map((name) => among.reduce((sum, { run }) => sum + run.setting[name], 0) / among.length);
     const place = (/** @type {Setting} */ its) => AXES.map((name, axis) => (its[name] - middle[axis]) / this.reach[name]);

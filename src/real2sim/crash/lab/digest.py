@@ -15,8 +15,31 @@ from ...contract import Course, Impact, Refused, Structure, geom
 from . import measure
 from .types import Digest, Setting
 
-STEP_M = 0.02  # of the cabin's way between two rows
-AFTER_S = (0.004, 0.009, 0.016, 0.026, 0.04, 0.06, 0.09, 0.13, 0.18, 0.24)  # rows after the standstill
+STEP_M, STEP_S = (
+    0.02,
+    0.0025,
+)  # between two rows at most: of the cabin's way, and of time, for near the standstill it hardly moves
+# Rows after the standstill, s
+AFTER_S = (
+    0.003,
+    0.006,
+    0.01,
+    0.015,
+    0.02,
+    0.026,
+    0.033,
+    0.041,
+    0.05,
+    0.06,
+    0.075,
+    0.09,
+    0.11,
+    0.13,
+    0.155,
+    0.18,
+    0.21,
+    0.24,
+)
 HZ = 2000  # of the curves
 CABIN_M = -2.9, -1.9  # along the car, from the rear bench to the front seats: here its way is measured
 RAILS = "thickness:front rails"  # the one change of the car itself that the page offers
@@ -77,9 +100,10 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
     top = int(np.argmax(way))
     if clock[-1] - clock[top] < LEAST_S:
         raise Refused("too_short", f"it ends at {clock[-1]:.3f} s, and the cabin goes ahead until {clock[top]:.3f} s")
-    steps = np.arange(0, way[top] - STEP_M / 3, STEP_M)
+    paces = np.maximum(np.diff(way[: top + 1]) / STEP_M, 1 / HZ / STEP_S)
+    steps = np.linspace(0, paces.sum(), int(np.ceil(paces.sum())) + 1)
     after = clock[top] + np.array(AFTER_S)
-    t = np.r_[np.interp(steps, way[: top + 1], clock[: top + 1]), clock[top], after[after < clock[-1]]]
+    t = np.r_[np.interp(steps, np.r_[0, np.cumsum(paces)], clock[: top + 1]), after[after < clock[-1]]]
     faces, _ = car.faces()
     rows = np.unique(faces).astype(np.int32)
     strain = per_node(car, rows)
@@ -97,7 +121,7 @@ def digest(car: Structure, course: Course, impact: Impact | None = None) -> Dige
         strain=np.stack([np.rint(255 * strain(course.strained(at))).astype(np.uint8) for at in t]),
         curves=curves,
         gone={"face": torn, "way": np.interp(course.gone[torn], clock, np.maximum.accumulate(way))},
-        stop=len(steps),
+        stop=len(steps) - 1,
         setting=setting(car, told, course),
         engine=course.engine,
         terms=course.terms,
