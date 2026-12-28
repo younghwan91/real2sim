@@ -1,6 +1,7 @@
 """The module in its image, on a square tube that folds in front of a heavy block: the force has a formula from outside of any engine, and what
 moves has to keep its energy and its momentum. The limits were written before the engine had computed the tube once."""
 
+import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,7 @@ from courant_toys import MASS, SHEET, STRENGTH, WIDTH, tube
 
 from real2sim.car.modules import read
 from real2sim.contract import Archive, Course, Impact, Job, Obstacle, Quantity, Structure, call, geom
+from real2sim.engines.courant import cards, deck, native, solve
 from real2sim.engines.courant.modules import run
 
 pytestmark = pytest.mark.skipif(
@@ -92,29 +94,48 @@ def depth(its: Obstacle, x: np.ndarray) -> np.ndarray:
     return np.minimum(np.minimum(x[:, 0], its.size_m[0] - x[:, 0]), its.size_m[1] / 2 - np.abs(x[:, 1]))
 
 
+def askew(friction: float) -> Obstacle:
+    """A wall across the way at an angle of 0.5."""
+    turn = [[np.cos(0.5), -np.sin(0.5), 0, 0.5], [np.sin(0.5), np.cos(0.5), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    return Obstacle("wall", np.array(turn).tolist(), [0.4, 2.0, 1.0], friction)
+
+
+def standing(kind: str, beside: float, size: list[float]) -> Obstacle:
+    return Obstacle(kind, [[1.0, 0, 0, 0.5], [0, 1, 0, beside], [0, 0, 1, 0], [0, 0, 0, 1]], size, 0.2)
+
+
 @pytest.mark.parametrize(
-    ("kind", "beside", "askew", "size"),
-    [("pole", 0.0, 0.0, [0.1, 0.6]), ("block", 0.1, 0.0, [0.4, 0.2, 0.6]), ("wall", 0.0, 0.5, [0.4, 2.0, 1.0])],
+    "its",
+    [standing("pole", 0.0, [0.1, 0.6]), standing("block", 0.1, [0.4, 0.2, 0.6]), askew(0.0)],
+    ids=["a pole in the middle", "a block before one half", "a smooth wall at an angle"],
 )
-def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, kind, beside, askew, size):
-    """A pole in the middle of the tube, a block that only half of the tube meets, and a wall across its way at an angle."""
-    here = np.eye(4)
-    here[:2, :2] = [[np.cos(askew), -np.sin(askew)], [np.sin(askew), np.cos(askew)]]
-    here[:3, 3] = [0.5, beside, 0.0]
-    its = Obstacle(kind, here.tolist(), size, 0.2)
+def test_nothing_gets_into_what_stands_in_the_way(inputs, tmp_path, its):
     job = call(run, told(inputs, tmp_path, obstacle=its), tmp_path, RANKS)
     course = Course.load(job.outputs["course"])
     deepest = max(depth(its, course.nodes(t)).max() for t in course.t)
     print(
-        f"{kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
+        f"{its.kind}: at most {1e3 * deepest:.2f} mm deep, {1e3 * way(job, END):.0f} mm on, energy off by {job.notes['energy_off']}"
     )
     assert deepest < 1e-3 and job.notes["energy_off"] < 0.02
     np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
 
 
-def test_with_less_strength_it_folds_that_much_easier(whole, inputs, tmp_path):
-    softer = call(run, told(inputs, tmp_path, change={"yield:steel": 0.8}), tmp_path, RANKS)
-    np.testing.assert_allclose(force(softer) / force(whole), 0.8, atol=0.05)
+def test_what_slides_along_a_wall_rubs_as_much_as_it_was_told(inputs, tmp_path):
+    job = call(run, told(inputs, tmp_path, obstacle=askew(0.2)), tmp_path, RANKS)
+    signals = Course.load(job.outputs["course"]).signals
+    push, rub = (np.trapezoid(signals[f"wall_force_{axis}"][1], signals["wall_force_x"][0]) for axis in "xy")
+    print(f"rubs with {abs(rub / push):.3f} of what it pushes")
+    np.testing.assert_allclose(abs(rub / push), 0.2, atol=0.02)
+    np.testing.assert_allclose(*taken_up_and_lost(job), rtol=0.02)
+
+
+@pytest.mark.parametrize(
+    ("change", "harder", "within"), [({"yield:steel": 0.8}, 0.8, 0.05), ({"thickness:steel": 1.2}, 1.2 ** (5 / 3), 0.1)]
+)
+def test_an_experiment_folds_as_much_harder_as_the_formula_says(whole, inputs, tmp_path, change, harder, within):
+    ratio = force(call(run, told(inputs, tmp_path, change=change), tmp_path, RANKS)) / force(whole)
+    print(f"{change}: {ratio:.3f} times the force, by the formula {harder:.3f}")
+    np.testing.assert_allclose(ratio, harder, atol=within)
 
 
 def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp_path):
@@ -126,3 +147,18 @@ def test_a_run_that_is_stopped_goes_on_as_if_nothing_had_been(whole, inputs, tmp
     np.testing.assert_allclose(way(second, END), way(whole, END), rtol=0.01)
     np.testing.assert_allclose(force(second), force(whole), rtol=0.03)
     assert len(second.notes["spent"]) == 2 and " and " in course.origin
+
+
+def test_a_brake_is_read_as_one_up_and_down(tmp_path):
+    """The reader says nothing when it leaves out the lines of the directions."""
+    text = native.nodes([1, 2, 3, 4], [[0, 0, 0], [9, 0, 0], [9, 9, 0], [0, 9, 0]]) + native.part(1, "plate", 1, 1)
+    text += native.sheet(1, "plate", 1.0, 0, 1, 0.0, 1.0) + native.elastic(1, "plate", 7.89e-9, 2.1e5, 0.3)
+    text += native.shells(1, [[1, 1, 2, 3, 4]]) + native.node_group(1, "plate", [1, 2, 3, 4])
+    (tmp_path / f"{deck.RUN}_0000.rad").write_text(
+        native.file(deck.RUN, deck.MAKERS, text, native.brake(1, "brake", 1, 200.0, 0.06))
+    )
+    (tmp_path / deck.MAKERS).write_text(cards.write([cards.Card("*KEYWORD"), deck.UNITS, cards.Card("*END")]))
+    solve.start(tmp_path, 1)
+    listing = (tmp_path / f"{deck.RUN}_0000.out").read_text("latin-1")
+    found = dict(re.findall(r"ALPHA IN (\w+)-DIRECTION[ .]+([\d.]+)", listing))
+    assert float(found["Z"]) == 200 and float(found["X"]) == float(found["RY"]) == 0

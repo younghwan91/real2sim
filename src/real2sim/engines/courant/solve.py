@@ -39,16 +39,15 @@ def orders(folder: Path, run: int, end: float, first_picture: float, every: floa
     (folder / f"{RUN}_{run:04d}.rad").write_text("\n".join(text) + "\n")
 
 
-def go(folder: Path, run: int, ranks: int, seconds: float) -> None:
+def go(folder: Path, run: int, ranks: int, seconds: float) -> str:
     """One run of the engine, to its end or for so many seconds: then it is told to stop where it is and to keep its state. Its listing says the
-    same of both."""
+    same of both. When it breaks off by itself this is what it says, otherwise nothing."""
     engine = f"engine_ompi{PRECISION}"
     line = ["mpiexec", "--oversubscribe", "--bind-to", "none", "-np", str(ranks), engine, "-i", f"{RUN}_{run:04d}.rad"]
     patient = {"OMPI_MCA_mpi_yield_when_idle": str(int(ranks > os.cpu_count()))}  # who waits lets others work
     status = _call(folder, f"engine-{run}.log", line, patient, seconds, folder / f"{RUN}_{run:04d}.ctl")
-    listing = (folder / f"{RUN}_{run:04d}.out").read_text("latin-1")
-    if status or "NORMAL TERMINATION" not in listing:
-        raise Refused("engine_stopped", f"status {status}: {listing[-600:]}")
+    said = "".join(file.read_text("latin-1")[-2000:] for file in folder.glob(f"{RUN}_{run:04d}.out"))
+    return "" if status == 0 and "NORMAL TERMINATION" in said else f"status {status}: {said}"
 
 
 def _call(

@@ -177,6 +177,13 @@ def curve(number: int, title: str, points: Iterable[tuple[float, float]]) -> str
     return block(f"/FUNCT/{number}", title, *(reals(x, y) for x, y in points))
 
 
+def brake(number: int, title: str, group: int, rate: float, until: float) -> str:
+    """The nodes of a group lose this share of their speed up and down, 1/s. Of a rigid body its main node has to be in the group. The lines are
+    for x, y, z and the three turns; if the last one is missing the reader forgets all but the first."""
+    others = reals(0, 0), reals(rate, 0), reals(0, 0), reals(0, 0), reals(0, 0)
+    return block(f"/DAMP/{number}", title, reals(0, 0) + whole(group, 0) + reals(0, until), *others)
+
+
 def driven(number: int, title: str, group: int, direction: str, speed: int, until: float) -> str:
     """The nodes of a group go in this direction, X to Z or about it, XX to ZZ, as the curve `speed` says."""
     what = f"{speed:10d}{direction:>10}" + whole(0, 0, group, 0)
