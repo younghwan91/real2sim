@@ -12,7 +12,7 @@ params = { size = [640, 360] }
 [steps.band]
 use = "track.band"
 inputs = { clip = "film", masks = "film", camera = "film", assets = "film", poses = "film" }
-params = { touch = 32.25, width_m = [0.0456, 0.0005], length_m = [0.538, 0.01], stiffer = [1.0, 0.01], layers = 1 }
+params = { touch = 32.25, width_m = [0.0456, 0.0005], length_m = [0.538, 0.01], stiffer = [1.0, 0.01], layers = 1, thick = 0.05 }
 
 [steps.scene]
 use = "scene.build"

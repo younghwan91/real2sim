@@ -167,10 +167,16 @@ def _edges(eye: Camera, rubber: Rubber, layers: int, now: float) -> tuple[list[n
         a, b = eye.project(low)[0], eye.project(high)[0]
         return FINE * (a[..., 0] + (row - a[..., 1]) / (b[..., 1] - a[..., 1]) * (b[..., 0] - a[..., 0]))
 
-    left, front = LEFT + 0 * wide, -(BAR + deep) if layers == 2 else 0 * deep
+    left, front = LEFT + 0 * wide, -(BAR + deep) if layers == 2 else -deep / 2
     edges = [upright(left, front), upright(left + 1e-3, front), upright(left + wide, front)]
     if layers == 2:
         edges = [upright(left + SKEW, -front), upright(left, front + deep), *edges]
+    else:  # turned, one of its narrow sides shows as well
+        edges = [
+            np.minimum(edges[0], upright(left, -front)),
+            edges[1],
+            np.maximum(edges[2], upright(left + wide, -front)),
+        ]
     centre, far = eye.project(middle)
     return edges, centre[..., 1] - row, BAR * eye.K[1, 1] / far
 

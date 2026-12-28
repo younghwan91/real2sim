@@ -34,7 +34,6 @@ Known = Sequence[float]  # a number and its 1-sigma
 # Of width against length, by the letters on a band that gets shorter (first take of Physics-IQ's `weight-on-paper`). Rubber
 # that keeps its volume and is alike across and through has 0.5.
 EXPONENT = (0.48, 0.011)
-THICK = 0.2  # of a layer over its width: 4.5 by 22 mm is a usual size
 LAG = 0.1  # of the weight: latex gives back 5 to 15 % less than it took. An estimate, no curve of such a band was found
 LOADED = (0.72, 0.97)  # width under a load over the width without one, for a stretch of 2 to 1.07
 EVERY = 6  # frames in one reading
@@ -108,13 +107,14 @@ class Band:
     radius: float  # m, of the bar
     along: np.ndarray  # (3,) unit, the way of the bar in the thing's frame
     layer: float  # m, thickness of one layer
+    thick: float  # the same over its width
     layers: int  # 1 or 2
     length: float  # m, from the bar to the hand
 
     @property
     def deep(self) -> float:
-        """m, from the middle of the bar to the outer face of a layer."""
-        return self.radius + self.layer if self.layers == 2 else 0.0
+        """m, from the middle of the bar to the outer face of a layer. A single one hangs over the middle itself."""
+        return self.radius + self.layer if self.layers == 2 else self.layer / 2
 
     def pose(self, f: int, late: float) -> tuple[np.ndarray, np.ndarray]:
         """Of the thing `late` seconds after the middle of frame f, as it moved since the frame before: no reading may know a
@@ -212,19 +212,21 @@ class Widths:
     growth: Growth  # in the readings
 
 
-def around(film: Film, poses: Poses, assets: Assets, touch: float, wide: float, long: float, layers: int) -> Band:
-    """The band of a clip, by the frames up to `touch`; `wide` and `long`, m, without a load."""
+def around(
+    film: Film, poses: Poses, assets: Assets, touch: float, wide: float, long: float, layers: int, thick: float
+) -> Band:
+    """The band of a clip, by the frames up to `touch`; `wide` and `long`, m, without a load; `thick`: a layer over its width."""
     places = {i: x[np.isfinite(x).all(1) & (poses.frames <= touch), 2] for i, x in poses.pos.items()}
     rigid = [i for i, z in places.items() if len(z) and assets.get(i).role == "dynamic" and not assets.get(i).soft]
     rope, thing = hang.body(assets, {i: float(places[i][0] - places[i][-1]) for i in rigid})
     up = np.nanmean(geom.quat_to_mat(poses.quat[thing][poses.frames <= touch])[:, 2], 0)
-    under, thick, along = hang.held(mesh.read_obj(assets.visual_path(thing)), up / np.linalg.norm(up))
-    if not thick:
+    under, bar, along = hang.held(mesh.read_obj(assets.visual_path(thing)), up / np.linalg.norm(up))
+    if not bar:
         said = f"{thing} has no bar around which {rope} could lie: nothing says how its flat side is turned"
         raise Refused("no_bar", said)
     usual = float(np.mean(LOADED))  # near enough for how thick a layer is and how far up the hand
-    layer, up_to = THICK * usual * wide, long * usual ** (-1 / EXPONENT[0])
-    return Band(film, poses, rope, thing, under + thick / 2, thick / 2, along, layer, layers, up_to)
+    layer, up_to = thick * usual * wide, long * usual ** (-1 / EXPONENT[0])
+    return Band(film, poses, rope, thing, under + bar / 2, bar / 2, along, layer, thick, layers, up_to)
 
 
 def widths(band: Band, frames: np.ndarray, touch: float, wide: float) -> Widths:
@@ -267,9 +269,9 @@ def readings(edges: Mapping[int, Edges], first: int, last: int) -> dict[tuple[in
 
 
 def apart(band: Band, free: dict[int, Edges], later: dict[tuple[int, int], dict[int, Edges]], scale: float) -> Growth:
-    """By the distance of the outer edges. What gets wider gets thicker as well, and that shows at the sides of both layers."""
+    """By the distance of the outer edges. What gets wider gets thicker as well, and that shows at the side of every layer."""
     lasts = np.hypot(2 * band.deep * TURN, EDGE * np.sqrt(2) / scale)
-    thicker = 2 * THICK if band.layers == 2 else 0.0
+    thicker = band.layers * band.thick
     zero = _mean(free)
     each = [[(e.apart - zero) / (1 + thicker * abs(e.place.leans)) for e in some.values()] for some in later.values()]
     unsure = lambda some: float(np.hypot(np.std(some) / np.sqrt(len(some)), lasts))
@@ -354,10 +356,11 @@ def read(
     length_m: Known,
     stiffer: Known,
     layers: int,
+    thick: float,
 ) -> tuple[Pull, dict[str, Any]]:
     """The params are those of `track.band`."""
     (wide, _), (long, _) = width_m, length_m
-    band = around(film, poses, assets, touch, wide, long, layers)
+    band = around(film, poses, assets, touch, wide, long, layers, thick)
     seen = widths(band, poses.frames[np.isfinite(poses.pos[band.thing]).all(1)], touch, wide)
     wider, own = seen.growth.wider, seen.growth.own
     if not seen.free < wide:
