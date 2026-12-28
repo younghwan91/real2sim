@@ -119,7 +119,7 @@ def stack_push(rng: Rng, take: Rng) -> Stage:
                    quat=turn)  # fmt: skip
     radius, tall = 0.0105 * rng.uniform(0.95, 1.05), 0.028 * rng.uniform(0.95, 1.05)
     stands = np.array([radius + 0.003 - length / 2, 0, thick + tall / 2])  # on the plate, in front of the rib
-    can = body("can", "small white can", "dynamic", [(cylinder(radius, tall), Shape("cylinder", [radius, tall]))],
+    can = body("can", "small white plastic can", "dynamic", [(cylinder(radius, tall), Shape("cylinder", [radius, tall]))],
                surface="can", color=WHITE, symmetry="axis_z", density=rng.uniform(600, 900),
                pos=place + geom.quat_to_mat(turn) @ stands)  # fmt: skip
     speed, beside = rng.uniform(0.07, 0.09), rng.choice([-1, 1]) * rng.uniform(0.006, 0.010)
@@ -143,6 +143,67 @@ def stack_push(rng: Rng, take: Rng) -> Stage:
                  _wood(rng), {"wall": _wall()})  # fmt: skip
 
 
+def roll_into(rng: Rng, take: Rng) -> Stage:
+    """A ball rolls in from outside the picture, into a cup and on to a book that never moves. The cup is hollow, and wider at
+    the top."""
+    radius, speed = rng.uniform(0.019, 0.022), rng.uniform(0.60, 0.70) * take.uniform(0.97, 1.03)
+    start = np.array([-0.30, -0.022, radius]) + [*take.normal(0, 0.002, 2), 0]
+    ball = body("ball", "rubber ball", "dynamic", [(sphere(radius), Shape("sphere", [radius]))], surface="ball",
+                color=ORANGE, symmetry="sphere", density=rng.uniform(900, 1200), pos=start,
+                linvel=np.array([speed, 0, 0]), angvel=np.array([0, speed / radius, 0]))  # fmt: skip
+    rim, foot, high = np.array([0.031, 0.023, 0.068]) * rng.uniform(0.95, 1.05, 3)
+    pieces, skin = _cup(rim, foot, high, 0.0025)
+    cup = body("cup", "plastic cup", "dynamic", pieces, skin=skin, surface="cup", color=TEAL, symmetry="axis_z",
+               density=rng.uniform(900, 1200), pos=np.array([0.01, 0, 0]) + [*take.normal(0, 0.001, 2), 0])  # fmt: skip
+    size = np.array([0.075, 0.110, 0.022]) * rng.uniform(0.95, 1.05, 3)
+    book = body("book", "small book", "static", [(box(size), Shape("box", list(size)))], surface="book", texture=_patches(rng),
+                color=WHITE, symmetry="box", pos=np.array([0.13, -0.01, size[2] / 2]),
+                quat=geom.rotvec_to_quat([0, 0, np.radians(rng.uniform(-12, 12))]))  # fmt: skip
+    friction = {("ball", "book"): rng.uniform(0.3, 0.5), ("ball", "cup"): rng.uniform(0.2, 0.4)}
+    friction |= {("ball", "support"): rng.uniform(0.4, 0.6), ("book", "cup"): rng.uniform(0.2, 0.4)}
+    friction |= {("cup", "support"): rng.uniform(0.2, 0.3)}
+    bounce = {("ball", "cup"): rng.uniform(0.4, 0.6), ("ball", "book"): rng.uniform(0.4, 0.6)}
+    return Stage("roll_into", 2.4, [ball, cup, book], friction, _views(rng, (0, 0, 0.02), 0.66), _lights(rng), _wood(rng),
+                 {"wall": _wall()}, restitution=bounce, rolling={("ball", "support"): rng.uniform(5e-4, 8e-4)})  # fmt: skip
+
+
+def _cup(rim: float, foot: float, high: float, wall: float, staves: int = 32) -> tuple[list[tuple[Mesh, Shape]], Mesh]:
+    """Convex pieces, standing on z = 0: the staves of a wall that leans outwards, and the bottom. And its surface, from the middle of the foot
+    over the rim to the middle of the bottom inside."""
+    turn = 2 * np.pi / staves
+    ring = lambda k, r, z: [r * np.cos(k * turn), r * np.sin(k * turn), z]
+    sides = [(foot, 0), (rim, high), (rim - wall, high), (foot - wall, wall)]
+    corners = [*sides[:3], (foot - wall, 0)]
+    pieces = [hull(np.array([ring(j, *corner) for j in (k, k + 1) for corner in corners])) for k in range(staves)]
+    pieces.append(hull(np.array([ring(k, foot - wall, z) for k in range(staves) for z in (0, wall)])))
+    way = [(1e-6, 0), *sides, (1e-6, wall)]
+    points = np.array([ring(k, *corner) for corner in way for k in range(staves)])
+    at = lambda n, k: n * staves + k % staves
+    faces = [face for n in range(len(way) - 1) for k in range(staves)
+             for face in ((at(n, k), at(n, k + 1), at(n + 1, k + 1)), (at(n, k), at(n + 1, k + 1), at(n + 1, k)))]  # fmt: skip
+    return [(piece, Shape("convex", mesh=f"cup_{k}.obj")) for k, piece in enumerate(pieces)], Mesh(
+        points, np.array(faces), np.zeros((len(faces), 3, 2))
+    )
+
+
+def edge_drop(rng: Rng, take: Rng) -> Stage:
+    """A box is dropped beside a brick that never moves, lands on one of its edges and falls flat: it turns in the air, so its free way has a
+    spin."""
+    brick_size = np.array([0.080, 0.055, 0.050]) * rng.uniform(0.95, 1.05, 3)
+    brick = body("brick", "wooden brick", "static", [(box(brick_size), Shape("box", list(brick_size)))], surface="brick",
+                 color=PINE, symmetry="box", pos=np.array([0.085, 0.03, brick_size[2] / 2]))  # fmt: skip
+    size, corner = np.array([0.070, 0.045, 0.030]) * rng.uniform(0.95, 1.05, 3), rng.uniform(0.001, 0.002)
+    tilt = np.radians([take.uniform(-2, 2), rng.uniform(20, 26), take.uniform(-3, 3)])
+    dropped = body("box", "painted box", "dynamic", [(box(size, corner), Shape("box", list(size), rounding=corner))],
+                   surface="box", color=WHITE, texture=_patches(rng), symmetry="box", density=rng.uniform(550, 750),
+                   pos=np.array([-0.04, 0, rng.uniform(0.17, 0.19)]) + [*take.normal(0, 0.001, 2), 0],
+                   quat=geom.rotvec_to_quat(tilt), angvel=np.array([0, -rng.uniform(1.0, 2.0), 0]))  # fmt: skip
+    friction = {("box", "brick"): rng.uniform(0.25, 0.4), ("box", "support"): rng.uniform(0.25, 0.4)}
+    bounce = {("box", "support"): rng.uniform(0.2, 0.35)}
+    return Stage("edge_drop", 1.4, [dropped, brick], friction, _views(rng, (0, 0, 0.07), 0.66), _lights(rng), _wood(rng),
+                 {"wall": _wall()}, restitution=bounce)  # fmt: skip
+
+
 def _patches(rng: Rng, size: int = 512, cells: int = 16) -> np.ndarray:
     """Soft patches of random colours, sRGB: a thing on which every turn shows."""
     colors = rng.uniform(0.15, 0.95, (cells, cells, 3)).astype(np.float32)
@@ -159,6 +220,8 @@ SCENES: dict[str, Callable[[Rng, Rng], Stage]] = {
     "domino": domino,
     "slide_bounce": slide_bounce,
     "stack_push": stack_push,
+    "roll_into": roll_into,
+    "edge_drop": edge_drop,
 }
 
 
