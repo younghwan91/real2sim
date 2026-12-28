@@ -18,7 +18,7 @@ import numpy as np
 
 from ..contract import Camera, Course, Impact, Material, Obstacle, Structure, geom, mesh
 from .crash import part_of, scene_of, solid, through_the_floor
-from .layers import Moment, plain, studio
+from .layers import Moment, plain, studio, whole
 from .parts import Part
 
 CREASE = np.deg2rad(
@@ -93,15 +93,9 @@ class Plain:
         self.scene = scene_of(camera, (car, self.materials), _hall(impact.obstacle, below), lamps, exposure_s)
 
     def at(self, t: float) -> np.ndarray:
-        room, scene = studio(), self.scene
-        scene.parts[0]["material"] = self._faded(t)
-        room.load(scene)
-        room.shine(scene.lamps, 1.0)
-        whole = (0, 0, *scene.camera.size)
-        drawn = room.draw(
-            ["whole"], whole, self.samples, 0, Moment(scene.still, moves={"car": self._moved(t)}), quick=True
-        )
-        light = np.maximum(drawn["whole/Combined"][..., :3], 0)
+        self.scene.parts[0]["material"] = self._faded(t)
+        light = whole(self.scene, Moment(self.scene.still, moves={"car": self._moved(t)}), self.samples, quick=True)
+        light = np.maximum(light[..., :3], 0)
         return np.round(255 * np.clip(geom.linear_to_srgb(light), 0, 1)).astype(np.uint8)
 
     def _faded(self, t: float) -> list[dict[str, Any]]:

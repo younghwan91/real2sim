@@ -122,6 +122,14 @@ def drawn(
     return [room.picture(scene, lamps, glow, moment, crop, samples, seed, things_only) for lamps, glow in lit_by]
 
 
+def whole(scene: Scene, moment: Moment, samples: int, quick: bool = False) -> np.ndarray:
+    """(H, W, 4) linear light and cover: everything in one picture, over nothing. `quick`: see `inside.draw`."""
+    room = studio()
+    room.load(scene)
+    room.shine(scene.lamps, 1.0)
+    return room.draw(["whole"], (0, 0, *scene.camera.size), samples, 0, moment, quick=quick)["whole/Combined"]
+
+
 # --- the scene ---------------------------------------------------------------------------------------
 
 
