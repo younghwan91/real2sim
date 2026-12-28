@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import crash_toys
 import numpy as np
 import pytest
 
-from real2sim.contract import Camera, Clip, Course, Frames, Impact, Report, Structure, call
+from real2sim.contract import Camera, Clip, Course, Frames, Impact, Report, Structure, call, geom
 from real2sim.core import PROJECT, runner
 from real2sim.core.discover import discover
 from real2sim.core.recipe import load
 from real2sim.core.store import Store
 from real2sim.crash import modules
 from real2sim.ingest.modules import clip as ingest
+from real2sim.synth.against import against
 
 SMALL = {"size": [480, 320], "pictures": 60}
 
@@ -85,6 +87,25 @@ def test_the_film_is_stored_slowly_and_gets_its_clock_back(film: Path, tmp_path:
     np.testing.assert_allclose(clip.t, Camera.load(film / "camera").t[:50])
 
 
+def test_what_a_step_gets_wrong_is_found(film: Path, tmp_path: Path) -> None:
+    impact, course = Impact.load(film / "impact"), Course.load(film / "course")
+    at = impact.T_world_car @ geom.pose_to_mat(np.zeros(3), geom.rotvec_to_quat([0, 0, 0.01]))
+    at[:3, 3] += [0.01, 0, -0.003]
+    faster = replace(impact.speed, value=1.02 * impact.speed.value, sigma=0.1)
+    later = replace(impact.touch_s, value=impact.touch_s.value + 0.0005)
+    replace(impact, T_world_car=at, speed=faster, touch_s=later).save(tmp_path / "impact")
+    replace(course, x0=course.x0 + np.float32([0.02, 0, 0])).save(tmp_path / "course")
+    pairs = {f"true_{kind}": film / kind for kind in ("impact", "course")}
+    call(against, pairs | {f"made_{kind}": tmp_path / kind for kind in ("impact", "course")}, tmp_path / "out")
+    found = Report.load(tmp_path / "out" / "report").metrics
+    for name, value in {
+        "impact/car_off_mm_x": 10, "impact/car_off_mm_z": -3, "impact/car_turned_deg_z": 0.573, "impact/speed_off_percent": 2,
+        "impact/speed_off_percent_in_sigmas": 3.13, "impact/touch_off_ms": 0.5, "impact/wall_off_mm": 0,
+        "impact/sink_off_mm_rear": 0, "course/nodes_off_mm_median": 20,
+    }.items():  # fmt: skip
+        assert found[name] == pytest.approx(value, abs=0.01), name
+
+
 def test_the_whole_chain_runs_on_a_made_up_crash(tmp_path: Path) -> None:
     """`recipes/mock-crash.toml` with a car of seven plates in the place of the real one, and small pictures."""
     crash_toys.archive(tmp_path)
@@ -110,5 +131,6 @@ params = {{ size = [480, 320], pictures = 60 }}
     assert [axle.parts for axle in read.axles] == [axle.parts for axle in meant.axles]
     np.testing.assert_allclose([axle.place for axle in read.axles], [axle.place for axle in meant.axles])
     assert Report.load(tmp_path / "run/artifacts/compare.report").metrics["frames"] == 60
+    assert Report.load(tmp_path / "run/artifacts/against.report").metrics["course/nodes_off_mm_95th"] == 0
     assert (tmp_path / "run/show.mp4").exists()
     assert any("no result" in text for text in record["steps"]["compare"]["terms"])

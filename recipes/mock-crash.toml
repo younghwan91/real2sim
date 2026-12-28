@@ -58,3 +58,10 @@ params = { rows_hz = 500.0 }
 [steps.frames]
 use = "crash.draw"
 inputs = { structure = "car", course = "engine", impact = "staged", camera = "staged" }
+
+[steps.against] # each answer beside the truth
+use = "synth.against"
+inputs = { true_course = "truth", made_course = "engine", true_frames = "drawn", made_frames = "frames" }
+
+[results]
+report = "against"
