@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from real2sim.contract import Archive, Camera, Clip, Course, Frames, Impact, call, geom, media
+from real2sim.contract import Archive, Camera, Clip, Course, Frames, Impact, Structure, call, geom, media
 from real2sim.core import clips
 
 CLIP = "nhtsa-yaris-5677"
@@ -48,17 +48,25 @@ def fetched(*names: str) -> list[Path]:
     return [next(file.path for file in wanted if file.name == name) for name in names]
 
 
-def given(out: Path, made: Path | None) -> None:
+def given(out: Path, made: list[Path]) -> None:
     """What was measured in the films lies in `work` until a step finds it: the cameras, and `impact`, with the wall and the moment of the touch."""
     clock = np.arange(PICTURES) / RATE
     for name in FILMS:
         replace(Camera.load(Path("work") / name), t=clock).save(out / name)
-    shutil.copytree(Path("work") / "impact", out / "impact")
+    measured = Impact.load(Path("work") / "impact")
+    measured.save(out / "impact")
     if made:
-        shutil.copytree(made / "structure", out / "structure")
-        in_the_film(Course.load(made / "course"), Impact.load(made / "impact"), Impact.load(out / "impact")).save(
-            out / "course"
-        )
+        first = {
+            name: next(place / name for place in made if (place / name).exists())
+            for name in ("structure", "impact", "course")
+        }
+        shutil.copytree(first["structure"], out / "structure")
+        told, course = Impact.load(first["impact"]), Course.load(first["course"])
+        if measured.since(0.0) - EXPOSURE < course.t[0]:  # an engine may begin at the touch
+            course = course.with_run_up(
+                Structure.load(out / "structure"), told, np.arange(-0.03, course.t[0], 1 / RATE)
+            )
+        in_the_film(course, told, measured).save(out / "course")
         return
     from real2sim.car.modules import read
     from real2sim.crash.modules import mock
@@ -90,10 +98,16 @@ def dress(inputs: Path, look: Path) -> None:
     shutil.copytree(look, inputs / "appearance")
 
 
+def computed(inputs: Path) -> list[int]:
+    """The pictures of the films that the course reaches."""
+    end, impact = Course.load(inputs / "course").t[-1], Impact.load(inputs / "impact")
+    return [n for n in range(0, PICTURES, EVERY) if impact.since(n / RATE) <= end]
+
+
 def draw(inputs: Path, out: Path, k: int, n: int) -> None:
     from real2sim.render.modules import crash_frames, plain_frames
 
-    pick = {"pick": list(range(0, PICTURES, EVERY))[k::n]}
+    pick = {"pick": computed(inputs)[k::n]}
     for view, (camera, dress) in VIEWS.items():
         what = {name: inputs / name for name in ("course", "impact")} | {"camera": inputs / camera}
         if view == "right_drawn" and (inputs / "appearance").exists():
@@ -117,7 +131,14 @@ def film(inputs: Path, drawn: Path, out: Path) -> None:
     for view in VIEWS:
         what[view] = joined([Frames.load(part) for part in sorted(drawn.glob(f"*/{view}/frames"))], out / view)
     said = [] if Course.load(inputs / "course").made_up else ABOUT
-    want = {"crops": CROPS, "event": [5, PICTURES - 1], "sheet": SHEET, "credit": CREDIT, "about": said}
+    there = computed(inputs)
+    want = {
+        "crops": CROPS,
+        "event": [5, there[-1]],
+        "sheet": [n for n in SHEET if n in there],
+        "credit": CREDIT,
+        "about": said,
+    }
     call(views, what, out, want)
 
 
@@ -147,7 +168,7 @@ def main() -> None:
         for place in places:
             one.add_argument(place, type=Path)
         if name == "given":
-            one.add_argument("made", type=Path, nargs="?")
+            one.add_argument("made", type=Path, nargs="*")
         if name == "draw":
             one.add_argument("k", type=int)
             one.add_argument("n", type=int)
