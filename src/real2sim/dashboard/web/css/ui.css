@@ -773,6 +773,25 @@ main {
   }
 }
 
+.dialog.full {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--stage);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.dialog.full > .dialog-box {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding: calc(var(--s-3) + env(safe-area-inset-top)) var(--edge) calc(var(--s-4) + env(safe-area-inset-bottom));
+}
+
 /* menu.js */
 
 .menu {

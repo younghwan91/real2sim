@@ -6,7 +6,7 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { get, Trouble } from "../api.js";
 import { t } from "../state.js";
-import { Button, Icon, Lost } from "../ui/parts.js";
+import { Button, Icon, Lost, Tag } from "../ui/parts.js";
 import { hands } from "./hands.js";
 import { CLOSEST, moved, paint, panes, placed, STRONGER, WHOLE } from "./pair.js";
 import { filmPlayer } from "./player.js";
@@ -14,27 +14,29 @@ import { filmPlayer } from "./player.js";
 /** @typedef {import("./pair.js").Look} Look */
 /** @typedef {import("./player.js").FilmPlayer} FilmPlayer */
 /** @template T @typedef {import("@preact/signals").Signal<T>} Signal */
-/** How one looks at it. Whoever shows the stage keeps it. @typedef {{look: Signal<Look>, line: Signal<number>, eye: Signal<import("./pair.js").Eye>}} View */
+/** How one looks at it. Whoever shows the stage keeps it. @typedef {{look: Signal<Look>, line: Signal<number>, eye: Signal<import("./pair.js").Eye>,
+ *   room: Signal<[number, number]>}} View `room` is the size of the stage in CSS pixels, once it is there */
 /** `both` is a film and `first` a picture that is there sooner; a still has no film. `size` is that of one side.
  * @typedef {{both?: string, first?: string, fps: number, frames: number, size: [number, number]}} Pictures */
 
 const LINE_STEP = 0.02;
 const ZOOM_STEP = 1.6;
 const PULL_PX = 60; // for one press of an arrow key
-const NAME_HIDES = 0.12; // of the stage: a side that is narrower has no room for its name
 const AGAIN_MS = 10_000;
 
 /** @param {Look} look @returns {View} */
-export const newView = (look) => ({ look: signal(look), line: signal(0.5), eye: signal(WHOLE) });
+export const newView = (look) => ({ look: signal(look), line: signal(0.5), eye: signal(WHOLE), room: signal([0, 0]) });
 
-/** @param {{film: Pictures, view: View, names?: [string, string], onPlayer?: (player: FilmPlayer | null) => void}} props `names`: what the two
- *   sides are; without them nothing says it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
-export function Both({ film, view, names, onPlayer }) {
-  const { look, line, eye } = view;
+/** @typedef {"real" | "drawn" | "simulated"} Side */
+
+/** @param {{film: Pictures, view: View, sides?: [Side, Side], onPlayer?: (player: FilmPlayer | null) => void}} props `sides`: what the two are;
+ *   without that nothing says it. `onPlayer` gets the player of a film once it can be told to go somewhere, and null at the end */
+export function Both({ film, view, sides, onPlayer }) {
+  const { look, line, eye, room } = view;
+  const [width, height] = room.value;
   const canvas = useRef(/** @type {any} */ (null));
   const video = useRef(/** @type {any} */ (null));
   const player = useRef(/** @type {FilmPlayer | null} */ (null));
-  const [[width, height], setRoom] = useState([0, 0]);
   const [there, setThere] = useState(false);
   const [trouble, setTrouble] = useState(/** @type {Trouble | null} */ (null));
   const [tries, setTries] = useState(0);
@@ -69,21 +71,21 @@ export function Both({ film, view, names, onPlayer }) {
       onPlayer?.(player.current);
     }
 
-    const room = new ResizeObserver(() => {
+    const sized = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = canvas.current;
       canvas.current.width = Math.round(clientWidth * devicePixelRatio);
       canvas.current.height = Math.round(clientHeight * devicePixelRatio);
-      setRoom([clientWidth, clientHeight]);
+      room.value = [clientWidth, clientHeight];
       draw();
     });
-    room.observe(canvas.current);
+    sized.observe(canvas.current);
     const looked = effect(() => {
       [look, line, eye].forEach((one) => one.value);
       soon();
     });
     return () => {
       looked();
-      room.disconnect();
+      sized.disconnect();
       cancelAnimationFrame(asked);
       player.current?.end();
       player.current = null;
@@ -126,28 +128,33 @@ export function Both({ film, view, names, onPlayer }) {
 
   const { zoom } = eye.value;
   const over = look.value === "over";
+  const at = line.value * width;
   return html`
     ${film.both && html`<video ref=${video} hidden onError=${why}></video>`}
-    <canvas ref=${canvas} class=${`both ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("both.picture")}
+    <canvas ref=${canvas} class=${`compare-picture ${look.value}${zoom > 1 ? " close" : ""}`} tabindex="0" role="img" aria-label=${t("both.picture")}
       onKeyDown=${press} ...${hands({ slide: over ? slide : undefined, move, close: () => eye.peek().zoom > 1 })}></canvas>
-    ${names && width > 0 && look.value !== "difference" && all.map((pane, side) => named(pane, side))}
+    ${sides && width > 0 && look.value !== "difference" && named(sides)}
     ${look.value === "difference" && html`<span class="stage-tag">${t("both.stronger", { n: STRONGER })}</span>`}
     ${over && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
-    <div class="both-closer">
+    <div class="compare-closer">
       ${zoom > 1 && html`
         <${Button} kind="film" icon="expand" label=${t("both.whole")} onPress=${() => (eye.value = WHOLE)} />
         <${Button} kind="film" icon="minus" label=${t("both.further")} onPress=${() => move({ factor: 1 / ZOOM_STEP })} />
       `}
       <${Button} kind="film" icon="plus" label=${t("both.closer")} off=${zoom >= CLOSEST} onPress=${() => move({ factor: ZOOM_STEP })} />
     </div>
-    ${!there && !trouble && html`<p class="stage-tag both-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
-    ${trouble && html`<div class="both-lost"><${Lost} trouble=${trouble} again=${again} /></div>`}
+    ${!there && !trouble && html`<p class="stage-tag compare-wait" role="status"><span class="spin"></span>${t("both.preparing")}</p>`}
+    ${trouble && html`<div class="compare-lost"><${Lost} trouble=${trouble} again=${again} /></div>`}
   `;
 
-  /** What a side is, in the corner of its picture. @param {import("./pair.js").Box} pane @param {number} side */
-  function named(pane, side) {
-    const at = placed(pane, film.size, eye.value);
-    return html`<span class="stage-tag both-name" style=${`--x: ${Math.max(pane.x, at.x)}px; --y: ${Math.max(pane.y, at.y)}px`}>${names?.[side]}</span>`;
+  /** What each side is, on its picture and nowhere else: at the line a word is cut off. @param {[Side, Side]} sides */
+  function named([left, right]) {
+    const boxes = over ? [{ ...all[0], width: at }, { ...all[0], x: at, width: width - at }] : all.map((pane) => shared(pane, placed(pane, film.size, eye.value)));
+    return boxes.map((box, side) => html`
+      <div class="compare-side" style=${`left: ${box.x}px; top: ${box.y}px; width: ${box.width}px; height: ${box.height}px`}>
+        <${Tag} is=${side ? right : left} right=${over && side === 1} />
+      </div>
+    `);
   }
 }
 
@@ -165,12 +172,18 @@ function Line({ at, put, slide }) {
   };
   const percent = Math.round(at * 100);
   return html`
-    <div class="both-line" style=${`--line: ${at}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-orientation="horizontal"
+    <div class="compare-line" style=${`--line: ${at}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-orientation="horizontal"
       aria-valuemin="0" aria-valuemax="100" aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })}
       onKeyDown=${press} ...${hands({ slide })}>
       <span><${Icon} name="wipe" /></span>
     </div>
   `;
+}
+
+/** The part that two boxes have in common. @param {import("./pair.js").Box} a @param {import("./pair.js").Box} b */
+function shared(a, b) {
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  return { x, y, width: Math.min(a.x + a.width, b.x + b.width) - x, height: Math.min(a.y + a.height, b.y + b.height) - y };
 }
 
 /** @param {import("./pair.js").Box} pane @param {{x?: number, y?: number}} point */

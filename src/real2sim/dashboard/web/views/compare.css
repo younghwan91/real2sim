@@ -1,4 +1,7 @@
-/* Lane dash-compare. Only names that begin with `compare-`; colours and sizes from css/tokens.css. */
+/* Compare, the stage with both sides (stage/both.js) and "Which one is real?" (quiz.js). Only names that begin with `compare-`; values from
+   css/tokens.css. */
+
+/* The stage with both sides */
 
 .compare-picture {
   position: absolute;
@@ -19,6 +22,17 @@
 
 .compare-picture:focus-visible {
   outline-offset: calc(-1 * var(--bold));
+}
+
+/* What a side is stands on its picture, and at its edge the word is cut off. */
+.compare-side {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.compare-side > .stage-tag {
+  white-space: nowrap;
 }
 
 .compare-line {
@@ -73,18 +87,53 @@
 
 .stage-tag.compare-wait {
   top: auto;
-  right: var(--s-3);
   bottom: var(--s-3);
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  width: fit-content;
+  max-width: calc(100% - var(--control) - 3 * var(--s-3));
 }
 
+.compare-lost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--veil);
+}
+
+/* Beside the stage */
+
+.compare-ask,
 .compare-facts {
   display: grid;
-  gap: var(--s-4);
-  margin: var(--s-4) 0;
+  justify-items: start;
+  gap: var(--s-3);
+}
+
+.compare-ask > p {
+  color: var(--ink-quiet);
+}
+
+.compare-ask + .compare-facts {
+  margin-top: var(--s-5);
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--line);
+}
+
+.compare-facts > dl {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.compare-facts > small + dl {
+  margin-top: var(--s-2);
+}
+
+.compare-facts dl > div {
+  display: flex;
+  flex-direction: column-reverse;
 }
 
 .compare-facts dt {
@@ -99,6 +148,66 @@
   margin: 0;
 }
 
+.compare-facts dd > span {
+  color: var(--ink-quiet);
+}
+
 .compare-facts b {
   font-size: var(--fs-large);
+  font-weight: var(--fw-strong);
+}
+
+/* "Which one is real?" */
+
+.compare-pair {
+  min-height: 0;
+}
+
+.dialog-body:has(> .compare-pair) {
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.compare-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  width: 100%;
+}
+
+.compare-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--control);
+  color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compare-marks {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, var(--control)));
+  gap: var(--s-1);
+}
+
+.compare-marks button {
+  display: grid;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0;
+  place-items: center;
+  border: var(--hair) solid transparent;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink-quiet);
+}
+
+.compare-marks .right {
+  color: var(--accent);
+}
+
+.compare-marks button[aria-current] {
+  border-color: var(--field);
+  background: var(--accent-soft);
 }

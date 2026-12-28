@@ -5,7 +5,7 @@
  *   drawn: boolean, known: boolean, can: string[], job?: string, progress?: {say: Say, share: number, seconds_left: number | null}}} Card */
 /** @typedef {{both: string, first: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number}} Film */
 /** @typedef {{t: number, say: Say}} Moment */
-/** @typedef {{say: Say, value: number, unit: string, measured_by: Say}} Fact */
+/** @typedef {{id: string, say: Say, value: number, real: number | null, unit: string, measured_by: Say}} Fact `real`: the same thing in the film */
 /** @typedef {{id: string, label: Say, role: string, kind: string, size_m: number[], mass_kg: number | null, surface: string}} Thing */
 /** @typedef {{name: string, value: number, sigma: number, unit: string, low: number, high: number, provenance: string, say: Say}} Quantity */
 /** @typedef {Card & {film: Film, moments: Moment[], facts: Fact[], things: Thing[], numbers: Quantity[], terms: string[]}} Scene */
@@ -32,17 +32,20 @@ async function ask(path, how = {}) {
   const answer = await fetch(`/api/${path}`, { signal: AbortSignal.timeout(PATIENCE_MS), ...how }).catch(() => {
     throw new Trouble(0, "no_answer", SILENCE);
   });
-  if (answer.ok) return answer.json();
+  if (answer.ok) return answer;
   const { code, say } = await answer.json().catch(() => ({ code: "no_answer", say: SILENCE }));
   throw new Trouble(answer.status, code, say);
 }
 
 /** @param {string} path */
-export const get = (path) => ask(path);
+export const get = async (path) => (await ask(path)).json();
 
-/** @param {string} path @param {object} [body] @param {"POST" | "PUT"} [method] */
-export const send = (path, body = {}, method = "POST") =>
-  ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } });
+/** A whole file. @param {string} path */
+export const whole = async (path) => (await ask(path)).blob();
+
+/** @param {string} path @param {object} [body] @param {"POST" | "PUT" | "DELETE"} [method] */
+export const send = async (path, body = {}, method = "POST") =>
+  (await ask(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", "x-real2sim-token": TOKEN } })).json();
 
 /** Send a file as it is. @param {string} path @param {File} file @param {(share: number) => void} sent 0 to 1 */
 export function upload(path, file, sent) {

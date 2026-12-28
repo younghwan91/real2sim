@@ -59,7 +59,7 @@ export function moved(eye, pane, size, { x, y, factor = 1, dx = 0, dy = 0 }) {
 /** @param {HTMLCanvasElement} canvas @param {CanvasImageSource} picture real above simulated @param {[number, number]} size of one side
  * @param {{look: Look, line: number, eye: Eye}} how `line`: how far from the left the line stands, 0 to 1 */
 export function paint(canvas, picture, size, { look, line, eye }) {
-  const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d", { alpha: false }));
+  const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
   const ratio = canvas.width / canvas.clientWidth;
   const [width, height] = [canvas.clientWidth, canvas.clientHeight];
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
