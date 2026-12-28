@@ -24,6 +24,12 @@ HDR = {"smpte2084", "arib-std-b67"}  # as `contract.media` refuses them, togethe
 WHITE_NITS = 203  # where HDR puts what ordinary films call white, ITU-R BT.2408
 SHORTEST_SIDE = 1440  # px; a larger HDR film is made smaller on the way
 PATIENCE_S = 300
+GLANCES_PER_S, GLANCE_PX = 5, 160  # how often and how wide a long film is looked at first
+BEFORE_S, AFTER_S = 4.0, 6.0  # of the busiest moment, what is used of a long film
+CHANGED, SHAKEN = (
+    12,
+    0.35,
+)  # grey levels; the share of the picture that changes when somebody touches the camera or walks through
 
 Part = tuple[float, float]  # seconds: from, to
 
@@ -87,6 +93,31 @@ def usable(video: Path, folder: Path, part: Part | None = None) -> Usable:
     return Usable(made, made, 0, changes)
 
 
+def glance(video: Path) -> np.ndarray:
+    """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second."""
+    its = about(video)
+    size = GLANCE_PX, 2 * round(GLANCE_PX * its.height / its.width / 2)
+    small = f"fps={GLANCES_PER_S},scale={size[0]}:{size[1]}:flags=area"
+    raw = _run("ffmpeg", "-i", str(video), "-map", "0:v:0", "-vf", small, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
+
+
+def busiest(glances: np.ndarray) -> Part:
+    """The seconds around the moment in which most changes, without those in which the whole picture does."""
+    seconds, grey = len(glances) / GLANCES_PER_S, glances.mean(-1)
+    change = np.append((np.abs(np.diff(grey, axis=0)) > CHANGED).mean((1, 2)), 0.0)
+    shaken = change > SHAKEN
+    near = np.convolve(shaken, np.ones(GLANCES_PER_S), "same") > 0  # within half a second
+    if near.all():
+        middle = seconds / 2
+        return max(0.0, middle - (BEFORE_S + AFTER_S) / 2), min(seconds, middle + (BEFORE_S + AFTER_S) / 2)
+    moment = int(np.argmax(np.where(near, -1.0, np.convolve(change, np.ones(3) / 3, "same"))))
+    before, after = np.flatnonzero(near[:moment]), np.flatnonzero(near[moment:])
+    begin = max(moment - BEFORE_S * GLANCES_PER_S, before[-1] + 1 if len(before) else 0)
+    end = min(moment + AFTER_S * GLANCES_PER_S, moment + after[0] if len(after) else len(glances))
+    return float(begin / GLANCES_PER_S), float(end / GLANCES_PER_S)
+
+
 def _from(begin: float, long: float) -> tuple[str, ...]:
     return "-ss", f"{begin:.4f}", "-t", f"{long:.4f}"
 
@@ -100,10 +131,10 @@ def _ordinary(its: About) -> str:
     return f"{light},format=gbrpf32le,zscale=t=iec61966-2-1:m=bt709:r=tv,format=yuv420p"
 
 
-def _run(tool: str, *args: str) -> str:
+def _run(tool: str, *args: str) -> bytes:
     try:
-        return subprocess.run(
-            [tool, "-v", "error", *args], check=True, capture_output=True, text=True, timeout=PATIENCE_S
-        ).stdout
+        command = [tool, "-v", "error", *args]
+        return subprocess.run(command, check=True, capture_output=True, timeout=PATIENCE_S).stdout
     except subprocess.CalledProcessError as error:
-        raise Refused("unreadable", f"{tool} says: {error.stderr.strip()[-200:]}") from None
+        said = error.stderr.decode(errors="replace").strip()[-200:]
+        raise Refused("unreadable", f"{tool} says: {said}") from None

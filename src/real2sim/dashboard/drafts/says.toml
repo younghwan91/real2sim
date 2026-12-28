@@ -1,5 +1,6 @@
 # What the page says about the steps of a run and about what they refuse, in both languages. `[steps]`: the name of a step, and what happens while it
-# runs. `[refused]`: what is wrong, what to do next, and `ask`, the question whose answer can change it (see `questions.py`).
+# runs. `[refused]`: what is wrong, what to do next, and `ask`, the question whose answer can change it (see `questions.py`). `[takes]`: a condition of
+# a chain (see `takes.py`), as the page says it before anybody films, and what it says when a scene breaks it.
 
 [steps."ingest.clip"]
 en = "Read the film"
@@ -247,7 +248,65 @@ ko = "결과 정리"
 now_en = "All numbers go into one report."
 now_ko = "모든 수치를 한데 모으고 있습니다."
 
+# ---- the checks of a new film, in the order in which they are made ----
+
+[checks.length]
+en = "Length"
+ko = "길이"
+good_en = "{seconds} s, {fps} pictures a second"
+good_ko = "{seconds}초, 초당 {fps}장"
+
+[checks.light]
+en = "Light"
+ko = "밝기"
+good_en = "Bright enough"
+good_ko = "충분히 밝습니다"
+
+[checks.camera]
+en = "Camera"
+ko = "카메라"
+good_en = "It stands still"
+good_ko = "흔들리지 않습니다"
+doubt_en = "There is too little to see in the background to tell whether it stands still"
+doubt_ko = "배경에 무늬가 적어서 흔들리는지 알 수 없습니다"
+
+[checks.take]
+en = "One take"
+ko = "한 번에 찍은 영상"
+good_en = "No cuts"
+good_ko = "잘라 붙인 곳이 없습니다"
+
+[checks.event]
+en = "Something happens"
+ko = "일어나는 일"
+good_en = "{count} things begin to move after {begin} s"
+good_ko = "{begin}초부터 물건 {count}개가 움직입니다"
+
+# what had to be changed in the film, said beside the check that it belongs to
+
+[changes.part]
+check = "length"
+en = "Of {whole} s the part from {begin} to {end} s is used"
+ko = "{whole}초 가운데 {begin}초부터 {end}초까지 씁니다"
+
+[changes.fps]
+check = "length"
+en = "It has more pictures a second than are of use, so some are left out"
+ko = "초당 화면이 필요보다 많아서 일부만 씁니다"
+
+[changes.hdr]
+check = "light"
+en = "It was filmed in HDR, so its colours were converted"
+ko = "HDR로 찍은 영상이라 색을 바꿨습니다"
+
 # ---- what the first look at a film refuses ----
+
+[refused.look_broke]
+en = "The program broke while it looked at this film."
+ko = "이 영상을 살펴보다가 프로그램 오류가 났습니다."
+next_en = "Try another film. This one stays where it was."
+next_ko = "다른 영상으로 해 주세요. 원본 파일은 그대로 있습니다."
+ask = "video"
 
 [refused.unreadable]
 en = "This file cannot be read as a video."
@@ -624,3 +683,86 @@ en = "It could not begin."
 ko = "시작하지 못했습니다."
 next_en = "What the program said stands below."
 next_ko = "프로그램이 남긴 말은 아래에 있습니다."
+
+# ---- what a chain can take ----
+
+[takes.starter]
+rule_en = "Something that moves on its own has to set the things going."
+rule_ko = "스스로 움직이는 것이 물건을 밀어야 합니다."
+en = "Nothing is marked that sets it all going."
+ko = "처음에 미는 물건이 표시되어 있지 않습니다."
+next_en = "Draw a box around what pushes first and say that it sets it going."
+next_ko = "처음에 미는 물건에 네모를 그리고, 미는 물건이라고 알려 주세요."
+ask = "things"
+
+[takes.one_starter]
+rule_en = "Only one thing moves on its own."
+rule_ko = "스스로 움직이는 것은 하나뿐이어야 합니다."
+en = "Two things move by themselves, and only one can."
+ko = "스스로 움직이는 물건이 둘인데, 지금은 하나만 됩니다."
+next_en = "If they are two parts of one thing, join them. If one is a shadow, take it away."
+next_ko = "한 물건의 두 부분이면 합치고, 그림자면 빼 주세요."
+ask = "things"
+
+[takes.turning_stick]
+rule_en = "A stick that turns evenly on a turntable sets them going."
+rule_ko = "회전판 위에서 고르게 도는 막대가 밀어야 합니다."
+en = "So far only a stick that turns on a turntable can set things going."
+ko = "지금은 회전판 위에서 도는 막대가 미는 장면만 됩니다."
+next_en = "Tape a stick to something that turns evenly, and film again."
+next_ko = "고르게 도는 판에 막대를 테이프로 붙이고 다시 찍어 주세요."
+ask = "starter"
+
+[takes.pushed]
+rule_en = "At least one thing falls over or is pushed."
+rule_ko = "쓰러지거나 밀리는 물건이 하나는 있어야 합니다."
+en = "No thing is marked that falls over or is pushed."
+ko = "쓰러지거나 밀리는 물건이 표시되어 있지 않습니다."
+next_en = "Draw a box around every thing that moves."
+next_ko = "움직이는 물건마다 네모를 그려 주세요."
+ask = "things"
+
+[takes.boxes]
+rule_en = "All of them are boxes, such as blocks, dominoes or books."
+rule_ko = "모두 상자 모양이어야 합니다. 블록, 도미노 패, 책 같은 것입니다."
+en = "Balls and cans cannot be made yet, only boxes."
+ko = "공이나 캔은 아직 안 되고, 상자 모양만 됩니다."
+next_en = "Film blocks, dominoes or books."
+next_ko = "블록이나 도미노 패, 책으로 찍어 주세요."
+ask = "what"
+
+[takes.one_size]
+rule_en = "All of them have the same size."
+rule_ko = "모두 크기가 같아야 합니다."
+en = "The things have different sizes, and so far all have to be alike."
+ko = "물건의 크기가 서로 다릅니다. 지금은 모두 같아야 합니다."
+next_en = "Give them one size, or film things that are alike."
+next_ko = "크기를 하나로 맞추거나, 똑같은 물건으로 다시 찍어 주세요."
+ask = "size"
+
+[takes.there_at_first]
+rule_en = "All of them are in the first picture."
+rule_ko = "모두 첫 화면부터 보여야 합니다."
+en = "One of the things only comes into the picture later."
+ko = "나중에야 화면에 들어오는 물건이 있습니다."
+next_en = "Film so that everything is seen from the start, or take that thing away."
+next_ko = "처음부터 모두 보이게 찍거나, 그 물건을 빼 주세요."
+ask = "things"
+
+[takes.still_before]
+rule_en = "Nothing but the stick moves in the first second."
+rule_ko = "처음 1초 동안은 막대 말고는 아무것도 움직이지 않아야 합니다."
+en = "The things begin to move at once, and there is no moment before that to measure them in."
+ko = "시작하자마자 물건이 움직여서, 가만히 있을 때의 모습을 잴 수 없습니다."
+next_en = "Film one second in which nothing but the stick moves, and then the event."
+next_ko = "막대만 움직이는 1초를 먼저 찍고, 그다음에 닿게 해 주세요."
+ask = "when"
+
+[takes.still_after]
+rule_en = "In the end everything lies still for a second."
+rule_ko = "마지막에는 모두 멈춘 채로 1초가 지나야 합니다."
+en = "Things still move in the last picture."
+ko = "마지막 화면까지 움직이는 물건이 있습니다."
+next_en = "Say from when on all lies still, or film until it does."
+next_ko = "모두 멈춘 때를 알려 주시거나, 다 멈출 때까지 찍어 주세요."
+ask = "when"

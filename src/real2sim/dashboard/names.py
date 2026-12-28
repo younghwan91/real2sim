@@ -6,6 +6,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from .drafts import common
+
 Say = dict[str, str]
 
 _TABLE = tomllib.loads(Path(__file__).with_name("names.toml").read_text())
@@ -28,6 +30,9 @@ def surface(name: str) -> Say:
 
 
 def _both(en: str) -> Say:
-    """In Korean when every word is known, and as it is otherwise."""
+    """In Korean when every word is known, or its colour and the whole rest as a thing that `drafts` offers; as it is otherwise."""
+    colour, _, rest = en.partition(" ")
+    if colour in _TABLE["colours"] and (whole := common.named(rest)):
+        return {"en": en, "ko": f"{_WORDS[colour]} {whole['name']['ko']}"}
     ko = [word if _NUMBERED.fullmatch(word) else _WORDS.get(word.lower()) for word in en.split()]
     return {"en": en, "ko": " ".join(ko) if ko and all(ko) else en}

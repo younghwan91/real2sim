@@ -71,7 +71,7 @@ def test_a_step_that_nobody_has_named_still_has_one() -> None:
 
 
 def test_every_refusal_leads_back_to_an_answer() -> None:
-    assert {its["ask"] for its in says.REFUSED.values()} <= set(says.QUESTIONS)
+    assert {its["ask"] for table in (says.REFUSED, says.TAKES) for its in table.values()} <= set(says.QUESTIONS)
 
 
 def test_a_refusal_from_inside_keeps_its_own_words_beside_ours() -> None:
@@ -81,11 +81,11 @@ def test_a_refusal_from_inside_keeps_its_own_words_beside_ours() -> None:
 
 
 def test_both_languages_say_something_short_and_plain() -> None:
-    for table in (says.STEPS, says.REFUSED, says.ENDED):
+    for table in (says.STEPS, says.REFUSED, says.ENDED, says.TAKES):
         for name, its in table.items():
             korean = [text for key, text in its.items() if key.endswith("ko")]
             english = [text for key, text in its.items() if key.endswith("en")]
-            assert len(korean) == len(english) == 2, name
+            assert len(korean) == len(english) >= 2, name
             assert all(re.search("[가-힣]", text) and len(text) < 90 for text in korean), name
             assert all(text.isascii() and len(text) < 160 for text in english), name
             assert its["now_ko" if "now_ko" in its else "next_ko"].endswith(("다.", "요.")), name
