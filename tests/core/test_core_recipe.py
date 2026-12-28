@@ -94,7 +94,7 @@ def test_inputs_connect_by_type_or_by_name(write: Callable[..., Path], video: Pa
         ),
         ('[steps.f]\nuse = "toy.fit"\nparams = { helper = "nothing" }', ["the area nothing, and there is none"]),
         ('[inputs]\nclip = ""\n[steps.w]\nuse = "toy.watch"', ["clip: no file is given; for the clip, pass --clip"]),
-        ('[inputs]\nclip = "none.mp4"\n[steps.w]\nuse = "toy.watch"', ["none.mp4 is neither a video file nor"]),
+        ('[inputs]\nclip = "none.mp4"\n[steps.w]\nuse = "toy.watch"', ["none.mp4 is neither a file nor"]),
         ('[inputs]\nmake = "a.mp4"\n' + MAKE, ["make is both an input and a step"]),
         ("[inputs]\nclip = 3\n" + MAKE, ["input clip must be a table"]),
         ('[steps.a]\nmodule = "toy.make"', ["step a: unknown key module; there are use, params"]),

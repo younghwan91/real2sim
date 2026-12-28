@@ -174,6 +174,15 @@ def distort(xy: np.ndarray, dist: np.ndarray) -> np.ndarray:
     )
 
 
+def undistort(xy: np.ndarray, dist: np.ndarray) -> np.ndarray:
+    """The inverse of `distort`, by steps that each take away what is still wrong. In the corner of a wide picture, at (0.96, 0.64) with
+    k1 = -0.085, twenty of them leave less than 1e-9."""
+    out = np.asarray(xy, dtype=np.float64)
+    for _ in range(20):
+        out = out - (distort(out, dist) - xy)
+    return out
+
+
 def _reach(dist: np.ndarray) -> float:
     """Squared radius up to which the lens moves points outward. Beyond it the curve turns back into the picture."""
     k1, k2, _, _, k3 = np.asarray(dist, dtype=np.float64)

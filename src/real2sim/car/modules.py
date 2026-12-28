@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from ..contract import Deck, Job, Runtime, Structure, module
+from ..contract import Archive, Job, Runtime, Structure, module
 
 
 @module(
     "car.read",
-    inputs={"deck": Deck},
+    inputs={"deck": Archive},
     outputs={"structure": Structure},
     params={
         "source": {},  # title, version, address, credit: what is said about the model wherever it is shown

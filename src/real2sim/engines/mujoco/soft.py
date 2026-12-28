@@ -27,9 +27,9 @@ What is different from the rigid scenes of `__init__.py`:
 A table with an outline (`Scene.support`) is a board for soft things, which may hang over its edge; for rigid ones it is
 endless.
 
-Not done: sheets and strands, covers that only touch their filling, ropes on soft things, two kinds of cloth in one scene; the
-bending of a cover, `restitution` (what bounces is the filling), the edge of a table under rigid things. The first four are refused,
-the other three are named in `Rollout.settings`. So is the share of the steps in which the solver ran into its limit,
+Not done: sheets and strands, covers that only touch their filling, ropes on soft things, two kinds of cloth in one scene, `rolling`;
+the bending of a cover, `restitution` (what bounces is the filling), the edge of a table under rigid things. The first five are
+refused, the other three are named in `Rollout.settings`. So is the share of the steps in which the solver ran into its limit,
 `unsolved_share`.
 """
 
@@ -82,7 +82,8 @@ class SoftSettings:
 
 class SoftSimulator(Simulator):
     # `bending` and `restitution` are left out, and `Rollout.settings` says so.
-    reads = (*Simulator.reads, "young", "poisson", "exponent", "tension", "loss", "cover", "slack", "bending", "twist")
+    reads = ("friction", "restitution", "density", "young", "poisson", "exponent", "tension", "loss", "cover", "slack",
+             "bending", "twist")  # fmt: skip
 
     # --- the model ---------------------------------------------------------------------------------
 

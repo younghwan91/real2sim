@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal, get_args
 
@@ -29,6 +29,7 @@ from .artifacts import (
     _file,
     _finite,
     _increasing,
+    _motion,
     _shape,
 )
 
@@ -44,10 +45,11 @@ SIGNAL = re.compile(rf"wall_force_[xyz]|accel:(?P<sensor>{_ID}):[xyz]|energy:{_I
 
 
 @dataclass
-class Deck(Artifact):
-    """A finite element model as its makers published it: one zip, which nobody changes. An engine computes with it, `car.read` reads it."""
+class Archive(Artifact):
+    """A zip as somebody published it, such as a finite element model or the channels of a test. Nobody changes it, and the repository
+    holds no copy. What is in it is for the module to say that reads it."""
 
-    TYPE: ClassVar[str] = "deck"
+    TYPE: ClassVar[str] = "archive"
     file: Path = _file()
     source: dict = field(default_factory=dict)  # sha256
 
@@ -316,7 +318,7 @@ class Course(Artifact):
     TYPE: ClassVar[str] = "course"
     t: np.ndarray = _array(default=None)  # (K,) s, 0 is the first touch; a row for every picture of the film, or fewer
     x0: np.ndarray = _array(default=None)  # (N, 3) float32, m, world, at t[0]
-    move: np.ndarray = _array(default=None)  # (K, N, 3) int16, the way since then in units of `STEP`, see `Course.way`
+    move: np.ndarray = _motion(default=None)  # (K, N, 3) int16, the way since then in units of `STEP`, see `Course.way`
     strain: np.ndarray = _array(default=None)  # (J, F) uint8, plastic strain, 255 is 1.0 or more
     t_strain: np.ndarray = _array(default=None)  # (J,) s, the clock of `strain`
     gone: np.ndarray = _array(default=None)  # (F,) float32, s, when an element tore or broke away; inf: it holds
@@ -343,6 +345,36 @@ class Course(Artifact):
         pick = slice(None) if rows is None else rows
         a, b = (self.move[k][..., pick, :].astype(np.float32) for k in (i, i + 1))
         return self.x0[pick] + STEP * (a + (b - a) * share[..., None, None])
+
+    def with_run_up(self, structure: Structure, impact: Impact, times: np.ndarray) -> Course:
+        """The same course with rows for these times before its first one. An engine begins shortly before the touch and a film earlier: until
+        then the thing comes at its speed as it stands in the first row. Its wheels turn about where they are in that row, in their shape
+        without a load and flat where they stand."""
+        x, ahead = self.x0.astype(np.float64), impact.ahead()
+        left, turned = np.cross([0.0, 0.0, 1.0], ahead), np.asarray(impact.T_world_car)[:3, :3]
+        wheels = []
+        for axle in structure.axles:
+            both = structure.nodes_of(axle.parts)
+            for its in (both[structure.nodes[both, 1] > 0], both[structure.nodes[both, 1] <= 0]):
+                if len(its):
+                    spokes = (structure.nodes[its] - axle.place) @ turned.T
+                    wheels.append((its, spokes, x[its].mean(0) - spokes.mean(0), axle.place[2]))
+
+        def earlier(t: float) -> np.ndarray:
+            way = impact.speed.value * (t - self.t[0])
+            now = x + way * ahead
+            for its, spokes, axis, radius in wheels:
+                now[its] = spokes @ geom.quat_to_mat(geom.rotvec_to_quat(way / radius * left)).T + axis + way * ahead
+            now[:, 2] = np.maximum(now[:, 2], 0.0)
+            return now
+
+        first = earlier(times[0]).astype(np.float32)
+        move, shift = np.empty((len(times) + len(self.t), *x.shape), np.int16), np.rint((x - first) / STEP)
+        for k, t in enumerate(times):
+            move[k] = self.way(earlier(t), first)
+        for k, row in enumerate(self.move, len(times)):  # one by one: all of them as floats would fill the memory
+            move[k] = np.clip(row + shift, -32767, 32767)
+        return replace(self, t=np.r_[times, self.t], x0=first, move=move)
 
     def strained(self, t: float) -> np.ndarray:
         """(F,) plastic strain at a time, 0 to 1, straight between two samples."""
@@ -473,4 +505,4 @@ def _last_repeated(sides: np.ndarray) -> np.ndarray:
     return made
 
 
-TYPES |= {kind.TYPE: kind for kind in (Deck, Structure, Impact, Course, Skin)}
+TYPES |= {kind.TYPE: kind for kind in (Archive, Structure, Impact, Course, Skin)}

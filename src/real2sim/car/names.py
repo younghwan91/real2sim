@@ -49,7 +49,7 @@ def describe(car: Structure) -> None:
     words = [part.name.lower() for part in car.parts]
     for part, word in zip(car.parts, words):
         part.look = next((look for look, pattern in LOOKS.items() if re.fullmatch(pattern, word)), "bare")
-    car.groups = {
+    car.groups |= {
         name: rows
         for name, pattern in GROUPS.items()
         if (rows := [i for i, w in enumerate(words) if re.fullmatch(pattern, w)])

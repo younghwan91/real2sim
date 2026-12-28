@@ -27,7 +27,7 @@ def objects(truth: Truth) -> list[dict]:
 
 
 def solve(truth: Truth, out: Path, first: Path | None = None, **params) -> Job:
-    given = {"objects": objects(truth), "still": STILL, "driver": STILL, "rest": REST, **params}
+    given = {"objects": objects(truth), "still": STILL, "driver": STILL, "rest": REST, "square_end": True, **params}
     inputs = {k: truth.dir(k) for k in ("clip", "masks")} | ({"first": first} if first else {})
     return call(modules.solve, inputs, out, given)
 

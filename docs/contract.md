@@ -30,6 +30,11 @@ clip ─► masks ─► camera + assets + poses ─┬─► scene ─┬─►
 | `appearance` | clean plate, materials, lights, camera profile | `plate`, `light` |
 | `frames` | the rendered pictures and the share taken from the plate | `render` |
 | `report` | numbers, gates fixed before the run, the side-by-side video | `evaluate` |
+| `archive` | a zip as somebody published it, such as a finite element model; a `.zip` as an input of a recipe becomes one | |
+| `structure` | a thing of many thin parts: nodes, shells, solids; its parts with thickness, material and look; groups that people have a word for | `car.read` |
+| `impact` | what an engine is told beside it: speed, place, obstacle, load; the first touch on the clock of the clip | `crash.camera` |
+| `course` | how every node of a structure went, plastic strain, what broke away, signals | `engines.courant`, `crash.mock` |
+| `skin` | what is seen of a structure: a fine mesh that hangs on its nodes | `car.look` |
 
 ## Rules that keep the result honest
 
@@ -203,6 +208,30 @@ every clip. Every other module copies the role from `masks`.
 - The rollout keeps both ends and the pull of every rope. `Rollout.at(rope id, t)` is the pose of the `drawn` asset with the same id: its
   mesh starts at the origin, where the rope holds the thing, and goes up along +z.
 
+## Things that crumple
+
+`Assets`, `Scene` and `Rollout` know things with a pose, or a few that bend. A car that runs into a wall is neither: every one of its nodes goes its own way.
+Its types stand in `contract/crash.py`.
+
+- **Two frames.** `Structure` is in the frame of its makers' files, in metres: +x ahead, +y to the left, +z up, tyres on z = 0. `Impact.T_world_car` puts the
+  frame of its **body** into the world at the first touch, as it was filmed, nose up if it was. What was filmed of springs and tyres is `Impact.stance`: a
+  measurement to compare an engine's settled car with.
+- **Two clocks.** `Clip.t`, `Camera.t` and `Frames.t` are 0 in the first picture. `Course.t` is 0 at the first touch: the moment at which the foremost point,
+  going on at its speed, reaches the face of the obstacle. Geometry finds it, never curves laid over each other. `Impact.touch_s` is that moment on the clock of
+  the clip, and a picture taken at `t` shows `course.nodes(impact.since(t))`.
+- **Before the touch** everybody has the same car: `Impact.before(structure, t)` rolls it towards the obstacle. An engine's rows up to 0 are these.
+- **Nothing after the touch comes from the film.** `crash.camera` reads pictures from before it. The engine gets `archive`, `structure` and `impact`, once.
+- **Rows** of `Course.move` are those of `Structure.nodes`, of `strain` and `gone` those of `Structure.shells`; `Structure.node_ids` and `Part.id` are the numbers
+  of the deck. `move` counts in steps of 0.1 mm and reaches 3.27 m.
+- **What a part looks like** is `Part.look`, by its makers' word for it; `Part.outside` is measured in depth pictures from 26 sides, windows open to the eye.
+- **An experiment** is another `Impact`: speed, obstacle, or `change`, such as `{"yield:front rails": 0.8}` for all parts of a group. `yield:steel` reaches
+  every part whose card has the density and the stiffness of steel.
+- **Signals** are `wall_force_x` in N on the obstacle, `accel:<sensor>:x` in m/s^2 along the axes of the sensor, which turn with the car,
+  `energy:<kind>` in J and `added_mass` as a share, each with a clock of its own.
+- **A course by a formula** says so: its engine is `mock@...` and `Course.made_up` is true. It is there for tests and for trying a picture out, and no score takes it
+  for a result.
+- **The skin** belongs to one structure and one course: where elements break it holds the surface before and after (`since`, `until`).
+
 ## `scene.xml` and who applies parameters
 
 `scene.build` writes geometry only; an engine adapter turns parameters into its engine's physics.
@@ -222,7 +251,8 @@ every clip. Every other module copies the role from `masks`.
   standing still; use a heavy free body whose `qpos` and `qvel` are set before every step.
 - An adapter calls `contract.only_simulated` with the names it computes with: what it would pass over in silence is refused (`not_simulated`).
 - `PARAMETERS` is the closed list. A pair value is the coefficient the contact really has, so there is no combination rule
-  (in MuJoCo: explicit `<pair>`s). The adapter refuses an unknown name, a touching pair without friction, and a contact
+  (in MuJoCo: explicit `<pair>`s). `rolling` is a length: the contact holds back the turning of one thing on the other, about every
+  axis that lies in the surface, with `rolling` times its normal force. A ball of radius r that rolls at speed v stops after 0.7 v² r / (g · `rolling`). The adapter refuses an unknown name, a touching pair without friction, and a contact
   value fitted for another engine.
 - Start offsets (`dx`, `dy`, `dyaw`), driver delays, how a hand is led and the hands on the ropes belong to one take: the fit needs them, because an
   error of the start would otherwise end up in friction. `contract.placed(scene, values)` applies them for every engine;

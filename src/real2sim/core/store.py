@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..contract import SPEC, TYPES, Artifact, Clip, Module, media
+from ..contract import SPEC, TYPES, Archive, Artifact, Clip, Module, media
 
 PACKAGE = Path(__file__).resolve().parents[1]
 NOTE = "note.json"  # what the stage says about an artifact; it lies in its directory but is no part of it
@@ -64,6 +64,14 @@ def is_source(path: Path) -> bool:
     return not any(part == "__pycache__" or part.startswith(".") for part in path.parts)
 
 
+def _belongs(file: Path, place: Path) -> bool:
+    """Whether a file is part of an area. One that lies in it and has a `modules.py` of its own is another area."""
+    if file == place:
+        return True
+    around = next((folder for folder in file.parents if folder == place or (folder / "modules.py").is_file()), None)
+    return around == place
+
+
 def _places(mod: Module, params: dict[str, Any], image: str) -> list[Path]:
     """The code that decides the result: the module's area, the contract, the areas it `uses`, those whose images it runs
     in, and the base image, which names the versions of the packages, here as well."""
@@ -88,14 +96,15 @@ def not_covered(mod: Module, params: dict[str, Any], image: str) -> list[str]:
     loaded = [getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("real2sim.")]
     files = {Path(file).resolve() for file in loaded if file}
     files -= {parent / "__init__.py" for place in covered for parent in place.parents}  # such as engines/__init__.py
-    alien = [file for file in files if not any(place in (file, *file.parents) for place in covered)]
+    alien = [file for file in files if not any(_belongs(file, place) for place in covered)]
     return sorted(file.relative_to(PACKAGE).as_posix() for file in alien)
 
 
 def _code(place: Path) -> str:
     if place.is_file():  # a module outside the project's areas, in a test
         return digest(place)
-    return _hash(place, (p for p in place.rglob("*") if p.is_file() and is_source(p.relative_to(place))))
+    files = (p for p in place.rglob("*") if p.is_file() and is_source(p.relative_to(place)))
+    return _hash(place, (p for p in files if _belongs(p, place)))
 
 
 def step_key(mod: Module, params: dict[str, Any], image: str, seed: int, inputs: dict[str, str]) -> str:
@@ -104,14 +113,19 @@ def step_key(mod: Module, params: dict[str, Any], image: str, seed: int, inputs:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
+def file_type(path: Path) -> type[Artifact]:
+    """What a file from outside becomes, whether it is here or not."""
+    return Archive if path.suffix.lower() == ".zip" else Clip
+
+
 def artifact_type(path: Path) -> type[Artifact]:
-    """What a path from outside is: a file is a video, a directory is an artifact saved earlier."""
+    """What a path from outside is: a file is a video or a zip, a directory is an artifact saved earlier."""
     if path.is_file():
-        return Clip
+        return file_type(path)
     found = [kind for name, kind in TYPES.items() if (path / f"{name}.json").is_file()]
     if len(found) != 1:
         why = "" if path.exists() else ": nothing is there (runs/stage is not in git)"
-        raise ValueError(f"{path} is neither a video file nor an artifact directory{why}")
+        raise ValueError(f"{path} is neither a file nor an artifact directory{why}")
     return found[0]
 
 
@@ -166,7 +180,7 @@ class Store:
         return entry
 
     def add_source(self, path: Path, holdout: bool = False) -> Entry:
-        """Bring in an artifact from outside, keyed by its bytes. A video becomes the `Clip` of the whole file."""
+        """Bring in an artifact from outside, keyed by its bytes. A video becomes the `Clip` of the whole file, a zip an `Archive`."""
         kind = artifact_type(path)
         key = (digest(path) if path.is_file() else content_key(path)) + (HOLDOUT if holdout else "")
         found = self.load("source", key)
@@ -175,7 +189,7 @@ class Store:
         with self.workdir() as work:
             target = work / "made" / kind.TYPE
             if path.is_file():
-                _clip(path, key, work).save(target)
+                (_clip if kind is Clip else _archive)(path, key, work).save(target)
             else:
                 shutil.copytree(path, target)
                 (target / NOTE).unlink(missing_ok=True)
@@ -187,12 +201,22 @@ class Store:
             return self.commit(work / "made", "source", key, [kind.TYPE], record)
 
 
+def _archive(file: Path, sha256: str, work: Path) -> Archive:
+    return Archive(_named(file, work / "archive.zip"), {"sha256": sha256.removesuffix(HOLDOUT)})
+
+
+def _named(file: Path, link: Path) -> Path:
+    """One name for all, so that the artifact depends on the bytes alone."""
+    link.symlink_to(file.resolve())
+    return link
+
+
 def _clip(video: Path, sha256: str, work: Path) -> Clip:
     try:
-        info = media.probe(video)
+        timed = media.timed(video, work / "timed.mp4")
+        info = media.probe(timed)
     except (subprocess.CalledProcessError, LookupError) as error:
         raise ValueError(f"{video} is not a readable video") from error
-    link = work / f"video{video.suffix.lower()}"  # one name for all, so that the clip depends on the bytes alone
-    link.symlink_to(video.resolve())
+    link = _named(timed, work / f"video{timed.suffix.lower()}")
     size = (info["width"] // 2 * 2, info["height"] // 2 * 2)
     return Clip(link, size, info["times"], source={"sha256": sha256.removesuffix(HOLDOUT)})

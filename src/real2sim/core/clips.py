@@ -1,8 +1,9 @@
 """The files of the clips. Git keeps none of them, only `data/clips/<clip>/source.json` with the address, size and sha256
 of each: `r2s run` fetches what its recipe names, `r2s fetch CLIP` a whole clip.
 
-Take 2 of a clip is held out for scoring: its files stay where they are unless a recipe says `holdout = true` or somebody
-asks for them. A file that is here with the right hash is left alone, one with another hash is named and not replaced.
+Take 2 of a clip is held out for scoring, and so is a file that its source.json calls `sealed`: they stay where they are unless a recipe
+says `holdout = true` or somebody asks for them. Nobody has opened a sealed file, so its sha256 may be missing, and its size is what is
+checked. A file that is here with the right hash is left alone, one with another hash is named and not replaced.
 Nothing that is fetched is executed.
 """
 
@@ -30,8 +31,9 @@ class File:
     name: str  # its path in there
     url: str
     size: int  # bytes
-    sha256: str
+    sha256: str  # "": nobody has opened it
     seen: str  # the day on which the address served this content
+    sealed: bool = False
 
     @property
     def path(self) -> Path:
@@ -39,7 +41,11 @@ class File:
 
     @property
     def held_out(self) -> bool:
-        return re.search(r"take-0*2(?!\d)", self.name) is not None
+        return self.sealed or re.search(r"take-0*2(?!\d)", self.name) is not None
+
+    def is_at(self, place: Path) -> bool:
+        """Whether that is this file."""
+        return digest(place) == self.sha256 if self.sha256 else place.stat().st_size == self.size
 
 
 def about(clip: str) -> dict[str, Any]:
@@ -55,8 +61,13 @@ def known() -> list[str]:
 
 
 def files(clip: str) -> list[File]:
-    listed = about(clip)["files"]
-    return [File(CLIPS / clip, f["path"], f["url"], int(f["size"]), f["sha256"], f["fetched_utc"][:10]) for f in listed]
+    return [_file(CLIPS / clip, entry) for entry in about(clip)["files"]]
+
+
+def _file(folder: Path, entry: dict[str, Any]) -> File:
+    seen = entry.get("fetched_utc") or entry["seen_utc"]  # of a sealed one: when the server said how large it is
+    name, url, size, sealed = entry["path"], entry["url"], int(entry["size"]), entry.get("sealed", False)
+    return File(folder, name, url, size, entry["sha256"] or "", seen[:10], sealed)
 
 
 def listed(place: Path) -> list[File]:
@@ -83,7 +94,7 @@ def _fetch(file: File) -> str:
     if not target.is_relative_to(file.folder.resolve()):
         return f"{file.name}: outside the clip's folder"
     if target.is_file():
-        return "" if digest(target) == file.sha256 else f"{file.name}: another file is there; move it away first"
+        return "" if file.is_at(target) else f"{file.name}: another file is there; move it away first"
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(f"{target.name}.{os.getpid()}.part")  # two runs may want it at the same time
     try:
@@ -91,7 +102,7 @@ def _fetch(file: File) -> str:
         with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as out:
             while block := response.read(1 << 20):
                 out.write(block)
-        if digest(part) != file.sha256:
+        if not file.is_at(part):
             return f"{file.name}: the source now serves other content than on {file.seen}"
         os.replace(part, target)
     except OSError as error:

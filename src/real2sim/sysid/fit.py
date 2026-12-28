@@ -78,8 +78,8 @@ def fit(
             values = coarse[name].values(best.x)
             said = {"status": "undecided", "model": {name: dict(models[name])}}
             return undecided(modelled(params, models[name]), values, report | said)
-    params = modelled(params, models[name])
     bench = benched(scene, params, motion, engine, models[name], {})
+    params = modelled(params, models[name])
     answer = conclude(bench, coarse[name], rng, box, rollouts // 4, seeds)
     words, value, sigma = verdict(bench, answer)
     spent = bench.spent + sum(c.spent for c in coarse.values())

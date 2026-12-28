@@ -108,6 +108,7 @@ def _badness(placed: Placed) -> float:
         # stick came to lie 5 px off in the frames after the event.
         "driver_tells": False,
         "lid_lean_sigma_deg": 0.05,  # how far the driver's turntable may be out of level against the table
+        "square_end": False,  # the driver, a stick, is cut off square; False: it has a point
     },
     runtime=Runtime(cpu=4, memory_gb=8, timeout_s=600),
 )
@@ -160,7 +161,8 @@ def solve(job: Job) -> None:
     if drivers:
         helped = calibrate.fit(result.state, pictures, prior, reach=(2.5, 1.5))
         result, cues["lid"] = _asked(result, helped)
-        turning = stick.turning(sights, result.state.view(), disc.Disc(*map(float, result.state.disc)))
+        taper = stick.SQUARE if job.params["square_end"] else stick.POINT
+        turning = stick.turning(sights, result.state.view(), disc.Disc(*map(float, result.state.disc)), taper=taper)
     if drivers and job.params["driver_tells"]:
         state, held = replace(result.state, stick=turning.numbers), prior if cues["lid"]["used"] else boxes_only
         result, cues["driver"] = _asked(result, calibrate.fit(state, pictures, held, sights=sights))

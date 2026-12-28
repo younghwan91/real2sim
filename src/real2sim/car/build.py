@@ -10,6 +10,10 @@ from ..contract import Axle, Part, Refused, Structure
 from .deck import Model
 
 MM, TONNE_MM3, MPA = 1e-3, 1e12, 1e6  # the units of the deck, in m, kg/m^3 and Pa
+STEEL = (
+    (7700, 8000),
+    (1.9e11, 2.15e11),
+)  # kg/m^3 and Pa. What the makers gave another density stands for more than its steel
 
 
 def structure(model: Model) -> Structure:
@@ -32,6 +36,8 @@ def structure(model: Model) -> Structure:
         density, strength = model.density[material] * TONNE_MM3, model.strength.get(material)
         kg = float(size[row]) * density * (thick or 1.0)
         parts.append(Part(number, _plain(name), "bare", False, thick, density, strength and strength * MPA, kg))
+    cards = [(part.density, model.modulus.get(model.parts[part.id][2], 0.0) * MPA) for part in parts]
+    steel = [row for row, card in enumerate(cards) if all(lo <= x <= hi for x, (lo, hi) in zip(card, STEEL))]
     return Structure(
         nodes=nodes.astype(np.float32),
         node_ids=node_ids,
@@ -40,6 +46,7 @@ def structure(model: Model) -> Structure:
         solids=solids.astype(np.int32),
         solid_part=solid_part.astype(np.int32),
         parts=parts,
+        groups={"steel": steel} if steel else {},
         axles=[
             Axle([row_of[number] for number in model.part_sets[rolling] if number in row_of], [x * MM for x in place])
             for rolling, place in model.turning

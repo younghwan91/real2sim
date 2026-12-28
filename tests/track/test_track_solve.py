@@ -5,11 +5,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from real2sim.contract import Clip, Poses, Refused, geom
+from real2sim.contract import Asset, Camera, Clip, Masks, Poses, Refused, Shape, geom
+from real2sim.track.chain import certain
+from real2sim.track.film import form_of
 from real2sim.track.modules import shutter_of
-from real2sim.track.series import Crew
+from real2sim.track.series import Crew, Scene, Track
 from real2sim.track.shot import Shutter
-from real2sim.track.solve import _pick, _start, laid, quiet_end, scene_of, solve, still
+from real2sim.track.solve import _pick, _poses, _start, laid, quiet_end, scene_of, solve, still
 
 UPRIGHT = np.array([1.0, 0, 0, 0])
 
@@ -41,6 +43,25 @@ def test_a_frame_the_start_does_not_know_has_no_poses():
         metric=True,
     )
     assert set(_pick(start, ["a"], 2)) == {"a"} and _pick(start, ["a"], 59) == {}
+
+
+@pytest.mark.parametrize("edge, state", [(0, 2), (20, 3)])
+def test_a_body_that_was_lost_on_its_way_out_has_left(edge, state):
+    """Its last pose lies well inside the picture. After that its mask goes over the edge, or it ends in the middle of the picture."""
+    t, size, mask = np.arange(8) / 30, (64, 48), np.zeros((8, 48, 64), bool)
+    for f in range(6):
+        mask[f, 10:20, edge : edge + 12 - 2 * f] = True
+    camera = Camera(size, np.array([[60.0, 0, 32], [0, 60, 24], [0, 0, 1]]), geom.look_at([0, -0.5, 0.3], [0, 0, 0]), t)
+    form = form_of(Asset("a", "dynamic", [Shape("box", [0.05] * 3)], None, 1e-4, [1e-7] * 3))
+    scene = Scene(
+        np.zeros((8, 48, 64, 3), np.uint8), None, (0, 0), camera, {"a": form}, 1 / 30, {"a": Masks.pack(mask)}
+    )
+    track = Track.empty(["a"], 8)
+    for f in range(3):
+        track.put(f, {"a": certain((np.zeros(3), UPRIGHT))})
+    found = {f: {"a": (np.eye(6) * 1e6, 1.0)} if f < 3 else {} for f in range(8)}
+    made = _poses(Clip("a.mp4", size, t), camera, scene, track, found, Shutter(0.015, 0.0))
+    assert made.state["a"].tolist() == [0] * 3 + [3] * 3 + [state] * 2
 
 
 def test_the_shutter_is_given_or_refused():
@@ -81,20 +102,18 @@ def test_resting_blocks_are_found_from_a_start_that_is_off(scene, truth_domino):
         assert mm < 0.6 and deg < 1.7, i
 
 
-@pytest.mark.slow
-def test_a_block_that_the_track_left_on_an_edge_is_laid_flat(scene, truth_domino):
-    """Rolled by 45 degrees about its long side, it fills nearly the same place in the picture."""
+@pytest.mark.parametrize("silent", [["purple"], pytest.param(None, marks=pytest.mark.slow)])
+def test_a_rest_that_nobody_told_is_found(scene, truth_domino, silent):
+    """`register` leaves out a block whose edges can be read in two ways: rolled about its long side, one fills nearly the same place in
+    the picture. None: it says nothing about any of them."""
     poses, assets, last = truth_domino.load("poses"), truth_domino.load("assets"), len(scene.frames) - 1
     true = _pick(poses, list(scene.forms), last)
-    lies = [i for i, (_, quat) in true.items() if np.abs(geom.quat_to_mat(quat)[2]).max() > 0.9999]
-    if not lies:
-        pytest.skip("no block lies flat at the end of this clip")
-    i, (pos, quat) = lies[0], true[lies[0]]
-    along = geom.quat_to_mat(quat)[:, int(np.argmax(assets.get(i).collision[0].size))]
-    wrong = true | {i: (pos + [0, 0, 0.004], geom.quat_mul(geom.rotvec_to_quat(np.pi / 4 * along), quat))}
-    found = laid(Crew(scene, 1), wrong, (last - 5, last), Shutter(0.015, 0.030))
-    mm, deg = _off(assets, scene.camera, i, found.look[i].pose, true[i])
-    assert mm < 0.5 and deg < 2
+    told = {i: pose for i, pose in true.items() if silent and i not in silent}
+    found = laid(Crew(scene, 1), told, (last - 5, last), Shutter(0.015, 0.030))
+    for i in silent or found.look:
+        mm, deg = _off(assets, scene.camera, i, found.look[i].pose, true[i])
+        print(i, round(mm, 2), "mm", round(deg, 2), "deg")
+        assert mm < 1 and deg < 3, i
 
 
 @pytest.mark.parametrize("count", [10, pytest.param(18, marks=pytest.mark.slow)])
