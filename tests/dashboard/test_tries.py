@@ -52,7 +52,7 @@ def start(page: TestClient, changes: dict) -> str:
 
 def test_what_can_be_tried_is_said_and_how_long_it_takes_is_measured(lab: TestClient) -> None:
     said = lab.get(f"/api/tries?scene={SCENE}").json()
-    assert said["here"] and said["engine"]["name"] == "MuJoCo" and said["at_once"] == 2
+    assert said["price"] is None and said["engine"]["name"] == "MuJoCo" and said["at_once"] == 2
     assert ON_TABLE in {knob["name"] for knob in said["knobs"]}
     assert said["pace"] is None  # nothing has run yet, so nobody knows, and nobody says a number
     said = until(lab, f"tries?scene={SCENE}", lambda said: said["pace"])

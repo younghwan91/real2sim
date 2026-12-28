@@ -4,25 +4,27 @@
 import { computed, effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
+import { Line } from "../../stage/both.js";
 import { useHands } from "../../stage/hands.js";
 import { laid, paint, WHOLE } from "../../stage/pair.js";
 import { filmPlayer } from "../../stage/player.js";
 import { say, t } from "../../state.js";
 import { Menu, Segmented, Transport } from "../../ui/parts.js";
 import { Motion, Painter } from "./painter.js";
-import { about, alone, lay, other, range, runs, shown } from "./runs.js";
+import { about, alone, isBefore, lay, other, range, runs, shown } from "./runs.js";
 import { Unfolds, written } from "./values.js";
 
 /** @typedef {import("../../api.js").Scene} Scene */
 
-const LINE_STEP = 0.02;
 const LOOKS = /** @type {const} */ ([
-  { value: "beside", word: "compare.beside", icon: "beside" },
   { value: "over", word: "compare.over", icon: "wipe" },
+  { value: "beside", word: "compare.beside", icon: "beside" },
 ]);
+const [REAL, SIMULATED] = [0, 1]; // the halves of the film in Compare
 
-const look = signal(/** @type {"beside" | "over"} */ ("beside"));
+const look = signal(/** @type {"over" | "beside"} */ ("over"));
 const line = signal(0.5);
+const room = signal(/** @type {[number, number]} */ ([0, 0])); // of the stage, in CSS pixels
 export const player = signal(/** @type {import("../../stage/player.js").FilmPlayer | null} */ (null));
 /** Why the run is not in the picture: null, it is; else a sentence, empty while it is on its way. */
 const missing = signal(/** @type {string | null} */ (""));
@@ -48,8 +50,8 @@ export function Picture({ scene }) {
     const both = document.createElement("canvas"); // the left side above the right one, as `paint` wants it, and no larger than it is shown
     const g = /** @type {CanvasRenderingContext2D} */ (both.getContext("2d", { alpha: false }));
     let size = /** @type {[number, number]} */ ([width, height]);
-    /** @type {{film: boolean, motion: Motion | null, painter: Painter | null}[]} */
-    const sides = [{ film: true, motion: null, painter: null }, { film: false, motion: null, painter: null }];
+    /** What each side shows: a half of the film, or a run and who draws it. @typedef {{half?: number, motion?: Motion, painter?: Painter}} Side */
+    const sides = /** @type {[Side, Side]} */ ([{ half: REAL }, {}]);
     const painters = /** @type {Map<string, Promise<Painter>>} */ (new Map());
     let picture = /** @type {CanvasImageSource | null} */ (null);
     let asked = 0;
@@ -60,9 +62,9 @@ export function Picture({ scene }) {
       const computing = range.peek()?.state === "running";
       if (sides.some(({ painter }) => painter && !painter.rested(computing))) return void soon();
       const at = film.t0 + (player.peek()?.at.peek() ?? 0);
-      sides.forEach((side, k) => {
-        if (side.motion && side.painter) g.drawImage(side.painter.draw(side.motion, at), 0, k * size[1], ...size);
-        else if (side.film && picture) g.drawImage(picture, 0, 0, width, height, 0, k * size[1], ...size);
+      sides.forEach(({ half, motion, painter }, k) => {
+        if (motion && painter) g.drawImage(painter.draw(motion, at), 0, k * size[1], ...size);
+        else if (half !== undefined && picture) g.drawImage(picture, 0, half * height, width, height, 0, k * size[1], ...size);
         else g.clearRect(0, k * size[1], ...size);
       });
       paint(canvas.current, both, size, { look: look.peek(), line: line.peek(), eye: WHOLE });
@@ -74,7 +76,8 @@ export function Picture({ scene }) {
       if (!clientWidth || !clientHeight) return; // not laid out yet, or away
       canvas.current.width = Math.round(clientWidth * devicePixelRatio);
       canvas.current.height = Math.round(clientHeight * devicePixelRatio);
-      const [{ whole }] = laid(look.peek(), [clientWidth, clientHeight], film.size, WHOLE);
+      room.value = [clientWidth, clientHeight];
+      const [{ whole }] = laid(look.peek(), room.peek(), film.size, WHOLE);
       const share = Math.min(1, (whole.width * devicePixelRatio) / width);
       size = [Math.round(width * share), Math.round(height * share)];
       [both.width, both.height] = [size[0], 2 * size[1]];
@@ -104,17 +107,22 @@ export function Picture({ scene }) {
       return effect(() => {
         const id = which.value;
         const late = new AbortController();
-        sides[k] = { film: k === 0 && !id, motion: null, painter: null };
+        sides[k] = k || id ? {} : { half: REAL };
         if (k) missing.value = "";
         soon();
         if (!id || !ready.value) return;
         const gone = AbortSignal.any([over.signal, late.signal]);
         Promise.all([Motion.of(`/api/tries/${id}/motion.bin`, gone), painterOf(worldOf(scene.id, id))]).then(([motion, painter]) => {
           if (gone.aborted) return;
-          sides[k] = { film: false, motion, painter };
+          sides[k] = { motion, painter };
           if (k) missing.value = null;
           soon();
-        }, (error) => gone.aborted || (missing.value = error.code === "bends" ? t("lab.bends") : error.say ? say(error.say) : t("lab.no_picture")));
+        }, (error) => {
+          if (gone.aborted) return;
+          if (id === about.peek()?.original.id) sides[k] = { half: SIMULATED }; // the film in Compare shows this very run
+          if (k) missing.value = sides[k].half ? null : error.code === "bends" ? t("lab.bends") : error.say ? say(error.say) : t("lab.no_picture");
+          soon();
+        });
         return () => late.abort();
       });
     });
@@ -141,31 +149,31 @@ export function Picture({ scene }) {
     };
   }, [scene.id]);
 
-  const slide = (/** @type {number} */ x) => (line.value = Math.min(1, Math.max(0, x / canvas.current.clientWidth)));
+  const [wide] = room.value;
+  const put = (/** @type {number} */ to) => (line.value = Math.min(1, Math.max(0, to)));
+  const slide = (/** @type {number} */ x) => put(x / wide);
   const wipes = look.value === "over";
   const held = useHands({ slide: wipes ? slide : undefined });
   return html`
     <video ref=${video} hidden></video>
-    <canvas ref=${canvas} class="lab-picture" role="img" aria-label=${t("lab.picture")} ...${held}></canvas>
-    <${Sides} drawn=${scene.drawn} />
-    ${missing.value !== null && html`<p class="lab-missing" role="status">${missing.value || html`<span class="spin"></span>`}</p>`}
-    ${wipes && html`<${Line} />`}
+    <canvas ref=${canvas} class=${`lab-picture ${look.value}`} role="img" aria-label=${t("lab.picture")} ...${held}></canvas>
+    ${wide > 0 && html`<${Sides} scene=${scene} />`}
+    ${wipes && html`<${Line} at=${line.value} put=${put} slide=${slide} />`}
   `;
 }
 
 /** What a run is called on the stage: the value that it has, or what it is. @param {string | null} id */
 export function called(id) {
-  const its = range.value;
-  if (id === about.value?.original.id || id === its?.own.id) return t("lab.before");
-  const run = its && runs.value.find((one) => one.id === id);
-  return run ? written(its.vary, run.value) : (alone.value?.name ?? t("lab.this_try"));
+  if (isBefore(id)) return t("lab.before");
+  const run = runs.value.find((one) => one.id === id);
+  return run ? written(/** @type {import("./runs.js").Range} */ (range.value).vary, run.value) : (alone.value?.name ?? t("lab.this_try"));
 }
 
 /** @param {boolean} drawn whether the video itself was made by a program */
 export const calledVideo = (drawn) => t(drawn ? "stage.drawn" : "stage.real");
 
-/** What each side shows; on the left another run can take the place of the video. @param {{drawn: boolean}} props */
-function Sides({ drawn }) {
+/** What each side shows, on its own picture and cut off at the line; on the left another run can take the place of the video. @param {{scene: Scene}} props */
+function Sides({ scene: { drawn, film } }) {
   const original = about.value?.original;
   const done = runs.value.filter(({ state }) => state === "done").map(({ id }) => id);
   if (original?.state === "done" && !done.includes(original.id)) done.unshift(original.id);
@@ -173,23 +181,18 @@ function Sides({ drawn }) {
     { say: calledVideo(drawn), checked: other.value === null, onPress: () => lay(null) },
     ...done.map((id) => ({ say: called(id), checked: other.value === id, onPress: () => lay(id) })),
   ];
+  const at = line.value * room.value[0];
+  const [one, two] = laid(look.value, room.value, film.size, WHOLE).map(({ pane }) => pane);
+  const [left, right] = (two ? [one, two] : [{ ...one, width: at }, { ...one, x: at, width: one.width - at }]).map(
+    ({ x, y, width, height }) => `left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px`,
+  );
   return html`
-    <div class="lab-side"><${Menu} kind="film" items=${items}><${Unfolds}>${other.value ? called(other.value) : calledVideo(drawn)}<//><//></div>
-    <span class="stage-tag right">${called(shown.value)} · ${t("stage.exact")}</span>
+    <div class="lab-side" style=${left}><${Menu} kind="film" items=${items}><${Unfolds}>${other.value ? called(other.value) : calledVideo(drawn)}<//><//></div>
+    <div class="lab-side" style=${right}>
+      <span class="stage-tag right">${called(shown.value)} \u00b7 ${t("stage.exact")}</span>
+      ${missing.value !== null && html`<p class="lab-missing" role="status">${missing.value || html`<span class="spin"></span>`}</p>`}
+    </div>
   `;
-}
-
-/** The line between both sides, for the arrow keys; mouse and fingers slide it on the picture itself. */
-function Line() {
-  const percent = Math.round(line.value * 100);
-  const press = (/** @type {KeyboardEvent} */ event) => {
-    const by = { ArrowLeft: -LINE_STEP, ArrowRight: LINE_STEP, PageUp: 5 * LINE_STEP, PageDown: -5 * LINE_STEP }[event.key];
-    if (!by) return;
-    event.preventDefault();
-    line.value = Math.min(1, Math.max(0, line.value + by));
-  };
-  return html`<div class="lab-line-over" style=${`--line: ${line.value}`} role="slider" tabindex="0" aria-label=${t("both.line")} aria-valuemin="0" aria-valuemax="100"
-    aria-valuenow=${percent} aria-valuetext=${t("both.line_at", { n: percent })} onKeyDown=${press}></div>`;
 }
 
 /** Below the stage: time, and how both sides lie. @param {{scene: Scene}} props */

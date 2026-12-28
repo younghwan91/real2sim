@@ -86,13 +86,14 @@ def _range(states: str, **changes: Any) -> dict[str, Any]:
         "tries": runs,
         "own": own,
     }
-    return its | {"luck": None, "nearest": {"way": None, "rest": None}, "state": "running", "left_s": 7} | changes
+    its |= {"luck": None, "luck_to_come": False, "nearest": {"way": None, "rest": None}, "state": "running", "left_s": 7}
+    return its | changes
 
 
 ELSEWHERE = {
-    "scene": "", "here": False, "engine": {"name": "SuperDex", "version": "1.0"}, "made": {"seconds": 1320, "usd": 0.31}, "at_once": 2,
-    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "stopped", "far": None, "why": None}, "luck": None, "drift": None,
-    "measured_from": "video", "knobs": [FRICTION], "kept": [],
+    "scene": "", "engine": {"name": "SuperDex", "version": "1.0"}, "price": {"usd": 0.02, "at_most_usd": 0.033, "minutes": 16}, "at_once": 2,
+    "pace": None, "original": {"id": "f" * 16, "value": None, "state": "done", "far": None, "why": None}, "drift": None, "engine_changed": True,
+    "luck": {"way": 0.001, "rest": 0.002}, "luck_to_come": False, "measured_from": "video", "knobs": [FRICTION], "kept": [],
 }  # fmt: skip
 
 
@@ -107,6 +108,12 @@ def _try_the_weight(page: Page) -> None:
     """All blocks heavier or lighter alike: they fall as before."""
     page.locator(".lab-kinds label").nth(1).click()
     _try_it(page)
+
+
+def _when_what_happens(page: Page) -> None:
+    _try_it(page)
+    page.locator(".lab-fold summary").click()
+    page.locator(".lab-facts td").first.wait_for()
 
 
 def _as_a_table(page: Page) -> None:
@@ -166,6 +173,7 @@ STATES = [
     State("lab", LAB, ".lab-span"),
     State("lab-found", LAB, ".lab-span", act=_try_it),
     State("lab-flat", LAB, ".lab-span", act=_try_the_weight),
+    State("lab-facts", LAB, ".lab-span", act=_when_what_happens),
     State("lab-table", LAB, ".lab-span", act=_as_a_table),
     State(
         "lab-going",
@@ -179,7 +187,14 @@ STATES = [
         ".lab-verdict",
         answers={"tries/sweep/*": _range("dffssss", state="stopped", left_s=0), "tries/0*/*": SILENCE},
     ),
-    State("lab-elsewhere", LAB, ".panel p", answers={"tries?scene=*": ELSEWHERE}),
+    State(
+        "lab-paid",
+        LAB,
+        ".lab-span",
+        act=lambda page: page.locator(".spend .button.main").click(),
+        answers={"tries?scene=*": ELSEWHERE, "here": {"account": True}},
+    ),
+    State("lab-poor", LAB, ".note", answers={"tries?scene=*": ELSEWHERE, "here": {"account": False}}),
     State("lab-lost", LAB, "[role=alert]", answers={"tries?scene=*": SILENCE}),
     State("make", "/new", "h1"),
     State("nowhere", "/scene", ".nothing"),
