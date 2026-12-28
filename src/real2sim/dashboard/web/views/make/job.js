@@ -7,7 +7,7 @@ import { listen, send } from "../../api.js";
 import { go, say, t, useAnswer } from "../../state.js";
 import { Button, Dialog, Icon, Lost, Note, Tag, timeLeft, Waiting } from "../../ui/parts.js";
 import { dollars } from "../../ui/spend.js";
-import { Head } from "./head.js";
+import { useSteps } from "./head.js";
 
 /** @typedef {import("../../api.js").Say} Say */
 /** @typedef {{step: string, state: "waiting" | "running" | "done" | "kept" | "refused" | "failed" | "skipped" | "stopped", say: Say, now: Say, seconds: number, usd: number,
@@ -24,8 +24,9 @@ export function JobView({ id }) {
   const [looked, setLooked] = useState(/** @type {string | null} */ (null)); // the step whose picture somebody has asked for
   const { value: about, trouble } = useAnswer(`jobs/${id}`);
   useEffect(() => (about ? listen(`jobs/${id}/events`, setIts, setSilent) : undefined), [Boolean(about)]);
-  const head = html`<${Head} name=${about ? say(about.title) : t("make.title")} here="make" />`;
-  if (!its) return html`${head}${trouble ? html`<${Lost} trouble=${trouble} />` : html`<${Waiting} what=${t("make.asking_run")} />`}`;
+  const draft = about?.draft;
+  useSteps({ name: about ? say(about.title) : t("make.title"), here: "make", to: draft ? { video: `/new/${draft}?ask=video`, things: `/new/${draft}?ask=things` } : {} });
+  if (!its) return html`${trouble ? html`<${Lost} trouble=${trouble} />` : html`<${Waiting} what=${t("make.asking_run")} />`}`;
 
   const pictured = its.steps.filter((step) => step.picture);
   const shown = pictured.find((step) => step.step === looked) ?? pictured.at(-1);
@@ -36,9 +37,8 @@ export function JobView({ id }) {
     </ol>
   `;
   return html`
-    ${head}
-    <div class="make-draft">
-      <div class="stage make-stage">
+    <div class="scene" style=${`--film: ${shape}`}>
+      <div class="stage">
         ${its.scene
           ? html`<${Finished} scene=${its.scene} />`
           : shown
@@ -47,7 +47,7 @@ export function JobView({ id }) {
               ? html`<img src=${`/api/drafts/${its.draft}/frame-0.jpg`} alt=${t("make.first_picture")} />`
               : html`<${Waiting} what=${t("make.first_step")} />`}
       </div>
-      <aside class="make-beside">
+      <aside class="scene-beside make-beside">
         ${its.state === "running" && html`<${Going} id=${id} its=${its} now=${now} silent=${silent} />`}
         ${its.state === "done" && html`
           <section class="make-open"><h2>${t("make.finished")}</h2><p>${its.usd > 0 ? t("make.took", { time: timeLeft(its.seconds), usd: dollars(its.usd) }) : t("make.took_free", { time: timeLeft(its.seconds) })}</p>

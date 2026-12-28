@@ -53,7 +53,10 @@ def look(folder: Path) -> None:
     found: Found = {"stage": "drawing", "refused": None, "part": part, "strip": False, "pieces": [], "preview": False}
     write(folder / "found.json", found)
     if not video.exists():
-        shutil.copyfile(_example().dir("clip") / "clip.mp4", video)
+        truth = _example()
+        shutil.copyfile(truth.dir("clip") / "clip.mp4", video)
+        blocks = [asset for asset in truth.load("assets").items if asset.role == "dynamic"]
+        found["known"] = {"size_m": blocks[0].collision[0].size}  # nobody can measure what was drawn
     found["stage"] = "opening"
     try:
         seen = _opened(video, folder, found, part)

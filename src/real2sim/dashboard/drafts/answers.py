@@ -69,9 +69,11 @@ class Answers:
         return self._kept("what", name) or _as_answer(self.names(name)[0])
 
     def size(self, name: str) -> dict[str, Any] | None:
-        """What was said; else what is known of such a thing; else what a line in the picture gives."""
+        """What was said; else what the example knows of its things; else what is known of such a thing; else what a line in the picture gives."""
         if said := self._kept("size", name):
             return said
+        if known := self.found.get("known"):
+            return {"size_m": known["size_m"], "sigma": MEASURED_M / min(known["size_m"]), "by": "example"}
         what, shape = common.named(self.what(name)["name"]), self.what(name)["shape"]
         if what and what["size_m"] and what["shape"] == shape:
             return {"size_m": what["size_m"], "sigma": what["sigma"], "by": "known"}
@@ -164,7 +166,7 @@ class Answers:
         its, what, size = {"things": self.group(head)}, self.what(head), self.size(head)
         named = self._kept("what", head) is not None
         names, seen = self.names(head)[:SUGGESTED], (what["shape"], *self._seen(head), self.scale)
-        known = named and size is not None and size["by"] != "line"
+        known = named and size is not None and size["by"] in ("known", "said")
         called = _line_of(_both(what["name"]), common.in_words(common.MATERIALS, what["material"]))
         long = " × ".join(f"{100 * edge:.3g}" for edge in sorted(size["size_m"], reverse=True)) + " cm" if size else ""
         return [

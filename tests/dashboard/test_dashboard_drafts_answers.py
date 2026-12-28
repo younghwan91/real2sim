@@ -168,6 +168,12 @@ def test_a_line_of_known_length_gives_a_first_size(found: dict[str, Any]) -> Non
     assert its.questions()[2]["sizes"][0]["name"]["en"] == "Jenga block"  # it fits best
 
 
+def test_the_example_brings_the_size_of_its_things_along(found: dict[str, Any]) -> None:
+    its = said(found | {"known": {"size_m": [0.015, 0.025, 0.075]}}, RIGHT, BLOCK)
+    assert its.questions()[2]["answer"]["size_m"] == [0.015, 0.025, 0.075]
+    assert its.open() == "size.purple"  # it is asked all the same: that is what somebody wants to try
+
+
 def test_when_is_asked_only_if_the_film_does_not_say_it(found: dict[str, Any]) -> None:
     its = said(found | {"rest": None}, *ALL)
     assert its.open() == "when" and its.when == {"still": 82, "rest": None}
