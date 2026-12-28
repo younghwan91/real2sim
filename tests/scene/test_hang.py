@@ -7,7 +7,22 @@ from shutil import copytree
 import numpy as np
 import pytest
 
-from real2sim.contract import Asset, Assets, Camera, Poses, Refused, Rope, Scene, Shape, Soft, call, geom, mesh, placed
+from real2sim.contract import (
+    Asset,
+    Assets,
+    Camera,
+    Poses,
+    Pull,
+    Refused,
+    Rope,
+    Scene,
+    Shape,
+    Soft,
+    call,
+    geom,
+    mesh,
+    placed,
+)
 from real2sim.scene.modules import build
 from real2sim.synth import pillow
 
@@ -68,12 +83,18 @@ def truth(tmp_path_factory) -> Path:
     return out
 
 
-def built(truth: Path, out: Path, poses: Poses | None = None, **params) -> Scene:
-    inputs = {name: truth / name for name in ("camera", "assets", "poses")}
+def built(truth: Path, out: Path, poses: Poses | None = None, pull: Path | None = None, **params) -> Scene:
+    inputs = {name: truth / name for name in ("camera", "assets", "poses")} | ({"pull": pull} if pull else {})
     if poses:
         inputs["poses"] = poses.save(out / "changed")
     call(build, inputs, out, {"t0": 1.0, "rope_frames": ROPE} | params)
     return Scene.load(out / "scene")
+
+
+def carries(folder: Path) -> Path:
+    """What `track.band` says of a band that is 0.66 m long under the weight, 1.34 times its own length."""
+    pull = Pull("strap", "weight", (58, 64), (1.34, 0.08), (0.66, 0.06), np.array([[66, 71]]), *np.full((3, 1), 0.1))
+    return pull.save(folder)
 
 
 def let_down(scene: Scene, until: float, dt: float = 1 / 960) -> tuple[np.ndarray, np.ndarray]:
@@ -112,7 +133,7 @@ def test_a_weight_on_a_strap_comes_down_on_the_way_that_was_seen(truth: Path, tm
 
 def test_on_a_rubber_band_it_comes_down_the_same_way(truth: Path, tmp_path: Path) -> None:
     """The hand is found behind the band: it carries the whole weight at the start and bounces with what the hand does."""
-    scene = built(truth, tmp_path, rope_m=0.66, rope_stretch=1.34)
+    scene = built(truth, tmp_path, pull=carries(tmp_path / "pull"))
     (band,) = scene.ropes
     assert (band.length, band.stretch) == (0.66, 1.34)
     assert band.pull(band.upper(scene.t0), scene.held(band)) == pytest.approx(1, abs=0.02)
