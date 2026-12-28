@@ -49,6 +49,8 @@ def test_a_job_is_a_run_of_its_own(page: TestClient, runs: Path, pretend: Callab
     assert job.startswith("offline-") and jobs.running(runs) == job
     about = json.loads((runs / job / "job.json").read_text())
     assert os.getsid(about["pid"]) == about["pid"], "Ctrl-C on the server would reach it"
+    ours, its = os.getpriority(os.PRIO_PROCESS, 0), os.getpriority(os.PRIO_PROCESS, about["pid"])
+    assert its == min(ours + 10, 19), "the computer has to stay usable while a scene is made"
     until(lambda: jobs.running(runs) is None)
     assert json.loads((runs / job / "run.json").read_text())["status"] == "done"
     assert (runs / job / "output.log").read_text() == "it begins\n"

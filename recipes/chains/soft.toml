@@ -34,14 +34,15 @@ event = "[first, last] of what the film for people shows slowly"
 sheet = "frames that sheet.png shows, real above simulated"
 credit = "whose video it is, for the footer of the film"
 rope_width = 'metres, of a flat band that resists turning; "bar": a loop around the bar that it holds; 0: it lets things turn'
-# What the band carries, read off its width by hand until a step does it.
-rope_m = "metres from the weight up to the hand while the band carries the weight"
-rope_stretch = "its length then over its length without a load"
-measured = "what this take tells about single numbers: { name = [value, sigma] }"
-scale = "what the band reads as force on the soft thing: rows of [first, last, newtons, sigma]"
-lag = "newtons that the band keeps to itself when it gets shorter"
+# What a clip in which the band is never slack cannot tell of it
+band_width = "[metres, sigma]: how wide the band is without a load"
+band_length = "[metres, sigma]: how long it is without a load, from the weight up to the hand"
+band_stiffer = "[factor, sigma]: the pull it loses when it is let go within seconds over what it would lose at rest"
+band_layers = "how many layers of it hang above the weight: 2 when it is laid around the handle, 1 when it ends there"
 
 [facts]
+band_stiffer = [1.1, 0.07] # latex, an estimate
+band_layers = 2
 focal_px = []
 still_in = []
 print = {}
@@ -91,27 +92,36 @@ params = { things = "$followed", start = 0, count = "$squares" }
 use = "track.tie"
 inputs = { tracks = "points", camera = "shape", assets = "shape", poses = "place" }
 
+[steps.band] # what the band carries, read off its width. The scene takes its stretch and length, which rest on the frames before the touch alone
+use = "track.band"
+inputs = { clip = "film", masks = "masks", camera = "shape", assets = "shape", poses = "follow" }
+params = { touch = "$touch", width_m = "$band_width", length_m = "$band_length", stiffer = "$band_stiffer", layers = "$band_layers" }
+
 # ---- how it moves by itself ----
 
 [steps.scene]
 use = "scene.build"
-inputs = { camera = "shape", assets = "shape", poses = "place" }
-params = { t0 = "$t0", rope_frames = ["$lowers_from", "$lowers_to"], rope_m = "$rope_m", rope_stretch = "$rope_stretch", rope_width = "$rope_width" }
+inputs = { camera = "shape", assets = "shape", poses = "place", pull = "band" }
+params = { t0 = "$t0", rope_frames = ["$lowers_from", "$lowers_to"], rope_width = "$rope_width" }
 
 [steps.prior]
 use = "sysid.priors"
-inputs = { masks = "masks", assets = "shape" }
-params = { materials = { support = "$support" }, fluffed = "$fluffed", measured = "$measured" }
+inputs = { masks = "masks", assets = "shape", pull = "band" }
+params = { materials = { support = "$support" }, fluffed = "$fluffed" }
 
 [steps.fit] # some 180 runs side by side with the weight led along its measured way: about 25 minutes of 16 cores, by estimate
 use = "sysid.soft"
-inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape" }
+inputs = { scene = "scene", params = "prior", poses = "follow", tracks = "tied", masks = "masks", camera = "shape", assets = "shape", pull = "band" }
 # `push`: what the engine takes by itself for a thing on a rope, and here the weight hangs on none
-params = { settings = { push = 2.5 }, touch = "$touch", last = "$fit_until", held = ["exponent", "loss", "bending"], scale = "$scale", lag = "$lag" }
+params = { settings = { push = 2.5 }, touch = "$touch", last = "$fit_until", held = ["exponent", "loss", "bending"] }
 
 [steps.roll] # a filling under a loose woven cover, which MuJoCo refuses. With edges of 13 mm one run takes nine minutes of one core
 use = "engines.superdex.rollout"
 inputs = { scene = "scene", params = "fit.params" }
+
+[steps.folds] # the weight goes the same way once more and presses a woven cover with edges of 3 mm: fine folds, for the pictures alone
+use = "engines.zozo.folds"
+inputs = { rollout = "roll", assets = "shape" }
 
 # ---- how it looks ----
 
@@ -133,7 +143,7 @@ params = { photos = [0, "$lowers_to"] }
 
 [steps.frames]
 use = "render.frames"
-inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "roll" }
+inputs = { assets = "light", camera = "shape", appearance = "skin", rollout = "folds" }
 params = { frames = "$drawn" }
 
 [steps.compare] # show.mp4: the film for people, with titles, the event slowly and a line between both. compare.mp4: the plain pair. sheet.png: single frames

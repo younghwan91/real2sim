@@ -10,7 +10,7 @@ import pytest
 from made_up_run import SCENE
 from starlette.testclient import TestClient
 
-from real2sim.dashboard import drafts, jobs
+from real2sim.dashboard import drafts, jobs, scenes
 from real2sim.synth.truth import Truth
 
 BLOCKS = ["purple", "blue", "green", "pink", "red", "yellow"]
@@ -84,6 +84,26 @@ def test_the_second_take_is_nobodys_scene(page: TestClient, another) -> None:
     (folder / "run.json").write_text(json.dumps(record))
     film = page.get("/api/scenes/both-20261228T020000.000Z").json()
     assert film["title"]["en"] == "Both"
+
+
+def test_the_motion_in_the_film_is_that_of_its_own_take(page: TestClient, another, runs: Path) -> None:
+    """A recipe that ends with the film has no step that reads both. Then it is what hangs on the same film; another take has its own."""
+    folder = another("mine-20261228T020000.000Z", source="clip")
+    record = json.loads((folder / "run.json").read_text())
+    steps = record["steps"]
+    steps["light"]["inputs"] = {"assets": "register.assets"}
+    record["sources"]["take2"] = {"path": "b.mp4", "holdout": False}
+    steps["track2"] = steps["register"] | {"inputs": {"clip": "take2.clip"}, "outputs": {"poses": {"type": "poses"}}}
+    (folder / "artifacts" / "track2.poses").symlink_to((folder / "artifacts" / "register.poses").resolve())
+    (folder / "run.json").write_text(json.dumps(record))
+    assert scenes.parts(runs, folder.name)["track"].name == "register.poses"
+    del steps["register"]["outputs"]["poses"], steps["scene"]["inputs"]["poses"]
+    (folder / "run.json").write_text(json.dumps(record))
+    assert "track" not in scenes.parts(runs, folder.name)
+    facts = page.get(f"/api/scenes/{folder.name}").json()["facts"]
+    assert facts and not any("film" in fact["measured_by"]["en"] for fact in facts), (
+        "nobody has measured anything in that film"
+    )
 
 
 # --- what a card says ------------------------------------------------------------------------------

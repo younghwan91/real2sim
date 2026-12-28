@@ -136,26 +136,46 @@ def test_picture_by_picture_in_both_directions(stage: Page) -> None:
             stage.wait_for_function("(to) => read().every((one) => one === to)", arg=begun + way * steps, timeout=3000)
 
 
+def _patches(folder: Path) -> Path:
+    """A film of eight plain colours, the same on both sides."""
+    patches = np.uint8(COLOURS).reshape(2, 4, 3).repeat(coded.H // 2, 0).repeat(coded.W // 4, 1)
+    media.write_video(folder / "real.mp4", np.stack([patches] * COUNT), coded.FPS, crf=1)
+    (folder / "images").mkdir()
+    for k in range(COUNT):
+        media.write_image(folder / "images" / f"{k:06d}.png", patches)
+    t = np.arange(COUNT) / coded.FPS
+    return _film(folder, Clip(folder / "real.mp4", coded.SIZE, t), Frames(folder / "images", coded.SIZE, t))
+
+
+def _seen(page: Page) -> np.ndarray:
+    """The stage as a picture of the screen shows it."""
+    return np.asarray(Image.open(io.BytesIO(page.locator(".stage canvas").screenshot())).convert("RGB")).astype(int)
+
+
 def test_colours_are_those_of_the_file(page: Page, scene: str, tmp_path: Path) -> None:
     """On the canvas, and on the picture of the screen."""
-    patches = np.uint8(COLOURS).reshape(2, 4, 3).repeat(coded.H // 2, 0).repeat(coded.W // 4, 1)
-    media.write_video(tmp_path / "real.mp4", np.stack([patches] * COUNT), coded.FPS, crf=1)
-    (tmp_path / "images").mkdir()
-    for k in range(COUNT):
-        media.write_image(tmp_path / "images" / f"{k:06d}.png", patches)
-    t = np.arange(COUNT) / coded.FPS
-    _show(
-        page,
-        scene,
-        _film(tmp_path, Clip(tmp_path / "real.mp4", coded.SIZE, t), Frames(tmp_path / "images", coded.SIZE, t)),
-    )
+    _show(page, scene, _patches(tmp_path))
     places = [((column + 0.3) / 4, (row + 0.4) / 2) for row in range(2) for column in range(4)]
     drawn = page.evaluate(
         """(places) => { const c = document.querySelector(".stage canvas"), g = c.getContext("2d");
         return places.map(([x, y]) => [...g.getImageData(x * c.width, y * c.height, 1, 1).data].slice(0, 3)); }""",
         places,
     )
-    screen = np.asarray(Image.open(io.BytesIO(page.locator(".stage canvas").screenshot())).convert("RGB")).astype(int)
+    screen = _seen(page)
     seen = [screen[int(y * screen.shape[0]), int(x * screen.shape[1])] for x, y in places]
     assert np.abs(np.array(drawn) - COLOURS).max() <= 3, drawn
     assert np.abs(np.array(seen) - COLOURS).max() <= 3, seen
+
+
+def test_two_equal_sides_have_no_difference_not_even_at_the_edge(page: Page, scene: str, tmp_path: Path) -> None:
+    _show(page, scene, _patches(tmp_path))
+    page.get_by_role("radio", name="Difference").check(force=True)
+    page.locator(".compare-note").wait_for()
+    left = page.evaluate(
+        """() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const c = document.querySelector(".stage canvas"), all = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, rows = [];
+        for (let y = 0; y < c.height; y++) { let most = 0; for (let i = 4 * y * c.width; i < 4 * (y + 1) * c.width; i++) if (i % 4 < 3) most = Math.max(most, all[i]); rows.push(most); }
+        done(rows); })))"""
+    )
+    inside = max(left[20:-20])  # what the codec makes of eight colours that meet
+    assert max(left[:20] + left[-20:]) <= inside + 8, (left[:4], left[-4:], inside)

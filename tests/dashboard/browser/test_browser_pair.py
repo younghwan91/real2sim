@@ -60,6 +60,38 @@ def test_two_pictures_stand_close_to_each_other_in_the_middle(pair) -> None:
             assert first[start] + second[start] + second[length] == pytest.approx(limit), "not in the middle"
 
 
+def test_two_pictures_lie_so_that_they_are_larger(pair) -> None:
+    """Beside each other unless it is a clear gain to lay them below each other."""
+    whole = {"zoom": 1, "x": 0.5, "y": 0.5}
+    for (_, (width, height), size), gap in itertools.product(CASES, [12]):
+        first, second = (one["pane"] for one in pair("laid", "beside", [width, height], size, whole))
+        ratio = size[0] / size[1]
+        beside, below = min((width - gap) / 2, height * ratio), min(width, (height - gap) / 2 * ratio)
+        assert (second["y"] > first["y"]) == (below > 1.1 * beside)
+        assert first["width"] == pytest.approx(below if below > 1.1 * beside else beside)
+
+
+def test_a_pair_needs_no_more_room_than_its_pictures(pair) -> None:
+    whole = {"zoom": 1, "x": 0.5, "y": 0.5}
+    for _, room, size in CASES:
+        snug = pair("snug", room, size)
+        assert snug[0] <= room[0] + 0.01 and snug[1] <= room[1] + 0.01
+        before, after = pair("laid", "beside", room, size, whole), pair("laid", "beside", snug, size, whole)
+        assert after[0]["pane"]["x"] == pytest.approx(0) and after[0]["pane"]["y"] == pytest.approx(0)
+        for one, other in zip(before, after, strict=True):
+            assert one["pane"]["width"] == pytest.approx(other["pane"]["width"])
+
+
+def test_which_picture_a_press_means(pair) -> None:
+    eye = {"zoom": 1, "x": 0.5, "y": 0.5}
+    for _, room, size in CASES:
+        for side, one in enumerate(pair("laid", "beside", room, size, eye)):
+            pane = one["pane"]
+            middle = {"x": pane["x"] + pane["width"] / 2, "y": pane["y"] + pane["height"] / 2}
+            assert pair("sideAt", "beside", room, size, eye, middle) == side
+        assert pair("sideAt", "beside", room, size, eye, {"x": room[0] / 2, "y": room[1] / 2}) is None, "between them"
+
+
 def test_both_sides_show_the_same_place(pair) -> None:
     for (_, room, size), zoom, x in itertools.product(CASES, (1, 3), (0.1, 0.7)):
         first, second = pair("laid", "beside", room, size, {"zoom": zoom, "x": x, "y": x})
