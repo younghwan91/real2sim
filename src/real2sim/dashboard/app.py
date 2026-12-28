@@ -180,7 +180,15 @@ def try_file(request: Request) -> Response:
     name = request.path_params["id"]
     if request.path_params["name"] == "scene.zip":
         return _download(tries.as_model(runs(), name), "application/zip", f"try-{name[:6]}.zip")
+    if request.path_params["name"] == "film.mp4":
+        film = guard.file(tries.film(runs(), name))
+        film.headers["content-disposition"] = f'attachment; filename="try-{name[:6]}.mp4"'
+        return film
     return guard.file(export.file(tries.parts(runs(), name), request.path_params["name"]))
+
+
+async def try_film(request: Request) -> Response:
+    return answer(await tries.receive_film(runs(), request.path_params["id"], request), 201)
 
 
 def sweep_numbers(request: Request) -> Response:
@@ -241,6 +249,7 @@ API = [
     ask("/tries/{id}", of_runs(tries.find)),
     tell("/tries/{id}", of_runs(tries.keep), "PUT"),
     ask("/tries/{id}/stop", of_runs(tries.stop), "POST"),
+    Route("/tries/{id}/film", try_film, methods=["POST"]),
     Route("/tries/{id}/{name:path}", try_file),
     ask("/drafts", drafts.offers),
     Route("/drafts", begin_draft, methods=["POST"]),
