@@ -739,7 +739,6 @@ main {
   display: flex;
   align-items: center;
   height: var(--control);
-  gap: 0.4ch;
   color: var(--ink-quiet);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -797,6 +796,10 @@ main {
 
   .transport-speed {
     display: block;
+  }
+
+  .transport.slowed .clock-end {
+    display: none; /* its room has the word how much slower one looks */
   }
 }
 

@@ -48,6 +48,6 @@ def test_the_first_page_brings_only_what_it_shows(browser: Browser, address: str
         page.goto("/")
         page.locator(".home-film canvas").first.wait_for()
         loaded = dict(page.evaluate(LOADED))
-    code = {path: size for path, size in loaded.items() if path.startswith(("/web/", "/lib/"))}
+    code = {path: size for path, size in loaded.items() if "/web/" in path or "/lib/" in path}
     assert not [path for path in code if "three" in path or "mujoco" in path or "/stage/" in path]
     assert len(code) < 60 and sum(code.values()) < 250_000, code

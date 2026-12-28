@@ -20,7 +20,7 @@ import numpy as np
 from ..contract import Clip, Frames
 from . import Trouble, media, scenes
 
-PAIRS, STILLS, PIECE_S = 10, 5, 1.2
+PAIRS, STILLS, PIECE_S = 10, 5, 1.2  # s as it is played
 LEAST = 2 * PAIRS  # pictures of a film, or its moments are not ten different ones
 FROM_EVENT = 5  # of the ten pairs; the others show the time before and after it
 ROUNDS = 50  # that are remembered
@@ -70,20 +70,20 @@ def begin(runs: Path, body: dict[str, Any]) -> dict[str, Any]:
             "영상이 짧아서 서로 다른 순간을 열 개 고를 수 없습니다.",
         )
     clip, frames = Clip.load(its["clip"]), Frames.load(its["frames"])
-    fps = float(media.rate(frames))
+    fps, plays = float(media.rate(frames.t)), float(media.plays(frames.t))
     times = [round((moment["t"] - frames.t[0]) * fps) for moment in scene["moments"]]
     event = (times[0], times[-1]) if times else None
-    pairs = deal(len(frames.t), event, round(PIECE_S * fps), random.SystemRandom())
+    pairs = deal(len(frames.t), event, round(PIECE_S * plays), random.SystemRandom())
     name = secrets.token_urlsafe(9)
     _rounds[name] = Round(clip, frames, pairs)
     while len(_rounds) > ROUNDS:
         _rounds.popitem(last=False)
-    return {"id": name, "pairs": [_told(pair, fps) for pair in pairs]}
+    return {"id": name, "pairs": [_told(pair) | {"fps": fps, "plays": plays} for pair in pairs]}
 
 
-def _told(pair: Pair, fps: float) -> dict[str, Any]:
+def _told(pair: Pair) -> dict[str, Any]:
     still = pair.first == pair.last
-    return {"kind": "still" if still else "piece", "fps": fps, "frames": pair.last - pair.first + 1}
+    return {"kind": "still" if still else "piece", "frames": pair.last - pair.first + 1}
 
 
 def deal(count: int, event: tuple[int, int] | None, length: int, draw: random.Random) -> list[Pair]:
