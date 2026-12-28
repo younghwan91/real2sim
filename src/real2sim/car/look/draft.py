@@ -172,6 +172,29 @@ class Draft:
             self.groups.append(group)
         return self.groups.index(group)
 
+    def even_out(self, which: np.ndarray) -> None:
+        """Lays the vertices of these triangles, a pane of glass, on one even bend: the quadratic surface through nodes of its middle. A mesh
+        is pulled to the frame along its edge, a real pane is not, and a mirror shows the difference."""
+        its = np.unique(self.faces[which])
+        nodes = np.unique(self.hang[its].indices)
+        x = self.nodes[nodes]
+        middle = x.mean(0)
+        axes = np.linalg.svd(x - middle, full_matrices=False)[2][:2]
+        flat, nodes_flat = ((places - middle) @ axes.T for places in (self.rest[its], x))
+        size = np.abs(nodes_flat).max(0)
+        inner = nodes[(np.abs(nodes_flat) < 0.8 * size).all(1)]
+        held = _spread(self.nodes, inner, HELD)
+        terms = lambda p: np.stack([np.ones(len(p)), *p.T, p[:, 0] ** 2, p[:, 0] * p[:, 1], p[:, 1] ** 2], 1)
+        shares = terms(flat / size) @ np.linalg.pinv(terms((self.nodes[held] - middle) @ axes.T / size))
+        row = np.repeat(np.arange(len(its)), len(held))
+        number = np.arange(len(self.rest), len(self.rest) + len(its))
+        self.hang.append(
+            sparse.csr_matrix((shares.ravel(), (row, np.tile(held, len(its)))), (len(its), len(self.nodes)))
+        )
+        self.rest = np.concatenate([self.rest, shares @ self.nodes[held]])
+        self.stiff = np.r_[self.stiff, self.stiff[its]]
+        self.faces[which] = number[np.searchsorted(its, self.faces[which])]
+
     def drop(self, which: np.ndarray) -> None:
         self.there[which] = False
 

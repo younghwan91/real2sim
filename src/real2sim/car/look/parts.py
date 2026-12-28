@@ -16,6 +16,7 @@ DRAWN = [
     ("", r"windshield|windshield_top|windshield_adhesive"),  # three sheets in one place: the one in the middle never breaks
     ("window_front", r"windshield-midlayer"),
     ("window_rear", r"windshieldrear"),
+    ("black_plastic", r"firewalltray.*"),
     ("window", r"door(front|rear)window(rear)?r?|doorwindowfrontleft"),
     ("lamp_cover", r"headlightl?"),
     ("lamp_body", r"headlight2l?"),
