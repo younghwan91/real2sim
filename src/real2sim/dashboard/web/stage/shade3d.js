@@ -2,7 +2,7 @@
 
 import * as THREE from "three";
 import { small } from "./lamps.js";
-import { CASTERS, LAMP_TEXELS, SIDE } from "./shaders.js";
+import { CASTERS, PER_LAMP, SIDE } from "./shaders.js";
 
 const LAMPS = SIDE * SIDE;
 const MAP_PX = 256; // of one shadow map
@@ -11,16 +11,21 @@ export class Shade {
   /** @param {import("./lamps.js").Lamp[]} lights @param {number[]} middle of the things */
   constructor(lights, middle) {
     this.lamps = small(lights, middle, LAMPS);
-    this.numbers = new Float32Array(4 * LAMP_TEXELS * LAMPS);
-    this.lamps.forEach(({ pos, power, normal }, k) => this.numbers.set([...pos, 0, ...power, 0, ...(normal ?? [0, 0, 0]), normal ? 1 : 0], 4 * LAMP_TEXELS * k));
-    this.table = new THREE.DataTexture(this.numbers, LAMP_TEXELS, LAMPS, THREE.RGBAFormat, THREE.FloatType);
+    this.numbers = new Float32Array(4 * PER_LAMP * LAMPS);
+    this.lamps.forEach(({ pos, power, normal }, k) => this.numbers.set([...pos, 0, ...power, 0, ...(normal ?? [0, 0, 0]), normal ? 1 : 0], 4 * PER_LAMP * k));
+    this.block = new THREE.UniformsGroup().setName("Lamps").setUsage(THREE.DynamicDrawUsage).add(new THREE.Uniform(this.numbers));
     const depth = new THREE.DepthTexture(SIDE * MAP_PX, SIDE * MAP_PX, THREE.UnsignedIntType);
     depth.compareFunction = THREE.LessEqualCompare;
     depth.minFilter = depth.magFilter = THREE.LinearFilter;
     this.maps = new THREE.WebGLRenderTarget(SIDE * MAP_PX, SIDE * MAP_PX, { depthTexture: depth });
     this.casters = new THREE.Scene();
     /** What every shader is told that asks how much light falls somewhere. */
-    this.tells = { lamps: { value: this.table }, lampCount: { value: this.lamps.length }, shade: { value: depth } };
+    this.tells = { lampCount: { value: this.lamps.length }, shade: { value: depth } };
+  }
+
+  /** A material that asks for the lamps. @param {THREE.ShaderMaterialParameters} how */
+  lit(how) {
+    return Object.assign(new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...how }), { uniformsGroups: [this.block] });
   }
 
   /** What throws the shadow of a shape. @param {THREE.BufferGeometry} geometry */
@@ -29,7 +34,7 @@ export class Shade {
     many.index = geometry.index;
     many.setAttribute("position", geometry.getAttribute("position"));
     many.instanceCount = this.lamps.length;
-    const made = new THREE.Mesh(many, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, ...CASTERS, uniforms: { lamps: this.tells.lamps }, side: THREE.BackSide }));
+    const made = new THREE.Mesh(many, this.lit({ ...CASTERS, side: THREE.BackSide }));
     made.frustumCulled = false;
     return made;
   }
@@ -53,9 +58,8 @@ export class Shade {
       if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
       up.crossVectors(right.normalize(), ahead);
       const wide = far > 1.05 * reach ? reach / Math.sqrt(far * far - reach * reach) : 4;
-      this.numbers.set([right.x, right.y, right.z, 1 / wide, up.x, up.y, up.z, Math.max(far - reach, 0.02), ahead.x, ahead.y, ahead.z, far + reach], 4 * (LAMP_TEXELS * k + 3));
+      this.numbers.set([right.x, right.y, right.z, 1 / wide, up.x, up.y, up.z, Math.max(far - reach, 0.02), ahead.x, ahead.y, ahead.z, far + reach], 4 * (PER_LAMP * k + 3));
     });
-    this.table.needsUpdate = true;
   }
 
   /** @param {THREE.WebGLRenderer} renderer @param {THREE.Camera} any three.js wants one; the maps have their own */

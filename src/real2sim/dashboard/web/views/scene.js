@@ -6,7 +6,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { say, t, useAnswer, useHead } from "../state.js";
-import { Lost, Waiting } from "../ui/parts.js";
+import { Button, Lost, Nothing, Waiting } from "../ui/parts.js";
 
 const TABS = /** @type {const} */ ([
   { tab: "compare", word: "scene.compare", load: () => import("./compare.js") },
@@ -26,9 +26,9 @@ export function Scene({ id, tab }) {
   useEffect(() => {
     TABS.find((one) => one.tab === tab)?.load().then((module) => setView({ tab, module }));
   }, [tab]);
-  if (!scene) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("scene.reading")} />`;
+  if (!scene) return trouble ? html`<${Lost} trouble=${trouble} again=${ask} />` : html`<${Waiting} what=${t("common.loading")} />`;
   const [width, height] = scene.film.size;
-  const { Stage, Under, Beside } = view?.tab === tab ? view.module : EMPTY;
+  const { Stage, Under, Beside } = !scene.can.includes(tab) ? NOT_YET : view?.tab === tab ? view.module : EMPTY;
   return html`
     <div class="scene" style=${{ "--film": width / height }}>
       <div class="stage"><${Stage} key=${id} scene=${scene} /></div>
@@ -43,3 +43,10 @@ export function Scene({ id, tab }) {
 }
 
 const EMPTY = { Stage: () => null, Under: () => null, Beside: () => null };
+
+/** For a tab that this scene cannot fill yet, see `can` in scenes.py. */
+const NOT_YET = {
+  ...EMPTY,
+  Stage: (/** @type {{scene: import("../api.js").Scene}} */ { scene }) =>
+    html`<${Nothing} title=${t("scene.not_yet")}><${Button} kind="film" to=${`/scene/${scene.id}/compare`}>${t("scene.compare")}<//><//>`,
+};

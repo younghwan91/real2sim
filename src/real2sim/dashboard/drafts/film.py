@@ -93,6 +93,23 @@ def usable(video: Path, folder: Path, part: Part | None = None) -> Usable:
     return Usable(made, made, 0, changes)
 
 
+def first_picture(video: Path, size: tuple[int, int], target: Path) -> None:
+    """The first picture of a film as a JPEG, before anything else is read of it. HDR looks pale in it."""
+    _run(
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(video),
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-vf",
+        f"scale={size[0]}:{size[1]}",
+        str(target),
+    )
+
+
 def glance(video: Path) -> np.ndarray:
     """(T, h, w, 3) uint8: small pictures of the whole film, a few for each second."""
     its = about(video)

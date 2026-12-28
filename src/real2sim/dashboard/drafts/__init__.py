@@ -32,8 +32,9 @@ from .look import read as _read
 from .look import write as _write
 
 MOST_BYTES = 2_000_000_000
+LONGEST_NAME = 40
 ID = re.compile(r"[A-Za-z0-9-]+-[0-9a-f]{4}")
-SHOWN = re.compile(r"film\.mp4|strip\.jpg|frame-\d+\.jpg|[a-z0-9_-]+\.png")
+SHOWN = re.compile(r"film\.mp4|(strip|first|frame-\d+)\.jpg|[a-z0-9_-]+\.png")
 
 _looks: dict[str, subprocess.Popen] = {}  # by draft, the process of its first look, when this server has started it
 
@@ -48,7 +49,7 @@ async def receive(name: str, request: Request) -> dict[str, Any]:
         video = folder / f"video{_ending(name)}"
         await guard.received(request, video, MOST_BYTES)
         film.about(video)
-        return _begin(folder, video.name, Path(name).stem.strip() or "video")
+        return _begin(folder, video.name, Path(name).stem.strip()[:LONGEST_NAME] or "video")
     except Refused as refusal:
         said = says.refusal(refusal.code, refusal.detail)["say"]
         raise Trouble(415, refusal.code, said["en"], said["ko"]) from None
@@ -213,7 +214,7 @@ def _answers(folder: Path) -> answers.Answers:
 
 def _open(draft_id: str) -> Path:
     if not ID.fullmatch(draft_id) or not (_folder(draft_id) / "about.json").is_file():
-        raise Trouble(404, "no_such_draft", "This film is not here any more.", "이 영상은 더 이상 없습니다.")
+        raise Trouble(404, "no_such_draft", "This video is not here any more.", "이 영상은 더 이상 없습니다.")
     return _folder(draft_id)
 
 

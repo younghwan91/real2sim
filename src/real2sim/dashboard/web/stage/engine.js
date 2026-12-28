@@ -19,7 +19,7 @@ const MOST_UNDONE = 50;
 /** @typedef {import("./model.js").Changes} Changes */
 /** Everything that decides what happens next; `places`: pose (7), velocity (6) and last acceleration (6) of every thing.
  * @typedef {{changes: Changes, places: Record<string, number[]>, running: boolean, stopped: boolean, sample: number, part: number, asleep: boolean, touched: boolean}} Moment */
-/** Where the course that one sees began: the state after the last act of a person. @typedef {{changes: Changes, at: number,
+/** Where the course that one sees began: the state after the last act of a person. @typedef {{changes: Changes, touched: boolean, at: number,
  *   things: Record<string, {pos: number[], quat: number[], linvel: number[], angvel: number[]}>}} Start */
 
 export class Engine {
@@ -54,14 +54,13 @@ export class Engine {
 
   /** The first moment of the film, with changes. @param {Changes} changes */
   begin(changes) {
-    this.build(changes);
+    this.build(changes, Object.keys(changes.numbers).length + Object.keys(changes.things).length + changes.added.length > 0);
     for (const thing of this.things) this.put(thing.id, [...thing.pos, ...thing.quat], ownSpeed(thing));
     this.way = [];
     this.free = null;
     this.running = false;
     this.stopped = !this.world.rests;
     this.sample = this.part = this.left = this.calm = 0;
-    this.touched = Object.keys(changes.numbers).length + Object.keys(changes.things).length + changes.added.length > 0;
     this.asleep = true;
     this.hand = null;
   }
@@ -69,7 +68,7 @@ export class Engine {
   /** Other numbers, sizes or things from now on. What was there before keeps its speed and stands on what it stood on. @param {Changes} changes */
   change(changes) {
     const before = Object.fromEntries(this.things.map((thing) => [thing.id, thing]));
-    this.build(changes);
+    this.build(changes, true);
     for (const thing of this.things) {
       const was = before[thing.id];
       if (!was || was.shapes === thing.shapes) continue;
@@ -80,16 +79,18 @@ export class Engine {
     this.act();
   }
 
-  /** Makes the model anew; every thing that was there before is where it was. @param {Changes} changes */
-  build(changes) {
+  /** Makes the model anew; every thing that was there before is where it was. What stands around is solid from the first touch on: the scene of
+   * the film was computed without it, and until then this is that very scene. @param {Changes} changes @param {boolean} touched */
+  build(changes, touched) {
     const before = this.data ? this.places() : {};
     const things = bodies(this.world, changes);
-    const model = this.mujoco.MjModel.from_xml_string(mjcf(this.world, changes, things));
+    const model = this.mujoco.MjModel.from_xml_string(mjcf(this.world, changes, things, touched));
     this.model?.delete();
     this.data?.delete();
     this.model = model;
     this.data = new this.mujoco.MjData(model);
     this.changes = changes;
+    this.touched = touched;
     this.things = things;
     this.at = Object.fromEntries(things.map((thing, k) => [thing.id, k]));
     this.weights = { mass: model.body_mass.slice(), inertia: model.body_inertia.slice() };
@@ -122,16 +123,16 @@ export class Engine {
   }
 
   /** @param {Moment} moment */
-  restore({ changes, places, ...rest }) {
+  restore({ changes, places, touched, ...rest }) {
     if (this.rock) this.harden(false);
-    if (changes !== this.changes) this.build(changes);
+    if (changes !== this.changes || touched !== this.touched) this.build(changes, touched);
     for (const [id, place] of Object.entries(places)) this.put(id, ...split(place));
     Object.assign(this, rest, { left: 0, calm: 0, hand: null });
   }
 
   /** A person did something: what was remembered of the time after now no longer counts, and the course begins anew from here. */
   act() {
-    this.touched = true;
+    if (!this.touched) this.build(this.changes, true);
     this.way = this.way.filter(({ sample }) => sample <= this.sample);
     this.free = this.running ? this.save() : null;
     this.wake();
@@ -311,19 +312,19 @@ export class Engine {
 
   /** Where what one sees began. @returns {Start} */
   start() {
-    const { changes, places, sample } = this.free ?? this.save();
+    const { changes, touched, places, sample } = this.free ?? this.save();
     const things = Object.entries(places).map(([id, place]) => {
       const quat = place.slice(3, 7);
       return [id, { pos: place.slice(0, 3), quat, linvel: place.slice(7, 10), angvel: turned(quat, place.slice(10, 13)) }];
     });
-    return { changes, at: this.world.t0 + sample / this.world.engine.hz, things: Object.fromEntries(things) };
+    return { changes, touched, at: this.world.t0 + sample / this.world.engine.hz, things: Object.fromEntries(things) };
   }
 
   /** The course from a start: poses of every thing at `count` times that lie `step` seconds apart. The scene itself stays as it is.
    * @param {Start} start @param {number} step @param {number} count */
-  course({ changes, at, things }, step, count) {
+  course({ changes, touched, at, things }, step, count) {
     const now = this.save();
-    this.build(changes);
+    this.build(changes, touched);
     for (const { id } of this.things) {
       const its = things[id];
       if (its) this.put(id, [...its.pos, ...its.quat], ownSpeed(its));

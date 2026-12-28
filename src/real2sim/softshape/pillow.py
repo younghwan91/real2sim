@@ -1,6 +1,6 @@
 """From one picture to closed pillows that stand on the table and lean on each other.
 
-    pillows = close(camera, cuts, masks, lines, points, wall)      # {id: Bent}
+    pillows = close(camera, cuts, masks, lines, points)      # {id: Bent}
 
 Each pillow is sewn from its two panels (`sewn.py`), placed as a whole and bent until it fits the picture (`bend.py`). How full it is
 follows from its height. The way of thinking is that of Realistic Composite Fabrics (arXiv 2612.25751, section 6.2), which makes
@@ -54,16 +54,15 @@ def close(
     masks: dict[str, np.ndarray],
     lines: dict[str, np.ndarray],
     points: np.ndarray,
-    wall: float = np.inf,
     touched: dict[str, np.ndarray] | None = None,
     beside: dict[str, list[Body]] | None = None,
     lower: dict[str, tuple[np.ndarray, float]] | None = None,
 ) -> dict[str, Bent]:
     """`masks` (H, W) bool holds the pillows and whatever covers them, `lines` (N, 2) px each pillow's piping from the left to the
-    right, `points` (H, W, 3) m, world, the point map; `wall` m, how far ahead something upright stands; `touched` (3,) m a place on
-    top of a pillow, and `beside` closed bodies that it must not enter. `lower` is for a top that something else than the picture tells:
-    between the front seam and a place (x, y) m the cloth is laid so many metres lower than the point map has it."""
-    see = {i: evidence(camera, i, masks, lines[i], points, wall) for i in cuts}
+    right, `points` (H, W, 3) m, world, the point map; `touched` (3,) m a place on top of a pillow, and `beside` closed bodies that it
+    must not enter. `lower` is for a top that something else than the picture tells: between the front seam and a place (x, y) m the cloth
+    is laid so many metres lower than the point map has it."""
+    see = {i: evidence(camera, i, masks, lines[i], points) for i in cuts}
     for i, where in (touched or {}).items():
         see[i].touched = np.asarray(where, float)
     for i, bodies in (beside or {}).items():
@@ -142,9 +141,7 @@ def lines_for(
     return found[0], found[1]
 
 
-def evidence(
-    camera: Camera, name: str, masks: dict[str, np.ndarray], line: np.ndarray, points: np.ndarray, wall: float
-) -> Evidence:
+def evidence(camera: Camera, name: str, masks: dict[str, np.ndarray], line: np.ndarray, points: np.ndarray) -> Evidence:
     mask = masks[name]
     if mask.sum() < 1000:
         raise Refused("not_seen", f"{name} covers {int(mask.sum())} px of the picture")
@@ -158,7 +155,7 @@ def evidence(
     if corners:  # a corner in sight is a flap of cloth, folded over or under, of which a mask often leaves out a part
         far = np.min([np.linalg.norm(rim - p, axis=1) for p in corners.values()], 0)
         rim = rim[far > 0.2 * np.sqrt(mask.sum())]
-    return Evidence(rim[::2], line[::2], corners, np.where(inner[..., None], points, np.nan), wall)
+    return Evidence(rim[::2], line[::2], corners, np.where(inner[..., None], points, np.nan))
 
 
 def outline(mask: np.ndarray, others: np.ndarray, near: int = 8, smooth: float = 2.0) -> np.ndarray:

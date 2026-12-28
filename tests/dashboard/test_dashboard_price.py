@@ -11,6 +11,7 @@ from real2sim.core.recipe import load
 from real2sim.dashboard.drafts import price
 
 RECIPES = PROJECT / "recipes"
+DOMINO = price.Clip(240, (1280, 720))
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -19,7 +20,7 @@ def modules() -> None:
 
 
 def test_the_real_domino_costs_what_its_steps_have_cost() -> None:
-    said = price.of(load(RECIPES / "domino.toml"), 240)
+    said = price.of(load(RECIPES / "domino.toml"), DOMINO)
     # billed on 28 December 2026: masks 0.0356, register 0.0039, track 0.0270, fit 0.0157, dress 0.0219, drawing 0.2755
     for step, usd in {"masks": 0.0356, "register": 0.0039, "track": 0.027, "fit": 0.0157, "dress": 0.0219}.items():
         assert said.steps[step].usd == pytest.approx(usd, rel=0.1), step
@@ -30,21 +31,23 @@ def test_the_real_domino_costs_what_its_steps_have_cost() -> None:
 
 
 def test_a_run_on_this_computer_costs_nothing() -> None:
-    said = price.of(load(RECIPES / "offline.toml"), 60)
-    assert said.usd == said.at_most_usd == 0 and 5 < said.seconds < 60 and not said.limits
+    said = price.of(load(RECIPES / "offline.toml"), price.Clip(60, (384, 216)))
+    assert said.usd == said.at_most_usd == 0 and not said.limits
+    assert 15 < said.seconds < 40  # 17 to 25 on several computers
 
 
 def test_no_container_can_run_longer_than_the_price_allows() -> None:
     recipe = load(RECIPES / "domino.toml")
-    said = price.of(recipe, 240)
+    said = price.of(recipe, DOMINO)
     assert set(said.limits) == {name for name, step in recipe.steps.items() if step.runtime.where == "modal"}
     for name, limit in said.limits.items():
         assert said.steps[name].seconds < limit <= recipe.steps[name].runtime.timeout_s, name
 
 
-def test_a_longer_film_costs_more() -> None:
+def test_a_longer_film_costs_more_and_a_smaller_one_less() -> None:
     recipe = load(RECIPES / "domino.toml")
-    assert price.of(recipe, 480).usd > 1.5 * price.of(recipe, 240).usd
+    long, small = (price.of(recipe, price.Clip(*clip)).usd for clip in ((480, (1280, 720)), (240, (640, 480))))
+    assert long > 1.5 * price.of(recipe, DOMINO).usd > 1.5 * small
 
 
 @pytest.mark.parametrize("chain", sorted((RECIPES / "chains").glob("*.toml")), ids=lambda path: path.stem)

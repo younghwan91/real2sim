@@ -34,7 +34,9 @@ def test_view(state: State, language: str, chromium: Browser, address: str, scen
                 for theme in THEMES:
                     page.emulate_media(color_scheme=theme)
                     picture = taken[theme, width] = pictures / f"{state.name}-{language}-{width}-{theme}.png"
-                    wrong += [f"{width} {theme}: {what}" for what in look.problems(page, language, picture)]
+                    contrast = language == "ko" and width != 1024  # the colours are the same in the other pictures
+                    found = look.problems(page, language, picture, contrast)
+                    wrong += [f"{width} {theme}: {what}" for what in found]
             if (shift := page.evaluate("counted.shift")) > SHIFT:
                 wrong.append(f"{opened_as}: the page moved by {shift:.3f} while it loaded")
             wrong += [] if SILENCE in state.answers.values() else [f"{opened_as}: {error}" for error in errors]

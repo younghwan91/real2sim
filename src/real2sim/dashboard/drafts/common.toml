@@ -390,8 +390,8 @@ ko = "고무 매트"
 
 [[starter]]
 id = "stick"
-en = "A stick that turns on a turntable"
-ko = "회전판 위에서 도는 막대"
+en = "Stick on a turntable"
+ko = "회전판 위의 막대"
 label = { en = "stick on a turntable", ko = "회전판 위의 막대" }
 
 [[starter]]

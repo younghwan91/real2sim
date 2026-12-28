@@ -25,6 +25,24 @@ export function solid({ kind, size, vertices, faces }) {
   return made;
 }
 
+const TABLE_M = 3; // from its middle to its edge; it fades out long before
+
+/** The level of the table, up to the walls that stand on it. @param {THREE.Vector3} middle of the things @param {{normal: THREE.Vector3, point: THREE.Vector3}[]} walls */
+export function table(middle, walls) {
+  let corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => new THREE.Vector2(middle.x + TABLE_M * x, middle.y + TABLE_M * y));
+  for (const { normal, point } of walls) {
+    const off = (/** @type {{x: number, y: number}} */ at) => (at.x - point.x) * normal.x + (at.y - point.y) * normal.y;
+    const side = Math.sign(off(middle));
+    corners = corners.flatMap((corner, k) => {
+      const before = corners.at(k - 1) ?? corner;
+      const [a, b] = [side * off(before), side * off(corner)];
+      const crossing = a * b < 0 ? [before.clone().lerp(corner, a / (a - b))] : [];
+      return b >= 0 ? [...crossing, corner] : crossing;
+    });
+  }
+  return new THREE.ShapeGeometry(new THREE.Shape(corners));
+}
+
 /** A colour of the page, as display values. @param {string} name of a token */
 export function token(name) {
   const { r, g, b } = new THREE.Color().setStyle(getComputedStyle(document.documentElement).getPropertyValue(name).trim(), THREE.LinearSRGBColorSpace);
