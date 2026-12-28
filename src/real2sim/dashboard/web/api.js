@@ -2,7 +2,7 @@
 
 /** @typedef {{en: string, ko: string}} Say */
 /** @typedef {{id: string, title: Say, kind: "rigid" | "soft", state: "ready" | "running" | "failed", made: string, preview: string, can: string[]}} Card */
-/** @typedef {{real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number}} Film */
+/** @typedef {{both: string, first: string, real: string, simulated: string, fps: number, frames: number, size: [number, number], t0: number, drawn: boolean}} Film */
 /** @typedef {{t: number, say: Say}} Moment */
 /** @typedef {{say: Say, value: number, unit: string, measured_by: Say}} Fact */
 /** @typedef {{id: string, label: Say, role: string, kind: string, size_m: number[], mass_kg: number | null, surface: string}} Thing */

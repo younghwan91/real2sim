@@ -13,7 +13,7 @@ def test_a_run_with_a_film_is_a_scene(page: TestClient) -> None:
     [card] = page.get("/api/scenes").json()
     assert card["id"] == SCENE and card["kind"] == "rigid" and card["state"] == "ready"
     scene = page.get(f"/api/scenes/{SCENE}").json()
-    assert scene["film"]["frames"] == 60 and scene["film"]["size"] == [384, 216]
+    assert scene["film"]["frames"] == 60 and scene["film"]["size"] == [384, 216] and scene["film"]["drawn"]
     assert {thing["id"] for thing in scene["things"]} == {"purple", "blue", "green", "pink", "red", "yellow", "stick"}
 
 

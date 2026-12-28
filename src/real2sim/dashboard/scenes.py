@@ -51,17 +51,19 @@ def described(runs: Path, scene_id: str) -> Record:
     card, its = _card(folder, record), _parts(folder, record)
     if card is None:
         raise _unknown()
-    frames, rollout, scene = (kind.load(its[kind.TYPE]) for kind in (Frames, Rollout, Scene))
+    clip, frames, rollout, scene = (kind.load(its[kind.TYPE]) for kind in (Clip, Frames, Rollout, Scene))
     things = _things(folder, record, scene)
     return card | {
         "film": {
             "both": f"/api/scenes/{scene_id}/both.mp4",
+            "first": f"/api/scenes/{scene_id}/both.jpg",
             "real": f"/api/scenes/{scene_id}/real.mp4",
             "simulated": f"/api/scenes/{scene_id}/simulated.mp4",
             "fps": float(media.rate(frames)),
             "frames": len(frames.t),
             "size": list(frames.size),
             "t0": float(frames.t[0]),
+            "drawn": bool(clip.source.get("synthetic")),  # nobody filmed it
         },
         "moments": _moments(rollout, scene, {thing["id"]: thing["label"] for thing in things}),
         "facts": _facts(folder, record),
