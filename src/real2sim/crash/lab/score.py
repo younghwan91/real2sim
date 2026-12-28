@@ -66,10 +66,9 @@ class Way:
         here, there = (self.placed(its.cabin[k], self.move[i][k]) for k in (low, low + 1))
         return (1 - row + low) * here + (row - low) * there
 
-    def mixed(self, terms: dict[tuple[int, int], float]) -> tuple[np.ndarray, np.ndarray]:
-        """The cabin and the ways of the nodes in it, from the rows of the runs that `Crash.terms` names."""
-        cabin = sum(weight * self.runs[i].cabin[row] for (i, row), weight in terms.items())
-        return cabin, sum(weight * self.move[i][row] for (i, row), weight in terms.items())
+    def mixed(self, terms: dict[tuple[int, int], float]) -> np.ndarray:
+        """(n, 3) m, the ways of the nodes in the cabin, from the rows of the runs that `Crash.terms` names."""
+        return sum(weight * self.move[i][row] for (i, row), weight in terms.items())
 
 
 def nearest(way: Way, small: Small, setting: Setting) -> Nodes:
@@ -87,13 +86,13 @@ def at_equal_times(way: Way, small: Small, setting: Setting) -> Nodes:
     return lambda t: sum(weight * way.of_run(i, t) for i, weight in zip(family, weights))
 
 
-def at_equal_ways(way: Way, small: Small, setting: Setting) -> Nodes:
-    """The small model."""
+def ours(way: Way, small: Small, setting: Setting) -> Nodes:
+    """The small model: the cabin at equal times, the shape at equal ways of it."""
     crash = small.at(setting)
-    return lambda t: way.placed(*way.mixed(crash.terms(t)))
+    return lambda t: way.placed(crash.cabin(t), way.mixed(crash.terms(t)))
 
 
-WAYS = {"nearest run": nearest, "mixed at equal times": at_equal_times, "mixed at equal ways": at_equal_ways}
+WAYS = {"nearest run": nearest, "mixed at equal times": at_equal_times, "small model": ours}
 
 
 def errors(car: Structure, runs: dict[str, Digest], checks: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -139,7 +138,7 @@ def off(car: Structure, truth: Digest, others: list[Digest], more: dict[str, Nod
         }
     numbers = {key: abs(value - itself[key]) for key, value in crash.numbers().items()}
     last = min(len(times) - 1, int(np.searchsorted(times, crash.stopped)))
-    numbers["car"] = float(np.median([rows[last] for rows in made["mixed at equal ways"].values()])) / 1e3
+    numbers["car"] = float(np.median([rows[last] for rows in made["small model"].values()])) / 1e3
     return {
         "setting": asdict(truth.setting),
         "far": round(crash.far, 3),

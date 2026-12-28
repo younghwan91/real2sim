@@ -55,7 +55,7 @@ export function show() {
   if (!stage || !now) return;
   const since = Math.max(0, when);
   const [terms, { way }] = [now.terms(since), now.where(since)];
-  const nearest = now.last.reduce((best, one) => (one.weight > best.weight ? one : best)).i;
+  const nearest = now.all.reduce((best, one) => (one.weight > best.weight ? one : best)).i;
   for (const piece of stage.pieces) {
     piece.mix(terms);
     piece.tear(nearest, way);

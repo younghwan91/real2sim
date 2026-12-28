@@ -133,12 +133,13 @@ class Task:
         if self.at == "times":
             return lambda t: way.rest[:n] + mixed(t)
         crash = self.small.at(setting)
-        still = way.mixed(crash.terms(crash.stopped))[1][:n]
+        still = way.mixed(crash.terms(crash.stopped))[:n]
 
         def nodes(t: float) -> np.ndarray:
-            cabin, move = way.mixed(crash.terms(t))
-            back = move[:n] - still if t > crash.stopped else 0.0  # how it springs back is not asked
-            return way.placed(cabin, mixed(crash.where(t)[0]) + back, n)
+            back = (
+                way.mixed(crash.terms(t))[:n] - still if t > crash.stopped else 0.0
+            )  # how it springs back is not asked
+            return way.placed(crash.cabin(t), mixed(crash.where(t)[0]) + back, n)
 
         return nodes
 

@@ -48,10 +48,18 @@ def test_between_two_speeds_it_finds_what_an_engine_would_have(car, digested):
     assert crash.numbers()["hardest"] == pytest.approx(truth.curves["decel"].max(), rel=0.03)
 
 
-def test_a_heavier_car_goes_farther_against_the_same_force(digested):
-    truth = digested(15.0, 1.0, 1.0, 1500.0)
-    small = Small([digested(15.0), digested(22.0), digested(9.0)])
-    assert small.at(truth.setting).top == pytest.approx(truth.way.max(), rel=0.01)
+def test_the_weighted_speeds_of_the_runs_are_the_speed_asked_for(runs):
+    small = Small(list(runs.values()))
+    for speed, overlap in ((12.0, 1.0), (18.0, 0.7), (20.0, 0.5)):
+        weights, _ = small.weights(list(range(6)), Setting(speed, overlap, "block", 1.0, KG))
+        assert weights @ [its.setting.speed_mps for its in runs.values()] == pytest.approx(speed, abs=0.03)
+
+
+def test_a_heavier_car_goes_farther_against_the_same_front(digested):
+    truth = digested(15.0, 1.0, 1.0, 1260.0)
+    crash = Small([digested(15.0), digested(22.0), digested(9.0)]).at(truth.setting)
+    assert crash.top == pytest.approx(truth.way.max(), rel=0.01) and crash.top > 1.015 * digested(15.0).way.max()
+    assert crash.stopped == pytest.approx(truth.t[truth.stop], rel=0.01)
 
 
 def test_it_says_when_the_crash_goes_beyond_all_that_was_computed(digested):
@@ -116,10 +124,6 @@ def test_mixing_at_equal_ways_beats_mixing_at_equal_times(car, runs):
     ways = said["left_out"]["film"]["ways_mm"]
     worst = {way: max(max(row) for row in places.values()) for way, places in ways.items()}
     assert (
-        worst["mixed at equal ways"]
-        < 15
-        < 3 * worst["mixed at equal ways"]
-        < worst["mixed at equal times"]
-        < worst["nearest run"]
+        worst["small model"] < 15 < 3 * worst["small model"] < worst["mixed at equal times"] < worst["nearest run"]
     ), worst
     assert set(said["off"]) == {"pushed", "hardest", "feet", "stopped", "car"}

@@ -5,7 +5,6 @@ pushed    m, how far the front is pushed in where it is most: the front end of t
 feet      m, from the front of the driver's seat rail to the sheet in front of the feet, at its nearest place: "foot rest to X"
 decel     m/s^2, of the cabin, filtered as crash tests are (CFC 60)
 ahead     m, how far the cabin has gone since the first touch
-speed     m/s, of the cabin
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ def curves(seen: Seen, clock: np.ndarray, way: np.ndarray, speed: np.ndarray) ->
     signals = seen.course.signals
     felt = [signals[name] for sensor in SENSORS if (name := f"accel:{sensor}:x") in signals]
     felt = felt or [np.stack([clock, np.gradient(speed, clock)])]
-    made = {"ahead": way, "speed": speed, "decel": -np.mean([np.interp(clock, *filtered(*one)) for one in felt], 0)}
+    made = {"ahead": way, "decel": -np.mean([np.interp(clock, *filtered(*one)) for one in felt], 0)}
     every = max(1, round(0.002 / (clock[1] - clock[0])))
     made |= {
         name: np.interp(clock, clock[::every], [measure(seen, t) for t in clock[::every]])

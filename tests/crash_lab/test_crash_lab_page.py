@@ -86,11 +86,12 @@ def test_the_page_says_what_python_says(folder, library, runs):
         assert its["far"] == pytest.approx(crash.far, abs=1e-4) and its["beyond"] == crash.beyond
         assert its["numbers"] == pytest.approx(crash.numbers(), rel=2e-3, abs=2e-4)
         times = (0.0, 0.01, 0.03, crash.stopped, crash.stopped + 0.02)
-        for t, terms, decel in zip(times, its["terms"], its["decel"], strict=True):
+        for t, terms, decel, cabin in zip(times, its["terms"], its["decel"], its["cabin"], strict=True):
             mine = {f"{run},{row}": weight for (run, row), weight in crash.terms(t).items()}
             both = terms.keys() | mine.keys()
             assert max(abs(terms.get(key, 0) - mine.get(key, 0)) for key in both) < 3e-3
             assert decel == pytest.approx(crash.value("decel", t), rel=5e-3, abs=0.5)
+            assert cabin == pytest.approx(crash.cabin(t)[:3].ravel().tolist(), abs=1e-4)
     assert [its["computed"] for its in said["answers"]] == ["film", None, None, None]
     broke = runs["film"].gone  # one element, of the hood
     assert broke["face"].tolist() == [0] and said["gone"]["ways"] == pytest.approx(broke["way"].tolist())
@@ -136,11 +137,9 @@ def test_colours_and_sizes_stand_in_the_tokens_alone():
     sheet = (WEB / "lab.css").read_text()
     ramp = re.search(r"\.lab-ramp \{.*?\}", sheet, re.DOTALL)[0]
     assert not re.search(r"#[0-9a-f]{3,8}\b|rgb\(", sheet.replace(ramp, ""))
-    used, known = (
-        set(re.findall(r"var\((--[\w-]+)", sheet)),
-        set(re.findall(r"^\s+(--[\w-]+):", libraries.TOKENS.read_text(), re.MULTILINE)),
-    )
-    assert used - known == {"--at"}
+    used = set(re.findall(r"var\((--[\w-]+)", sheet))
+    known = set(re.findall(r"^\s+(--[\w-]+):", libraries.TOKENS.read_text() + sheet, re.MULTILINE))
+    assert used - known == {"--at", "--share"}  # these two the page sets itself
 
 
 def test_a_computed_course_becomes_a_page_that_names_its_makers(car, crash, tmp_path, monkeypatch):

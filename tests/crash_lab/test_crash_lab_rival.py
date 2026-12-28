@@ -55,4 +55,4 @@ def test_the_networks_learn(car, library):
     for solver in ("GeoFLARE", "GeoTransolver", "Transolver"):
         for at in ("times", "ways"):
             assert off[f"{solver} at fixed {at}"] < 400
-    assert off["mixed at equal ways"] < 20
+    assert off["small model"] < 20
