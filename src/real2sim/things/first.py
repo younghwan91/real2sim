@@ -22,6 +22,7 @@ Pose = tuple[np.ndarray, np.ndarray]  # position (3,), quaternion (4,)
 
 LOG_FOCAL, PITCH, ROLL, LOG_HEIGHT = 0, 3, 4, 5  # places in the six numbers of a camera, see `view`
 TILTS = np.radians([6, 12, 20, 30, 42, 58, 78])
+STEEP = 0.01  # rad, sigma of the least pitch
 ALIKE = 0.7  # sigma of the logarithm of a size nobody knows, against the thing's other sizes
 LEAST = 0.003  # m, the smallest size that is tried
 WITNESSES = 8.0  # so many independent measurements are the 48 directions of an outline worth, of 1 px each
@@ -88,6 +89,7 @@ class Told:
     eye: np.ndarray
     sigma: np.ndarray
     ruler: Ruler | None = None
+    steep: float = 0.0  # rad, the least pitch with which the camera sees as much of the table as it does
 
 
 @dataclass(frozen=True)
@@ -199,6 +201,7 @@ class Search:
         parts.append(((scene.eye - self.told.eye) / self.told.sigma)[self.free])
         if ruler := self.told.ruler:
             parts.append(ruler.off(camera))
+        parts.append([min(scene.eye[PITCH] - self.told.steep, 0) / STEEP])
         return np.concatenate(parts)
 
     def settle(self, x: np.ndarray, turns: int = 30) -> tuple[np.ndarray, Scene]:
@@ -302,8 +305,8 @@ def _cameras(
     things: Sequence[Thing], outlines: Mapping[str, Outline], told: Told, size: tuple[int, int]
 ) -> list[np.ndarray]:
     """Cameras to begin with: with every tilt, as high as what is known makes them."""
-    sure = np.isfinite(told.sigma[PITCH])
-    tilts = told.eye[PITCH] + told.sigma[PITCH] * np.array([-1.0, 0.0, 1.0]) if sure else TILTS
+    sure = told.sigma[PITCH] < np.ptp(TILTS) / 5
+    tilts = told.eye[PITCH] + told.sigma[PITCH] * np.array([-1.0, 0.0, 1.0]) if sure else TILTS[TILTS > told.steep]
     found = []
     for tilt in tilts:
         eye = told.eye.copy()

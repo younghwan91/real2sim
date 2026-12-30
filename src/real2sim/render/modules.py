@@ -75,7 +75,7 @@ def skin(job: Job) -> None:
     inputs={"assets": Assets, "camera": Camera, "appearance": Appearance, "rollout": Rollout},
     outputs={"frames": Frames},
     params={
-        "frames": None,  # [first, last] of the clip, both included; None: all
+        "frames": None,  # [first, last] of the clip, both included; None: all from the beginning of the rollout on
         "pick": None,  # or just these frames of the clip, [0, 95, 150]
         "samples": 64,  # rays per pixel
         # plate: real pixels of table and wall, their light changed by the things; full: table and wall drawn as well, from
@@ -87,7 +87,7 @@ def skin(job: Job) -> None:
 )
 def frames(job: Job) -> None:
     camera, rollout = job.load("camera"), job.load("rollout")
-    numbers = wanted(job, camera)
+    numbers = simulated(job, camera)
     if job.params["mode"] not in ("plate", "full", "preview"):
         raise ValueError(f"mode is plate, full or preview, not {job.params['mode']}")
     last = camera.t[numbers[-1]]
@@ -114,6 +114,12 @@ def wanted(job: Job, camera: Camera) -> list[int]:
     if not numbers or numbers[0] < 0 or numbers[-1] >= len(camera.t):
         raise Refused("no_such_frames", f"the clip has the frames 0 to {len(camera.t) - 1}")
     return numbers
+
+
+def simulated(job: Job, camera: Camera) -> list[int]:
+    """`wanted`, of a simulation: when nobody names any, those from its beginning on."""
+    asked, begins = job.params["frames"] or job.params["pick"], float(job.load("rollout").t[0])
+    return [n for n in wanted(job, camera) if asked or camera.t[n] > begins - 1e-3]
 
 
 def computed(job: Job, camera: Camera) -> list[int]:

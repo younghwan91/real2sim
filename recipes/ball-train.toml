@@ -1,0 +1,36 @@
+# A tennis ball rolls into two others that lie side by side, and the last one goes on (Physics-IQ, CC BY 4.0).
+#
+#     r2s run ball-train         from the video to show.mp4, on Modal
+#
+# Take 1, centre camera, up to frame 116. In frame 118 the orange ball falls off the table, which the chain does not take: with the whole clip
+# it says so and stops before anything expensive runs.
+#
+# On 29 December 2026, on a free runner: at the end the three simulated balls lie 10, 4 and 14 px beside the real ones, and never more than 15, in a
+# picture 1280 px wide in which a ball is about 70. Fitted on this same take, so it is no exam: bounce 0.69 +- 0.09, friction on the table 0.28
+# (+- 30 %); balls.toml has 0.82 +- 0.08 and 0.30. What gives the film away: the seams.
+
+extends = "chains/things.toml"
+
+objects = [
+  { id = "grey", label = "grey tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, wall_m = 0.0065, prompt = { frame = 100, box = [666, 216, 739, 293] } },
+  { id = "brown", label = "brown tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, wall_m = 0.0065, prompt = { frame = 0, box = [711, 229, 792, 307] } },
+  { id = "orange", label = "orange tennis ball", role = "dynamic", surface = "ball", kind = "sphere", size_m = [0.067], size_sigma = 0.014, wall_m = 0.0065, prompt = { frame = 0, box = [786, 233, 858, 309] } },
+]
+
+[inputs]
+clip = "../data/clips/physiq-ball-train/full-videos/take-1/30FPS/0029_full-videos_30FPS_perspective-center_take-1_trimmed-ball-train.mp4"
+
+[facts] # the grey ball comes out of its pipe in frame 77, is all there from 80 on and meets the brown one after frame 93
+exposure_s = 0.0155 # that of balls.toml, the same camera in the same room
+readout_s = 0.031
+focal_px = [1066, 40]
+still = [0, 76]
+rest = [] # they still roll when the clip is cut
+start = 2.667
+support = "laminate"
+event = [84, 110]
+sheet = [80, 86, 92, 94, 96, 100, 108, 116]
+credit = "Bounce, friction and rolling were fitted on this same take. Real video: Physics-IQ (Google DeepMind), CC BY 4.0"
+
+[steps.film]
+params = { duration_s = 3.9 }

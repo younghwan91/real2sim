@@ -78,6 +78,18 @@ def test_a_can_stands_on_a_bracket_that_somebody_gives(truth_stack_push, tmp_pat
     assert np.isfinite(poses.pos["pusher"][:, 0]).sum() == 1, "a driver moves in the still frames"
 
 
+def test_a_ball_of_known_size_need_never_lie_still(synth, tmp_path):
+    """It comes in after the first frame, and when the clip ends it still rolls."""
+    truth = synth("roll_into", size=(384, 216), frames=24, views=())
+    ball = {"id": "ball", "kind": "sphere", "size_m": [0.038], "size_sigma": 0.02}
+    others = [{"id": "cup", "kind": "cup", "size_m": [0.062, 0.044, 0.067]}, {"id": "book", "kind": "box"}]
+    _, assets, poses, _ = _found(truth, tmp_path / "told", [ball, *others], still=[0, 1])
+    assert assets.get("ball").collision[0].size[0] == pytest.approx(0.019, rel=0.02)
+    assert not np.isfinite(poses.pos["ball"]).any() and np.isfinite(poses.pos["cup"][0]).all()
+    with pytest.raises(Refused, match="never_at_rest: ball .*how large it is"):
+        _found(truth, tmp_path / "untold", [{"id": "ball", "kind": "sphere"}, *others], still=[0, 1])
+
+
 def test_a_fall_tells_how_large_everything_is(truth_slide_bounce):
     """All of the scene is taken to be 10 % larger than it is, and hardly believed. In the picture nothing changes, but gravity pulls the ball
     down by as many metres as ever: here between two bounces."""

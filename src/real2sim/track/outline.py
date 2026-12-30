@@ -74,7 +74,7 @@ class Film:
     readout_s: float
     last: int  # no frame after this one is ever read
     soft: bool = True  # something soft is there: it closes around what stands on it and hides its underside
-    _whole: np.ndarray | None = field(default=None, repr=False)
+    pictures: np.ndarray | None = field(default=None, repr=False)  # frames up to `last`, if somebody has read them
     _kept: dict = field(default_factory=dict, repr=False)  # the pictures of the frame that was asked for last
 
     def __post_init__(self) -> None:
@@ -82,7 +82,8 @@ class Film:
             raise Refused("moving_camera", "one still camera is needed")
         if not tuple(self.masks.size) == tuple(self.clip.size) == tuple(self.camera.size):
             raise Refused("sizes_differ", f"clip {self.clip.size}, masks {self.masks.size}, camera {self.camera.size}")
-        self._whole = self.clip.read(0, self.last + 1)
+        if self.pictures is None:
+            self.pictures = self.clip.read(0, self.last + 1)
         self.row = {int(f): k for k, f in enumerate(self.masks.frames) if f <= self.last}
         if len(self.row) != self.last + 1:
             raise Refused("masks_missing", f"{len(self.row)} of the first {self.last + 1} frames have masks")
@@ -97,7 +98,7 @@ class Film:
             raise ValueError(f"frame {f} must not be read, the last one is {self.last}")
         w, h = self.clip.size
         x0, y0, x1, y1 = (int(np.clip(v, 0, m)) for v, m in ((x0, w), (y0, h), (x1, w), (y1, h)))
-        return self._whole[f, y0:y1, x0:x1], (x0, y0)
+        return self.pictures[f, y0:y1, x0:x1], (x0, y0)
 
     def picture(self, f: int, box: np.ndarray) -> Picture:
         """The part of frame f around `box` (x0, y0, x1, y1), ready to be searched."""
@@ -147,7 +148,7 @@ class Film:
 
     def same(self, f: int, g: int) -> bool:
         """Is frame f a copy of frame g?"""
-        return bool(np.array_equal(self._whole[f, ::4, ::4], self._whole[g, ::4, ::4]))
+        return bool(np.array_equal(self.pictures[f, ::4, ::4], self.pictures[g, ::4, ::4]))
 
     def shows(self, i: str, f: int, pixel: np.ndarray) -> np.ndarray:
         """(N,) bool: the mask of i covers these places; False outside the picture."""

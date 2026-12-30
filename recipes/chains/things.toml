@@ -1,0 +1,110 @@
+# Rigid things of any shape that slide, roll, fall and run into each other: from the video to the film for people.
+#
+# A chain: the steps, and under [asks] what the recipe of a clip has to tell them; recipes/toy.toml explains both. synthetic-bounce.toml is a
+# drawn clip for it whose truth is known. What it takes and what it cannot do yet stands in `things/conditions.py`.
+#
+# Every thing needs a `kind`, and `size_m` where the size is known: things/kinds.py says what they are. One known size of a thing on the table is
+# enough. `wall_m` says how thick the wall of a hollow one is: a tennis ball has 0.0065. `on` names the thing that carries it, `role = "static"`
+# is for what is touched and never moves, "driver" for what comes from outside.
+
+# Frames are counted from the start of the clip, and [first, stop) leaves the second number out.
+[asks]
+exposure_s = "how long the shutter was open, in seconds: the smear of fast edges shows it. A guess is enough to follow things, only the blur of the film depends on it"
+readout_s = "how much later the last row was read than the first, in seconds: the bend of fast edges shows it"
+focal_px = "[pixels, sigma] of the lens in the picture of the first step, 720 on the shorter side: the phone's model tells it; [] when nobody knows, and then a sheet of paper under `known` helps"
+known = "a length on the table: { px = [[x, y], [x, y]], m = 0.155, sigma = 0.02 }, or better a sheet of paper, whose corners one after the other tell the lens as well: { px = [[x, y], [x, y], [x, y], [x, y]], m = [0.297, 0.210], sigma = 0.01 }; {} when the size of a thing is known"
+still = "[first, stop) from the first frame on, in which all that is seen lies still but for what pushes from outside; what comes in later is not there yet; [] when something moves from the first frame on"
+rest = "[first, stop) up to the end, in which everything has come to rest; [] when it never does, but one of the two is needed"
+start = "seconds into the clip at which the simulation begins: all things are in the picture, nothing has touched yet, and nobody holds what will move"
+support = "what the table or floor is made of, such as wood or laminate: its friction is guessed from the word"
+event = "[first, last] of what the film shows slowly"
+sheet = "frames that sheet.png shows, real above simulated"
+credit = "whose video it is, for the footer of the film"
+
+[facts]
+focal_px = []
+known = {}
+start = 0.0
+sheet = []
+credit = ""
+
+# ---- what is there and how it moves ----
+
+[steps.film]
+use = "ingest.clip"
+inputs = { clip = "clip" }
+params = { exposure_s = "$exposure_s", readout_s = "$readout_s" }
+
+[steps.masks]
+use = "segment.track"
+inputs = { clip = "film" }
+
+[steps.still] # camera, sizes, and where everything lies while nothing moves
+use = "things.shapes"
+inputs = { clip = "film", masks = "masks", first = false, models = false, seen = false }
+params = { focal_px = "$focal_px", known = "$known", still = "$still", rest = "$rest" }
+
+[steps.look] # every thing in every frame: two balls through 160 frames are half a minute of two cores
+use = "things.track"
+inputs = { clip = "film", masks = "masks", camera = "still", assets = "still", poses = "still" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.shapes] # camera and sizes once more, now that the frames in which things move have a say
+use = "things.shapes"
+inputs = { clip = "film", masks = "masks", first = false, models = false, seen = "look" }
+params = { focal_px = "$focal_px", known = "$known", still = "$still", rest = "$rest" }
+
+[steps.track] # every thing in every frame, for the fit and the scores
+use = "things.track"
+inputs = { clip = "film", masks = "masks", camera = "shapes", assets = "shapes", poses = "shapes" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.start] # how everything sets out, told by the frames before its first touch and by no later one
+use = "things.start"
+inputs = { clip = "film", masks = "masks", camera = "shapes", assets = "shapes", poses = "track" }
+params = { t0 = "$start" }
+
+# ---- how it moves by itself ----
+
+[steps.scene]
+use = "scene.build"
+inputs = { camera = "shapes", assets = "shapes", poses = "start" }
+params = { t0 = "$start", driver_frames = [0, 1000000] } # `start` hands on what a driver does before it touches anything, and nothing after it
+
+[steps.prior]
+use = "sysid.priors"
+inputs = { masks = "masks", assets = "shapes" }
+params = { materials = { support = "$support" } }
+
+[steps.fit] # friction, bounce, rolling resistance and density with which the engine moves like the clip
+use = "sysid.fit"
+inputs = { scene = "scene", params = "prior", poses = "track", camera = "shapes", assets = "shapes" }
+
+[steps.roll]
+use = "engines.mujoco.rollout"
+inputs = { scene = "scene", params = "fit.params" }
+
+# ---- how it looks ----
+
+[steps.plate] # the table and the wall without the things, and the camera's blur, focus, noise and colours
+use = "plate.build"
+inputs = { clip = "film", masks = "masks", poses = "track", camera = "shapes", assets = "shapes" }
+runtime = { where = "modal", cpu = 4 }
+
+[steps.light] # lamps, paints and gloss: the shadows before and after the event tell them
+use = "light.fit"
+inputs = { clip = "film", masks = "masks", camera = "shapes", assets = "shapes", poses = "track", appearance = "plate" }
+params = { still = ["$still", "$rest"], since = "$start" }
+
+[steps.frames] # on Modal about 0.0012 USD per frame. Single ones: --set 'frames.pick=$sheet'
+use = "render.frames"
+inputs = { assets = "light", camera = "shapes", appearance = "light", rollout = "roll" }
+
+[steps.compare] # show.mp4: the film for people, with titles, the event slowly and a line between both. compare.mp4: the plain pair. sheet.png: single frames
+use = "evaluate.compare"
+inputs = { clip = "film", frames = "frames" }
+params = { event = "$event", sheet = "$sheet", credit = "$credit" }
+runtime = { where = "modal", cpu = 4 } # both films are a minute of one core
+
+[results]
+compare = "compare"

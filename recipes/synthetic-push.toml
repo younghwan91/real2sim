@@ -1,0 +1,29 @@
+# A pusher that shoves a bracket with a can on it, on a clip whose truth is known. The shapes of bracket and pusher are given, the can's is found.
+#
+#     r2s run synthetic-push
+#
+# See synthetic-bounce.toml.
+
+extends = "synthetic-bounce.toml"
+
+objects = [
+  { id = "bracket", label = "printed plastic bracket", role = "dynamic", surface = "bracket", kind = "mesh" },
+  { id = "can", label = "white plastic can", role = "dynamic", surface = "can", kind = "cylinder", on = "bracket" },
+  { id = "pusher", label = "black pusher on a rod", role = "driver", surface = "pusher", kind = "mesh" },
+]
+
+[facts] # the pusher arrives in frame 10, and the clip ends while it still pushes
+still = [0, 9]
+rest = []
+start = 0.0
+event = [0, 41]
+sheet = [0, 8, 12, 16, 20, 26, 32, 41]
+
+[steps.truth]
+params = { scene = "stack_push" }
+
+[steps.still]
+inputs = { models = "truth" }
+
+[steps.shapes]
+inputs = { models = "truth" }

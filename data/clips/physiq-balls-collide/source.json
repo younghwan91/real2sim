@@ -1,0 +1,58 @@
+{
+  "clip": "physiq-balls-collide",
+  "title": "Physics-IQ scenario 'balls-collide': centre view, first take",
+  "date_fetched": "2026-12-28",
+  "fetched_with": "curl 8.18.0: curl -L --fail",
+  "sources": [
+    {
+      "id": "physics-iq",
+      "name": "Physics-IQ benchmark, original release (Google DeepMind)",
+      "page": "https://github.com/google-deepmind/physics-IQ-benchmark",
+      "url_prefix": "https://storage.googleapis.com/physics-iq-benchmark/",
+      "revision_note": "public bucket gs://physics-iq-benchmark; objects last updated 2024-12-09 per the bucket listing",
+      "licence": {
+        "name": "CC BY 4.0 (videos, masks and frames are 'all other materials'; the software is Apache-2.0)",
+        "statement": "All software is licensed under the Apache License, Version 2.0 (Apache 2.0) [...] All other materials are licensed under the Creative Commons Attribution 4.0 International License (CC-BY). You may obtain a copy of the CC-BY license at: https://creativecommons.org/licenses/by/4.0/legalcode",
+        "statement_url": "https://github.com/google-deepmind/physics-IQ-benchmark/blob/main/README.md#license-and-disclaimer",
+        "statement_read": "2026-12-28 (KST), README.md at commit 4d3a79acc3e4c1ed12c8a8824997260762fc1ac1 (2026-12-23)",
+        "attribution": "Copyright 2024 DeepMind Technologies Limited",
+        "notes": "The same section says: 'This is not an official Google product.' The repository's LICENSE file states the same terms under 'Copyright 2025 Google LLC'."
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "full-videos/take-1/30FPS/0032_full-videos_30FPS_perspective-center_take-1_trimmed-balls-collide.mp4",
+      "source": "physics-iq",
+      "url": "https://storage.googleapis.com/physics-iq-benchmark/full-videos/take-1/30FPS/0032_full-videos_30FPS_perspective-center_take-1_trimmed-balls-collide.mp4",
+      "size": 6694259,
+      "sha256": "c70c5c30b09b29e91efd7474d4612821dad038ea7c90d8c3c97ce0b63c893d27",
+      "fetched_utc": "2026-12-28T03:41:00Z",
+      "http_status": 200,
+      "remote_check": "gcs md5Hash: match"
+    }
+  ],
+  "file_count": 1,
+  "total_bytes": 6694259,
+  "derived_files": [
+    {
+      "path": "source.json",
+      "made_by": "a script that is not in this repository"
+    }
+  ],
+  "not_fetched": [
+    {
+      "what": "take 2 (0230)",
+      "why": "held out: nobody has looked at it"
+    },
+    {
+      "what": "left and right views (0031, 0033), motion masks, switch frames, other frame rates",
+      "why": "the pipeline reads one camera"
+    }
+  ],
+  "notes": [
+    "Picked as an ordinary video of things: two tennis balls roll out of two pipes, meet in the middle of a table and roll apart until they lie still. Nothing holds or drives them once they are out.",
+    "The balls come out in frames 78 and 79, are both free from frame 84 on, meet between frames 93 and 94, and lie still from about frame 188 on.",
+    "Known length: a tennis ball measures 65.4 to 68.6 mm by the rules of the ITF. Whether these balls follow the rules is not known."
+  ]
+}

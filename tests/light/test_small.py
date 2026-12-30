@@ -52,6 +52,13 @@ def test_a_table_that_was_seen_empty_is_not_cleaned(seen, later):
     assert fit.scrub(later, look, 3)[0] is look
 
 
+def test_where_nothing_lies_still_before_the_event_a_calm_frame_is_the_other_picture(seen):
+    """One in which things are elsewhere and nearly stand: of those just before the end, with everything in its last place, there are many."""
+    ((first, stop), last) = fit.bench(*seen, [[], [37, 42]]).windows
+    assert 9 <= first <= 11 and stop == first + 1 and last == (37, 42)
+    assert fit.bench(*seen, [[], [37, 42]], since=0.5).windows[0][0] >= 15, "before that a hand may be in the picture"
+
+
 def test_behind_the_end_of_the_table_there_is_none(seen):
     """What is seen there is a wall that nobody has told us of. Taken for table, its light made the lamps go out."""
     clip, masks, camera, assets, poses, look = seen

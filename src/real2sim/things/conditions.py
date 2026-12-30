@@ -66,7 +66,8 @@ CONDITIONS = {
         "look",
     ),
     "lens": Condition(
-        "The lens is known. Without it all that lies into the depth is a guess: in a drawn clip the lens came out 15 % off.",
+        "The lens is known. Without it all that lies into the depth is a guess: in a drawn clip the lens came out 15 % off, and the things 8 to 9 cm "
+        "away from their true places, though the film beside the real one looks right.",
         "Say which phone it was, or lay a sheet of A4 paper on the table, whole in the picture: its four corners, hit to a pixel, bring it to "
         "about 4 %. A single known length does not tell the lens.",
         "look",
@@ -78,9 +79,17 @@ CONDITIONS = {
         "look",
     ),
     "never_at_rest": Condition(
-        "For a moment before the event and for a moment after it everything that can be seen lies still.",
+        "For a moment before the event, or for one after it, everything that can be seen lies still. Every thing is seen lying still once, but for "
+        "a ball whose size is known.",
         "Film one second more before and after.",
         "look",
+    ),
+    "never_empty": Condition(
+        "For a second the film shows the place without the things, before they come in or after all have gone. Else it is a guess what the table "
+        "looks like in their shadows: under a tennis ball it was 8 of 255 levels off, and one saw the contour.",
+        "Let the camera run for a second before the first thing comes in.",
+        "look",
+        must=False,
     ),
     "comes_in_later": Condition(
         "There is a moment before the first touch at which all things are in the picture. The simulation begins there.",

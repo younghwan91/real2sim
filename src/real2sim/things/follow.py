@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
 from scipy.optimize import least_squares
 
-from ..contract import Poses, Refused, geom
+from ..contract import Masks, Poses, Refused, geom
 from ..register.fit import moved, solve
 from ..register.start import WAYS, Outline, outline
 from ..track.chain import Belief, Motion, expect
@@ -30,6 +30,7 @@ from .first import WITNESSES, breadth, far_from_table, reach
 from .kinds import Body, rests
 
 LEAST = 60  # px of a mask below which a thing counts as not seen
+SCRAP = 0.15  # share of its largest masks below which it counts as not seen either
 COVERS = 0.02  # share of a mask: something that lies in its convex hull with more than this covers a part of the thing
 # Lengths are shares of the distance from the camera to the table, `first.far_from_table`, because a picture knows no metres
 # How far from where it was expected the outline of the mask may take a thing, and turn it, in rad; and the same when nothing is known
@@ -327,6 +328,17 @@ class Follower:
         seen, K, across = self.outline(f), self.film.camera.K, len(WAYS) // 4
         middle = np.array([seen.reach[0] - seen.reach[2 * across], seen.reach[across] - seen.reach[3 * across]]) / 2
         return self.film.camera.T()[:3, :3] @ np.r_[(middle - K[:2, 2]) / K[0, 0], 1.0]
+
+
+def without_scraps(masks: Masks) -> Masks:
+    """A segmenter may hold on to some pixels where a thing is not there yet, such as a gleam in the pipe that it will come out of. Those masks are
+    emptied."""
+    bits = {}
+    for i, packed in masks.bits.items():
+        size = np.bitwise_count(packed).sum((1, 2), dtype=np.int64)
+        scrap = size < SCRAP * np.quantile(size, 0.9)
+        bits[i] = np.where(scrap[:, None, None], np.uint8(0), packed)
+    return replace(masks, bits=bits)
 
 
 def alike(misfit: float) -> float:

@@ -1,16 +1,21 @@
 """`things.track` against drawn clips, with the true camera and shapes: every thing in every frame, from the frames in which it lies still."""
 
 import dataclasses
+import os
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from real2sim.contract import Assets, Poses, Refused, call, geom
+from real2sim.contract import Assets, Clip, Poses, Refused, call, geom, media
 from real2sim.register.start import WAYS
-from real2sim.things.follow import visible
+from real2sim.things import poses
+from real2sim.things.first import far_from_table
+from real2sim.things.follow import SUNK, Place, visible, without_scraps
 from real2sim.things.kinds import Body
 from real2sim.things.modules import track
+from real2sim.track.outline import Film
+from real2sim.track.shot import Shutter
 
 SAME = [np.array(turn, float) for turn in np.eye(4)]  # turns after which a box looks the same
 
@@ -92,6 +97,18 @@ def test_what_is_not_seen_has_no_pose_and_says_why(truth_slide_bounce, tmp_path)
     assert np.isfinite(made.pos["ball"][25:, 0]).all() and (made.state["ball"][25:] == 0).all()
 
 
+def test_some_pixels_where_a_thing_is_not_yet_are_no_thing(synth):
+    """A segmenter that goes back in time holds on to a gleam where the ball will come from, for most of the clip: 160 px, and the ball has 1500."""
+    masks = synth("roll_into", size=(640, 360), views=(), sun=(298, 18)).load("masks")
+    whole = masks.mask("ball")
+    there = whole.copy()
+    there[:50] = False
+    there[:50, 100:110, 0:16] = True
+    cleaned = without_scraps(dataclasses.replace(masks, bits=masks.bits | {"ball": np.packbits(there, axis=-1)}))
+    assert not cleaned.mask("ball")[:50].any() and (cleaned.mask("ball")[50:] == whole[50:]).all()
+    assert (cleaned.mask("cup") == masks.mask("cup")).all()
+
+
 def test_nobody_knows_how_a_box_is_turned_that_never_lies_still(truth_slide_bounce, tmp_path):
     with pytest.raises(Refused, match="never_at_rest"):
         _tracked(truth_slide_bounce, tmp_path, (37, 42), keep=lambda i: i == "ball")
@@ -109,6 +126,76 @@ def test_what_rolls_is_held_on_the_table(synth, tmp_path):
     made = _tracked(told, tmp_path, (22, 24), only="ball")
     assert made.pos["ball"][4:22, 2] == pytest.approx(size / 2, abs=0.0015)
     assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
+
+
+@pytest.mark.parametrize("grain", [None, 1, 5])
+def test_what_comes_out_of_a_pipe_is_never_inside_the_table(synth, tmp_path, grain):
+    """The pipe has no mask of its own and cuts the outline until frame 8. Two real tennis balls seemed to be up to 65 mm deep in the table then.
+
+    Whether these frames are lost or held on the table hangs on a hair: one grey level in a twentieth of the numbers (`grain`), as another encoder may
+    leave them, decides it. Either is right, as long as no place counts as measured that is not true."""
+    truth = synth("roll_into", size=(640, 360), views=(), sun=(298, 18))
+    clip, masks = truth.load("clip"), truth.load("masks")
+    film, ball = clip.read().copy(), masks.mask("ball").copy()
+    film[:, 150:240, :110], ball[:, :, :110] = 20, False
+    if grain is not None:
+        rng = np.random.default_rng(grain)
+        off = (rng.random(film.shape) < 0.05) * rng.choice([-1, 1], film.shape)
+        film = np.clip(film + off, 0, 255).astype(np.uint8)
+    media.write_video(tmp_path / "film.mp4", film, 30)
+    dataclasses.replace(clip, video=tmp_path / "film.mp4").save(tmp_path / "clip")
+    dataclasses.replace(masks, bits=masks.bits | {"ball": np.packbits(ball, axis=-1)}).save(tmp_path / "masks")
+    told = SimpleNamespace(
+        dir=lambda name: tmp_path / name if name in ("clip", "masks") else truth.dir(name), load=truth.load
+    )
+    made, true = _tracked(told, tmp_path, (70, 72), only="ball"), truth.load("poses")
+    off, state = made.pos["ball"] - true.pos["ball"], made.state["ball"]
+    assert np.nanmin(off[:, 2]) > -0.008
+    assert np.isfinite(off[10:, 0]).all() and np.isin(state[6:10], (0, 3)).all()  # tracked or lost
+    measured = np.flatnonzero(state[:10] == 0)
+    assert np.isfinite(off[measured]).all() and (abs(off[measured]) < 3 * made.sigma("ball")[measured, :3]).all()
+    assert np.isnan(off[:10][state[:10] == 3]).all()
+
+
+def test_what_seems_to_be_inside_the_table_is_lost(synth, tmp_path, monkeypatch):
+    """However well its edges fit there. Lengths are shares of the distance to the table: a little too deep is a size or a camera that is a little
+    wrong, and deeper than that is something that nobody has told us of."""
+    truth = synth("roll_into", size=(384, 216), frames=24, views=())
+    true, camera = truth.load("poses"), truth.load("camera")
+    unknown = dataclasses.replace(true, pos={"ball": np.full_like(true.pos["ball"], np.nan)})
+    deep = SUNK * far_from_table(camera) * np.where(np.isin(np.arange(24), (6, 7, 8)), 1.5, 0.5)
+
+    def seen(follower, _):
+        firm = np.eye(12) * 1e6
+        sunk = true.pos["ball"] - np.outer(deep, [0, 0, 1])
+        pose = lambda f: (sunk[f], true.quat["ball"][f])
+        shown = [f for f in range(24) if follower.outline(f) is not None]
+        return {f: Place(pose(f), np.zeros(6), firm, firm[:6, :6], 0.1, 1.0) for f in shown}, set()
+
+    monkeypatch.setattr(poses, "followed", seen)
+    np.save(tmp_path / "pictures.npy", truth.load("clip").read())
+    given = truth.load("clip"), truth.load("masks"), camera, truth.load("assets"), unknown
+    rows, _ = poses._one((*given, Shutter(true.exposure_s, true.readout_s), tmp_path / "pictures.npy"), "ball")
+    assert [f for f in range(4, 22) if rows[f][3] == poses.LOST] == [6, 7, 8]
+    assert all((rows[f][0] is None) == (f in (6, 7, 8)) for f in range(4, 22))
+
+
+def test_pictures_that_somebody_has_read_are_not_read_again(truth_slide_bounce, monkeypatch):
+    """The processes share them, whatever a long clip weighs."""
+    clip, masks, camera = (truth_slide_bounce.load(name) for name in ("clip", "masks", "camera"))
+    pictures = clip.read()
+    monkeypatch.setattr(Clip, "read", lambda *_: pytest.fail("read again"))
+    film = Film(clip, masks, camera, 0.03, len(clip) - 1, soft=False, pictures=pictures)
+    assert (film.crop(5, 10, 10, 30, 20)[0] == pictures[5, 10:20, 10:30]).all()
+
+
+def test_no_more_processes_than_the_step_has_cores(monkeypatch):
+    """A rented container shows all cores of the machine around it, and each process holds the whole clip."""
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: range(64))
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    assert poses._cores() == 4
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: range(2))
+    assert poses._cores() == 2
 
 
 def test_what_covers_a_corner_may_hide_more_than_it_shows():

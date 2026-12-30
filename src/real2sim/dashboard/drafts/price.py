@@ -120,8 +120,8 @@ def _cores(measured: dict[str, Any], clip: Clip) -> int:
 
 
 def _at_once(measured: dict[str, Any], clip: Clip) -> int:
-    """On so many things a step works at the same time."""
-    return min(clip.things, _cores(measured, clip)) if "cores" in measured else 1
+    """On so many things a step works at the same time: on one at least, also before anybody has marked a thing."""
+    return max(1, min(clip.things, _cores(measured, clip))) if "cores" in measured else 1
 
 
 def _seconds(measured: dict[str, Any], part: dict[str, Any], clip: Clip) -> float:

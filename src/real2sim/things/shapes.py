@@ -20,21 +20,25 @@ from ..track.outline import SIZE, Film, known
 from .bundle import HALO, Fitted, Sighting, fit, misfit
 from .conditions import refused
 from .first import LOG_FOCAL, LOG_HEIGHT, PITCH, ROLL, Ruler, Scene, Thing, Told, beside, otherwise, scenes, view
-from .follow import ANYWHERE, LEAST, WORSE, Follower, Track, lying
+from .follow import ANYWHERE, LEAST, WORSE, Follower, Track, alike, lying
 from .kinds import KINDS, Body, Given, usual_rounding
 from .poses import TRACKED, write
-from .table import top
+from .table import end, top
 from .ways import Family
 
 SIZE_SIGMA = 0.04  # relative, of a size that somebody knows, unless the recipe says how well
 USUAL = np.log(0.95), 0.35  # logarithm of a focal length in picture widths, and how far real lenses lie from it
+DOWN = 0.65, 0.45  # rad and sigma: people look down on a table by 37 degrees, more or less
 LEVEL = np.radians(2.0)  # sigma of the roll: people hold a camera level
 LOWEST = np.radians(3.0)  # a camera that looks down by less sees no place on the table
 AXIS = 0.01  # of the picture's width: how far the lens looks past the middle of the picture
-OFF = 1.0  # px^2, mean over an outline: a thing whose edges lie further off is not what the recipe says it is
+# px, or this share of its radius in the picture if that is more: a thing whose edges lie further off is not what the recipe says it is. The mask of a
+# real ball that touches others is off by 1 px of 35
+OFF = 1.0, 0.05
 NEAR = 0.013  # as a share of its distance: so near to the table a thing at rest lies on it
 GUESSED = 0.15  # sigma of the logarithm of a size above which it is a guess more than a measurement
-CLEAR = 0.3  # px^2: in a frame in which a thing moves its edges have to be as near as this, or the frame is left out
+# px^2: in a frame in which a thing moves its edges have to be as near as this, or about as near as where all lies still; else the frame is left out
+CLEAR = 0.3
 TELLING = 6  # frames in which a thing moves that have a say in the camera and the sizes
 UNSURE = 0.25  # by which share the first camera may put things too near or too far
 APART = 0.05, 0.35  # widths of the picture, rad: two frames tell something new when a thing lies so far apart in them
@@ -80,8 +84,8 @@ def things_of(objects: Sequence[Mapping[str, Any]], masks: Masks, models: Assets
 
 def told_of(size: tuple[int, int], focal_px: Sequence[float], first: Camera | None, known: Mapping[str, Any]) -> Told:
     """What is known of the camera before anything is measured. `first`: a camera from one picture, with its sigmas beside its points."""
-    eye = np.array([np.log(size[0]) + USUAL[0], size[0] / 2, size[1] / 2, 0.4, 0.0, np.log(0.5)])
-    sigma = np.array([USUAL[1], AXIS * size[0], AXIS * size[0], np.inf, LEVEL, np.inf])
+    eye = np.array([np.log(size[0]) + USUAL[0], size[0] / 2, size[1] / 2, DOWN[0], 0.0, np.log(0.5)])
+    sigma = np.array([USUAL[1], AXIS * size[0], AXIS * size[0], DOWN[1], LEVEL, np.inf])
     if first is not None:
         with np.load(first.points) as beside:
             unsure = beside["sigma"].astype(float)
@@ -100,6 +104,16 @@ def told_of(size: tuple[int, int], focal_px: Sequence[float], first: Camera | No
     return Told(eye, sigma, Ruler(places, size, known.get("sigma", SIZE_SIGMA)))
 
 
+def at_least(told: Told, film: Film, things: Sequence[Thing], still: Sequence[tuple[int, int]]) -> Told:
+    """With the least pitch at which a camera sees the table as far as this one does: where it ends it still lies below the horizon."""
+    frame = max(still, key=lambda some: some[1] - some[0])[0]
+    feet = [np.flatnonzero(film.mask(thing.id, frame).any(1)) for thing in things if thing.on is None]
+    line = end(film.clip, film.masks, still, min((rows[-1] for rows in feet if len(rows)), default=film.clip.size[1]))
+    if line is None:
+        return told
+    return replace(told, steep=float(np.arctan((told.eye[2] - line[:, 1].min()) / np.exp(told.eye[LOG_FOCAL]))))
+
+
 class Solver:
     """The things of one film, and what is known of them so far."""
 
@@ -107,8 +121,9 @@ class Solver:
         self.film, self.things, self.told = film, list(things), told
         self.free = {i for i in film.masks.ids("driver")}  # what is moved from outside lies nowhere
 
-    def lying(self, frame: int) -> Fitted:
-        """Camera, sizes and places from one frame in which everything that it shows lies still."""
+    def lying(self, frame: int, others: Sequence[int] = ()) -> Fitted:
+        """Camera, sizes and places from one frame in which everything that it shows lies still. `others`: more such frames. They choose the camera
+        where this one leaves several, as two balls side by side do that may be seen from low down or from above."""
         shown = [thing for thing in self.things if self.film.mask(thing.id, frame).sum() >= LEAST]
         if not shown:
             raise refused("nothing_there", f"frame {frame} shows none of {', '.join(t.id for t in self.things)}")
@@ -118,7 +133,10 @@ class Solver:
             raise refused("no_scale", say)
         outlines, size = self._outlines(shown, frame), self.film.clip.size
         likely = [self._settled(lies, one, frame) for one in scenes(lies, outlines, self.told, size)]
-        fitted, scene = min(likely, key=lambda one: (one[0].eye[PITCH] < LOWEST, one[0].misfit))
+        if len(likely) > 1:
+            low = max(LOWEST, self.told.steep)
+            likely = sorted(likely, key=lambda one: (one[0].eye[PITCH] < low, *self._leaves(one[0], others)))
+        fitted, scene = likely[0]
         for thing in lies:
             scene = _rim_wide(thing, self._lies_better(thing, outlines, fitted, scene, frame))
         scene = self._settled(lies, scene, frame)[1]
@@ -127,6 +145,15 @@ class Solver:
             follower = Follower(self.film, thing.id, scene.bodies[thing.id], None)
             scene.poses[thing.id] = follower.near(frame, scene.poses[thing.id], ANYWHERE)[0]
         return self._settled(shown, scene, frame)[0]
+
+    def _leaves(self, fitted: Fitted, others: Sequence[int]) -> tuple[float, float]:
+        """What this camera leaves unsaid in all still frames: how few things it finds in them, and px^2 beside their edges."""
+        try:
+            for frame in others:
+                fitted = self.also(fitted, frame)
+        except Refused:
+            return np.inf, np.inf
+        return -len(fitted.sightings), fitted.misfit
 
     def _lies_better(
         self, thing: Thing, outlines: Mapping[str, Outline], fitted: Fitted, scene: Scene, frame: int
@@ -165,9 +192,10 @@ class Solver:
             body = bodies[thing.id]
             follower = Follower(self.film, thing.id, body, body.look())
             place = follower.look(frame, before[thing.id], np.zeros(6)) if thing.id in before else None
-            if place is None or place.misfit > OFF / 2:
+            allowed = _allowed(follower, frame)
+            if place is None or place.misfit > allowed / 2:
                 place = follower.find(frame)
-            if place.misfit < OFF:
+            if place.misfit < allowed:
                 lies = thing.id not in self.free and abs(follower.lowest(place.pose)) < NEAR * follower.far
                 sightings.append(Sighting(thing.id, frame, place.pose, 0.0 if lies else None))
         things = [thing for thing in self.things if thing.id in bodies]
@@ -187,12 +215,13 @@ class Solver:
         more += [
             s for t in self.things for s in self._telling(t, fitted, tracks[t.id]) if (t.id, s.frame) not in falling
         ]
+        clear = max(CLEAR, alike(float(np.median([misfit([s]) for s in still]))))
         while True:
             made = fit(
                 self.film, self.things, self.told, fitted.eye, fitted.bodies, [*still, *more], (6.0, 4.0, 2.5, 2.5)
             )
             off = [misfit([now]) for now in made.sightings[len(still) :]]
-            if max(off, default=0.0) < CLEAR:
+            if max(off, default=0.0) < clear:
                 return made
             more.pop(int(np.argmax(off)))  # the worst alone: it pulls the others away as well
 
@@ -243,6 +272,12 @@ class Solver:
         return {thing.id: Follower(self.film, thing.id, thing.body, None).outline(frame) for thing in shown}
 
 
+def _allowed(follower: Follower, frame: int) -> float:
+    """px^2, mean over its outline, by which the edges of a thing may be off in this frame."""
+    least, share = OFF
+    return max(least, share * float(follower.outline(frame).reach.mean())) ** 2
+
+
 def _rim_wide(thing: Thing, scene: Scene) -> Scene:
     """The same outline with the wider end of a cup for its rim, when nobody has said how large it is: an outline does not show which end is open."""
     body, (pos, quat) = scene.bodies[thing.id], scene.poses[thing.id]
@@ -258,24 +293,32 @@ def _rim_wide(thing: Thing, scene: Scene) -> Scene:
     )
 
 
-def solve(film: Film, things: Sequence[Thing], told: Told, moments: Sequence[int], seen: Poses | None) -> Fitted:
-    """`moments`: frames in which everything lies still, before and after the event, or only one of them. `seen`: the poses in all frames, tracked
-    with what this gives without them."""
-    solver = Solver(film, things, told)
+def solve(
+    film: Film, things: Sequence[Thing], told: Told, still: Sequence[tuple[int, int]], seen: Poses | None
+) -> Fitted:
+    """`still`: frames, [first, stop), in which everything lies still, before and after the event, or only one of the two. `seen`: the poses in all
+    frames, tracked with what this gives without them."""
+    moments = [(first + stop - 1) // 2 for first, stop in still]
+    solver = Solver(film, things, at_least(told, film, things, still))
     known = [sum(film.mask(t.id, f).sum() >= LEAST and t.known for t in things) for f in moments]
     first = moments[int(np.argmax(known))]
-    fitted = solver.lying(first)
+    fitted = solver.lying(first, [frame for frame in moments if frame != first])
     for frame in moments:
         if frame != first:
             fitted = solver.also(fitted, frame)
-    lost = [thing.id for thing in things if thing.id not in fitted.bodies]
+    lost = [thing for thing in things if thing.id not in fitted.bodies]
+    if unknown := [thing.id for thing in lost if not (thing.known and thing.body.kind == "sphere")]:
+        say = f"{', '.join(unknown)} cannot be seen in any frame in which everything lies still. A ball need not, when somebody says how large it is"
+        raise refused("never_at_rest", say)
     if lost:
-        raise refused("never_at_rest", f"{', '.join(lost)} cannot be seen in any frame in which everything lies still")
+        bodies = fitted.bodies | {thing.id: thing.body for thing in lost}
+        fitted = fit(film, things, told, fitted.eye, bodies, fitted.sightings, (2.5,))
     if seen is not None:
         fitted = solver.moving(fitted, seen)
     if fitted.eye[PITCH] < LOWEST:
         raise refused("no_start", "the camera seems to look at the edge of the table, or up")
-    off = {f"{s.thing}, frame {s.frame}": round(misfit([s]), 2) for s in fitted.sightings if misfit([s]) > OFF}
+    allowed = lambda s: _allowed(Follower(film, s.thing, fitted.bodies[s.thing], None), s.frame)
+    off = {f"{s.thing}, frame {s.frame}": round(misfit([s]), 2) for s in fitted.sightings if misfit([s]) > allowed(s)}
     if off:
         raise refused("outline_off", f"px^2 between the edges of a thing and of the shape it is said to have: {off}")
     return fitted
