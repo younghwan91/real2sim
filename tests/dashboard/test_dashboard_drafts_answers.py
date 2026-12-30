@@ -221,7 +221,7 @@ def test_without_an_event_somebody_marks_everything(found: dict[str, Any]) -> No
     }
     assert questions.asked(said(refused)) == []  # first it has to be said that this film is right after all
     its = said(refused, {"go_on": True})
-    assert [q["id"] for q in questions.asked(its) if not q.get("quiet")] == ["things", "ground", "when"]
+    assert [q["id"] for q in questions.asked(its) if not q.get("quiet")] == ["things", "when", "ground"]
 
 
 @pytest.mark.parametrize(

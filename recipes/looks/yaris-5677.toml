@@ -28,10 +28,12 @@ wheels = [
 
 # What else covers the paint, as corners of polygons without dents
 areas = [
-  { material = "black", side = "right", points = [[-2.3386, 1.3574], [-2.2787, 1.3575], [-2.2472, 0.9857], [-2.3396, 0.9908]] },
-  { material = "black", side = "left", points = [[-2.3386, 1.3574], [-2.2787, 1.3575], [-2.2472, 0.9857], [-2.3396, 0.9908]] },
-  { material = "black", side = "right", points = [[-2.2787, 1.3575], [-2.2057, 1.3565], [-2.1688, 0.9758], [-2.2472, 0.9857]] },
-  { material = "black", side = "left", points = [[-2.2787, 1.3575], [-2.2057, 1.3565], [-2.1688, 0.9758], [-2.2472, 0.9857]] },
+  { material = "rubber", on = ["paint", "paint_inner", "rubber"], deep = true, side = "right", points = [[-2.358, 1.3577], [-2.193, 1.3567], [-2.156, 0.975], [-2.345, 0.987]] },
+  { material = "black_film", side = "right", points = [[-2.341, 1.318], [-2.273, 1.318], [-2.2465, 0.998], [-2.328, 1.0]] },
+  { material = "rubber", on = ["paint", "paint_inner", "rubber"], deep = true, side = "left", points = [[-2.358, 1.3577], [-2.193, 1.3567], [-2.156, 0.975], [-2.345, 0.987]] },
+  { material = "black_film", side = "left", points = [[-2.341, 1.318], [-2.273, 1.318], [-2.2465, 0.998], [-2.328, 1.0]] },
+  { material = "black_film", side = "right", points = [[-2.273, 1.318], [-2.2065, 1.318], [-2.175, 0.996], [-2.2465, 0.998]] },
+  { material = "black_film", side = "left", points = [[-2.273, 1.318], [-2.2065, 1.318], [-2.175, 0.996], [-2.2465, 0.998]] },
   { material = "black_plastic", side = "right", points = [[-1.066, 0.92], [-1.096, 0.969], [-1.141, 1.022], [-1.216, 1.093], [-1.29, 1.156], [-1.31, 1.17], [-1.31, 0.908], [-1.14, 0.901]] },
   { material = "black_plastic", side = "left", points = [[-1.066, 0.92], [-1.096, 0.969], [-1.141, 1.022], [-1.216, 1.093], [-1.29, 1.156], [-1.31, 1.17], [-1.31, 0.908], [-1.14, 0.901]] },
   { side = "right", material = "silver", points = [[-3.5881, 1.0445], [-3.5132, 1.0905], [-3.4982, 1.0625], [-3.5731, 1.0265]] },

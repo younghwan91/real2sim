@@ -16,7 +16,7 @@ from itertools import chain
 import cv2
 import numpy as np
 
-from ..contract import Assets, Camera, Poses
+from ..contract import Assets, Camera, Poses, geom
 from ..contract.mesh import read_obj
 from .fill import away_from, carry_over, continued, smooth
 
@@ -78,8 +78,17 @@ def _opened(mask: np.ndarray, reach: float) -> np.ndarray:
     return away_from(away_from(~mask) > reach) <= reach
 
 
+def top_of(camera: Camera, assets: Assets) -> np.ndarray:
+    """(H, W) bool: pixels that look at the table top, or at the plane z = 0 when nobody has said where that ends."""
+    width, height = camera.size
+    y, x = np.mgrid[:height, :width] + 0.5
+    rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
+    eye, down = camera.T()[:3, 3], np.where(rays[..., 2] < 0, rays[..., 2], np.nan)
+    return np.isfinite(down) & geom.over(assets.support, eye[:2] - rays[..., :2] * (eye[2] / down)[..., None])
+
+
 def table_of(camera: Camera, assets: Assets, poses: Poses | None) -> np.ndarray:
-    """(H, W) bool: pixels that show the plane z = 0 and not, or nearly, one of the fixed things that stand on it."""
+    """(H, W) bool: pixels that show the table and not, or nearly, one of the fixed things that stand on it."""
     width, height = camera.size
     hidden = np.zeros((height, width), np.uint8)
     for asset in assets.items:
@@ -92,9 +101,7 @@ def table_of(camera: Camera, assets: Assets, poses: Poses | None) -> np.ndarray:
             pixel, _ = camera.project(_above(face))
             if len(pixel) and np.isfinite(pixel).all():
                 cv2.fillConvexPoly(hidden, np.round(np.clip(pixel, -1e4, 1e4) - 0.5).astype(np.int32), 1)
-    y, x = np.mgrid[:height, :width] + 0.5
-    rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
-    return (rays[..., 2] < 0) & (away_from(hidden > 0) > max(0.005 * width, 2))
+    return top_of(camera, assets) & (away_from(hidden > 0) > max(0.005 * width, 2))
 
 
 def wall_of(camera: Camera, assets: Assets, table: np.ndarray) -> np.ndarray:
@@ -108,12 +115,7 @@ def wall_of(camera: Camera, assets: Assets, table: np.ndarray) -> np.ndarray:
                 pixel, depth = camera.project(_above(face))
                 if len(pixel) and depth.min() > 0:
                     cv2.fillConvexPoly(shown, np.round(np.clip(pixel, -1e4, 1e4) - 0.5).astype(np.int32), 1)
-    if assets.support:
-        ring = np.column_stack([np.array(assets.support), np.zeros(len(assets.support))])
-        pixel, _ = camera.project(ring)
-        table = np.zeros((height, width), np.uint8)
-        cv2.fillPoly(table, [np.round(np.clip(pixel, -1e4, 1e4) - 0.5).astype(np.int32)], 1)
-    return (shown > 0) & ~(table > 0)
+    return (shown > 0) & ~(top_of(camera, assets) if assets.support else table)
 
 
 def _above(face: np.ndarray) -> np.ndarray:

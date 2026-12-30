@@ -4,6 +4,7 @@ No frame shows the table clean, because the things shade it and glow on it where
 the END of the clip, when everything has come to rest. Where a thing lies on a pixel then, an earlier picture of that
 pixel is used, multiplied by a smooth factor that makes it meet its surroundings without a seam. Around the things the
 light of the table is then evened out, see `table`; the `light` area does it again once it knows the lamps.
+Only a clip that begins or ends with nothing in it shows all of this at once.
 """
 
 from __future__ import annotations
@@ -71,6 +72,7 @@ def background(
     for x0, y0, x1, y1 in leave_out:
         room[:, y0:y1, x0:x1] = 0
     beside = [away_from((things[frames] | drivers[frames]).any(0)) for frames in (fallen, standing)]
+    empty = [not (things[frames] | drivers[frames]).any() for frames in (fallen, standing)]
     del things, drivers
     gain = exposure(film, (room == 0).any(0), rest.start)
     count = (room > 0).sum(0)
@@ -78,6 +80,9 @@ def background(
     before, room_before = _state(film, room, gain, standing, rest.start)
     light, room_after = _state(film, room, gain, fallen, rest.end)
     clear, clear_before = room_after == 255, room_before == 255
+    if any(empty):
+        whole, done = (light, clear) if empty[0] else (before, clear_before)
+        return Background(invent(whole, done), np.where(done, count, 0), gain, rest)
     passed, clean, votes = _past_unmasked(
         film, room, gain, [(rest.start, before, clear_before), (rest.end, light, clear)]
     )

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from real2sim.contract import Params, Poses, Refused, Scene, Soft, call, geom
+from real2sim.contract import Params, Poses, Refused, Scene, Soft, call, geom, load_engine
 from real2sim.sysid import fit as fit_module
 from real2sim.sysid.modules import fit, priors
 from real2sim.sysid.motion import WIDTH, Motion, box_corners
@@ -73,8 +73,9 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     slides, true = params.values["/pairs/box__support:friction"], truth_slide_bounce.load("params")
     back = params.values["/pairs/ball__support:restitution"]
     assert slides.provenance == "identified" and slides.engine == "mujoco"
-    assert abs(np.log(slides.value / true.get("/pairs/box__support:friction"))) < 2 * slides.sigma < 0.3
-    assert abs(back.value - true.get("/pairs/ball__support:restitution")) < 2 * back.sigma < 0.3
+    assert abs(np.log(slides.value / true.get("/pairs/box__support:friction"))) < min(2 * slides.sigma, 0.01)
+    assert back.provenance == "identified"
+    assert abs(back.value - true.get("/pairs/ball__support:restitution")) < min(2 * back.sigma, 0.01)
     unseen = (
         "/pairs/ball__box:friction",
         "/pairs/ball__support:rolling",
@@ -90,9 +91,23 @@ def test_reads_friction_where_the_motion_shows_it(truth_slide_bounce, tmp_path):
     )
     assert (guess.value, guess.sigma) == (0.8, 0.35) and "stays its prior" in guess.source
     assert params.fit["loss"]["fitted"] < params.fit["loss"]["guess"]
-    ends = ("friction", "restitution", "rolling", "density")
+    ends = ("friction", "restitution", "rolling", "density", "lean_x", "lean_y")
     assert set(shared.values) == {n for n in params.values if n.endswith(ends)}
-    assert 450 < job.notes["rollouts"] <= 480
+    rounds = (job.notes["rollouts"] - 480) / (2 * (len(params.values)) + 10)
+    assert 0 < rounds <= fit_module.LOWER, "of a motion that follows its numbers"
+
+
+def test_what_rolls_and_bounces_shows_that_the_table_leans(truth_slide_bounce, tmp_path):
+    """By 6 and 4 mm in a metre."""
+    scene, poses, params = (truth_slide_bounce.load(name) for name in ("scene", "poses", "params"))
+    leans = {"/tables/support:lean_x": 0.006, "/tables/support:lean_y": -0.004}
+    made = load_engine("mujoco", scene, params).run([leans])[0]
+    ways = {i: made.at(i, poses.t) for i in scene.pos0}
+    poses = dataclasses.replace(poses, pos={i: w[0] for i, w in ways.items()}, quat={i: w[1] for i, w in ways.items()})
+    found, shared, _ = fitted(truth_slide_bounce, tmp_path, poses=poses, rollouts=480)
+    for name, lean in leans.items():
+        assert abs(found.get(name) - lean) < 2 * found.values[name].sigma and shared.get(name) == found.get(name)
+    assert 0.003 < found.get("/tables/support:lean_x") < 0.009, "along which the box slides and the ball hops"
 
 
 def test_an_agent_decides_that_the_ball_bounces(truth_slide_bounce, tmp_path, monkeypatch):

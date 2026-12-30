@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>real2sim</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script type="importmap">%imports%</script>
+<script type="module">
+import { html, render } from "htm/preact";
+import { Lab } from "./lab.js";
+render(html`<${Lab} />`, document.getElementById("page"));
+</script>
+</head>
+<body><div id="page"></div></body>
+</html>

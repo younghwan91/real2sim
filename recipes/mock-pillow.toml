@@ -73,6 +73,9 @@ params = { nodes = 1200, cloth_m = 0.025 }
 [steps.fit] # nine numbers are in doubt, and each asks for four runs of the first two thirds
 params = { runs = 96, cores = 4, patience_s = 6000.0 }
 
+[steps.band] # the drawn strap is 2 mm thick and 40 wide
+params = { thick = 0.05 }
+
 [steps.place]
 runtime = { where = "modal", cpu = 2 }
 

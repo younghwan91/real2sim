@@ -9,7 +9,7 @@ from real2sim.contract import call, geom
 from real2sim.plate.background import LUMA, background
 from real2sim.plate.fill import away_from, carry_over, invent
 from real2sim.plate.modules import build
-from real2sim.plate.table import View, _right_light, evened, table_of
+from real2sim.plate.table import View, _right_light, evened, table_of, top_of
 from real2sim.synth.truth import Truth
 
 SIZE = (120, 400)
@@ -63,6 +63,17 @@ def test_only_the_support_counts_as_table(truth_domino):
     rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
     assert not table[rays[..., 2] >= 0].any()  # above the horizon
     assert 0.3 < table.mean() < 0.9
+
+
+def test_a_table_with_corners_ends_there(truth_domino):
+    camera, assets = truth_domino.load("camera"), truth_domino.load("assets")
+    near, far = 0.3, 0.6  # m in front of the camera
+    assets.support = [[0.1, far], [-2.0, far], [-2.0, near], [0.1, near]]
+    y, x = np.mgrid[: camera.size[1], : camera.size[0]] + 0.5
+    rays = np.stack([x, y, np.ones_like(x)], -1) @ (camera.T()[:3, :3] @ np.linalg.inv(camera.K)).T
+    places = camera.T()[:2, 3] - rays[..., :2] * (camera.T()[2, 3] / rays[..., 2])[..., None]
+    inside = (rays[..., 2] < 0) & (places[..., 0] < 0.1) & (places[..., 1] > near) & (places[..., 1] < far)
+    assert (top_of(camera, assets) == inside).all() and 0.05 < inside.mean() < 0.95
 
 
 @pytest.mark.parametrize("shaded", [0, 1])

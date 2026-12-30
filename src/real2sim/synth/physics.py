@@ -67,7 +67,8 @@ def write_scene(stage: Stage, folder: Path, seconds: float) -> Scene:
 def _body_xml(b: Body) -> list[str]:
     mass = DENSITY * b.volume
     head = f'    <body name="{b.id}" pos="{_n(b.pos)}" quat="{_n(b.quat)}"'
-    lines = [head + ' mocap="true">'] if b.role == "driver" else [head + ">", f'      <freejoint name="{b.id}"/>']
+    lines = [head + (' mocap="true">' if b.role == "driver" else ">")]
+    lines += [f'      <freejoint name="{b.id}"/>'] if b.role == "dynamic" else []
     lines.append(f'      <inertial pos="0 0 0" quat="{_n(b.inertia_quat)}" mass="{mass:.12g}" '
                  f'diaginertia="{_n(b.inertia * mass)}"/>')  # fmt: skip
     for i, s in enumerate(b.shapes):

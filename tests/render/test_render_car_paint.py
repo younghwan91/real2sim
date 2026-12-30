@@ -37,7 +37,8 @@ from real2sim.render.cycles import BLENDER
 blender = pytest.mark.skipif(not Path(BLENDER).exists(), reason="Blender is only in the image `render`")
 SIZE, FOCAL, FPS, FRAMES = (480, 320), 900.0, 250.0, 9
 LABEL = {"picture": "label", "side": "right", "outline": "strip", "places": [[0.05, 0.62]], "size": [0.48, 0.16]}
-COLOR, SHARE = [0.20, 0.03, 0.06], 0.4
+TAPE = {"material": "black", "side": "right", "points": [[-0.5, 0.45], [-0.3, 0.45], [-0.3, 0.85], [-0.5, 0.85]]}
+COLOR, SHARE, BLACK = [0.20, 0.03, 0.06], 0.4, 0.05
 
 
 def door() -> Structure:
@@ -82,10 +83,11 @@ def filmed(tmp_path_factory) -> dict[str, object]:
                       np.full((*SIZE[::-1], 3), 0.1, np.float32), np.ones(SIZE[::-1], int))  # fmt: skip
     for name, thing in (("structure", car), ("impact", impact), ("camera", camera), ("hall", hall)):
         thing.save(folder / name)
-    call(skin, {"structure": folder / "structure"}, folder / "dress", {"stickers": [LABEL]})
+    call(skin, {"structure": folder / "structure"}, folder / "dress", {"stickers": [LABEL], "areas": [TAPE]})
     dressed = Skin.load(folder / "dress/skin")
     truth = stock(dressed.groups)
     truth["car/paint"] = replace(truth["car/paint"], base_color=COLOR, metallic=SHARE)
+    truth["car/black"] = replace(truth["car/black"], base_color=[BLACK] * 3)
     truth["car/sticker_label"] = replace(truth["car/sticker_label"], base_color_texture="label.png")
     (folder / "true").mkdir()
     media.write_image(folder / "true/label.png", np.uint8(255 * geom.linear_to_srgb(letters()) + 0.5))
@@ -109,6 +111,13 @@ def test_the_paint_is_told_from_the_lamps_that_it_mirrors(filmed) -> None:
     print(filmed["notes"])
     assert np.abs(np.array(found.base_color) - COLOR).max() < 0.02
     assert found.metallic == pytest.approx(SHARE, abs=0.2)
+
+
+@blender
+def test_the_sheen_of_black_tape_is_not_taken_for_its_colour(filmed) -> None:
+    found = filmed["look"].materials["car/black"].base_color
+    print(f"black tape {np.round(found, 4)} for {BLACK}")
+    np.testing.assert_allclose(found, BLACK, rtol=0.1)
 
 
 @blender

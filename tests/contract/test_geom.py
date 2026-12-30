@@ -92,3 +92,10 @@ def test_a_lens_is_undone_up_to_the_corners_of_the_picture():
     xy = np.stack(np.meshgrid(np.linspace(-0.96, 0.96, 9), np.linspace(-0.64, 0.64, 7)), -1)  # a lens of 19 mm
     for dist in ([-0.085, 0, 0, 0, 0], [-0.1, 0.02, 1e-3, -1e-3, 0]):
         np.testing.assert_allclose(geom.undistort(geom.distort(xy, dist), dist), xy, atol=1e-9)
+
+
+def test_a_point_lies_over_the_table_or_beside_it():
+    corners = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]]
+    points = np.array([[[0.0, 0.0, 5.0], [0.6, 0.6, 0.0]], [[-0.4, 0.4, 0.0], [0.0, -1.1, 0.0]]])
+    assert geom.over(corners, points).tolist() == [[True, False], [True, False]]
+    assert geom.over([], points).all(), "nobody has said where it ends"
