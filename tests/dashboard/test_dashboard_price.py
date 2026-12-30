@@ -72,6 +72,13 @@ def test_a_crowd_of_things_gets_more_cores_and_a_long_clip_more_memory() -> None
     assert price.room("track.poses", many) == {}
 
 
+def test_before_anybody_has_marked_a_thing_there_is_a_price_already() -> None:
+    """A finder may find none, and the page says all the same what a run would cost."""
+    none, one = (price.Clip(120, (1280, 720), things) for things in (0, 1))
+    assert price.room("things.track", none) == price.room("things.track", one)
+    assert 0 < price.took("things.track", none) < price.took("things.track", one)
+
+
 def test_a_recipe_says_what_the_price_counts_on() -> None:
     recipe = load(RECIPES / "domino.toml")
     follows = dataclasses.replace(recipe.steps["track"].module, name="things.track")
