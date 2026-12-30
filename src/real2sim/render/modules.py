@@ -220,10 +220,11 @@ def png(picture: np.ndarray) -> bytes:
         "appearance": Appearance,
         "riders": Skin,  # who sits in the car
         "ride": Course,  # and their way through the crash
+        "loose": Rollout,  # the way of pieces that the car does not carry any more, such as a door mirror
         "haze": Haze,  # smoke before the camera, already in the light of the hall
     },
     outputs={"frames": Frames},
-    optional=("riders", "ride", "haze"),
+    optional=("riders", "ride", "loose", "haze"),
     params={
         "frames": None,  # as of `render.frames`; None: all up to the end of the course
         "pick": None,
@@ -249,8 +250,8 @@ def draw_crash(job: Job, numbers: list[int]) -> dict[str, Any]:
     from .crash import crash_layers, floor_paint
 
     began = time.perf_counter()
-    skin, course, impact, camera, look, riders, ride, haze = (job.load(name) for name in job.module.inputs)
-    worn, pictures = Worn(skin, course), []
+    skin, course, impact, camera, look, riders, ride, loose, haze = (job.load(name) for name in job.module.inputs)
+    worn, pictures = Worn(skin, course, loose), []
     want = {name: job.params[name] for name in ("samples", "quick")}
     want["paint"] = floor_paint(worn, impact, camera, look, samples=job.params["samples"])
     want["riders"] = Worn(riders, ride) if riders else None

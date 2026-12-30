@@ -24,6 +24,7 @@ from real2sim.contract import (
     Obstacle,
     Quantity,
     Refused,
+    Rollout,
     Skin,
     Structure,
     call,
@@ -304,6 +305,37 @@ def test_who_rides_in_the_car_is_drawn_with_it(low: Camera) -> None:
     area = 0.5 * abs(np.linalg.det([corners[2] - corners[0], corners[3] - corners[1]]))
     assert is_green(both).sum() == pytest.approx(area, rel=0.1)
     np.testing.assert_allclose(middle(is_green(both)), corners.mean(0), atol=1.0)
+
+
+@blender
+def test_what_has_come_loose_is_drawn_where_it_flies(low: Camera, tmp_path: Path) -> None:
+    """The step hands the way of single pieces to the skin: a green cap before the board, which goes with it or rises above it."""
+    small = (BOARD * [0.3, 1, 0.3] + [-0.7, -0.5, 0.2]).astype(np.float32)
+    one, course, impact = board()
+    x = np.concatenate([BOARD, small]) + [0.0, 5.0, 0.0] + 10 * course.t[:, None, None] * [1, 0, 0]
+    skin = replace(
+        one, rest=np.concatenate([BOARD, small]), faces=np.concatenate([one.faces, one.faces + 6]), uv=np.zeros((12, 2), np.float32),
+        group=np.repeat(np.int16([0, 1]), 4), groups=["door", "cap"], element=np.full(8, -1, np.int32), on=np.arange(12, dtype=np.int32)[:, None],
+        shares=np.ones((12, 1), np.float32), since=np.full(8, -np.inf, np.float32), until=np.full(8, np.inf, np.float32),
+        stiff=np.repeat(np.int16([-1, 1]), 6), source={"pieces": {"cap": 1}},
+    )  # fmt: skip
+    course = replace(course, x0=x[0].astype(np.float32), move=np.stack([Course.way(now, x[0]) for now in x]))
+    t = np.linspace(-0.03, 0.05, 9)
+    way = np.array([0.0, 5.0, 0.4]) + 10 * t[:, None] * [1, 0, 0]
+    loose = Rollout(
+        t=t, pos={"cap": way}, quat={"cap": np.tile([1.0, 0, 0, 0], (9, 1))}, overlap=np.zeros(9), engine="a test@0"
+    )
+    look = hall()
+    look.materials |= {"car/door": WHITE, "car/cap": Material([0.02, 0.6, 0.02], roughness=1.0, ior=1.0)}
+    impact = replace(impact, touch_s=Quantity(0.0, "s", 0.001, 0, 1, "truth", "a test"))
+    given = {"skin": skin, "course": course, "impact": impact, "camera": low, "appearance": look, "loose": loose}
+    given = {name: its.save(tmp_path / name) for name, its in given.items()}
+    for with_it, rises in ((given, 0.4), ({k: v for k, v in given.items() if k != "loose"}, 0.0)):
+        call(crash_frames, with_it, tmp_path / f"out{rises}", {"pick": [0], "samples": 16, "quick": True})
+        picture = Frames.load(tmp_path / f"out{rises}" / "frames").read(0, 1)[0].astype(float)
+        green = picture[..., 1] > 1.5 * np.maximum(picture[..., 0], picture[..., 2])
+        there = low.project(small.mean(0, keepdims=True) + [0.0, 5.0, rises])[0][0]
+        np.testing.assert_allclose(middle(green), there, atol=1.5)
 
 
 @blender
