@@ -10,10 +10,12 @@ import pytest
 from real2sim.contract import Assets, Clip, Poses, Refused, call, geom, media
 from real2sim.register.start import WAYS
 from real2sim.things import poses
-from real2sim.things.follow import visible, without_scraps
+from real2sim.things.first import far_from_table
+from real2sim.things.follow import SUNK, Place, visible, without_scraps
 from real2sim.things.kinds import Body
 from real2sim.things.modules import track
 from real2sim.track.outline import Film
+from real2sim.track.shot import Shutter
 
 SAME = [np.array(turn, float) for turn in np.eye(4)]  # turns after which a box looks the same
 
@@ -126,12 +128,20 @@ def test_what_rolls_is_held_on_the_table(synth, tmp_path):
     assert np.quantile(_off(truth, made, "ball")[0], 0.9) < 1, "px in the picture"
 
 
-def test_what_comes_out_of_a_pipe_is_never_inside_the_table(synth, tmp_path):
-    """The pipe has no mask of its own and cuts the outline until frame 8. Two real tennis balls seemed to be up to 65 mm deep in the table then."""
+@pytest.mark.parametrize("grain", [None, 1, 5])
+def test_what_comes_out_of_a_pipe_is_never_inside_the_table(synth, tmp_path, grain):
+    """The pipe has no mask of its own and cuts the outline until frame 8. Two real tennis balls seemed to be up to 65 mm deep in the table then.
+
+    Whether these frames are lost or held on the table hangs on a hair: one grey level in a twentieth of the numbers (`grain`), as another encoder may
+    leave them, decides it. Either is right, as long as no place counts as measured that is not true."""
     truth = synth("roll_into", size=(640, 360), views=(), sun=(298, 18))
     clip, masks = truth.load("clip"), truth.load("masks")
     film, ball = clip.read().copy(), masks.mask("ball").copy()
     film[:, 150:240, :110], ball[:, :, :110] = 20, False
+    if grain is not None:
+        rng = np.random.default_rng(grain)
+        off = (rng.random(film.shape) < 0.05) * rng.choice([-1, 1], film.shape)
+        film = np.clip(film + off, 0, 255).astype(np.uint8)
     media.write_video(tmp_path / "film.mp4", film, 30)
     dataclasses.replace(clip, video=tmp_path / "film.mp4").save(tmp_path / "clip")
     dataclasses.replace(masks, bits=masks.bits | {"ball": np.packbits(ball, axis=-1)}).save(tmp_path / "masks")
@@ -139,8 +149,35 @@ def test_what_comes_out_of_a_pipe_is_never_inside_the_table(synth, tmp_path):
         dir=lambda name: tmp_path / name if name in ("clip", "masks") else truth.dir(name), load=truth.load
     )
     made, true = _tracked(told, tmp_path, (70, 72), only="ball"), truth.load("poses")
-    assert np.nanmin(made.pos["ball"][:, 2] - true.pos["ball"][:, 2]) > -0.008
-    assert np.isfinite(made.pos["ball"][10:, 0]).all() and (made.state["ball"][6:9] == 3).all()  # lost
+    off, state = made.pos["ball"] - true.pos["ball"], made.state["ball"]
+    assert np.nanmin(off[:, 2]) > -0.008
+    assert np.isfinite(off[10:, 0]).all() and np.isin(state[6:10], (0, 3)).all()  # tracked or lost
+    measured = np.flatnonzero(state[:10] == 0)
+    assert np.isfinite(off[measured]).all() and (abs(off[measured]) < 3 * made.sigma("ball")[measured, :3]).all()
+    assert np.isnan(off[:10][state[:10] == 3]).all()
+
+
+def test_what_seems_to_be_inside_the_table_is_lost(synth, tmp_path, monkeypatch):
+    """However well its edges fit there. Lengths are shares of the distance to the table: a little too deep is a size or a camera that is a little
+    wrong, and deeper than that is something that nobody has told us of."""
+    truth = synth("roll_into", size=(384, 216), frames=24, views=())
+    true, camera = truth.load("poses"), truth.load("camera")
+    unknown = dataclasses.replace(true, pos={"ball": np.full_like(true.pos["ball"], np.nan)})
+    deep = SUNK * far_from_table(camera) * np.where(np.isin(np.arange(24), (6, 7, 8)), 1.5, 0.5)
+
+    def seen(follower, _):
+        firm = np.eye(12) * 1e6
+        sunk = true.pos["ball"] - np.outer(deep, [0, 0, 1])
+        pose = lambda f: (sunk[f], true.quat["ball"][f])
+        shown = [f for f in range(24) if follower.outline(f) is not None]
+        return {f: Place(pose(f), np.zeros(6), firm, firm[:6, :6], 0.1, 1.0) for f in shown}, set()
+
+    monkeypatch.setattr(poses, "followed", seen)
+    np.save(tmp_path / "pictures.npy", truth.load("clip").read())
+    given = truth.load("clip"), truth.load("masks"), camera, truth.load("assets"), unknown
+    rows, _ = poses._one((*given, Shutter(true.exposure_s, true.readout_s), tmp_path / "pictures.npy"), "ball")
+    assert [f for f in range(4, 22) if rows[f][3] == poses.LOST] == [6, 7, 8]
+    assert all((rows[f][0] is None) == (f in (6, 7, 8)) for f in range(4, 22))
 
 
 def test_pictures_that_somebody_has_read_are_not_read_again(truth_slide_bounce, monkeypatch):
