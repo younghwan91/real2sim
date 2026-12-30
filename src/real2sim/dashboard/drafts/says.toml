@@ -972,6 +972,18 @@ next_en = "If there is a moment at which all lies still, say when. Else film unt
 next_ko = "모두 멈춘 순간이 있으면 알려 주시고, 없으면 다 멈출 때까지 찍어 주세요."
 ask = "when"
 
+[takes.passes]
+rule_en = "Everything that moves is seen lying still, before or after."
+rule_ko = "움직이는 물건은 모두, 전이나 후에 멈춰 있는 모습이 보입니다."
+en = "This comes in and is gone again before it really lies still, and only then can it be measured."
+ko = "들어왔다가 제대로 멈추기 전에 사라집니다. 멈춰 있는 모습이 보여야 잴 수 있습니다."
+next_en = "Film so that it comes to rest in the picture, and leave it there for a second. If it hits nothing, take it away."
+next_ko = "화면 안에서 멈추게 찍고, 멈춘 뒤 1초쯤 그대로 두세요. 아무것도 치지 않는 물건이면 빼 주세요."
+alone_en = "Film so that it comes to rest in the picture, and leave it there for a second."
+alone_ko = "화면 안에서 멈추게 찍고, 멈춘 뒤 1초쯤 그대로 두세요."
+ask = "things"
+final = true
+
 [takes.sets_out]
 rule_en = "Something moves when nobody touches anything any more."
 rule_ko = "아무도 손대지 않게 된 순간에 무언가 움직이고 있습니다."

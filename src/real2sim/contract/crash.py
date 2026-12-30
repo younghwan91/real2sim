@@ -500,7 +500,8 @@ class Skin(Artifact):
     # (V,) int16, the number of the stiff piece that a vertex belongs to, such as a mirror: it goes as the rigid motion that fits
     # the nodes of its piece best; -1: it bends with its nodes
     stiff: np.ndarray = _array(default=None)
-    source: dict = field(default_factory=dict)  # as in `Structure`
+    # As in `Structure`. For what can come loose, own frame: `pieces` {name: its number in `stiff`}, `hinges` {name: {"at", "axis"}}
+    source: dict = field(default_factory=dict)
 
     def check(self) -> list[str]:
         p: list[str] = []
@@ -524,6 +525,48 @@ class Skin(Artifact):
             p.append("a triangle goes before it comes")
         if _shape(p, "stiff", self.stiff, many) and (self.stiff.dtype.kind != "i" or self.stiff.min(initial=0) < -1):
             p.append("stiff must be numbers of pieces, or -1")
+        return p
+
+
+@dataclass
+class Haze(Artifact):
+    """Smoke before a camera: what it adds to the light along each line of sight and what it takes from it. It is soft, so few pixels do."""
+
+    TYPE: ClassVar[str] = "haze"
+    t: np.ndarray = _array(
+        default=None
+    )  # (T,) s after the first touch, as in `Course`; before the first one there is none
+    light: np.ndarray = _array(
+        default=None
+    )  # (T, h, w, 4) float16, linear, as `Appearance.front`: light times cover, and cover
+    box: list[int] = field(default_factory=list)  # [x0, y0, x1, y1] px of the camera's picture that it lies over
+    source: dict = field(
+        default_factory=dict
+    )  # `about`: what of it is computed and what is not, for whoever sees the film
+
+    def at(self, t: float, size: tuple[int, int]) -> np.ndarray:
+        """(H, W, 4) float32 on a picture of this width and height: straight between two times, and after the last one as it was then."""
+        import cv2
+
+        out = np.zeros((size[1], size[0], 4), np.float32)
+        if t < self.t[0]:
+            return out
+        i = min(int(np.searchsorted(self.t, t, side="right")) - 1, len(self.t) - 1)
+        k = min(i + 1, len(self.t) - 1)
+        share = 0.0 if k == i else (t - self.t[i]) / (self.t[k] - self.t[i])
+        light = (1 - share) * self.light[i].astype(np.float32) + share * self.light[k].astype(np.float32)
+        x0, y0, x1, y1 = self.box
+        out[y0:y1, x0:x1] = cv2.resize(light, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+        return out
+
+    def check(self) -> list[str]:
+        p: list[str] = []
+        if not (_increasing(p, "t", self.t, 1) and _finite(p, "light", self.light, len(self.t), None, None, 4)):
+            return p
+        if self.light.min() < 0 or self.light[..., 3].max() > 1:
+            p.append("light is not below 0, and its cover is a share")
+        if len(self.box) != 4 or not (0 <= self.box[0] < self.box[2] and 0 <= self.box[1] < self.box[3]):
+            p.append(f"box is x0, y0, x1, y1 in px, not {self.box}")
         return p
 
 

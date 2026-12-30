@@ -332,6 +332,14 @@ def test_a_drawn_film_borrows_nobody_elses_name(page: TestClient, runs: Path) ->
     assert page.get(f"/api/scenes/{SCENE}").json()["credit"] is None
 
 
+def test_a_run_that_comes_from_another_computer_is_shown(page: TestClient, runs: Path) -> None:
+    """A runner packs the folder with all that it made. What the store there wrote beside every artifact stays behind."""
+    report = (runs / SCENE / "artifacts" / "compare.report").resolve()
+    (report.parent / "step.json").unlink()
+    scene = page.get(f"/api/scenes/{SCENE}")
+    assert scene.status_code == 200 and scene.json()["credit"] is None
+
+
 # --- its files -------------------------------------------------------------------------------------
 
 

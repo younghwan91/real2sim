@@ -160,6 +160,7 @@ def tied(job: Job) -> None:
         # Pull that it loses when it is let go within seconds over what it would lose at rest: an estimate for latex
         "stiffer": [1.1, 0.07],
         "layers": 2,  # of it above the bar: 2 when it is laid around that, 1 when it ends there
+        "thick": 0.2,  # of one layer over its width; a turned band shows its side as well. 4.5 by 22 mm is a usual size
     },
     runtime=Runtime(cpu=2, memory_gb=4, timeout_s=300),
     uses=("register", "scene"),

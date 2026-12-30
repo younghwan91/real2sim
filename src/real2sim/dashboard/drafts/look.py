@@ -83,7 +83,7 @@ def look(folder: Path) -> None:
     write(folder / "found.json", found | {"stage": "looking"})
     event = late = None
     try:
-        event = drawn.event(truth, seen) if truth else _rolled_in(seen, find_event(seen.small, seen.fps))
+        event = drawn.event(truth, seen) if truth else _event(seen)
         late = _begun_late(seen, event)
     except Refused as refusal:
         if refusal.code in SET_GOING and takes.chains()[-1].several:  # which does not mind who has set it all going
@@ -163,7 +163,10 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
     wants what pushes to move from the first picture on. So the film is used from when it turns: that picture, and what happens from there on."""
     if any(thing.role == "driver" for thing in event.things) or len(event.things) < 2:
         return None
-    starts, hit = sorted(thing.first for thing in event.things)[:2]
+    turns, pushed = sorted(event.things, key=lambda thing: thing.first)[:2]
+    if turns.hidden:
+        return None  # it has rolled in
+    starts, hit = turns.first, pushed.first
     for wait in EVEN_S:  # not from every picture does the finder see it turn
         begin = starts + round(wait * seen.fps)
         if hit - begin < BEFORE_HIT_S * seen.fps:
@@ -174,6 +177,16 @@ def _begun_late(seen: Film, event: Event) -> tuple[int, Event] | None:
             if [thing.role for thing in again.things].count("driver") == 1 and len(again.things) == len(event.things):
                 return begin, again
     return None
+
+
+def _event(seen: Film) -> Event:
+    """What the finder says. It goes by the last picture, and what has come in may have been taken away by then; that it was seen lying still before
+    is enough."""
+    event = _rolled_in(seen, find_event(seen.small, seen.fps))
+    came = [thing for thing in event.things if thing.hidden]
+    if all(thing.fate != "gone" for thing in came) or not takes.chains()[-1].several:
+        return event
+    return ends.by_both_ends(seen, len(came)) or event
 
 
 def _rolled_in(seen: Film, event: Event) -> Event:
@@ -229,6 +242,8 @@ def _pieces(folder: Path, seen: Film, event: Event | None) -> list[Found]:
     for (name, mask, frame), thing in zip(moving + small, [*(event.things if event else ()), *(None for _ in small)]):
         bare = seen.frames[0] if thing and (thing.hidden or thing.role == "driver") and frame else None
         fine = things.refined(seen.frames[frame], mask, bare)
+        if things.shape(mask) == "sphere" != things.shape(fine):
+            fine = mask  # a fast ball is pale on one side, and there the picture says that it ends
         made = things.cut(seen.frames[frame], fine)
         write_picture(folder / f"{name}.png", made.picture)
         colour = thing.color if thing else np.median(seen.small[0][mask], 0)

@@ -76,11 +76,27 @@ def test_pieces_stand_on_the_door_and_go_with_it(car, tmp_path):
         {"kind": "handle", "side": "right", "start": [-0.1, 0.7], "end": [0.1, 0.7]},
         {"kind": "mirror", "middle": [0.1, 1.05, 0.75], "size": [0.12, 0.2, 0.12], "arm": [0.15, 0.9, 0.7]},
     ])  # fmt: skip
-    assert out.stiff.max() == 1
-    handle, mirror = (out.rest[out.stiff == k] for k in (0, 1))
+    handle, mirror = out.rest[out.stiff == 0], out.rest[out.stiff > 0]
     assert handle[:, 1].min() < -0.925 and (np.unique(out.on[out.stiff == 0]) < len(out.on)).all()
     assert (car.nodes[np.unique(out.on[out.stiff == 0])][:, 1] < 0).all()
-    assert (car.nodes[np.unique(out.on[out.stiff == 1])][:, 1] > 0).all() and mirror[:, 1].max() > 1.14
+    assert (car.nodes[np.unique(out.on[out.stiff > 0])][:, 1] > 0).all() and mirror[:, 1].max() > 1.14
+
+
+def test_a_door_mirror_can_be_taken_apart(car, tmp_path):
+    size, arm = np.array([0.12, 0.2, 0.12]), np.array([0.12, 0.9, 0.7])
+    out = made(car, tmp_path, pieces=[{"kind": "handle", "side": "right", "start": [-0.1, 0.7], "end": [0.1, 0.7]},
+                                      {"kind": "mirror", "middle": [0.1, 1.05, 0.75], "size": size, "arm": arm}])  # fmt: skip
+    assert out.source["pieces"] == {
+        f"mirror_left_{name}": k for k, name in enumerate(("foot", "housing", "glass", "cap"), 1)
+    }
+    assert out.source["title"] == "two doors"
+    hinge = out.source["hinges"]["mirror_left"]
+    assert hinge["axis"] == [0.0, 0.0, 1.0] and 0.01 < np.linalg.norm(hinge["at"] - arm) < 0.04
+    group = lambda k: {out.groups[g] for g in np.unique(out.group[out.stiff[out.faces[:, 0]] == k])}
+    assert [group(k) for k in (1, 2, 3, 4)] == [{"black"}, {"black"}, {"mirror"}, {"paint"}]
+    cap, housing = (out.rest[out.stiff == k] for k in (4, 2))
+    under = housing[np.abs(housing[:, 1] - 1.05) < 0.06]  # behind the cap there is something when it has gone
+    assert under[:, 0].max() > 0.12 and cap[:, 0].max() - under[:, 0].max() < 0.01
 
 
 def test_the_paint_of_a_mirror_ends_in_straight_lines(car, tmp_path):
@@ -109,18 +125,20 @@ def test_a_wheel_house_is_closed_behind_the_wheel(car, tmp_path):
     assert abs(x[:, 2].min() + 0.2 * np.sin(np.radians(20))) < 1e-5 and "liner" in out.groups
 
 
-def test_nothing_is_tied_to_a_wheel(car, tmp_path):
-    """The flange behind the door is taken for a tyre: it is nearer to the liner than the door, but it turns."""
-    names = {"sidepanel": "tirefrontleft", "sidepanelR": "tirefrontright"}
+@pytest.mark.parametrize(
+    "left, right", [("tirefrontleft", "tirefrontright"), ("exhaustcontainer", "bumperplasticrear")]
+)
+def test_nothing_is_tied_to_what_does_not_go_with_the_body(car, tmp_path, left, right):
+    """The flange behind the door is taken for a tyre, an exhaust, the cover of a bumper: it is nearer to the liner than the door is, but it swings."""
+    names = {"sidepanel": left, "sidepanelR": right}
     parts = [replace(p, name=names.get(p.name, p.name)) for p in car.parts]
     liner = {"kind": "liner", "axle": [0.0, 0.3], "radius": 0.2, "across": [-0.7, -0.88], "start": 20, "end": 160}
     out = made(replace(car, parts=parts), tmp_path, pieces=[liner])
-    turning = np.unique(
-        car.shells[np.isin(car.shell_part, [k for k, p in enumerate(parts) if p.name.startswith("tire")])]
+    swinging = np.unique(
+        car.shells[np.isin(car.shell_part, [k for k, p in enumerate(parts) if p.name in names.values()])]
     )
-    assert (
-        "tyre" in out.groups and not np.isin(out.on[(out.stiff >= 0)][out.shares[out.stiff >= 0] != 0], turning).any()
-    )
+    its = out.stiff >= 0
+    assert its.any() and not np.isin(out.on[its][out.shares[its] != 0], swinging).any()
 
 
 def test_a_cover_goes_smoothly_through_the_lines_that_it_is_given(car, tmp_path):
@@ -212,6 +230,16 @@ def test_a_side_window_is_one_even_bend(tmp_path):
     turn = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
     now = np.einsum("vk,vkj->vj", out.shares, (car.nodes @ turn.T + 1)[out.on])
     assert np.abs(now - (out.rest @ turn.T + 1)).max() < 1e-5
+
+
+def test_a_seal_is_dark_as_deep_as_one_sees_into_a_gap(car, tmp_path):
+    """The flange 12 mm behind the door is hidden by it, but for the gap between two doors."""
+    area = {"side": "right", "material": "rubber", "points": [[-0.1, 0.45], [0.1, 0.45], [0.1, 0.55], [-0.1, 0.55]]}
+    depth = lambda out: np.unique(
+        out.rest[out.faces[out.group == out.groups.index("rubber")]][..., 1].astype(float).round(4)
+    ).tolist()
+    assert depth(made(car, tmp_path / "a", areas=[area])) == [-0.9]
+    assert depth(made(car, tmp_path / "b", areas=[area | {"deep": True}])) == [-0.9, -0.888]
 
 
 def test_a_picture_on_one_material_and_its_mirror_image_on_the_other_side(car, tmp_path):

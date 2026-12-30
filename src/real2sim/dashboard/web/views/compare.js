@@ -5,7 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { html } from "htm/preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Both, newView } from "../stage/both.js";
-import { onLine } from "../stage/moments.js";
+import { onClock, onFilm } from "../stage/moments.js";
 import { noPlayer } from "../stage/player.js";
 import { keep, query, say, t } from "../state.js";
 import { amount, Button, Segmented, Transport } from "../ui/parts.js";
@@ -47,7 +47,7 @@ function begin(its) {
 /** Right below the stage. @param {Props} props */
 export function Under({ scene }) {
   const { film } = scene;
-  const moments = useMemo(() => onLine(scene), [scene]);
+  const moments = useMemo(() => onFilm(scene), [scene]);
   const none = useMemo(() => noPlayer(film), [film]);
   useAddress(player.value);
   return html`
@@ -97,7 +97,7 @@ export function Beside({ scene }) {
       </section>
       ${asked && html`<${Quiz} scene=${scene} onClose=${() => ask(false)} onShow=${show} />`}
     `}
-    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts} drift=${scene.drift} guessed=${scene.guessed} />`}
+    ${scene.facts.length > 0 && html`<${Facts} facts=${scene.facts.map(clocked(scene.film))} drift=${scene.drift} guessed=${scene.guessed} />`}
   `;
 }
 
@@ -106,6 +106,9 @@ const TELLS_M = 1e-3; // a difference that is worth a word
 /** Two digits and no length below a hundredth of a millimetre, for nothing here is measured more finely; a count stays as it is.
  * @param {number} value @param {string} unit */
 const about = (value, unit) => amount(unit ? Number((unit === "m" && Math.abs(value) < FINEST_M ? 0 : value).toPrecision(2)) : value, unit);
+
+/** @param {import("../api.js").Film} film @returns {(fact: import("../api.js").Fact) => import("../api.js").Fact} */
+const clocked = (film) => (fact) => ({ ...fact, value: onClock(fact.value, fact.unit, film), real: onClock(fact.real, fact.unit, film) });
 
 /** What a value stands beside: the same in the video, or for a distance the thickness of something in the picture.
  * @param {import("../api.js").Fact} fact @param {boolean} sized whether to say how thick that is */

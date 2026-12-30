@@ -42,7 +42,7 @@ test("a thing that lies among others stands up at once, beside them", { skip: mi
   for (const paused of [false, true]) {
     for (const { id } of ROW) {
       const engine = fallen();
-      if (paused) engine.seek(2);
+      if (paused) engine.seek(1.9); // at the end nothing would be stopped
       const others = ROW.filter((one) => one.id !== id).map((one) => [one.id, placeOf(engine, one.id)]);
       const lay = placeOf(engine, id);
       assert.equal(engine.place(id, up(engine, id)), true);

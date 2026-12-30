@@ -33,6 +33,8 @@ STOCK = {
     "brake": Material(GREY(0.019), roughness=0.45, metallic=0.8),
     "rubber": Material(GREY(0.006), roughness=0.7, ior=1.25),
     "black": Material(GREY(0.045), roughness=0.7, ior=1.33),
+    # The film on the pillar between the windows. Before the touch the lamps glide over it, and this sheen explains three quarters of that
+    "black_film": Material(GREY(0.003), roughness=0.19, ior=1.36),
     "black_plastic": Material(GREY(0.012), roughness=0.45, ior=1.5),
     "liner": Material(GREY(0.5), roughness=0.7),  # of a wheel house, white plastic
     "plate": Material([0.44, 0.46, 0.47], roughness=0.5),

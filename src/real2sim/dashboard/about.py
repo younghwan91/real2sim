@@ -185,7 +185,9 @@ def _size(assets: Assets, asset: Asset) -> list[float]:
 
 def _credit(beside: Path, its: Parts) -> str | None:
     """Whose film it is: what the recipe says, else what the project's own clips say about this very file."""
-    if said := notes.read(beside.resolve().parent / "step.json")["params"].get("credit"):
+    # A run that was copied from another computer has no notes beside its artifacts
+    made = notes.read(beside.resolve().parent / "step.json", {"params": {}})
+    if said := made["params"].get("credit"):
         return said
     return _known_films().get(Clip.load(its["clip"]).source.get("sha256", ""))
 

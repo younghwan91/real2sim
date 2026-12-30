@@ -79,7 +79,13 @@ def _unless(holds: bool) -> Broken:
 
 def _at_rest(scene: Scene) -> Broken:
     """One of the two moments is enough, but each thing has to be there in it."""
-    return _those([t for t in scene.role("dynamic", "static") if not scene.lies(t)]) if any(scene.windows) else []
+    lost = [t for t in scene.role("dynamic", "static") if not scene.lies(t) and not _passes(t)]
+    return _those(lost) if any(scene.windows) else []
+
+
+def _passes(thing: Thing) -> bool:
+    """It comes in and is gone again, and the first look has found no moment in between at which it lies still: no answer helps against that."""
+    return thing.comes_later and thing.gone
 
 
 def _sets_out(scene: Scene) -> Broken:
@@ -111,6 +117,7 @@ CONDITIONS: dict[str, Condition] = {
     "still_before": lambda scene: _unless(scene.windows[0]),
     "still_after": lambda scene: _unless(scene.windows[1]),
     "never_at_rest": _at_rest,
+    "passes": lambda scene: _those([t for t in scene.role("dynamic", "static") if _passes(t)]),
     "sets_out": _sets_out,
     "over_the_edge": lambda scene: _unless(not scene.falls),
     "seen_through": lambda scene: _those([t for t in scene.role("dynamic", "static") if t.material == "glass"]),
@@ -157,7 +164,7 @@ THINGS = Chain(
     works="things",
     shapes=frozenset({"box", "sphere", "cylinder", "cup"}),
     conditions=(
-        "pushed", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "sets_out", "never_at_rest",
+        "pushed", "passes", "no_kind", "seen_through", "too_small", "over_the_edge", "there_at_start", "sets_out", "never_at_rest",
     ),
     better=("measured", "lens"),
     shown=("shapes", "stiff", "one_known", "never_at_rest", "untouched", "over_the_edge"),
@@ -192,7 +199,7 @@ def hopeless(scene: Scene) -> dict[str, Any] | None:
     if not why:
         return None
     shape = next((thing.shape for thing in scene.things if thing.id in why["things"]), None)
-    return why | {"say": says.seems(why, shape), "next": says.instead(chain.works)}
+    return why | says.hopeless(why, shape, chain.works)
 
 
 def _is_about(scene: Scene, things: list[str]) -> bool:

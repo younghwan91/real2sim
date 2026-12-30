@@ -17,6 +17,9 @@ from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refu
         "since": 0.0,  # s, clip time from which on nobody has a hand in the picture any more: a calm frame is not looked for before that
         "rounds": 2,  # of drawing and solving; 0: only what the shadows and the mean colours tell
         "clean": 10,  # frames of each window from which the plate is worked out again
+        # how far the wall stands behind the end of the table, which is then the line where both meet in the picture. A shadow on the wall
+        # tells: with 0 it is drawn beside its place
+        "wall_behind_m": 0.0,
     },
     runtime=Runtime(where="modal", image="render", gpu="T4", cpu=4, memory_gb=12, timeout_s=900),
     uses=("render",),
@@ -24,15 +27,17 @@ from ..contract import Appearance, Assets, Camera, Clip, Job, Masks, Poses, Refu
 def light_fit(job: Job) -> None:
     """The things are drawn at their measured poses before and after the event; one unknown strength per lamp and one factor
     per paint make the drawings equal to the two still pictures, and the empty scene equal to the plate. Of `appearance` only
-    the plate and the camera are used: lamps and materials are found from nothing. `assets` goes through as it came; the
-    textures are in `appearance` and hold only for these meshes."""
-    from . import fit, one
+    the plate and the camera are used: lamps and materials are found from nothing. `assets` goes through as it came, but for a
+    wall that steps back; the textures are in `appearance` and hold only for these meshes."""
+    from . import backdrop, fit, one
 
     clip, masks, camera, assets, poses, look = (job.load(name) for name in job.module.inputs)
     if not job.params["still"]:
         raise Refused("no_still_frames", "the param `still` names the frames in which only the driver moves")
     if look.plate is None:
         raise Refused("no_plate", "the look has no picture of the empty scene")
+    if job.params["wall_behind_m"]:
+        assets = backdrop.set_back(assets, camera, job.params["wall_behind_m"], job.scratch / "meshes")
     if len(job.params["still"]) == 1:
         stage = one.Stage(clip, masks, camera, assets, poses, look, tuple(job.params["still"][0]))
         lights, about = one.find(stage)

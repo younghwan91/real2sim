@@ -25,20 +25,28 @@ OUTER = (
     "frit",
     "rubber",
     "black",
+    "black_film",
     "black_plastic",
     "silver",
     "lamp_cover",
 )
 
 
-def foremost(draft: Draft, side: str, groups: tuple[str, ...] | None = None) -> np.ndarray:
-    """The numbers of the triangles of these materials, or of all that carry stickers, that somebody beside the car sees: on that side of
-    it, facing out, and with no other sheet of the kind in front, as a door has in front of the flange that it shuts against."""
+def beside(draft: Draft, side: str, groups: tuple[str, ...] | None = None) -> np.ndarray:
+    """The numbers of the triangles of these materials, or of all that carry stickers, in this half of the car."""
     along, right, up = SIDES[side]
     out = np.cross(right, up)[along]
     its = draft.of_group(*(groups or (*OUTER, *(g for g in draft.groups if g.startswith("sticker")))))
     middle = (draft.nodes[:, along].min() + draft.nodes[:, along].max()) / 2
-    its = its[out * (draft.rest[draft.faces[its, 0], along] - middle) > 0]
+    return its[out * (draft.rest[draft.faces[its, 0], along] - middle) > 0]
+
+
+def foremost(draft: Draft, side: str, groups: tuple[str, ...] | None = None) -> np.ndarray:
+    """Those `beside` that somebody there sees: facing out, and with no other sheet of the kind in front, as a door has in front of the
+    flange that it shuts against."""
+    along, right, up = SIDES[side]
+    out = np.cross(right, up)[along]
+    its = beside(draft, side, groups)
     corners = draft.rest[draft.faces[its]]
     normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     facing = out * normal[:, along] / np.maximum(np.linalg.norm(normal, axis=1), 1e-30)
@@ -53,10 +61,10 @@ def foremost(draft: Draft, side: str, groups: tuple[str, ...] | None = None) -> 
 
 
 def cover(draft: Draft, area: dict[str, Any]) -> None:
-    """{side, points, material, on}: the corners of a polygon without dents, in the two coordinates that the side shows. `on`: the
-    materials that it covers; everything outside when it is not given."""
-    along = SIDES[area["side"]][0]
-    its = foremost(draft, area["side"], tuple(area.get("on", ())))
+    """{side, points, material, on, deep}: the corners of a polygon without dents, in the two coordinates that the side shows. `on`: the
+    materials that it covers; everything outside when it is not given. `deep`: the sheets behind as well, which a gap would show."""
+    along, which = SIDES[area["side"]][0], beside if area.get("deep") else foremost
+    its = which(draft, area["side"], tuple(area.get("on", ())))
     draft.dress(draft.cut(its, *polygon(_put(area["points"], along), along)), area["material"])
 
 
